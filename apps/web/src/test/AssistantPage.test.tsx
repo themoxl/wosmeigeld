@@ -109,7 +109,7 @@ describe("Seite KI-Assistent", () => {
     expect(await screen.findByText("Antwort zum Auto")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Neuer Chat" }));
-    expect(await screen.findByText(/Frag nach deinen Finanzen/)).toBeInTheDocument();
+    expect(await screen.findByText(/wähle einen Vorschlag für den Einstieg/)).toBeInTheDocument();
   });
 
   it("loescht einen Chat erst nach Rueckfrage", async () => {

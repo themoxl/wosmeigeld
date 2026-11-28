@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useAiActivitySeen } from "../hooks/useAiActivitySeen";
 import {
   useAiTask,
   useAiTasks,
@@ -74,7 +75,17 @@ function messageText(task: AITask): string {
   return task.status_message ?? STATUS_LABEL[task.status];
 }
 
-function TaskRow({ task, onNavigate }: { task: AITask; onNavigate: (path: string) => void }) {
+function TaskRow({
+  task,
+  onNavigate,
+  seen,
+  onSeen,
+}: {
+  task: AITask;
+  onNavigate: (path: string) => void;
+  seen: boolean;
+  onSeen: () => void;
+}) {
   const [expanded, setExpanded] = useState(false);
   const detail = useAiTask(expanded ? task.id : null);
   const cancel = useCancelAiTask();
@@ -150,7 +161,7 @@ function TaskRow({ task, onNavigate }: { task: AITask; onNavigate: (path: string
             disabled={complete.isPending}
             onClick={() => complete.mutate(task.id)}
           >
-            Als erledigt markieren
+            Prüfung abschließen
           </button>
         )}
         {(task.status === "failed" || task.status === "cancelled") && (
@@ -166,6 +177,11 @@ function TaskRow({ task, onNavigate }: { task: AITask; onNavigate: (path: string
         <button type="button" className="btn-ghost" onClick={() => setExpanded((value) => !value)}>
           {expanded ? "Aktivität ausblenden" : "Aktivität anzeigen"}
         </button>
+        {!isWorking && !seen && (
+          <button type="button" className="btn-ghost" onClick={onSeen}>
+            Als gesehen markieren
+          </button>
+        )}
         {canDelete && (
           <button
             type="button"
@@ -181,6 +197,12 @@ function TaskRow({ task, onNavigate }: { task: AITask; onNavigate: (path: string
           </button>
         )}
       </div>
+
+      {complete.isError && (
+        <p className="status-error" role="alert">
+          {complete.error.message}
+        </p>
+      )}
 
       {expanded && (
         <ol className="ai-task-events" aria-label="Aktivitätsverlauf">
@@ -203,6 +225,8 @@ function TaskRow({ task, onNavigate }: { task: AITask; onNavigate: (path: string
 
 export function AiTaskQueuePanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const tasksQuery = useAiTasks();
+  const { isSeen, markSeen } = useAiActivitySeen();
+  const [showSeen, setShowSeen] = useState(false);
   const navigate = useNavigate();
   const closeButton = useRef<HTMLButtonElement | null>(null);
 
@@ -219,6 +243,10 @@ export function AiTaskQueuePanel({ open, onClose }: { open: boolean; onClose: ()
   if (!open) return null;
 
   const tasks = tasksQuery.data ?? [];
+  const unseenResults = tasks.filter(
+    (task) => task.status !== "queued" && task.status !== "running" && !isSeen(task),
+  );
+  const visibleTasks = showSeen ? tasks : tasks.filter((task) => !isSeen(task));
   return (
     <div className="ai-queue-overlay" role="presentation" onMouseDown={onClose}>
       <aside
@@ -229,32 +257,54 @@ export function AiTaskQueuePanel({ open, onClose }: { open: boolean; onClose: ()
         onMouseDown={(event) => event.stopPropagation()}
       >
         <header className="ai-queue-panel__header">
-          <div>
-            <p className="eyebrow">Status, Ursache & Verlauf</p>
-            <h2 id="ai-queue-title">KI-Status & Verlauf</h2>
-          </div>
+          <h2 id="ai-queue-title">KI-Status & Verlauf</h2>
           <button ref={closeButton} type="button" className="btn-ghost" onClick={onClose}>
             Schließen
           </button>
         </header>
-        <p className="ai-queue-panel__intro">
-          Hier siehst du jederzeit, woran die KI arbeitet und warum ein Lauf fehlgeschlagen ist.
-          Ergebnisse und technische Schritte bleiben gespeichert; fachliche Änderungen bestätigst
-          weiterhin du.
-        </p>
         <AiRuntimeStrip active={open} />
+        {tasks.length > 0 && (
+          <div className="ai-queue-panel__filters">
+            <button
+              type="button"
+              className="btn-secondary"
+              aria-pressed={showSeen}
+              onClick={() => setShowSeen((value) => !value)}
+            >
+              {showSeen ? "Gesehene ausblenden" : "Gesehene anzeigen"}
+            </button>
+            {unseenResults.length > 0 && (
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  markSeen(unseenResults);
+                  setShowSeen(false);
+                }}
+              >
+                Alle Ergebnisse als gesehen markieren
+              </button>
+            )}
+          </div>
+        )}
         <div className="ai-queue-live" aria-live="polite">
           {tasksQuery.isLoading && <p>Warteschlange wird geladen …</p>}
           {tasksQuery.isError && (
             <p className="status-error">Die Warteschlange ist nicht erreichbar.</p>
           )}
-          {!tasksQuery.isLoading && !tasksQuery.isError && tasks.length === 0 && (
-            <p className="placeholder-note">Noch keine KI-Aufgabe vorhanden.</p>
+          {!tasksQuery.isLoading && !tasksQuery.isError && visibleTasks.length === 0 && (
+            <p className="placeholder-note">
+              {tasks.length > 0
+                ? "Alles gesehen. Die KI ist bereit."
+                : "Noch keine KI-Aufgabe vorhanden."}
+            </p>
           )}
-          {tasks.map((task) => (
+          {visibleTasks.map((task) => (
             <TaskRow
               key={task.id}
               task={task}
+              seen={isSeen(task)}
+              onSeen={() => markSeen([task])}
               onNavigate={(path) => {
                 onClose();
                 void navigate(path);

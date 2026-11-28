@@ -441,6 +441,9 @@ _VOLATILE_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
     # zuerst, weil ihre Werte sonst als Datum oder Betrag halb abgeraeumt
     # wuerden und ihr Rest in den Schluessel geriete.
     re.compile(r"(?:EREF|KREF)\s*[:+]\s*\S+?" + _SEPA_VALUE_END),
+    # Konto- und Bankkennungen aus Kartenbelegen sind keine Vertragsreferenzen.
+    re.compile(r"\bBIC\s*[:+]\s*(?:[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\b)?"),
+    re.compile(r"\bIBAN\s*[:+]\s*(?:DE\d{2}(?:\s?\d){18}\b)?"),
     # 01.02.2026, 01/02/26, 01-02-2026
     re.compile(r"\d{1,2}[./-]\d{1,2}[./-]\d{2,4}"),
     # Zeitraeume: 08/2026, 07/26, 08-2026. Der Bindestrich ist nur mit
@@ -1636,9 +1639,18 @@ where c.household_id = :household_id and not c.is_archived
 _EXISTING_CONTRACTS_SQL: Final = """
 select c.payee_id, coalesce(p.name, c.provider_label, c.name) as payee_name,
        c.contract_key, c.amount_minor, c.direction, c.tolerance_amount_minor,
-       c.frequency, c.status
+       c.frequency, c.status, dismissal.payload ->> 'scope' as dismiss_scope,
+       dismissal.payload ->> 'source_transaction_id' as dismissed_anchor
 from contracts c
 left join payees p on p.id = c.payee_id and p.household_id = c.household_id
+left join lateral (
+  select e.payload
+  from contract_events e
+  where e.contract_id = c.id and e.household_id = c.household_id
+    and e.kind = 'dismissed' and e.payload ->> 'source' = 'detection_v2'
+  order by e.created_at desc, e.id desc
+  limit 1
+) dismissal on c.status = 'not_a_contract'
 where c.household_id = :household_id
   and c.status in ('active', 'paused', 'cancelled', 'ended', 'not_a_contract')
 """
@@ -1777,12 +1789,18 @@ def _already_accepted(candidate: ContractCandidate, existing: Sequence[Any]) -> 
             continue
 
         if rule.status == "not_a_contract":
-            # Eine Verneinung MIT Schluessel gilt nur fuer diesen einen
-            # Vertrag. Empfaengerweit wuerde sie den zweiten, parallel
-            # laufenden Vertrag desselben Anbieters gleich mit erschlagen.
-            if not rule_key:
+            if rule_key:
+                continue
+            # Alte Ablehnungen ohne Schluessel galten bereits empfaengerweit.
+            if rule.dismiss_scope != "suggestion":
                 return True
-            continue
+            if any(
+                str(row.transaction_id) == rule.dismissed_anchor
+                for row in candidate.transactions
+            ):
+                return True
+            if candidate_key:
+                continue
 
         if rule.frequency != candidate.frequency:
             continue
@@ -2074,22 +2092,30 @@ async def create_contract_from_candidate(
 
 
 async def dismiss_candidate(
-    session: AsyncSession, household_id: UUID, candidate: ContractCandidate
+    session: AsyncSession,
+    household_id: UUID,
+    candidate: ContractCandidate,
+    *,
+    scope: Literal["suggestion", "payee"] = "suggestion",
+    reason: str | None = None,
 ) -> UUID:
-    """"Kein Vertrag": legt die Zeile mit status='not_a_contract' an.
-
-    Der Vertragsschluessel wird mitgeschrieben - nur dadurch bleibt die
-    Verneinung auf genau diesen einen Vertrag beschraenkt und erschlaegt nicht
-    den zweiten, parallel laufenden Vertrag desselben Anbieters.
-    """
+    """Merkt die Ablehnung je Zahlungsreihe oder fuer den Empfaenger."""
+    dismissed = candidate
+    if scope == "payee":
+        dismissed = replace(
+            candidate,
+            contract_key=None,
+            contract_key_source=None,
+            display_name=candidate.payee_label,
+        )
     contract_id = await _insert_contract(
         session,
         household_id,
-        candidate,
-        category_id=candidate.suggested_category_id,
-        payee_id=candidate.payee_id,
-        name=candidate.display_name,
-        contract_type=candidate.contract_type,
+        dismissed,
+        category_id=None,
+        payee_id=dismissed.payee_id,
+        name=dismissed.display_name,
+        contract_type=dismissed.contract_type,
         status="not_a_contract",
         source="detected",
     )
@@ -2103,6 +2129,9 @@ async def dismiss_candidate(
             "source": "detection_v2",
             "detection_confidence": candidate.score.total,
             "contract_key": candidate.contract_key,
+            "scope": scope,
+            "source_transaction_id": str(candidate.source_transaction_id),
+            "reason": (reason or "").strip() or None,
         },
     )
     return contract_id

@@ -210,14 +210,19 @@ def test_already_booked_duplicates_are_visible_without_an_import(kopf, konto_id)
     assert client.get("/v1/review/duplicates/scan", headers=kopf).json() == result
 
 
-def test_keep_both_survives_rescan_and_archive_removes_only_chosen_booking(kopf, konto_id):
-    _buchung(kopf, konto_id)
+async def test_keep_both_survives_rescan_and_archive_removes_only_chosen_booking(kopf, konto_id):
+    first = _buchung(kopf, konto_id)
     _buchung(kopf, konto_id)
     pair = client.get("/v1/review/duplicates/scan", headers=kopf).json()["items"][0]
     response = client.post(
         "/v1/review/duplicates/resolve", headers=kopf, json=_resolve_input(pair, "keep_both")
     )
     assert response.status_code == 204, response.text
+    assert client.get("/v1/review/duplicates/scan", headers=kopf).json()["total_count"] == 0
+    await _sql(
+        "update transactions set note = 'Korrigierte Notiz' where id = cast(:id as uuid)",
+        {"id": first},
+    )
     assert client.get("/v1/review/duplicates/scan", headers=kopf).json()["total_count"] == 0
     # A third copy must still be detected, despite the previous decision.
     third = _buchung(kopf, konto_id)
@@ -232,6 +237,26 @@ def test_keep_both_survives_rescan_and_archive_removes_only_chosen_booking(kopf,
     scan = client.get("/v1/review/duplicates/scan", headers=kopf).json()
     assert scan["scanned_count"] == 2
     assert scan["total_count"] == 0
+
+
+async def test_kept_import_duplicate_is_not_reviewed_again_after_booking(kopf, konto_id):
+    existing = _buchung(kopf, konto_id)
+    await _sql(
+        "update transactions set purpose_raw = 'Beitrag April' where id = cast(:id as uuid)",
+        {"id": existing},
+    )
+    [row_id] = await _staging_dublette(kopf, konto_id, existing)
+    # Commit preserves the original candidate id on the staging row.
+    inbox = client.get("/v1/review", headers=kopf).json()
+    assert inbox["possible_duplicates"][0]["import_row_id"] == row_id
+    run_id = inbox["possible_duplicates"][0]["import_run_id"]
+    response = client.post(
+        f"/v1/imports/{run_id}/commit", headers=kopf, json={"row_ids": [row_id]}
+    )
+    assert response.status_code == 200, response.text
+    inbox = client.get("/v1/review", headers=kopf).json()
+    assert inbox["possible_duplicates"] == []
+    assert inbox["booked_duplicate_count"] == 0
 
 
 def test_resolution_checks_both_versions_before_archiving(kopf, konto_id):

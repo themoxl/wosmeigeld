@@ -960,7 +960,13 @@ async def _accept_contract_suggestion(
     if payload.dismiss:
         # "Kein Vertrag": als Zeile mit status='not_a_contract' festgehalten,
         # sonst stuende derselbe Vorschlag nach dem naechsten Import wieder da.
-        await contract_detection_service.dismiss_candidate(db, household_id, candidate)
+        await contract_detection_service.dismiss_candidate(
+            db,
+            household_id,
+            candidate,
+            scope=payload.dismiss_scope,
+            reason=payload.dismiss_reason,
+        )
         return
 
     # Ein Vertrag wirkt in die Zukunft - die Kategorie muss aktiv und im

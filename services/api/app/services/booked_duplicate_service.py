@@ -112,14 +112,23 @@ async def scan_booked_duplicates(
         .mappings()
         .all()
     )
+    if not rows:
+        return BookedDuplicateScanResult(scanned_count=scanned_count, total_count=0, items=[])
+
+    # Committing a staged duplicate already confirms that both bookings are intended.
     dismissed = {
-        (r.first_transaction_id, r.second_transaction_id, r.first_version, r.second_version)
+        (r.first_transaction_id, r.second_transaction_id)
         for r in (
             await session.execute(
                 text(
-                    "select first_transaction_id, second_transaction_id, "
-                    "first_version, second_version "
+                    "select first_transaction_id, second_transaction_id "
                     "from transaction_duplicate_dismissals where household_id = :household_id"
+                    " union all "
+                    "select least(committed_transaction_id, duplicate_of_transaction_id), "
+                    "greatest(committed_transaction_id, duplicate_of_transaction_id) "
+                    "from import_rows where household_id = :household_id "
+                    "and status = 'committed' and committed_transaction_id is not null "
+                    "and duplicate_of_transaction_id is not null"
                 ),
                 params,
             )
@@ -135,7 +144,8 @@ async def scan_booked_duplicates(
     for group in groups.values():
         for first, second in combinations(group, 2):
             low, high = sorted((first, second), key=lambda row: row["id"])
-            if (low["id"], high["id"], low["version"], high["version"]) in dismissed:
+            # "Beide behalten" bleibt auch nach Bearbeiten einer Buchung bestehen.
+            if (low["id"], high["id"]) in dismissed:
                 continue
             match = match_pair(first, second)
             if match is None:

@@ -78,6 +78,7 @@ _CHECK_VIOLATION_SQLSTATE: Final = "23514"
 # Mehrfachzuordnung und KI-Uebernahme dieselbe Splitlage sehen.
 _SNAPSHOT_SQL: Final = (
     "select t.id as transaction_id, t.version, t.is_archived, "
+    "t.payee_label, t.booked_date, t.amount_minor, "
     "count(ts.id) as split_count, "
     "(array_agg(ts.id))[1] as split_id, "
     "(array_agg(ts.category_id))[1] as split_category_id "
@@ -122,18 +123,21 @@ _OPEN_PROPOSAL_SQL: Final = (
     "from transactions t "
     "join transaction_splits ts on ts.transaction_id = t.id "
     "join lateral ("
-    "  select max(d.created_at) as decided_at from classification_decisions d "
+    "  select d.created_at as decided_at, d.category_id, d.confidence "
+    "  from classification_decisions d "
     "  where d.household_id = t.household_id and d.transaction_id = t.id "
     "  and (cast(:classification_run_id as uuid) is null or exists ("
     "    select 1 from ai_tasks at where at.id = d.ai_task_id "
     "    and at.household_id = d.household_id "
     "    and at.classification_run_id = cast(:classification_run_id as uuid)"
-    "  ))"
-    ") latest on latest.decided_at is not null "
+    "  )) "
+    "  order by d.created_at desc, d.id desc limit 1"
+    ") latest on true "
     "where t.household_id = :household_id and not t.is_archived "
-    "group by t.id, latest.decided_at "
+    "group by t.id, latest.decided_at, latest.category_id, latest.confidence "
     "having count(ts.id) = 1 and count(ts.category_id) = 0 "
-    "order by latest.decided_at desc, t.id "
+    "order by (latest.category_id is not null and latest.confidence >= :min_confidence) desc, "
+    "latest.decided_at desc, t.id "
     "limit :limit"
 )
 
@@ -170,7 +174,8 @@ async def _effective_min_confidence(
 async def _load_open_proposal_ids(
     session: AsyncSession,
     household_id: UUID,
-    classification_run_id: UUID | None = None,
+    classification_run_id: UUID | None,
+    min_confidence: float,
 ) -> list[UUID]:
     result = await session.execute(
         text(_OPEN_PROPOSAL_SQL),
@@ -180,6 +185,7 @@ async def _load_open_proposal_ids(
                 str(classification_run_id) if classification_run_id else None
             ),
             "limit": MAX_AI_PROPOSAL_TRANSACTIONS,
+            "min_confidence": min_confidence,
         },
     )
     return [UUID(str(row.transaction_id)) for row in result]
@@ -437,7 +443,9 @@ async def evaluate_proposals(
     )
 
     transaction_ids = (
-        await _load_open_proposal_ids(session, household_id, payload.classification_run_id)
+        await _load_open_proposal_ids(
+            session, household_id, payload.classification_run_id, min_confidence
+        )
         if payload.transaction_ids is None
         else payload.transaction_ids
     )
@@ -449,12 +457,14 @@ async def evaluate_proposals(
     )
     snapshots = await _load_snapshots(session, household_id, transaction_ids)
     resolved_cache: dict[UUID, tuple[UUID | None, str | None]] = {}
+    expected_decisions = payload.expected_decision_ids or {}
 
     items: list[AIProposalItem] = []
     for transaction_id in transaction_ids:
         decision = decisions.get(transaction_id)
         base: dict[str, Any] = {
             "transaction_id": transaction_id,
+            "decision_id": None if decision is None else UUID(str(decision["decision_id"])),
             "reason_code": (
                 NO_DECISION_REASON_CODE if decision is None else str(decision["reason_code"])
             ),
@@ -473,6 +483,9 @@ async def evaluate_proposals(
             continue
 
         base["current_version"] = int(snapshot["version"])
+        base["payee_label"] = snapshot["payee_label"]
+        base["booked_date"] = snapshot["booked_date"]
+        base["amount_minor"] = snapshot["amount_minor"]
 
         if snapshot["is_archived"]:
             items.append(
@@ -491,6 +504,11 @@ async def evaluate_proposals(
             items.append(
                 AIProposalItem(**base, status="unchanged", reason="already_categorized")
             )
+            continue
+
+        expected_decision = expected_decisions.get(transaction_id)
+        if write and expected_decision is not None and expected_decision != base["decision_id"]:
+            items.append(AIProposalItem(**base, status="conflict", reason="proposal_changed"))
             continue
 
         if decision is None or decision["category_id"] is None:

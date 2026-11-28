@@ -475,11 +475,15 @@ class AcceptContractSuggestion(BaseModel):
     # "Kein Vertrag" -> Zeile mit status='not_a_contract', damit derselbe
     # Vorschlag nicht beim naechsten Import zurueckkommt.
     dismiss: bool = False
+    dismiss_scope: Literal["suggestion", "payee"] = "suggestion"
+    dismiss_reason: str | None = Field(default=None, max_length=500)
 
     @model_validator(mode="after")
     def _category_required_unless_dismissed(self) -> "AcceptContractSuggestion":
         if not self.dismiss and self.category_id is None:
             raise ValueError("category_id ist ohne dismiss erforderlich.")
+        if not self.dismiss and (self.dismiss_scope == "payee" or self.dismiss_reason is not None):
+            raise ValueError("dismiss_scope und dismiss_reason setzen dismiss voraus.")
         return self
 
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -648,7 +648,10 @@ describe("ReviewInboxPage", () => {
       await screen.findByRole("heading", { name: "Erkannte Verträge (2)" }),
     ).toBeInTheDocument();
 
-    // Der Score wird mit allen fünf Bestandteilen erklärt - je Vorschlag einmal.
+    const details = container.querySelectorAll(".contract-suggestion__evidence");
+    expect(details).toHaveLength(2);
+    expect(details[0]).not.toHaveAttribute("open");
+    // Die aufgeklappte Erklärung enthält alle fünf Score-Bestandteile.
     for (const label of [
       "Datumsstabilität",
       "Betragsstabilität",
@@ -660,21 +663,73 @@ describe("ReviewInboxPage", () => {
     }
     expect(screen.getAllByText("zählt 30 %")).toHaveLength(2);
 
-    // Die Preisstufen stehen im Vorschlag: EIN Vertrag, nicht zwei.
+    // In der Erklärung stehen die beobachteten Preisstufen.
     const stepsText = container.querySelector(".contract-suggestion__steps")?.textContent ?? "";
     expect(stepsText).toMatch(/-49,95\s€ bis Mai 2026, seit Juni 2026 -39,95\s€/);
-    expect(stepsText).toMatch(/ein\s?Vertrag mit Betragsverlauf/);
+    expect(stepsText).toContain("Beobachtete Beträge");
 
     // Unsicher: gekennzeichnet, erklärt und an letzter Stelle.
     expect(screen.getByText("Unsicher · 47 % Erkennungsgüte")).toBeInTheDocument();
     expect(screen.getByText("71 % Erkennungsgüte")).toBeInTheDocument();
-    expect(screen.getByText(/Ab hier unsicher/)).toBeInTheDocument();
 
     const cards = container.querySelectorAll(".contract-suggestions > .contract-suggestion");
     expect(cards).toHaveLength(2);
     expect(cards[0]?.textContent).toContain("Musterfunk Deutschland");
     expect(cards[1]?.textContent).toContain("Mustermakler");
     expect(cards[1]?.className).toContain("contract-suggestion--uncertain");
+  });
+
+  it("schließt einen Händler mit Begründung aus der Vertragserkennung aus", async () => {
+    const user = userEvent.setup();
+    const suggestion = makeContractSuggestion();
+    const json = (body: unknown) =>
+      Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      void init;
+      const url = String(input);
+      if (url.includes("/v1/me")) return json(meResponse);
+      if (url.includes("/v1/review/accept")) return json({ status: "accepted" });
+      if (url.includes("/v1/review")) {
+        return json({ ...mockReviewInbox, contract_suggestions: [suggestion] });
+      }
+      return json([]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    renderPage();
+
+    const dismiss = await screen.findByRole("button", { name: "Kein Vertrag" });
+    await user.click(dismiss);
+    const firstDialog = screen.getByRole("dialog", { name: /Kein Vertrag/ });
+    expect(firstDialog).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(within(firstDialog).getByRole("button", { name: "Vorschlag verwerfen" })).toHaveFocus();
+    await user.tab();
+    expect(within(firstDialog).getByRole("button", { name: "Schließen" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(dismiss).toHaveFocus();
+
+    await user.click(dismiss);
+    const dialog = screen.getByRole("dialog", { name: /Kein Vertrag/ });
+    await user.click(within(dialog).getByRole("radio", { name: /Diesen Empfänger dauerhaft/ }));
+    await user.type(
+      within(dialog).getByRole("textbox", { name: "Grund (optional)" }),
+      "Einzelkäufe",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Empfänger ausschließen" }));
+
+    expect(
+      await screen.findByText("Empfänger dauerhaft von Vertragsvorschlägen ausgeschlossen."),
+    ).toBeInTheDocument();
+    const request = fetchMock.mock.calls.find(([input]) =>
+      String(input).includes("/v1/review/accept"),
+    );
+    expect(JSON.parse(String(request?.[1]?.body))).toEqual({
+      type: "contract_suggestion",
+      source_transaction_id: suggestion.source_transaction_id,
+      dismiss: true,
+      dismiss_scope: "payee",
+      dismiss_reason: "Einzelkäufe",
+    });
   });
 
   it("öffnet die Erkennungsdetails mit den Buchungen je Preisstufe", async () => {
@@ -1307,6 +1362,10 @@ describe("ReviewInboxPage", () => {
       items: [
         {
           transaction_id: "11111111-1111-1111-1111-111111111111",
+          decision_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+          payee_label: "Musterfunk",
+          booked_date: "2026-06-03",
+          amount_minor: -3995,
           category_id: "cat-1",
           category_name: "Abos",
           confidence: 0.93,
@@ -1375,28 +1434,41 @@ describe("ReviewInboxPage", () => {
       </QueryClientProvider>,
     );
 
-    await user.click(
-      await screen.findByRole("button", { name: "Vorschläge des letzten Laufs prüfen" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Offene KI-Vorschläge prüfen" }));
 
     // Erst die Vorschau - sie darf noch nichts angewendet haben.
-    await screen.findByText(/Sichere Lauf-Vorschläge – Vorschau/);
+    await screen.findByRole("dialog", { name: "Offene KI-Vorschläge" });
+    expect(screen.getByText("Musterfunk")).toBeInTheDocument();
     expect(screen.getByText(/kein passender Treffer der KI/)).toBeInTheDocument();
     expect(screen.getByText(/bereits kategorisiert/)).toBeInTheDocument();
     expect(
       fetchMock.mock.calls.filter(([i]) => String(i).includes("/v1/ai/proposals/apply")),
     ).toHaveLength(0);
 
-    await user.click(screen.getByRole("button", { name: "1 Buchung(en) übernehmen" }));
+    await user.click(screen.getByRole("button", { name: "1 Buchung übernehmen" }));
 
     await waitFor(() => {
       expect(
         fetchMock.mock.calls.filter(([i]) => String(i).includes("/v1/ai/proposals/apply")),
       ).toHaveLength(1);
     });
+    const preview = fetchMock.mock.calls.find(([input]) =>
+      String(input).includes("/v1/ai/proposals/preview"),
+    );
+    expect(JSON.parse(String(preview?.[1]?.body))).toMatchObject({ classification_run_id: null });
+    const apply = fetchMock.mock.calls.find(([input]) =>
+      String(input).includes("/v1/ai/proposals/apply"),
+    );
+    expect(JSON.parse(String(apply?.[1]?.body))).toMatchObject({
+      transaction_ids: ["11111111-1111-1111-1111-111111111111"],
+      expected_decision_ids: {
+        "11111111-1111-1111-1111-111111111111": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      },
+      min_confidence: 0.85,
+    });
   });
 
-  it("zählt bei einer abgebrochenen Dubletten-Einschätzung nur beurteilte Paare", async () => {
+  it("bestätigt nur ausgewählte und als gleich beurteilte Importdubletten", async () => {
     const user = userEvent.setup();
     const duplicate = (id: string, payee: string) => ({
       type: "possible_duplicate",
@@ -1409,11 +1481,13 @@ describe("ReviewInboxPage", () => {
       duplicate_of_transaction_id: `txn-${id}`,
       duplicate_of: null,
     });
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      void init;
       const url = String(input);
       const json = (body: unknown) =>
         Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
       if (url.includes("/v1/me")) return json(meResponse);
+      if (url.includes("/v1/review/accept/duplicates")) return json({ confirmed: 1, skipped: 0 });
       if (url.includes("/v1/review/duplicates/assess")) {
         return json({
           available: true,
@@ -1466,5 +1540,11 @@ describe("ReviewInboxPage", () => {
     // Das nicht gefragte Paar ist kein Urteil "unsicher".
     expect(screen.getByText("KI: nicht beurteilt")).toBeInTheDocument();
     expect(screen.queryByText("KI: unsicher")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /KI-Dubletten bestätigen/ }));
+    expect(await screen.findByText("1 als Dublette bestätigt.")).toBeInTheDocument();
+    const request = fetchMock.mock.calls.find(([input]) =>
+      String(input).includes("/v1/review/accept/duplicates"),
+    );
+    expect(JSON.parse(String(request?.[1]?.body))).toEqual({ import_row_ids: ["row-1"] });
   });
 });

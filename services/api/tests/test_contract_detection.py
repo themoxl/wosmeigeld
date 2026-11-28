@@ -266,6 +266,16 @@ def test_the_bank_frame_is_unwrapped_before_the_key_is_derived() -> None:
     assert det.extract_contract_key([netflix, zalando]) is None
 
 
+def test_bank_details_on_card_payments_do_not_identify_a_contract() -> None:
+    footer = "SECUREGO PLUS IBAN: DE12 3456 7890 1234 5678 90 BIC: NOLADE21KIE"
+    assert det.extract_contract_key(
+        [f"APOTHEKE 17.02.2026 {footer}", f"APOTHEKE 09.11.2026 {footer}"]
+    ) is None
+    assert det.extract_contract_key(
+        [f"MANDATSREF: NL-3344 {footer}", f"MANDATSREF: NL-3344 {footer}"]
+    ) == ("NL-3344", "mandate")
+
+
 def test_a_word_broken_across_two_subfields_is_joined_without_a_blank() -> None:
     """Die Bank bricht Woerter ueber die Feldgrenze: "- MUS" + "TER Versicherungen"."""
     split_word = "105?00LASTSCHRIFT?10931?20BEITRAG - MUS?21TER VERSICHERUNGEN?30ABCDEFGH"

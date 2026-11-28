@@ -225,6 +225,32 @@ async def test_preview_is_strictly_scoped_to_requested_classification_run(
     ] == grocery
 
 
+async def test_changed_decision_is_not_applied_from_an_old_preview(env: dict[str, Any]) -> None:
+    grocery = _category_id(env["headers"], GROCERY)
+    restaurant = _category_id(env["headers"], RESTAURANT)
+    tx = _new_transaction(env)
+    await _stage_decision(env, tx["id"], grocery, 0.99, age_minutes=1)
+    [shown] = _preview(env, {"transaction_ids": [tx["id"]]})["items"]
+    assert shown["status"] == "applied"
+    assert shown["category_id"] == grocery
+    assert shown["decision_id"]
+    assert shown["payee_label"] == tx["payee_label"]
+    assert shown["booked_date"] == tx["booked_date"]
+    assert shown["amount_minor"] == tx["amount_minor"]
+    await _stage_decision(env, tx["id"], restaurant, 0.99)
+
+    result = _apply(
+        env,
+        {
+            "transaction_ids": [tx["id"]],
+            "expected_decision_ids": {tx["id"]: shown["decision_id"]},
+        },
+    )
+    assert result["applied"] == 0
+    assert result["items"][0]["reason"] == "proposal_changed"
+    assert _preview(env, {"transaction_ids": [tx["id"]]})["items"][0]["category_id"] == restaurant
+
+
 # ---------------------------------------------------------------------------
 # Uebernahme des sicheren Falls
 # ---------------------------------------------------------------------------

@@ -1063,6 +1063,53 @@ async def test_accepting_a_suggestion_without_a_category_is_rejected(
     assert response.status_code == 422
 
 
+async def test_payee_dismissal_covers_new_contract_keys_and_records_reason(
+    household_headers: Headers, account_id: str
+) -> None:
+    household_id = household_headers["X-Household-Id"]
+    for months_ago in range(4, -1, -1):
+        await _seed(
+            household_id,
+            account_id,
+            _payday(6, months_ago),
+            -1_299,
+            payee_label="Nordlicht Media",
+            purpose_raw="NORDLICHT MANDATSREF: NL-3344",
+        )
+    [suggestion] = _suggestions(household_headers)
+    reason = "Einzelne Einkäufe"
+    response = client.post(
+        "/v1/review/accept",
+        json={
+            "type": "contract_suggestion",
+            "source_transaction_id": suggestion["source_transaction_id"],
+            "dismiss": True,
+            "dismiss_scope": "payee",
+            "dismiss_reason": reason,
+        },
+        headers=household_headers,
+    )
+    assert response.status_code == 200, response.text
+
+    for months_ago in range(4, -1, -1):
+        await _seed(
+            household_id,
+            account_id,
+            _payday(20, months_ago),
+            -2_399,
+            payee_label="Nordlicht Media",
+            purpose_raw="NORDLICHT MANDATSREF: NL-5566",
+        )
+    assert _suggestions(household_headers) == []
+    [event] = await _rows(
+        "select payload from contract_events where household_id = :household_id "
+        "and kind = 'dismissed'",
+        household_id=household_id,
+    )
+    assert event["payload"]["reason"] == reason
+    assert event["payload"]["scope"] == "payee"
+
+
 async def test_an_unknown_anchor_transaction_is_a_404(household_headers: Headers) -> None:
     response = client.post(
         "/v1/review/accept",

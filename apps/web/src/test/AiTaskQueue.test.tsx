@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { AiTaskQueueChip } from "../components/AiTaskQueueChip";
 import { AiTaskQueuePanel } from "../components/AiTaskQueuePanel";
+import { AiActivitySeenContext, useAiActivitySeenState } from "../hooks/useAiActivitySeen";
 import type { AITask, AITaskDetail } from "../lib/aiTaskTypes";
 
 const queueState = vi.hoisted(() => ({
@@ -114,15 +115,42 @@ function task(overrides: Partial<AITask>): AITask {
 
 function Harness() {
   const [open, setOpen] = useState(false);
+  const seenActivity = useAiActivitySeenState("test-user", "test-household");
   return (
     <MemoryRouter>
-      <AiTaskQueueChip onOpen={() => setOpen(true)} />
-      <AiTaskQueuePanel open={open} onClose={() => setOpen(false)} />
+      <AiActivitySeenContext.Provider value={seenActivity}>
+        <AiTaskQueueChip onOpen={() => setOpen(true)} />
+        <AiTaskQueuePanel open={open} onClose={() => setOpen(false)} />
+      </AiActivitySeenContext.Provider>
     </MemoryRouter>
   );
 }
 
 describe("KI-Warteschlange", () => {
+  it("merkt gesehene Ergebnisse, lässt sie wieder anzeigen und zählt neue Versuche", () => {
+    window.localStorage.removeItem("wosmeigeld.ai-activity.seen");
+    const result = task({ id: "seen-result", status: "awaiting_confirmation" });
+    queueState.tasks = [result];
+    const first = render(<Harness />);
+    const chip = () => screen.getByTestId("ai-queue-chip");
+    expect(chip()).toHaveTextContent("1 zur Prüfung");
+    fireEvent.click(chip());
+    fireEvent.click(screen.getByRole("button", { name: "Alle Ergebnisse als gesehen markieren" }));
+    expect(chip()).toHaveTextContent("KI-Status · bereit");
+    expect(screen.queryByRole("button", { name: "Ergebnis öffnen" })).not.toBeInTheDocument();
+    first.unmount();
+
+    const second = render(<Harness />);
+    expect(chip()).toHaveTextContent("KI-Status · bereit");
+    fireEvent.click(chip());
+    fireEvent.click(screen.getByRole("button", { name: "Gesehene anzeigen" }));
+    expect(screen.getByRole("button", { name: "Ergebnis öffnen" })).toBeInTheDocument();
+    queueState.tasks = [{ ...result, attempt_count: result.attempt_count + 1 }];
+    second.rerender(<Harness />);
+    expect(chip()).toHaveTextContent("1 zur Prüfung");
+    window.localStorage.removeItem("wosmeigeld.ai-activity.seen");
+  });
+
   it("zeigt laufende, wartende und prüfbereite Aufgaben in Serverreihenfolge", () => {
     queueState.tasks = [
       task({ id: "running", status: "running", task_type: "category_suggestions" }),

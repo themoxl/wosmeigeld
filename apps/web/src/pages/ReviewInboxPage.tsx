@@ -26,7 +26,7 @@ import {
   useClassificationRunCompletionEffect,
   useLatestClassificationRun,
 } from "../hooks/useClassificationRun";
-import { useEnqueueAiTask } from "../hooks/useAiTaskQueue";
+import { newAiTaskRequestId, useEnqueueAiTask } from "../hooks/useAiTaskQueue";
 import { useFormatDate } from "../hooks/useProfile";
 import { isUnassessedVerdict } from "../lib/aiReasons";
 import { formatMonthYear } from "../lib/dates";
@@ -36,6 +36,7 @@ import type {
   AIDecisionLog,
   AIProposalBatchResult,
   AIProposalItem,
+  AcceptContractSuggestionInput,
   ClassificationRule,
   ContractFrequency,
   ContractKeySource,
@@ -93,9 +94,9 @@ const CONTRACT_TYPE_LABELS: Record<ContractType, string> = {
 };
 
 const CONTRACT_KEY_SOURCE_LABELS: Record<ContractKeySource, string> = {
-  mandate: "Mandatsreferenz der Lastschrift",
-  purpose_pattern: "Vertragsnummer aus dem Verwendungszweck",
-  manual: "von Hand hinterlegt",
+  mandate: "Referenz aus dem Banktext",
+  purpose_pattern: "Erkanntes Muster im Verwendungszweck",
+  manual: "Manuell hinterlegte Referenz",
 };
 
 /**
@@ -249,10 +250,11 @@ const PROPOSAL_REASON_TEXTS: Record<string, string> = {
   transaction_not_found: "Buchung nicht gefunden",
   archived_transaction: "Buchung archiviert",
   version_conflict: "zwischenzeitlich geändert",
+  proposal_changed: "Vorschlag hat sich geändert – erneut prüfen",
 };
 
-function describeProposalOutcome(item: AIProposalItem): string {
-  if (item.status === "applied") return "wird zugeordnet";
+function describeProposalOutcome(item: AIProposalItem, applied: boolean): string {
+  if (item.status === "applied") return applied ? "zugeordnet" : "wird zugeordnet";
   const reason = item.reason ? PROPOSAL_REASON_TEXTS[item.reason] : null;
   return reason ?? item.reason ?? item.status;
 }
@@ -305,13 +307,6 @@ function AIBadge({
   );
 }
 
-/**
- * Warum das System glaubt, dass es ein Vertrag ist - Bestandteil für
- * Bestandteil.
- *
- * Bewusst immer sichtbar und nicht hinter einem Aufklapper: die Zahl allein
- * ist in einem Finanzprodukt wertlos, und wer erst klicken muss, prüft nicht.
- */
 function ScoreBreakdown({ score }: { score: ReviewContractScore }) {
   return (
     <ul className="contract-score">
@@ -348,6 +343,12 @@ export function ReviewInboxPage() {
 
   const [correctModal, setCorrectModal] = useState<CorrectModalState | null>(null);
   const [suggestionDetailSourceId, setSuggestionDetailSourceId] = useState<string | null>(null);
+  const [dismissSuggestion, setDismissSuggestion] = useState<ReviewItemContractSuggestion | null>(
+    null,
+  );
+  const [dismissScope, setDismissScope] = useState<"suggestion" | "payee">("suggestion");
+  const [dismissReason, setDismissReason] = useState("");
+  const [dismissNotice, setDismissNotice] = useState("");
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>("");
   const [gewaehlteDubletten, setGewaehlteDubletten] = useState<Set<string>>(new Set());
   const [bulkDuplicatesMessage, setBulkDuplicatesMessage] = useState<string | null>(null);
@@ -477,10 +478,9 @@ export function ReviewInboxPage() {
   const competingRule =
     correctModal?.kind === "unclassified" ? findCompetingRule(payeePattern) : null;
 
-  // KI-Entscheidungsprotokoll laden (Phase 6)
   const { data: aiDecisions } = useQuery<AIDecisionLog[]>({
-    queryKey: ["ai-decisions", householdId, classifyRun?.id ?? null],
-    queryFn: () => getAIDecisions(token!, householdId, undefined, classifyRun?.id ?? null),
+    queryKey: ["ai-decisions", householdId],
+    queryFn: () => getAIDecisions(token!, householdId),
     enabled: Boolean(token && householdId),
   });
 
@@ -512,6 +512,20 @@ export function ReviewInboxPage() {
     mutationFn: (input: Parameters<typeof acceptReviewProposal>[2]) =>
       acceptReviewProposal(token!, householdId, input),
     onSuccess: invalidateAfterAction,
+  });
+
+  const dismissContractMutation = useMutation({
+    mutationFn: (input: AcceptContractSuggestionInput) =>
+      acceptReviewProposal(token!, householdId, input),
+    onSuccess: (_result, input) => {
+      invalidateAfterAction();
+      setDismissSuggestion(null);
+      setDismissNotice(
+        input.dismiss_scope === "payee"
+          ? "Empfänger dauerhaft von Vertragsvorschlägen ausgeschlossen."
+          : "Vertragsvorschlag verworfen.",
+      );
+    },
   });
 
   // Sammelbestaetigung der Dubletten. Die Auswahl wird nach dem Vorgang
@@ -664,23 +678,33 @@ export function ReviewInboxPage() {
       previewAIProposals(token!, householdId, {
         transaction_ids: null,
         min_confidence: null,
-        classification_run_id: classifyRun?.id ?? null,
+        classification_run_id: null,
       }),
     onSuccess: (result) => {
       setProposalBatch(result);
       setProposalApplied(false);
-      setProposalRequestId(crypto.randomUUID());
+      setProposalRequestId(newAiTaskRequestId());
     },
   });
 
   const proposalApplyMutation = useMutation({
-    mutationFn: () =>
-      applyAIProposals(token!, householdId, {
-        transaction_ids: null,
-        min_confidence: null,
-        classification_run_id: classifyRun?.id ?? null,
+    mutationFn: (preview: AIProposalBatchResult) => {
+      const items = preview.items.filter((item) => item.status === "applied");
+      const expectedDecisions = Object.fromEntries(
+        items.flatMap((item) =>
+          item.decision_id ? [[item.transaction_id, item.decision_id]] : [],
+        ),
+      );
+      return applyAIProposals(token!, householdId, {
+        transaction_ids: items.map((item) => item.transaction_id),
+        min_confidence: preview.min_confidence,
+        classification_run_id: null,
+        expected_decision_ids: Object.keys(expectedDecisions).length
+          ? expectedDecisions
+          : undefined,
         request_id: proposalRequestId,
-      }),
+      });
+    },
     onSuccess: (result) => {
       setProposalBatch(result);
       setProposalApplied(true);
@@ -689,6 +713,7 @@ export function ReviewInboxPage() {
   });
 
   const closeProposalModal = () => {
+    if (proposalApplyMutation.isPending) return;
     setProposalBatch(null);
     setProposalApplied(false);
     proposalPreviewMutation.reset();
@@ -781,18 +806,12 @@ export function ReviewInboxPage() {
     aiSuggestMutation.reset();
   };
 
-  /**
-   * "Das ist kein Vertrag."
-   *
-   * Ohne diese Antwort käme derselbe Vorschlag nach jedem Import zurück -
-   * besonders im unsicheren Bereich, der genau deshalb sichtbar ist.
-   */
-  const dismissContractSuggestion = (suggestion: ReviewItemContractSuggestion) => {
-    acceptMutation.mutate({
-      type: "contract_suggestion",
-      source_transaction_id: suggestion.source_transaction_id,
-      dismiss: true,
-    });
+  const openDismissContract = (suggestion: ReviewItemContractSuggestion) => {
+    dismissContractMutation.reset();
+    setDismissNotice("");
+    setDismissScope("suggestion");
+    setDismissReason("");
+    setDismissSuggestion(suggestion);
   };
 
   const handleSaveCorrection = () => {
@@ -837,6 +856,14 @@ export function ReviewInboxPage() {
 
   const alleDublettenGewaehlt =
     duplicates.length > 0 && duplicates.every((d) => gewaehlteDubletten.has(d.import_row_id));
+  const suggestedDuplicates = duplicates.flatMap(({ import_row_id }) => {
+    const verdict = dublettenUrteile[import_row_id];
+    return gewaehlteDubletten.has(import_row_id) &&
+      verdict?.verdict === "same" &&
+      !verdict.unassessed
+      ? [import_row_id]
+      : [];
+  });
   const transfers = inboxData?.transfer_candidates ?? [];
   const contractEndedChecks = inboxData?.contract_ended_checks ?? [];
   const contractAmountChanges = inboxData?.contract_amount_change_checks ?? [];
@@ -850,10 +877,6 @@ export function ReviewInboxPage() {
     const items = inboxData?.contract_suggestions ?? [];
     return [...items].sort((a, b) => Number(a.is_uncertain) - Number(b.is_uncertain));
   }, [inboxData]);
-
-  const firstUncertainSuggestionId =
-    contractSuggestions.find((suggestion) => suggestion.is_uncertain)?.source_transaction_id ??
-    null;
 
   // Nur die gerade beantwortete Zeile sperren, nicht der ganze Abschnitt: die
   // Fragen sind voneinander unabhaengig, und wer drei Vertraege hintereinander
@@ -927,6 +950,29 @@ export function ReviewInboxPage() {
   );
 
   const totalItems = inboxData?.total_count ?? 0;
+  const bookedDuplicateCount = inboxData?.booked_duplicate_count ?? 0;
+  const contractCount =
+    contractSuggestions.length +
+    contractDuplicates.length +
+    contractEndedChecks.length +
+    contractAmountChanges.length;
+  const contractTarget = contractSuggestions.length
+    ? "review-vertraege"
+    : contractDuplicates.length
+      ? "review-vertragsdubletten"
+      : contractEndedChecks.length
+        ? "review-ausbleibende-zahlungen"
+        : "review-vertragsbetrag";
+  const reviewGroups = [
+    { label: "Kategorien", count: unclassifiedOpenCount, target: "review-buchungen" },
+    {
+      label: "Dubletten",
+      count: bookedDuplicateCount + duplicates.length,
+      target: bookedDuplicateCount ? "booked-duplicates" : "review-dubletten",
+    },
+    { label: "Umbuchungen", count: transfers.length, target: "review-umbuchungen" },
+    { label: "Verträge", count: contractCount, target: contractTarget },
+  ];
 
   // Schreibende Aktionen dieser Seite duerfen nicht still scheitern: jede
   // fehlgeschlagene Mutation wird sichtbar gemeldet, statt nur die Inbox
@@ -938,36 +984,58 @@ export function ReviewInboxPage() {
     historyMatchMutation.error ??
     historyMatchesMutation.error ??
     bulkAcceptHistoryMatchesMutation.error ??
+    bulkDuplicatesMutation.error ??
+    proposalPreviewMutation.error ??
     startClassificationMutation.error ??
     cancelClassificationMutation.error;
 
   return (
-    <section className="page">
+    <section className="page review-inbox">
       <div className="page-header">
         <div>
           <h1 className="page-heading">Review-Inbox</h1>
-          <p className="placeholder-note">
-            Offene Fälle zur Überprüfung: Unklassifizierte Umsätze, Dubletten, Transfers und
-            erkannte Verträge.
-          </p>
+          {inboxData && (
+            <p className="placeholder-note">
+              {totalItems === 1 ? "1 offener Fall" : `${totalItems} offene Fälle`}
+            </p>
+          )}
         </div>
       </div>
 
-      <BookedDuplicatesPanel
-        key={householdId}
-        items={inboxData?.booked_duplicates ?? []}
-        total={inboxData?.booked_duplicate_count ?? 0}
-      />
+      {inboxData && (
+        <nav className="review-overview" aria-label="Zu den offenen Fällen springen">
+          <ul>
+            {reviewGroups.map(({ label, count, target }) => (
+              <li key={target}>
+                {count > 0 ? (
+                  <a href={`#${target}`} className="review-overview__entry">
+                    <span>{label}</span>
+                    <strong>{count}</strong>
+                  </a>
+                ) : (
+                  <span className="review-overview__entry review-overview__entry--empty">
+                    <span>{label}</span>
+                    <strong>0</strong>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
 
-      <div className="review-control-panel">
+      <section
+        id="review-buchungen"
+        className="review-control-panel"
+        aria-label="Buchungen kategorisieren"
+      >
         {/* Block 1: Bestands- & Regelabgleich */}
         <div className="review-control-card">
           <div className="review-control-card__header">
             <div className="review-control-card__title">
-              <span className="review-control-card__icon">↩</span>
               <div>
-                <h3>Bestand & Regeln (ohne KI)</h3>
-                <p>Prüft deine vergangen Buchungen und aktive Regeln für automatische Treffer.</p>
+                <h3>Bestand und Regeln</h3>
+                <p>Findet Kategorien aus früheren Buchungen und aktiven Regeln.</p>
               </div>
             </div>
             {historyMatchesMutation.data && (
@@ -1015,10 +1083,9 @@ export function ReviewInboxPage() {
         <div className="review-control-card review-control-card--ai">
           <div className="review-control-card__header">
             <div className="review-control-card__title">
-              <span className="review-control-card__icon">✨</span>
               <div>
-                <h3>KI-Kategorisierung (mit KI)</h3>
-                <p>Nutzt KI für noch nicht zugeordnete Buchungen und Vorschläge.</p>
+                <h3>KI-Kategorisierung</h3>
+                <p>Erstellt und prüft Vorschläge für offene Buchungen.</p>
               </div>
             </div>
             {isClassifyRunActive && classifyRun ? (
@@ -1081,13 +1148,13 @@ export function ReviewInboxPage() {
                 >
                   {proposalPreviewMutation.isPending
                     ? "Prüfe KI-Vorschläge…"
-                    : "Vorschläge des letzten Laufs prüfen"}
+                    : "Offene KI-Vorschläge prüfen"}
                 </button>
               </>
             )}
           </div>
         </div>
-      </div>
+      </section>
 
       {isLoading && <p className="placeholder-note">Lade Review-Inbox...</p>}
 
@@ -1106,16 +1173,21 @@ export function ReviewInboxPage() {
             : "Die Aktion konnte nicht ausgeführt werden."}
         </div>
       )}
+      {dismissNotice && (
+        <p className="review-action-notice" role="status">
+          {dismissNotice}
+        </p>
+      )}
 
       {!isLoading && !error && totalItems === 0 && (
         <div className="card" style={{ textAlign: "center", padding: "var(--space-6)" }}>
-          <h2 className="card-heading">Alles erledigt! 🎉</h2>
+          <h2 className="card-heading">Alles erledigt</h2>
           <p className="card-body">Es gibt aktuell keine offenen Review-Fälle.</p>
         </div>
       )}
 
-      {!isLoading && totalItems > 0 && (
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-6)" }}>
+      {!isLoading && !error && (
+        <div className="review-sections">
           {/* Section 1: Unklassifizierte Umsätze */}
           {unclassifiedOpenCount > 0 && (
             <div className="card">
@@ -1325,9 +1397,13 @@ export function ReviewInboxPage() {
             </div>
           )}
 
-          {/* Section 2: Mögliche Dubletten */}
+          <BookedDuplicatesPanel
+            key={householdId}
+            items={inboxData?.booked_duplicates ?? []}
+            total={bookedDuplicateCount}
+          />
           {duplicates.length > 0 && (
-            <div className="card">
+            <div className="card" id="review-dubletten">
               <h2 className="card-heading">Mögliche Dubletten ({duplicates.length})</h2>
               <p className="card-body" style={{ marginBottom: "var(--space-3)" }}>
                 Buchungen aus einem Import, die einer bereits vorhandenen Buchung stark ähneln.
@@ -1378,6 +1454,16 @@ export function ReviewInboxPage() {
                 >
                   {assessMutation.isPending ? "KI prüft ..." : "Von KI einschätzen lassen"}
                 </button>
+                {suggestedDuplicates.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={bulkDuplicatesMutation.isPending || assessMutation.isPending}
+                    onClick={() => bulkDuplicatesMutation.mutate(suggestedDuplicates)}
+                  >
+                    {suggestedDuplicates.length} KI-Dubletten bestätigen
+                  </button>
+                )}
                 {bulkDuplicatesMessage && (
                   <span className="status-success">{bulkDuplicatesMessage}</span>
                 )}
@@ -1537,7 +1623,7 @@ export function ReviewInboxPage() {
 
           {/* Section 3: Transfers */}
           {transfers.length > 0 && (
-            <div className="card">
+            <div className="card" id="review-umbuchungen">
               <h2 className="card-heading">
                 Gefundene Umbuchungen / Transfers ({transfers.length})
               </h2>
@@ -1591,12 +1677,10 @@ export function ReviewInboxPage() {
 
           {/* Section 4: Erkannte Verträge */}
           {contractSuggestions.length > 0 && (
-            <div className="card">
+            <div className="card" id="review-vertraege">
               <h2 className="card-heading">Erkannte Verträge ({contractSuggestions.length})</h2>
               <p className="card-body" style={{ marginBottom: "var(--space-3)" }}>
-                Aus Empfänger, Vertragsnummer, Zahlungsrhythmus und Betragsverlauf erkannt. Zu jedem
-                Vorschlag steht, warum wir ihn für einen Vertrag halten – prüfen Sie die Begründung,
-                bevor Sie bestätigen.
+                Übernimm regelmäßige Zahlungen als Vertrag oder verwirf unpassende Vorschläge.
               </p>
               <ul className="contract-suggestions">
                 {contractSuggestions.map((sug) => {
@@ -1611,19 +1695,9 @@ export function ReviewInboxPage() {
                           : "contract-suggestion"
                       }
                     >
-                      {/* Die Trennlinie steht vor dem ersten unsicheren
-                          Vorschlag, damit die Kennzeichnung nicht nur an einer
-                          Plakette hängt, die man beim Durchklicken übersieht. */}
-                      {sug.source_transaction_id === firstUncertainSuggestionId && (
-                        <p className="contract-suggestions__divider">
-                          Ab hier unsicher: Erkennungsgüte zwischen 40 % und 55 %. Das kann ein
-                          Vertrag sein – oder eine Reihe zufällig ähnlicher Zahlungen. Bitte einzeln
-                          prüfen.
-                        </p>
-                      )}
                       <div className="contract-suggestion__head">
                         <div>
-                          <div className="txn-payee">{sug.display_name}</div>
+                          <h3 className="contract-suggestion__name">{sug.display_name}</h3>
                           <div className="txn-note">
                             {sug.occurrences_count} Zahlungen von {formatDate(sug.first_date)} bis{" "}
                             {formatDate(sug.last_date)}
@@ -1652,46 +1726,26 @@ export function ReviewInboxPage() {
                       </div>
 
                       <div className="contract-suggestion__badges">
+                        <span
+                          className={`status-badge status-badge--${sug.is_uncertain ? "warning" : "positive"}`}
+                        >
+                          {sug.is_uncertain ? "Unsicher · " : ""}
+                          {percent} % Erkennungsgüte
+                        </span>
                         <span className="status-badge status-badge--neutral">
                           {CONTRACT_TYPE_LABELS[sug.contract_type]}
                         </span>
                         <span className="status-badge status-badge--neutral">
-                          {FREQUENCY_LABELS[sug.frequency]}
+                          {sug.is_uncertain
+                            ? `Vermutet · ${FREQUENCY_LABELS[sug.frequency]}`
+                            : FREQUENCY_LABELS[sug.frequency]}
                         </span>
-                        {sug.contract_key && sug.contract_key_source && (
-                          <span
-                            className="status-badge status-badge--neutral"
-                            title={CONTRACT_KEY_SOURCE_LABELS[sug.contract_key_source]}
-                          >
-                            Vertragsnummer {sug.contract_key}
-                          </span>
-                        )}
                         {sug.installments_total !== null && (
                           <span className="status-badge status-badge--neutral">
                             Rate {sug.installments_paid ?? "?"} von {sug.installments_total}
                           </span>
                         )}
-                        {sug.is_uncertain ? (
-                          <span className="status-badge status-badge--warning">
-                            Unsicher · {percent} % Erkennungsgüte
-                          </span>
-                        ) : (
-                          <span className="status-badge status-badge--positive">
-                            {percent} % Erkennungsgüte
-                          </span>
-                        )}
                       </div>
-
-                      {/* Preisstufen: EIN Vertrag mit Verlauf, nicht zwei. */}
-                      {sug.amount_steps.length > 1 && (
-                        <p className="contract-suggestion__steps">
-                          Preis hat sich geändert:{" "}
-                          {describeAmountSteps(sug.amount_steps, sug.direction)}. Daraus entsteht{" "}
-                          <strong>ein</strong> Vertrag mit Betragsverlauf.
-                        </p>
-                      )}
-
-                      <ScoreBreakdown score={sug.score_breakdown} />
 
                       <div className="actions-cell">
                         <button
@@ -1705,13 +1759,28 @@ export function ReviewInboxPage() {
                         <button
                           type="button"
                           className="btn-secondary"
-                          title="Der Vorschlag verschwindet dauerhaft und kommt beim nächsten Import nicht zurück."
                           disabled={isBusy}
-                          onClick={() => dismissContractSuggestion(sug)}
+                          onClick={() => openDismissContract(sug)}
                         >
                           Kein Vertrag
                         </button>
                       </div>
+                      <details className="contract-suggestion__evidence">
+                        <summary>Wie kam der Vorschlag zustande?</summary>
+                        {sug.contract_key && sug.contract_key_source && (
+                          <p className="contract-suggestion__reference">
+                            {CONTRACT_KEY_SOURCE_LABELS[sug.contract_key_source]} ·{" "}
+                            {sug.contract_key}
+                          </p>
+                        )}
+                        {sug.amount_steps.length > 1 && (
+                          <p className="contract-suggestion__steps">
+                            Beobachtete Beträge ·{" "}
+                            {describeAmountSteps(sug.amount_steps, sug.direction)}
+                          </p>
+                        )}
+                        <ScoreBreakdown score={sug.score_breakdown} />
+                      </details>
                     </li>
                   );
                 })}
@@ -1721,7 +1790,7 @@ export function ReviewInboxPage() {
 
           {/* Section 5: Vermutlich derselbe Vertrag */}
           {contractDuplicates.length > 0 && (
-            <div className="card">
+            <div className="card" id="review-vertragsdubletten">
               <h2 className="card-heading">
                 Vermutlich derselbe Vertrag ({contractDuplicates.length})
               </h2>
@@ -1812,7 +1881,7 @@ export function ReviewInboxPage() {
 
           {/* Section 6: Verträge ohne Zahlung */}
           {contractEndedChecks.length > 0 && (
-            <div className="card">
+            <div className="card" id="review-ausbleibende-zahlungen">
               <h2 className="card-heading">
                 Läuft dieser Vertrag noch? ({contractEndedChecks.length})
               </h2>
@@ -1890,7 +1959,7 @@ export function ReviewInboxPage() {
 
           {/* Section 7: erheblich geänderter Betrag */}
           {contractAmountChanges.length > 0 && (
-            <div className="card">
+            <div className="card" id="review-vertragsbetrag">
               <h2 className="card-heading">
                 Stimmt dieser neue Betrag? ({contractAmountChanges.length})
               </h2>
@@ -1973,19 +2042,20 @@ export function ReviewInboxPage() {
       {/* Sammeluebernahme sicherer KI-Vorschlaege: Vorschau -> Anwenden */}
       {proposalBatch && (
         <Modal
-          title={
-            proposalApplied ? "Lauf-Vorschläge übernommen" : "Sichere Lauf-Vorschläge – Vorschau"
-          }
+          title={proposalApplied ? "Ergebnis der Übernahme" : "Offene KI-Vorschläge"}
           size="wide"
           onClose={closeProposalModal}
         >
           <p className="card-body" style={{ margin: 0 }}>
-            Angezeigt werden nur Vorschläge des letzten Klassifikationslaufs – keine alten
-            Ergebnisse anderer Modelle. Der Lauf kann Vorschläge aus dem Modell und aus dem lokalen
-            Vorfilter für bestätigte Empfänger enthalten. Berücksichtigt werden Vorschläge ab einer
-            Konfidenz von <strong>{Math.round(proposalBatch.min_confidence * 100)} %</strong>.
-            Bereits von Hand kategorisierte Buchungen und Split-Buchungen bleiben unangetastet, und
-            wo die KI keinen passenden Treffer gefunden hat, wird nichts erzwungen.
+            {proposalApplied ? (
+              "Hier siehst du, welche Buchungen tatsächlich zugeordnet wurden."
+            ) : (
+              <>
+                Für jede offene Buchung zählt der neueste Vorschlag. Die Sammelübernahme
+                berücksichtigt Vorschläge ab{" "}
+                <strong>{Math.round(proposalBatch.min_confidence * 100)} %</strong> Konfidenz.
+              </>
+            )}
           </p>
 
           <div className="review-batch-summary">
@@ -2016,15 +2086,30 @@ export function ReviewInboxPage() {
                 <tbody>
                   {proposalBatch.items.map((item) => (
                     <tr className="txn-tr" key={item.transaction_id}>
-                      <td className="txn-td" style={{ fontFamily: "var(--font-mono)" }}>
-                        {String(item.transaction_id).slice(0, 8)}…
+                      <td className="txn-td">
+                        <div className="txn-payee">
+                          {item.payee_label ||
+                            (item.booked_date
+                              ? "Ohne Empfänger"
+                              : `Buchung ${item.transaction_id.slice(0, 8)}…`)}
+                        </div>
+                        <div className="txn-note">
+                          {[
+                            item.booked_date ? formatDate(item.booked_date) : null,
+                            item.amount_minor != null
+                              ? formatMinorUnitsAsEuro(item.amount_minor)
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </div>
                       </td>
                       <td className="txn-td">{item.category_name ?? "–"}</td>
                       <td className="txn-td">
                         {item.source === "history" ? "Bekannter Empfänger (ohne KI)" : "KI"}
                       </td>
                       <td className="txn-td">{Math.round((item.confidence ?? 0) * 100)} %</td>
-                      <td className="txn-td">{describeProposalOutcome(item)}</td>
+                      <td className="txn-td">{describeProposalOutcome(item, proposalApplied)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -2047,7 +2132,12 @@ export function ReviewInboxPage() {
           )}
 
           <div className="modal-actions">
-            <button type="button" className="btn-secondary" onClick={closeProposalModal}>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={proposalApplyMutation.isPending}
+              onClick={closeProposalModal}
+            >
               {proposalApplied ? "Schließen" : "Abbrechen"}
             </button>
             {!proposalApplied && (
@@ -2055,13 +2145,99 @@ export function ReviewInboxPage() {
                 type="button"
                 className="btn-primary"
                 disabled={proposalApplyMutation.isPending || proposalBatch.applied === 0}
-                onClick={() => proposalApplyMutation.mutate()}
+                onClick={() => proposalApplyMutation.mutate(proposalBatch)}
               >
                 {proposalApplyMutation.isPending
                   ? "Übernehme…"
-                  : `${proposalBatch.applied} Buchung(en) übernehmen`}
+                  : proposalBatch.applied === 1
+                    ? "1 Buchung übernehmen"
+                    : `${proposalBatch.applied} Buchungen übernehmen`}
               </button>
             )}
+          </div>
+        </Modal>
+      )}
+
+      {dismissSuggestion && (
+        <Modal
+          title={`Kein Vertrag · ${dismissSuggestion.payee_label || dismissSuggestion.display_name}`}
+          className="review-dismiss-dialog"
+          onClose={() => {
+            if (!dismissContractMutation.isPending) setDismissSuggestion(null);
+          }}
+        >
+          <fieldset className="review-dismiss-options" disabled={dismissContractMutation.isPending}>
+            <legend>Was möchtest du ausschließen?</legend>
+            <label>
+              <input
+                type="radio"
+                name="dismiss-scope"
+                checked={dismissScope === "suggestion"}
+                onChange={() => setDismissScope("suggestion")}
+              />
+              <span>
+                <strong>Diese Zahlungsreihe</strong>
+                <small>Verwirft den konkreten Vorschlag.</small>
+              </span>
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="dismiss-scope"
+                checked={dismissScope === "payee"}
+                onChange={() => setDismissScope("payee")}
+              />
+              <span>
+                <strong>Diesen Empfänger dauerhaft</strong>
+                <small>Blendet auch künftige Vertragsvorschläge für diesen Empfänger aus.</small>
+              </span>
+            </label>
+          </fieldset>
+          <label className="form-field">
+            <span className="form-label">Grund (optional)</span>
+            <textarea
+              className="form-input"
+              rows={3}
+              maxLength={500}
+              value={dismissReason}
+              placeholder="Z. B. einzelne Einkäufe mit ähnlichen Beträgen"
+              onChange={(event) => setDismissReason(event.target.value)}
+            />
+          </label>
+          {dismissContractMutation.isError && (
+            <p className="status-error" role="alert">
+              {dismissContractMutation.error.message}
+            </p>
+          )}
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={dismissContractMutation.isPending}
+              onClick={() => setDismissSuggestion(null)}
+            >
+              Abbrechen
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={dismissContractMutation.isPending}
+              onClick={() =>
+                dismissContractMutation.mutate({
+                  type: "contract_suggestion",
+                  source_transaction_id: dismissSuggestion.source_transaction_id,
+                  dismiss: true,
+                  dismiss_scope: dismissScope,
+                  dismiss_reason: dismissReason.trim() || undefined,
+                })
+              }
+            >
+              {dismissContractMutation.isPending
+                ? "Wird gespeichert…"
+                : dismissScope === "payee"
+                  ? "Empfänger ausschließen"
+                  : "Vorschlag verwerfen"}
+            </button>
           </div>
         </Modal>
       )}
@@ -2459,12 +2635,11 @@ export function ReviewInboxPage() {
                       confidence={aiSuggestMutation.data.confidence}
                       reasonCode={aiSuggestMutation.data.reason_code}
                     />{" "}
-                    Vorschlag übernommen:{" "}
+                    Vorgeschlagene Kategorie ·{" "}
                     <strong>
                       {categoryNameById.get(String(aiSuggestMutation.data.category_id)) ??
                         "Unbekannte Kategorie"}
                     </strong>{" "}
-                    – bitte prüfen und bestätigen.
                   </p>
                 ) : (
                   <p className="review-ai-hint" role="status">
@@ -2688,6 +2863,7 @@ export function ReviewInboxPage() {
             <div
               style={{
                 display: "flex",
+                flexWrap: "wrap",
                 justifyContent: "flex-end",
                 gap: "var(--space-2)",
                 marginTop: "var(--space-3)",
@@ -2696,6 +2872,26 @@ export function ReviewInboxPage() {
               <button type="button" className="btn-secondary" onClick={() => setCorrectModal(null)}>
                 Abbrechen
               </button>
+              {correctModal.kind === "unclassified" &&
+                aiSuggestMutation.data?.category_id === selectedCategoryId && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={acceptMutation.isPending || correctMutation.isPending}
+                    onClick={() =>
+                      acceptMutation.mutate(
+                        {
+                          type: "unclassified",
+                          transaction_id: correctModal.transactionId,
+                          category_id: selectedCategoryId,
+                        },
+                        { onSuccess: () => setCorrectModal(null) },
+                      )
+                    }
+                  >
+                    KI-Vorschlag für diese Buchung speichern
+                  </button>
+                )}
               <button
                 type="button"
                 className="btn-primary"
