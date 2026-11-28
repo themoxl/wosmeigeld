@@ -18,6 +18,13 @@ Ablauf von resolve_target():
      model_context_unknown; das Ziel wird trotzdem zurueckgegeben, damit die
      Statusanzeige zeigen kann, was sie weiss.
 
+OpenAI-kompatible Dienste mit Schluessel (OpenAI, Mistral, OpenRouter, Groq,
+ein eigener vLLM-Server ...) laufen ueber denselben Weg wie LM Studio: der
+hinterlegte Schluessel geht als `Authorization: Bearer` nur an das Ziel der
+eingetragenen Adresse (LLMSettings.auth_headers). Verweigert ein Dienst die
+Modellliste (HTTP 401/403), heisst das model_key_missing bzw.
+model_key_rejected - nicht "nicht erreichbar".
+
 Anthropic (Einstellung provider = "anthropic", app/llm/providers.py) hat
 einen eigenen, kurzen Weg: genau eine Adresse, ein Schluessel (sonst
 model_key_missing, ohne Anfrage), die Modellliste GET /v1/models, und das
@@ -109,15 +116,34 @@ def parse_plain_model(entry: dict[str, Any]) -> AIModelInfo:
     )
 
 
+# HTTP-Status, mit denen ein OpenAI-kompatibler Dienst die Modellliste ohne
+# gueltigen Schluessel verweigert. Fuer die Kandidatenliste heisst das "antwortet
+# nicht"; locate_target() benennt es als fehlenden bzw. abgelehnten Schluessel
+# statt als "nicht erreichbar".
+_AUTH_REFUSED: Final = frozenset({401, 403})
+
+
 async def fetch_models(
-    client: httpx.AsyncClient, base_url: str
+    client: httpx.AsyncClient, base_url: str, headers: dict[str, str] | None = None
 ) -> tuple[list[AIModelInfo], bool] | None:
     """Modelle einer Basis-URL: (Modelle, detaillierte API verfuegbar) oder
     None, wenn die URL nicht antwortet. Eine leere Liste ist KEIN None -
-    "laeuft, aber kein Modell installiert" ist eine andere Aussage."""
+    "laeuft, aber kein Modell installiert" ist eine andere Aussage.
+
+    `headers` traegt den freiwilligen Schluessel eines OpenAI-kompatiblen
+    Dienstes (LLMSettings.auth_headers) - nur fuer genau dieses Ziel."""
+    found = await _fetch(client, base_url, headers)
+    return None if isinstance(found, int) else found
+
+
+async def _fetch(
+    client: httpx.AsyncClient, base_url: str, headers: dict[str, str] | None
+) -> tuple[list[AIModelInfo], bool] | int | None:
+    """Wie fetch_models(), aber eine Ablehnung wegen des Schluessels (HTTP
+    401/403 auf die OpenAI-kompatible Liste) kommt als Status zurueck."""
     root = base_url.rstrip("/").removesuffix("/v1")
     try:
-        response = await client.get(f"{root}/api/v0/models")
+        response = await client.get(f"{root}/api/v0/models", headers=headers)
         if response.status_code == 200:
             entries = response.json().get("data", [])
             return [
@@ -128,7 +154,7 @@ async def fetch_models(
     except Exception:  # noqa: BLE001 - fehlende LM-Studio-API ist ein Normalfall
         pass
     try:
-        response = await client.get(f"{base_url.rstrip('/')}/models")
+        response = await client.get(f"{base_url.rstrip('/')}/models", headers=headers)
         if response.status_code == 200:
             entries = response.json().get("data", [])
             return [
@@ -136,6 +162,8 @@ async def fetch_models(
                 for entry in entries
                 if isinstance(entry, dict) and entry.get("id")
             ], False
+        if response.status_code in _AUTH_REFUSED:
+            return int(response.status_code)
     except Exception:  # noqa: BLE001
         return None
     return None
@@ -188,6 +216,45 @@ async def anthropic_listing(settings: LLMSettings) -> CloudListing:
     return CloudListing(base_url=url, models=models)
 
 
+@dataclass(frozen=True)
+class LocalDiscovery:
+    """Ergebnis der Suche beim lokalen/OpenAI-kompatiblen Anbieter.
+
+    refused: (Adresse, HTTP-Status) der ersten Adresse, die die Modellliste
+    wegen des Schluessels verweigert hat - nur gesetzt, wenn keine antwortet."""
+
+    base_url: str | None
+    models: list[AIModelInfo]
+    detailed: bool
+    refused: tuple[str, int] | None = None
+
+
+async def _discover_local(settings: LLMSettings, client: httpx.AsyncClient) -> LocalDiscovery:
+    refused: tuple[str, int] | None = None
+    for base_url in settings.candidate_urls():
+        found = await _fetch(client, base_url, settings.auth_headers(base_url) or None)
+        if isinstance(found, int):
+            refused = refused or (base_url, found)
+            continue
+        if found is not None:
+            models, detailed = found
+            return LocalDiscovery(base_url, models, detailed)
+    return LocalDiscovery(None, [], False, refused)
+
+
+async def discover_local(
+    settings: LLMSettings, *, client: httpx.AsyncClient | None = None
+) -> LocalDiscovery:
+    """Wie discover() beim lokalen/OpenAI-kompatiblen Anbieter, aber samt der
+    Adresse, die die Modellliste wegen des Schluessels verweigert hat - fuer
+    Meldungen, die "Schluessel fehlt" von "nicht erreichbar" trennen."""
+    if client is None:
+        timeout = httpx.Timeout(get_settings().ai_discovery_timeout_seconds)
+        async with httpx.AsyncClient(timeout=timeout) as own_client:
+            return await _discover_local(settings, own_client)
+    return await _discover_local(settings, client)
+
+
 async def discover(
     settings: LLMSettings, *, client: httpx.AsyncClient | None = None
 ) -> tuple[str | None, list[AIModelInfo], bool]:
@@ -202,12 +269,8 @@ async def discover(
         timeout = httpx.Timeout(get_settings().ai_discovery_timeout_seconds)
         async with httpx.AsyncClient(timeout=timeout) as own_client:
             return await discover(settings, client=own_client)
-    for base_url in settings.candidate_urls():
-        found = await fetch_models(client, base_url)
-        if found is not None:
-            models, detailed = found
-            return base_url, models, detailed
-    return None, [], False
+    found = await _discover_local(settings, client)
+    return found.base_url, found.models, found.detailed
 
 
 @dataclass(frozen=True)
@@ -279,7 +342,29 @@ async def locate_target(
         async with httpx.AsyncClient(timeout=timeout) as own_client:
             return await locate_target(settings, client=own_client)
 
-    base_url, models, detailed = await discover(settings, client=client)
+    found = await _discover_local(settings, client)
+    base_url, models, detailed = found.base_url, found.models, found.detailed
+    if base_url is None and found.refused is not None:
+        refused_url, status = found.refused
+        code = (
+            reasons.MODEL_KEY_REJECTED
+            if settings.auth_headers(refused_url)
+            else reasons.MODEL_KEY_MISSING
+        )
+        where = providers.readable_target(providers.target_of(refused_url))
+        return TargetResult(
+            target=None,
+            base_url=None,
+            models=[],
+            detailed=False,
+            reason_code=code,
+            message=reasons.describe(
+                code,
+                f"{where} verweigert die Modellliste (HTTP {status}) – der Dienst verlangt "
+                "einen gültigen API-Schlüssel."
+                + (f" {settings.key_problem}" if settings.key_problem else ""),
+            ),
+        )
     if base_url is None:
         return TargetResult(
             target=None,
@@ -290,6 +375,23 @@ async def locate_target(
             message=reasons.describe(
                 reasons.MODEL_UNAVAILABLE,
                 "Keine der Adressen antwortet: " + ", ".join(settings.candidate_urls()) + ".",
+            ),
+        )
+    if not settings.model_name and not providers.home_network(base_url):
+        # Ein Dienst ausserhalb des Heimnetzes (OpenAI, Mistral, OpenRouter
+        # ...) listet Dutzende Modelle - auch teure und solche, die gar nicht
+        # chatten (Sprache, Bilder). Wie bei Anthropic waehlt der
+        # Finanzplaner dort nie selbst eines.
+        return TargetResult(
+            target=None,
+            base_url=base_url,
+            models=models,
+            detailed=detailed,
+            reason_code=reasons.MODEL_NOT_CHOSEN,
+            message=reasons.describe(
+                reasons.MODEL_NOT_CHOSEN,
+                f"{providers.readable_target(providers.target_of(base_url))} liegt außerhalb "
+                "des Heimnetzes.",
             ),
         )
     selected = select_model(models, settings.model_name)
@@ -312,7 +414,11 @@ async def locate_target(
             message=reasons.describe(code, detail),
         )
     window = await read_window(
-        base_url, selected.id, cap=settings.context_cap_tokens, client=client
+        base_url,
+        selected.id,
+        cap=settings.context_cap_tokens,
+        client=client,
+        headers=settings.auth_headers(base_url) or None,
     )
     target = Target(
         base_url=base_url,

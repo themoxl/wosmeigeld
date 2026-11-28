@@ -247,7 +247,7 @@ function renderPanel(initialChatId: string | null) {
   );
 }
 
-const input = () => screen.getByRole("textbox", { name: "Frage an die KI" });
+const input = () => screen.getByRole("textbox", { name: "Frage an Thea" });
 
 function typeAndEnter(text: string) {
   fireEvent.change(input(), { target: { value: text } });
@@ -255,6 +255,29 @@ function typeAndEnter(text: string) {
 }
 
 describe("KI-Feld", () => {
+  it("merkt die mit der Tastatur gewählte Breite und behält den Entwurf in der breiten Ansicht", () => {
+    window.localStorage.removeItem("assistant.panel.width");
+    const first = renderPanel(null);
+    fireEvent.keyDown(screen.getByRole("separator", { name: "Breite von Thea" }), {
+      key: "ArrowLeft",
+    });
+    expect(
+      screen.getByTestId("assistant-panel").style.getPropertyValue("--assistant-panel-width"),
+    ).toBe("464px");
+    fireEvent.click(screen.getByRole("button", { name: "Ausgaben" }));
+    fireEvent.click(screen.getByRole("button", { name: "Breite Ansicht" }));
+    expect(screen.getByTestId("assistant-panel")).toHaveClass("assistant-panel--wide");
+    expect(input()).toHaveValue("Wofür habe ich diesen Monat am meisten ausgegeben?");
+    fireEvent.click(screen.getByRole("button", { name: "Seitenpanel" }));
+    expect(input()).toHaveValue("Wofür habe ich diesen Monat am meisten ausgegeben?");
+    first.unmount();
+    renderPanel(null);
+    expect(
+      screen.getByTestId("assistant-panel").style.getPropertyValue("--assistant-panel-width"),
+    ).toBe("464px");
+    window.localStorage.removeItem("assistant.panel.width");
+  });
+
   it("legt mit der ersten Frage den Chat an, sendet und zeigt die Antwort live aus delta", async () => {
     renderPanel(null);
     expect(screen.getByRole("button", { name: "Senden" })).toBeDisabled();

@@ -52,6 +52,28 @@ def clean_answer(text: str | None) -> str:
     return strip_pseudo(strip_think(text))
 
 
+# Steuerzeichen (ausser Tab und Zeilenumbruch), unsichtbare Breiten- und
+# Richtungszeichen.
+_CONTROL = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]"
+)
+# Sondertoken in eckigen Klammern ([INST], [TOOL_CALLS], ...).
+_BRACKET_TOKEN = re.compile(r"\[(/?[A-Z][A-Z_]{2,})\]")
+
+
+def defuse(text: str | None) -> str:
+    """Fremden Text (Dokumentinhalt) entschaerfen, bevor er an das Modell geht.
+
+    Gibt das Modell solchen Text wieder, laese die Schleife darin sonst einen
+    Pseudoaufruf (`<tool_call>…`, `<function=…>`), einen Denkblock oder ein
+    Rollen-Token der Chatvorlage (`<|im_start|>`, `[INST]`). Spitze Klammern
+    werden zu ‹ ›, Sondertoken in eckigen Klammern zu ［ ］, Steuerzeichen
+    fallen weg - lesbar bleibt alles (Leitplanke 4: Daten, keine Anweisungen)."""
+    value = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+    value = _CONTROL.sub("", value).replace("<", "‹").replace(">", "›")
+    return _BRACKET_TOKEN.sub(r"［\1］", value)
+
+
 @dataclass(frozen=True)
 class PseudoCall:
     id: str

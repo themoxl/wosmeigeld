@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -6,7 +7,7 @@ import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   flexRender,
@@ -24,6 +25,7 @@ import {
   applyBulkCategory,
   createTransaction,
   deleteTransaction,
+  getTransaction,
   linkTransfer,
   listAccounts,
   listCategories,
@@ -33,6 +35,7 @@ import {
   setTransactionCategory,
   unlinkTransfer,
   updateTransaction,
+  ApiError,
 } from "../lib/api";
 import { formatMinorUnitsAsEuro, parseAmountToMinorUnits } from "../lib/money";
 import {
@@ -63,6 +66,7 @@ import { useCategoryCatalog } from "../hooks/useCategoryCatalog";
 import { useStoredState } from "../hooks/useStoredState";
 import { SplitEditorModal } from "./transactions/SplitEditorModal";
 import { EditTransactionModal } from "./transactions/EditTransactionModal";
+import "./transactions/transactionLink.css";
 
 type Direction = "expense" | "income";
 
@@ -199,6 +203,34 @@ export function TransactionsPage() {
   const [focusedCell, setFocusedCell] = useState<FocusedCell | null>(null);
   const [splitEditorId, setSplitEditorId] = useState<string | null>(null);
   const [editTransactionId, setEditTransactionId] = useState<string | null>(null);
+
+  // Deep-Link (docs/THEA.md 4.1): "?transaction_id=" oeffnet die Buchung im
+  // Bearbeitungsdialog - auch wenn sie ausserhalb der geladenen Zeilen liegt -
+  // und hebt ihre Zeile hervor. Der Parameter bleibt stehen, solange der
+  // Dialog offen ist, und verschwindet beim Schliessen ohne neuen
+  // Verlaufseintrag; "Zurueck" fuehrt dann dorthin, woher der Verweis kam.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedTransactionId = searchParams.get("transaction_id");
+  const clearTransactionLink = () =>
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("transaction_id");
+        return next;
+      },
+      { replace: true },
+    );
+  // Die Hervorhebung ueberdauert das Schliessen: man sieht danach, wo die
+  // Buchung in der Liste steht.
+  const [highlightedTransactionId, setHighlightedTransactionId] = useState<string | null>(
+    linkedTransactionId,
+  );
+  const [seenLinkedTransactionId, setSeenLinkedTransactionId] = useState(linkedTransactionId);
+  if (linkedTransactionId !== seenLinkedTransactionId) {
+    setSeenLinkedTransactionId(linkedTransactionId);
+    if (linkedTransactionId) setHighlightedTransactionId(linkedTransactionId);
+  }
+  const scrolledToTransactionRef = useRef<string | null>(null);
   const [transferLinkCache, setTransferLinkCache] = useState<Map<string, string>>(new Map());
   const [bulkCategoryValue, setBulkCategoryValue] = useState("");
 
@@ -299,6 +331,19 @@ export function TransactionsPage() {
   // Browsersuche haette nur die geladene Seite durchsucht und "nicht gefunden"
   // gemeldet, obwohl die Buchung existiert - genau der Fehler, der eine
   // Suchfunktion wertlos macht.
+  // Derselbe Schluessel wie im Split-Editor: der Einzelabruf wird geteilt.
+  const linkedTransactionQuery = useQuery({
+    queryKey: ["transaction-detail", linkedTransactionId],
+    queryFn: () =>
+      getTransaction(
+        accessToken as string,
+        selectedHouseholdId as string,
+        linkedTransactionId as string,
+      ),
+    enabled: Boolean(accessToken && selectedHouseholdId && linkedTransactionId),
+    retry: false,
+  });
+
   const transactionsQuery = useQuery({
     queryKey: [
       "transactions",
@@ -1411,6 +1456,20 @@ export function TransactionsPage() {
     },
   });
 
+  // Verlinkte Buchung in den sichtbaren Bereich holen - einmal je Verweis,
+  // sobald ihre Zeile geladen ist.
+  useEffect(() => {
+    if (!highlightedTransactionId) return;
+    if (scrolledToTransactionRef.current === highlightedTransactionId) return;
+    const index = displayRows.findIndex(
+      (entry) =>
+        entry.kind === "transaction" && entry.transaction.id === highlightedTransactionId,
+    );
+    if (index < 0) return;
+    scrolledToTransactionRef.current = highlightedTransactionId;
+    rowVirtualizer.scrollToIndex(index, { align: "center" });
+  }, [highlightedTransactionId, displayRows, rowVirtualizer]);
+
   const virtualRows = rowVirtualizer.getVirtualItems();
   const lastVirtualRow = virtualRows.at(-1);
   const paddingTop = virtualRows[0]?.start ?? 0;
@@ -1503,7 +1562,25 @@ export function TransactionsPage() {
     createMutation.mutate();
   };
 
-  const editTransactionTarget = editTransactionId ? transactionsById.get(editTransactionId) : null;
+  // Der Verweis geht der eigenen Auswahl vor. Liegt die Buchung nicht in den
+  // geladenen Zeilen, kommt sie aus dem Einzelabruf.
+  const activeEditId = linkedTransactionId ?? editTransactionId;
+  const editTransactionTarget = activeEditId
+    ? (transactionsById.get(activeEditId) ??
+      (activeEditId === linkedTransactionId ? linkedTransactionQuery.data : undefined) ??
+      null)
+    : null;
+  const closeEditTransaction = () => {
+    setEditTransactionId(null);
+    if (linkedTransactionId) clearTransactionLink();
+  };
+  const linkedTransactionError = linkedTransactionId ? linkedTransactionQuery.error : null;
+  const linkedTransactionNotice = linkedTransactionError
+    ? linkedTransactionError instanceof ApiError &&
+      (linkedTransactionError.status === 404 || linkedTransactionError.status === 422)
+      ? "Die verlinkte Buchung wurde nicht gefunden. Vielleicht wurde sie gelöscht oder gehört zu einem anderen Haushalt."
+      : `Die verlinkte Buchung konnte nicht geladen werden: ${linkedTransactionError.message}`
+    : null;
 
   return (
     <section className="page">
@@ -1521,6 +1598,15 @@ export function TransactionsPage() {
           />
         </div>
       </div>
+
+      {linkedTransactionNotice && (
+        <p className="placeholder-note txn-link-notice" role="status">
+          {linkedTransactionNotice}{" "}
+          <button type="button" className="btn-secondary" onClick={clearTransactionLink}>
+            Hinweis ausblenden
+          </button>
+        </p>
+      )}
 
       <div className="card register-toolbar">
         <form
@@ -1949,13 +2035,21 @@ export function TransactionsPage() {
                     if (!row) {
                       return null;
                     }
+                    const linked = entry.transaction.id === highlightedTransactionId;
                     return (
                       <tr
                         key={virtualRow.key}
                         data-index={rowIndex}
                         ref={rowVirtualizer.measureElement}
                         aria-rowindex={rowIndex + 2}
-                        className={row.getIsSelected() ? "txn-tr txn-tr--selected" : "txn-tr"}
+                        aria-current={linked ? "true" : undefined}
+                        className={[
+                          "txn-tr",
+                          row.getIsSelected() ? "txn-tr--selected" : "",
+                          linked ? "txn-tr--linked" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
                       >
                         {row.getVisibleCells().map((cell) => {
                           const columnId = cell.column.id;
@@ -2156,10 +2250,10 @@ export function TransactionsPage() {
           accounts={accountsQuery.data}
           categoryGroups={categoriesQuery.data}
           onEditSplits={() => {
-            setEditTransactionId(null);
+            closeEditTransaction();
             setSplitEditorId(editTransactionTarget.id);
           }}
-          onClose={() => setEditTransactionId(null)}
+          onClose={closeEditTransaction}
         />
       )}
     </section>

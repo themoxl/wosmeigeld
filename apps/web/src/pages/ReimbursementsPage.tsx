@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -7,6 +8,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
+import { TabPanel, Tabs, type TabDefinition } from "../components/Tabs";
 import { BankReconciliationPanel } from "../components/reimbursements/BankReconciliationPanel";
 import { ReimbursementModal } from "../components/reimbursements/ReimbursementModal";
 import { useFormatDate } from "../hooks/useProfile";
@@ -115,9 +117,22 @@ export interface ReimbursementsPageProps {
   bankError?: string | null;
   onAllocate?: (caseId: string, transactionId: string, amountMinor: number) => void;
   onRemoveAllocation?: (caseId: string, allocationId: string) => void;
+  /** Geoeffneter Vorgang, von der Route gefuehrt (Deep-Link `?case_id=`).
+   *  Ohne `onOpenCaseChange` haelt die Seite die Auswahl selbst. */
+  openCaseId?: string | null;
+  onOpenCaseChange?: (caseId: string | null) => void;
+  /** Inhalt der Ansicht "Kette" im Falldetail (Rechnung, Bescheid, Bank).
+   *  Ohne ihn zeigt der Dialog nur den bisherigen Ueberblick. */
+  renderCaseChain?: (item: ReimbursementCase) => ReactNode;
+  /** Register, das die Route von aussen oeffnet (Deep-Link auf einen Beleg).
+   *  Jeder neue `key` schaltet einmal um; danach waehlt der Nutzer frei. */
+  tabRequest?: { tab: MainTab; key: string } | null;
+  /** Dezenter Hinweis, wenn ein Deep-Link ins Leere zeigt. */
+  linkNotice?: string | null;
+  onDismissLinkNotice?: () => void;
 }
 
-type MainTab = "cases" | "documents" | "bank";
+export type MainTab = "cases" | "documents" | "bank";
 type UploadState = "idle" | "selected" | "person" | "uploading" | "success" | "error";
 type StepState = "done" | "current" | "open";
 
@@ -678,6 +693,7 @@ function DocumentsPanel({
   inspector,
   onReprocessAll,
   reprocessAllPending,
+  revealKey = null,
 }: {
   documents: ReimbursementDocumentView[];
   personNames: ReadonlyMap<string, string>;
@@ -689,9 +705,25 @@ function DocumentsPanel({
   inspector?: ReactNode;
   onReprocessAll?: () => void;
   reprocessAllPending?: boolean;
+  /** Deep-Link: einmal je Wert die Arbeitsspalte in den Blick holen. */
+  revealKey?: string | null;
 }) {
   const [reprocessArmed, setReprocessArmed] = useState(false);
   const { formatDate } = useFormatDate();
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const revealedRef = useRef<string | null>(null);
+  const showInspector = Boolean(selectedDocumentId && inspector);
+
+  // Ein verlinkter Beleg steht auf schmalen Bildschirmen unter der Liste. Ohne
+  // Hinscrollen saehe man nach dem Klick auf den Verweis nur die Liste.
+  useEffect(() => {
+    if (!revealKey || !showInspector || revealedRef.current === revealKey) return;
+    revealedRef.current = revealKey;
+    workspaceRef.current
+      ?.querySelector<HTMLElement>(".reimbursement-inspector")
+      ?.scrollIntoView?.({ block: "start" });
+  }, [revealKey, showInspector]);
+
   if (documents.length === 0) {
     return (
       <div className="reimbursement-foundation-panel">
@@ -706,10 +738,9 @@ function DocumentsPanel({
     );
   }
 
-  const showInspector = Boolean(selectedDocumentId && inspector);
-
   return (
     <div
+      ref={workspaceRef}
       className={
         showInspector
           ? "reimbursement-documents-workspace reimbursement-documents-workspace--split"
@@ -823,8 +854,28 @@ function DocumentsPanel({
   );
 }
 
-function CaseDetailDialog({ item, onClose }: { item: ReimbursementCase; onClose: () => void }) {
+type CaseView = "chain" | "overview";
+
+const CASE_VIEWS: TabDefinition<CaseView>[] = [
+  { key: "chain", label: "Kette" },
+  { key: "overview", label: "Überblick" },
+];
+
+function CaseDetailDialog({
+  item,
+  onClose,
+  chain,
+}: {
+  item: ReimbursementCase;
+  onClose: () => void;
+  /** Ansicht "Kette". Fehlt sie, bleibt der Dialog beim Ueberblick ohne
+   *  Register - so wie bisher. */
+  chain?: ReactNode;
+}) {
   const { formatDate } = useFormatDate();
+  // Die Kette zuerst: sie zeigt die belegten Zahlen, der Ueberblick die
+  // Status der sechs Pruefpunkte.
+  const [view, setView] = useState<CaseView>("chain");
   const steps: { label: string; detail: string; state: StepState }[] = [
     { label: "Rechnung", detail: formatDate(item.invoice_date), state: "done" },
     {
@@ -854,37 +905,8 @@ function CaseDetailDialog({ item, onClose }: { item: ReimbursementCase; onClose:
     },
   ];
 
-  return (
-    <ReimbursementModal
-      titleId="reimbursement-dialog-title"
-      descriptionId="reimbursement-dialog-description"
-      onClose={onClose}
-    >
-      <header className="reimbursement-dialog-header">
-        <div>
-          <span className="reimbursement-dialog-eyebrow">{item.person_name}</span>
-          <h2 id="reimbursement-dialog-title">{item.provider_name}</h2>
-          <p id="reimbursement-dialog-description">
-            {item.invoice_number ? `Rechnung ${item.invoice_number} · ` : ""}
-            {formatDate(item.invoice_date)}
-          </p>
-        </div>
-        <button
-          type="button"
-          className="reimbursement-dialog-close"
-          onClick={onClose}
-          aria-label="Vorgang schließen"
-          data-reimbursement-modal-initial-focus
-        >
-          ×
-        </button>
-      </header>
-
-      <div className="reimbursement-dialog-statusline">
-        <StatusChip status={item.overall_status} />
-        <span>Zuletzt aktualisiert: {formatDate(item.updated_at)}</span>
-      </div>
-
+  const overview = (
+    <>
       <section className="reimbursement-detail-section" aria-labelledby="financial-summary-title">
         <h3 id="financial-summary-title">Finanzieller Stand</h3>
         <dl className="reimbursement-detail-finances">
@@ -966,6 +988,66 @@ function CaseDetailDialog({ item, onClose }: { item: ReimbursementCase; onClose:
           </p>
         </aside>
       </div>
+    </>
+  );
+
+  return (
+    <ReimbursementModal
+      titleId="reimbursement-dialog-title"
+      descriptionId="reimbursement-dialog-description"
+      onClose={onClose}
+    >
+      <header className="reimbursement-dialog-header">
+        <div>
+          <span className="reimbursement-dialog-eyebrow">{item.person_name}</span>
+          <h2 id="reimbursement-dialog-title">{item.provider_name}</h2>
+          <p id="reimbursement-dialog-description">
+            {item.invoice_number ? `Rechnung ${item.invoice_number} · ` : ""}
+            {formatDate(item.invoice_date)}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="reimbursement-dialog-close"
+          onClick={onClose}
+          aria-label="Vorgang schließen"
+          data-reimbursement-modal-initial-focus
+        >
+          ×
+        </button>
+      </header>
+
+      <div className="reimbursement-dialog-statusline">
+        <StatusChip status={item.overall_status} />
+        <span>Zuletzt aktualisiert: {formatDate(item.updated_at)}</span>
+      </div>
+
+      {chain ? (
+        <>
+          <div className="reimbursement-case-views">
+            <Tabs
+              idPrefix="reimbursement-case"
+              label="Ansicht des Vorgangs"
+              tabs={CASE_VIEWS}
+              active={view}
+              onChange={setView}
+            />
+          </div>
+          <TabPanel idPrefix="reimbursement-case" tabKey="chain" active={view}>
+            <section className="reimbursement-detail-section" aria-labelledby="case-chain-title">
+              <h3 id="case-chain-title" className="reimbursement-visually-hidden">
+                Kette
+              </h3>
+              {chain}
+            </section>
+          </TabPanel>
+          <TabPanel idPrefix="reimbursement-case" tabKey="overview" active={view}>
+            {overview}
+          </TabPanel>
+        </>
+      ) : (
+        overview
+      )}
     </ReimbursementModal>
   );
 }
@@ -995,18 +1077,41 @@ export function ReimbursementsPage({
   bankError = null,
   onAllocate,
   onRemoveAllocation,
+  openCaseId: controlledOpenCaseId = null,
+  onOpenCaseChange,
+  renderCaseChain,
+  tabRequest = null,
+  linkNotice = null,
+  onDismissLinkNotice,
 }: ReimbursementsPageProps = {}) {
   const caseYears = cases.map(caseYear);
   const initialYear =
     summary?.year ?? (caseYears.length > 0 ? Math.max(...caseYears) : new Date().getFullYear());
   const [selectedYear, setSelectedYear] = useState(initialYear);
   const [personId, setPersonId] = useState("all");
-  const [activeTab, setActiveTab] = useState<MainTab>("cases");
+  const [activeTab, setActiveTab] = useState<MainTab>(tabRequest?.tab ?? "cases");
+  // Ein Deep-Link schaltet das Register genau einmal je Anforderung um -
+  // waehrend des Renderns statt in einem Effekt, damit kein Zwischenstand
+  // mit dem falschen Register aufblitzt.
+  const tabRequestKey = tabRequest?.key ?? null;
+  const [seenTabRequestKey, setSeenTabRequestKey] = useState(tabRequestKey);
+  if (tabRequestKey !== seenTabRequestKey) {
+    setSeenTabRequestKey(tabRequestKey);
+    if (tabRequest) setActiveTab(tabRequest.tab);
+  }
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | ReimbursementCase["overall_status"]>(
     "all",
   );
-  const [openCase, setOpenCase] = useState<ReimbursementCase | null>(null);
+  // Gespeichert wird die ID, nicht der Vorgang: nach einer Zuordnung zeigt der
+  // offene Dialog so den neuen Stand statt eines eingefrorenen Abbilds.
+  const [ownOpenCaseId, setOwnOpenCaseId] = useState<string | null>(null);
+  const openCaseId = onOpenCaseChange ? controlledOpenCaseId : ownOpenCaseId;
+  const openCase = openCaseId ? (cases.find((item) => item.id === openCaseId) ?? null) : null;
+  const setOpenCase = (item: ReimbursementCase | null) => {
+    if (onOpenCaseChange) onOpenCaseChange(item?.id ?? null);
+    else setOwnOpenCaseId(item?.id ?? null);
+  };
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [uploadState, setUploadState] = useState<UploadState>("idle");
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -1338,6 +1443,20 @@ export function ReimbursementsPage({
         </form>
       )}
 
+      {linkNotice && (
+        <div className="reimbursement-link-notice" role="status">
+          <span className="reimbursement-link-notice-mark" aria-hidden="true">
+            i
+          </span>
+          <p>{linkNotice}</p>
+          {onDismissLinkNotice && (
+            <button type="button" className="btn-secondary" onClick={onDismissLinkNotice}>
+              Hinweis ausblenden
+            </button>
+          )}
+        </div>
+      )}
+
       <div
         className={`reimbursement-upload-status reimbursement-upload-status--${uploadState}`}
         aria-live="polite"
@@ -1497,6 +1616,7 @@ export function ReimbursementsPage({
                 inspector={documentInspector}
                 onReprocessAll={onReprocessAllDocuments}
                 reprocessAllPending={reprocessAllPending}
+                revealKey={tabRequest?.tab === "documents" ? tabRequest.key : null}
               />
             </div>
           )}
@@ -1555,7 +1675,14 @@ export function ReimbursementsPage({
         </>
       )}
 
-      {openCase && <CaseDetailDialog item={openCase} onClose={() => setOpenCase(null)} />}
+      {openCase && (
+        <CaseDetailDialog
+          key={openCase.id}
+          item={openCase}
+          onClose={() => setOpenCase(null)}
+          chain={renderCaseChain?.(openCase)}
+        />
+      )}
     </section>
   );
 }

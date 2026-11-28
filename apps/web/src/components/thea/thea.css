@@ -1,0 +1,686 @@
+/* Thea (docs/THEA.md): Gestalt, Pille, Verweise, Vorschlagskarten,
+   Hinweise zur Verfuegbarkeit. Farben aus den Design-Variablen in global.css;
+   die KI-Farbe --ki immer mit Rueckfallwert, damit auch ein Design ohne die
+   Ergaenzung Thea traegt. Feste Werte nur fuer Schatten. */
+
+.thea-gestalt,
+.thea-pill,
+.thea-links,
+.thea-proposal,
+.thea-notice,
+.thea-welcome,
+.thea-privacy,
+.assistant-panel__head {
+  --thea-ki: var(--ki, #6e48b5);
+  --thea-ki-muted: var(--ki-muted, #f1ecfa);
+  --thea-ki-text: var(--ki-text, #5a3796);
+  --thea-ki-on: var(--ki-on, #ffffff);
+}
+
+.thea-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- Gestalt ------------------------------------------------------------ */
+
+.thea-gestalt {
+  --thea-stroke: 2;
+  display: inline-block;
+  flex: none;
+  overflow: visible;
+  vertical-align: middle;
+}
+
+.thea-gestalt--pill {
+  --thea-stroke: 2.8;
+  width: 28px;
+  height: 28px;
+}
+
+.thea-gestalt--head {
+  --thea-stroke: 2.4;
+  width: 30px;
+  height: 30px;
+}
+
+.thea-gestalt--empty {
+  --thea-stroke: 1.8;
+  width: 88px;
+  height: 88px;
+}
+
+.thea-gestalt__body {
+  fill: var(--thea-ki-muted);
+  stroke: var(--thea-ki);
+  stroke-width: var(--thea-stroke);
+}
+
+.thea-gestalt__sprout {
+  stroke: var(--thea-ki);
+  stroke-width: var(--thea-stroke);
+}
+
+.thea-gestalt__leaf {
+  fill: var(--thea-ki);
+}
+
+.thea-gestalt__ink {
+  fill: var(--thea-ki-text);
+}
+
+.thea-gestalt__line {
+  fill: none;
+  stroke: var(--thea-ki-text);
+  stroke-width: calc(var(--thea-stroke) * 0.8);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.thea-gestalt__cheek {
+  fill: var(--thea-ki);
+  opacity: 0.28;
+}
+
+.thea-gestalt__shadow {
+  fill: var(--color-text-primary);
+  opacity: 0.12;
+}
+
+.thea-gestalt__dots circle {
+  fill: var(--thea-ki);
+}
+
+.thea-gestalt__card rect {
+  fill: var(--color-surface);
+  stroke: var(--thea-ki);
+  stroke-width: calc(var(--thea-stroke) * 0.7);
+  stroke-dasharray: 2 1.6;
+}
+
+.thea-gestalt__card path,
+.thea-gestalt__zz path {
+  fill: none;
+  stroke: var(--thea-ki-text);
+  stroke-width: calc(var(--thea-stroke) * 0.65);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* schlaeft: blasser, die Farbe tritt zurueck */
+.thea-gestalt--schlaeft .thea-gestalt__body {
+  fill: color-mix(in srgb, var(--thea-ki-muted) 60%, var(--color-background));
+  stroke: color-mix(in srgb, var(--thea-ki) 55%, var(--color-text-secondary));
+}
+
+/* aus: nur Umriss, keine KI-Farbe */
+.thea-gestalt--aus {
+  opacity: 0.85;
+}
+
+.thea-gestalt--aus .thea-gestalt__body {
+  fill: transparent;
+  stroke: var(--color-text-secondary);
+  stroke-dasharray: 3 2.4;
+}
+
+.thea-gestalt--aus .thea-gestalt__sprout,
+.thea-gestalt--aus .thea-gestalt__line {
+  stroke: var(--color-text-secondary);
+}
+
+.thea-gestalt--aus .thea-gestalt__leaf {
+  fill: var(--color-text-secondary);
+  opacity: 0.6;
+}
+
+/* Bewegung */
+.thea-gestalt__figure,
+.thea-gestalt__eyes,
+.thea-gestalt__leaf,
+.thea-gestalt__card,
+.thea-gestalt__dots circle,
+.thea-gestalt__zz path {
+  transform-box: fill-box;
+}
+
+.thea-gestalt--bereit .thea-gestalt__figure {
+  transform-origin: 50% 100%;
+  animation: thea-atmen 4.2s ease-in-out infinite;
+}
+
+.thea-gestalt--schlaeft .thea-gestalt__figure {
+  transform-origin: 50% 100%;
+  animation: thea-atmen 6.5s ease-in-out infinite;
+}
+
+.thea-gestalt--bereit .thea-gestalt__eyes,
+.thea-gestalt--wartet .thea-gestalt__eyes {
+  transform-origin: center;
+  animation: thea-blinzeln 5.6s infinite;
+}
+
+.thea-gestalt--denkt .thea-gestalt__eyes {
+  translate: 0.8px -1.3px;
+}
+
+.thea-gestalt--wartet .thea-gestalt__eyes {
+  translate: 1px 0.7px;
+}
+
+.thea-gestalt--denkt .thea-gestalt__leaf {
+  transform-origin: 0% 100%;
+  animation: thea-wiegen 1.6s ease-in-out infinite alternate;
+}
+
+.thea-gestalt--denkt .thea-gestalt__dots circle {
+  animation: thea-punkt 1.4s ease-in-out infinite;
+}
+
+.thea-gestalt--denkt .thea-gestalt__dots circle:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.thea-gestalt--denkt .thea-gestalt__dots circle:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+.thea-gestalt--wartet .thea-gestalt__card {
+  transform-origin: center;
+  animation: thea-wippen 2.6s ease-in-out infinite;
+}
+
+.thea-gestalt--schlaeft .thea-gestalt__zz path {
+  opacity: 0;
+  animation: thea-schweben 3.2s ease-in-out infinite;
+}
+
+.thea-gestalt--schlaeft .thea-gestalt__zz path:nth-child(2) {
+  animation-delay: 1.6s;
+}
+
+@keyframes thea-atmen {
+  0%,
+  100% {
+    transform: scale(1, 1);
+  }
+  50% {
+    transform: scale(1.02, 1.035);
+  }
+}
+
+@keyframes thea-blinzeln {
+  0%,
+  93%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes thea-punkt {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-1.2px);
+  }
+}
+
+@keyframes thea-wiegen {
+  from {
+    transform: rotate(-6deg);
+  }
+  to {
+    transform: rotate(8deg);
+  }
+}
+
+@keyframes thea-wippen {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-1.4px) rotate(-3deg);
+  }
+}
+
+@keyframes thea-schweben {
+  0% {
+    opacity: 0;
+    transform: translate(0, 1.5px);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(1.5px, -2.5px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thea-gestalt,
+  .thea-gestalt * {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .thea-gestalt--schlaeft .thea-gestalt__zz path {
+    opacity: 1;
+  }
+}
+
+/* ---- Pille: unten rechts, ueber dem Inhalt, unter Navigation und Panel ---- */
+
+.thea-pill {
+  position: fixed;
+  right: calc(var(--space-4, 16px) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--space-4, 16px) + env(safe-area-inset-bottom, 0px));
+  /* unter mobiler Navigation (35/40), Panel (50), Warteschlange (80), Dialogen (100) */
+  z-index: 34;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  min-height: 44px;
+  padding: 6px 14px 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--thea-ki) 45%, var(--color-border));
+  border-radius: 999px;
+  background-color: var(--color-surface);
+  color: var(--thea-ki-text);
+  font: inherit;
+  font-family: var(--font-heading);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.thea-pill:hover {
+  background-color: var(--thea-ki-muted);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+}
+
+.thea-pill:focus-visible {
+  outline: 2px solid var(--thea-ki);
+  outline-offset: 3px;
+}
+
+.thea-pill__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background-color: var(--thea-ki);
+  color: var(--thea-ki-on);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.thea-pill__key {
+  padding: 2px 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+/* Platz unter dem letzten Inhalt, damit die Pille nichts verdeckt */
+.app-shell--thea .app-content {
+  padding-bottom: calc(var(--space-6, 24px) + 56px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Auf /assistent steht keine Pille - dort kein Zusatzplatz (die Seite
+   rechnet mit der vollen Hoehe). */
+.app-shell--thea .app-content:has(.assistant-page) {
+  padding-bottom: var(--space-6, 24px);
+}
+
+@media (max-width: 1024px) {
+  .thea-pill__key {
+    display: none;
+  }
+
+  .app-shell--thea .app-content {
+    padding-bottom: calc(var(--space-4, 16px) + 56px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .app-shell--thea .app-content:has(.assistant-page) {
+    padding-bottom: var(--space-4, 16px);
+  }
+}
+
+@media (max-width: 640px) {
+  .thea-pill {
+    padding: 6px 12px 6px 6px;
+    font-size: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thea-pill {
+    transition: none;
+  }
+}
+
+/* ---- Kopf des Panels ---------------------------------------------------- */
+
+.thea-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.thea-head__text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.thea-head__status {
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Leerer Chat -------------------------------------------------------- */
+
+.thea-welcome {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  margin: auto 0;
+  padding: var(--space-4) 0;
+  text-align: center;
+}
+
+.thea-welcome__title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.thea-welcome__text {
+  max-width: 36ch;
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* ---- Verweise unter der Antwort ----------------------------------------- */
+
+.thea-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thea-links__item {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.thea-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background-color: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font-size: 12px;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.thea-link:hover {
+  border-color: var(--thea-ki);
+}
+
+.thea-link:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.thea-link__kind {
+  flex: none;
+  color: var(--thea-ki-text);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.thea-link__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thea-links__more {
+  padding: 3px 8px;
+  border: 1px dashed var(--color-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.thea-links__more:hover {
+  color: var(--color-text-primary);
+}
+
+.thea-links__more:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+/* ---- Vorschlagskarten: gestrichelt in KI-Farbe = noch nicht bestaetigt --- */
+
+.thea-proposals {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thea-proposal {
+  padding: var(--space-3);
+  border: 1.5px dashed var(--thea-ki);
+  border-radius: var(--radius-md);
+  background-color: color-mix(in srgb, var(--thea-ki-muted) 60%, var(--color-surface));
+}
+
+.thea-proposal--accepted {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--color-positive) 55%, var(--color-border));
+  background-color: var(--color-surface);
+}
+
+.thea-proposal--dismissed {
+  border-style: solid;
+  border-color: var(--color-border);
+  background-color: transparent;
+}
+
+.thea-proposal--dismissed .thea-proposal__title,
+.thea-proposal--dismissed .thea-proposal__explanation {
+  color: var(--color-text-secondary);
+}
+
+.thea-proposal__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+}
+
+.thea-proposal__tag {
+  color: var(--thea-ki-text);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.thea-proposal__state {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.thea-proposal__state--accepted {
+  color: var(--color-positive);
+}
+
+.thea-proposal__state--dismissed {
+  color: var(--color-text-secondary);
+}
+
+.thea-proposal__title {
+  margin: var(--space-1) 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.thea-proposal__explanation {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.thea-proposal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.thea-proposal__hint {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-style: italic;
+}
+
+.thea-proposal__error,
+.thea-proposal__note {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-1) var(--space-2);
+  border-left: 3px solid var(--color-warning);
+  background-color: var(--color-warning-muted);
+  color: var(--color-text-primary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.thea-proposal__note {
+  border-left-color: var(--color-highlight);
+  background-color: var(--color-highlight-muted);
+}
+
+/* ---- Verfuegbarkeit ----------------------------------------------------- */
+
+.thea-notice {
+  margin: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--thea-ki);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface-raised);
+  font-size: 13px;
+}
+
+.thea-notice--schlaeft {
+  border-left-color: var(--color-highlight);
+}
+
+.thea-notice__title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.thea-notice__text {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-secondary);
+  line-height: 1.45;
+}
+
+.thea-notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.thea-notice__link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.thea-privacy {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+}
+
+.thea-privacy::before {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border: 1.5px solid var(--color-highlight);
+  border-radius: 999px;
+  content: "";
+}
+
+/* In der Werkzeugzeile ueber der Eingabe eine eigene Zeile */
+.assistant-toolbar .thea-privacy {
+  flex-basis: 100%;
+}

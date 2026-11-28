@@ -10,7 +10,16 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Path,
+    Query,
+    Response,
+    status,
+)
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +30,7 @@ from app.auth.dependencies import get_current_user, get_household_session
 from app.auth.jwt import AuthenticatedUser
 from app.core.db import get_session_factory
 from app.schemas.assistant import (
+    AssistantProposal,
     CancelResponse,
     ChatCreate,
     ChatDetail,
@@ -28,6 +38,7 @@ from app.schemas.assistant import (
     ChatUpdate,
     CompactRequest,
     CompactResponse,
+    ProposalStateUpdate,
     RetryRequest,
     RunLog,
     SendMessage,
@@ -236,6 +247,32 @@ async def retry_run(
         raise _http(exc) from exc
     _wake(household_id)
     return SendResponse(**outcome.body)
+
+
+@router.post(
+    "/runs/{run_id}/proposals/{proposal_id}/state", response_model=AssistantProposal
+)
+async def set_proposal_state(
+    run_id: UUID,
+    proposal_id: Annotated[str, Path(pattern=r"^P[1-9][0-9]{0,5}$")],
+    payload: ProposalStateUpdate,
+    session_ctx: HouseholdSession,
+    user: CurrentUser,
+    background: BackgroundTasks,
+    bus: Bus,
+) -> AssistantProposal:
+    """Zustand einer Vorschlagskarte von Thea (docs/THEA.md 4.3). Die
+    Aenderung selbst ruft die Web-App ueber den normalen Endpunkt der Art auf;
+    hier wird nur festgehalten, dass sie uebernommen bzw. verworfen wurde."""
+    db, household_id = session_ctx
+    try:
+        outcome = await service.set_proposal_state(
+            db, household_id, user.id, run_id, proposal_id, payload.state
+        )
+    except service.AssistantError as exc:
+        raise _http(exc) from exc
+    _publish_later(background, bus, outcome.publish)
+    return AssistantProposal(**outcome.body)
 
 
 @router.get("/runs/{run_id}/stream")

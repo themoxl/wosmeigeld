@@ -76,6 +76,18 @@ EXPECTED_TOOLS = [
     "transaction",
     "reserves",
     "insights",
+    "reimbursements_overview",
+    "reimbursement_cases",
+    "reimbursement_case",
+    "insurance_policies",
+    "insurance_policy",
+    "insurance_claims",
+    "deadlines",
+    "review_inbox",
+    "documents_search",
+    "document_read",
+    "contract_document_check",
+    "suggest_action",
 ]
 
 
@@ -170,6 +182,56 @@ def world() -> dict[str, Any]:
     viewer_headers = _invite_member(client, headers_a, household_a, "viewer", "kit-viewer")
     viewer_token = viewer_headers["Authorization"].removeprefix("Bearer ")
 
+    # Erstattungsfall und Police fuer die Detailwerkzeuge (reimbursement_case,
+    # insurance_policy). Der viewer bekommt eine Gesundheitsfreigabe fuer die
+    # Person - ohne sie saehe er den Fall unter RLS nicht.
+    person_a = client.post(
+        "/v1/reimbursements/people", json={"display_name": "Testperson A"}, headers=headers_a
+    )
+    assert person_a.status_code == 201, person_a.text
+    case_a = client.post(
+        "/v1/reimbursements/cases",
+        json={
+            "insured_person_id": person_a.json()["id"],
+            "provider_name": "Praxis A",
+            "invoice_date": LAST_MONTH.isoformat(),
+            "billed_minor": 12000,
+        },
+        headers=headers_a,
+    )
+    assert case_a.status_code == 201, case_a.text
+    policy_a = client.post(
+        "/v1/insurance/policies",
+        json={"line_key": "private_liability", "insurer_name": "Beispiel Haftpflicht AG"},
+        headers=headers_a,
+    )
+    assert policy_a.status_code == 201, policy_a.text
+    with psycopg.connect(_DSN, autocommit=True) as conn:
+        conn.execute(
+            "insert into health_access_grants (household_id, insured_person_id, user_id, "
+            "permission) values (%s, %s, %s, 'read')",
+            (household_a, person_a.json()["id"], _user_id_from_token(viewer_token)),
+        )
+        # Gelesenes Haushaltsdokument am Vertrag (Werkzeuggruppe dokumente).
+        document_a = str(uuid.uuid4())
+        conn.execute(
+            "insert into household_documents (id, household_id, title, doc_type, "
+            "doc_type_source, original_filename, mime_type, size_bytes, sha256, storage_key, "
+            "page_count, status) values (%s, %s, 'Vertrag A', 'contract', 'user', "
+            "'vertrag.pdf', 'application/pdf', 1, %s, %s, 1, 'ready')",
+            (document_a, household_a, uuid.uuid4().hex * 2, f"test/{document_a}.pdf"),
+        )
+        conn.execute(
+            "insert into household_document_pages (household_id, document_id, page_number, "
+            "method, text) values (%s, %s, 1, 'pdf_text', %s)",
+            (household_a, document_a, f"Streaming A Vertrag, Mandat {IBAN}"),
+        )
+        conn.execute(
+            "insert into household_document_links (household_id, document_id, entity_type, "
+            "entity_id) values (%s, %s, 'contract', %s)",
+            (household_a, document_a, contract_a.json()["id"]),
+        )
+
     owner_b_token = _signup(
         f"kit-b-{uuid.uuid4().hex}@finanzplaner.test", "correct-horse-battery-2"
     )
@@ -194,6 +256,9 @@ def world() -> dict[str, Any]:
         "tx_small": tx_small,
         "tx_iban": tx_iban,
         "contract_a": str(contract_a.json()["id"]),
+        "case_a": str(case_a.json()["id"]),
+        "policy_a": str(policy_a.json()["id"]),
+        "document_a": document_a,
         "grocery": grocery,
         "household_b": uuid.UUID(household_b),
         "owner_b": uuid.UUID(_user_id_from_token(owner_b_token)),
@@ -236,6 +301,15 @@ def _args_for(world: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "contract": {"id": world["contract_a"]},
         "transaction": {"id": world["tx_small"]},
         "budget": {"year": UNPLANNED_YEAR, "month": UNPLANNED_MONTH},
+        "reimbursement_case": {"id": world["case_a"]},
+        "insurance_policy": {"id": world["policy_a"]},
+        "document_read": {"id": world["document_a"]},
+        "contract_document_check": {"id": world["contract_a"]},
+        "suggest_action": {
+            "kind": "assign_contract",
+            "transaction_id": world["tx_small"],
+            "contract_id": world["contract_a"],
+        },
     }
 
 
@@ -317,6 +391,10 @@ async def test_viewer_can_run_every_tool(world: dict[str, Any]) -> None:
     args = _args_for(world)
     for name in EXPECTED_TOOLS:
         reply = await _run(name, household, viewer, args.get(name, {}))
+        if name == "suggest_action":
+            # Vorschlaege nur fuer Mitglieder mit Schreibrecht (docs/THEA.md 4.3).
+            assert reply.status == "rejected" and "Leserechte" in (reply.text or "")
+            continue
         assert reply.status == "ok", f"{name}: {reply.status} {reply.text}"
 
     accounts = await _run("list_accounts", household, viewer, {})

@@ -9,7 +9,7 @@ als ISO-Text), damit dieselben Dicts in Stromzeilen und Antworten passen.
 """
 
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -190,8 +190,10 @@ async def message_row(session: AsyncSession, message_id: UUID, household_id: UUI
 # ---------------------------------------------------------------- Formen
 
 
-def message_of(row: Row[Any]) -> dict[str, Any]:
-    """Vertragsform ChatMessage."""
+def message_of(row: Row[Any], extras: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Vertragsform ChatMessage. `extras` (aus run_extras) traegt Verweise
+    und Vorschlagskarten des Laufs; ohne sie sind beide Listen leer."""
+    extra = extras or {}
     return {
         "id": str(row.id),
         "seq": int(row.seq),
@@ -205,7 +207,109 @@ def message_of(row: Row[Any]) -> dict[str, Any]:
         "numbers": row.numbers,
         "context_meter": row.context_meter,
         "run_summary": row.run_summary,
+        "links": list(extra.get("links") or []),
+        "proposals": list(extra.get("proposals") or []),
     }
+
+
+# ---------------------------------------------------------------- Thea: Verweise, Vorschlaege
+
+PROPOSAL_STATES = ("open", "accepted", "dismissed")
+
+
+def proposal_of(payload: Event, state: str | None = None) -> dict[str, Any]:
+    """Vertragsform AssistantProposal aus der Stromzeile type=proposal
+    (docs/THEA.md 4.3); `state` ist der juengste Zustand."""
+    return {
+        "id": str(payload.get("id") or ""),
+        "seq": int(payload.get("seq") or 0),
+        "key": payload.get("key"),
+        "kind": str(payload.get("kind") or ""),
+        "title": str(payload.get("title") or ""),
+        "explanation": str(payload.get("explanation") or ""),
+        "params": dict(payload.get("params") or {}),
+        "links": list(payload.get("links") or []),
+        "state": state or str(payload.get("state") or "open"),
+    }
+
+
+async def run_extras(
+    session: AsyncSession, household_id: UUID, run_ids: list[Any]
+) -> dict[str, dict[str, Any]]:
+    """Verweise und Vorschlagskarten je Lauf aus den gespeicherten
+    Stromzeilen (docs/THEA.md 4.2/4.3):
+
+      links         alle Links der Werkzeugergebnisse, gleiche Pfade einmal,
+                    in der Reihenfolge des ersten Auftretens
+      links_by_key  dieselben je Werkzeugergebnis (Laufprotokoll)
+      proposals     die Karten mit ihrem juengsten Zustand (proposal_state)"""
+    ids = sorted({str(run_id) for run_id in run_ids if run_id})
+    result: dict[str, dict[str, Any]] = {
+        run_id: {"links": [], "links_by_key": {}, "proposals": []} for run_id in ids
+    }
+    if not ids:
+        return result
+    rows = (
+        await session.execute(
+            text(
+                "select run_id, type, payload from assistant_run_events "
+                "where household_id = :h and run_id = any(cast(:ids as uuid[])) "
+                "and type in ('tool_result', 'proposal', 'proposal_state') order by run_id, seq"
+            ),
+            {"h": str(household_id), "ids": ids},
+        )
+    ).all()
+    proposals: dict[str, dict[str, Event]] = {run_id: {} for run_id in ids}
+    states: dict[str, dict[str, str]] = {run_id: {} for run_id in ids}
+    seen: dict[str, set[str]] = {run_id: set() for run_id in ids}
+    for row in rows:
+        run_id = str(row.run_id)
+        payload = dict(row.payload)
+        if row.type == "tool_result":
+            items = [item for item in payload.get("links") or [] if isinstance(item, dict)]
+            if not items:
+                continue
+            result[run_id]["links_by_key"][str(payload.get("key"))] = items
+            for item in items:
+                path = str(item.get("path"))
+                if path not in seen[run_id]:
+                    seen[run_id].add(path)
+                    result[run_id]["links"].append(item)
+        elif row.type == "proposal":
+            proposals[run_id][str(payload.get("id"))] = payload
+        elif payload.get("state") in PROPOSAL_STATES:
+            states[run_id][str(payload.get("id"))] = str(payload["state"])
+    for run_id in ids:
+        result[run_id]["proposals"] = [
+            proposal_of(payload, states[run_id].get(proposal_id))
+            for proposal_id, payload in proposals[run_id].items()
+        ]
+    return result
+
+
+async def proposal_events(
+    session: AsyncSession, run_id: UUID, household_id: UUID, proposal_id: str
+) -> tuple[Event | None, str]:
+    """Die Karte `proposal_id` eines Laufs und ihr juengster Zustand."""
+    rows = (
+        await session.execute(
+            text(
+                "select type, payload from assistant_run_events "
+                "where run_id = :run_id and household_id = :h "
+                "and type in ('proposal', 'proposal_state') and payload->>'id' = :id "
+                "order by seq"
+            ),
+            {"run_id": str(run_id), "h": str(household_id), "id": proposal_id},
+        )
+    ).all()
+    proposal: Event | None = None
+    state = "open"
+    for row in rows:
+        if row.type == "proposal":
+            proposal = dict(row.payload)
+        elif row.payload.get("state") in PROPOSAL_STATES:
+            state = str(row.payload["state"])
+    return proposal, state
 
 
 def summary_of(row: Row[Any] | None) -> dict[str, Any] | None:
@@ -253,7 +357,13 @@ async def chat_detail(session: AsyncSession, chat: Row[Any]) -> dict[str, Any]:
     """Vertragsform ChatDetail."""
     household_id = UUID(str(chat.household_id))
     rows = await message_rows(session, UUID(str(chat.id)), household_id)
-    messages = [message_of(row) for row in rows if row.kind == "chat"]
+    chat_rows = [row for row in rows if row.kind == "chat"]
+    extras = await run_extras(
+        session, household_id, [row.run_id for row in chat_rows if row.role == "assistant"]
+    )
+    messages = [
+        message_of(row, extras.get(str(row.run_id)) if row.run_id else None) for row in chat_rows
+    ]
     meter = next(
         (message["context_meter"] for message in reversed(messages) if message["context_meter"]),
         None,
@@ -439,6 +549,7 @@ async def run_log(session: AsyncSession, run: Row[Any]) -> dict[str, Any]:
             {"run_id": run_id, "h": household},
         )
     ).all()
+    extras = (await run_extras(session, UUID(household), [run_id]))[run_id]
     if run.started_at is not None:
         end = run.finished_at or datetime.now(UTC)
         duration = max(0, int((end - run.started_at).total_seconds() * 1000))
@@ -509,9 +620,12 @@ async def run_log(session: AsyncSession, run: Row[Any]) -> dict[str, Any]:
                 "result_text": str(tool.result_text or ""),
                 "row_count": _int_or_none(tool.row_count),
                 "duration_ms": _int_or_none(tool.duration_ms),
+                "links": list(extras["links_by_key"].get(str(tool.key), [])),
             }
             for tool in tools
         ],
+        "proposals": extras["proposals"],
+        **_tool_groups_of(events),
         "events": [
             {
                 "seq": int(event.seq),
@@ -528,6 +642,22 @@ async def run_log(session: AsyncSession, run: Row[Any]) -> dict[str, Any]:
             for event in events
         ],
     }
+
+
+def _tool_groups_of(events: Sequence[Row[Any]]) -> dict[str, Any]:
+    """Werkzeugmodus des Laufs und die am Ende offenen Gruppen (docs/THEA.md
+    4.8) aus den Meldungen tool_mode/tools_opened; jede traegt die Liste der
+    offenen Gruppen zu ihrem Zeitpunkt."""
+    mode: str | None = None
+    groups: list[str] = []
+    for event in events:
+        details = event.payload.get("details") or {}
+        kind = event.payload.get("kind")
+        if kind == "tool_mode" and details.get("mode") in ("full", "compact"):
+            mode = str(details["mode"])
+        if kind in ("tool_mode", "tools_opened") and isinstance(details.get("open"), list):
+            groups = [str(name) for name in details["open"]]
+    return {"tool_mode": mode, "open_tool_groups": groups}
 
 
 # ---------------------------------------------------------------- Abschluss

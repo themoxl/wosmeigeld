@@ -47,8 +47,10 @@ services:
     env_file: .env
     environment:
       HEALTH_DOCUMENTS_LOCAL_PATH: /health-documents
+      HOUSEHOLD_DOCUMENTS_LOCAL_PATH: /household-documents
     volumes:
       - health-documents-data:/health-documents
+      - household-documents-data:/household-documents
     depends_on:
       redis:
         condition: service_healthy
@@ -66,8 +68,10 @@ services:
     env_file: .env
     environment:
       HEALTH_DOCUMENTS_LOCAL_PATH: /health-documents
+      HOUSEHOLD_DOCUMENTS_LOCAL_PATH: /household-documents
     volumes:
       - health-documents-data:/health-documents
+      - household-documents-data:/household-documents
     depends_on:
       redis:
         condition: service_healthy
@@ -165,6 +169,7 @@ networks:
 volumes:
   redis-data:
   health-documents-data:
+  household-documents-data:
   caddy-data:
   caddy-config:
   postgres-data:

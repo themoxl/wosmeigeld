@@ -159,13 +159,17 @@ def _as_int(value: Any) -> int | None:
     return value if isinstance(value, int) and value > 0 else None
 
 
-async def list_models(base_url: str) -> list[RuntimeModel]:
+async def list_models(base_url: str, timeout: float = QUERY_TIMEOUT_SECONDS) -> list[RuntimeModel]:
     """Modelle samt Ladezustand. Leere Liste, wenn der Server die
     v1-Schnittstelle nicht anbietet - das ist kein Fehler, sondern eine
-    aeltere LM-Studio-Version."""
+    aeltere LM-Studio-Version (oder Ollama, vLLM, ein Cloud-Dienst).
+
+    `timeout`: der Statusstreifen gibt das kurze Discovery-Zeitbudget mit -
+    ist der Modellrechner im Heimnetz aus, soll die Anzeige nicht je
+    Kandidat eine Viertelminute warten."""
     root = _root_of(base_url)
     try:
-        async with httpx.AsyncClient(timeout=QUERY_TIMEOUT_SECONDS) as client:
+        async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.get(f"{root}/api/v1/models")
             if response.status_code != 200:
                 return []
@@ -266,10 +270,14 @@ async def ensure_loaded(
     Studio wuerde sonst eine zweite anlegen) und neu laden."""
     models = await list_models(base_url)
     if not models:
+        # Kein Fehler des Servers: Ollama, vLLM, llama.cpp und Cloud-Dienste
+        # haben diese Schnittstelle nicht - nur LM Studio (ab 0.3.x).
         raise LMStudioRuntimeError(
-            "Diese LM-Studio-Version bietet die Verwaltungsschnittstelle "
-            "(/api/v1/models) nicht an. Modell und Kontextfenster muessen dann "
-            "in LM Studio selbst eingestellt werden."
+            "Dieser Server bietet die Modellverwaltung von LM Studio (/api/v1/models) "
+            "nicht an – etwa eine ältere LM-Studio-Version, Ollama oder ein Cloud-Dienst. "
+            "Modell und Kontextfenster werden dann im Server selbst eingestellt (bei Ollama "
+            "lädt der erste Aufruf das Modell, das Fenster setzt OLLAMA_CONTEXT_LENGTH); hier "
+            "unter „Kontext höchstens“ denselben Wert eintragen."
         )
 
     model = next((item for item in models if item.key == model_key), None)

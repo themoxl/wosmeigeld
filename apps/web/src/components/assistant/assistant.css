@@ -15,53 +15,6 @@
   border: 0;
 }
 
-/* ---- Einstieg: "KI fragen" in Seitenleiste und mobiler Kopfzeile -------- */
-
-.assistant-open-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--color-accent);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-accent-muted);
-  color: var(--color-accent);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
-}
-
-.assistant-open-btn:hover,
-.assistant-open-btn--active {
-  background-color: var(--color-accent);
-  color: var(--color-on-accent);
-}
-
-.assistant-open-btn:focus-visible {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
-}
-
-.assistant-open-btn__icon {
-  width: 15px;
-  height: 15px;
-  flex-shrink: 0;
-}
-
-.assistant-open-btn--compact {
-  width: auto;
-  margin-left: auto;
-  padding: 4px 10px;
-  font-size: 12px;
-  white-space: nowrap;
-}
-
 /* ---- Panel: unter 1280 px ueber dem Inhalt, ab 1280 px eigene Spalte ---- */
 
 .assistant-panel {
@@ -72,7 +25,7 @@
   z-index: 50;
   display: flex;
   flex-direction: column;
-  width: min(440px, 100vw);
+  width: min(var(--assistant-panel-width, 440px), calc(100vw - 32px));
   min-width: 0;
   background-color: var(--color-surface);
   color: var(--color-text-primary);
@@ -82,7 +35,7 @@
 
 @media (min-width: 1280px) {
   .app-shell--assistant-open {
-    grid-template-columns: 240px minmax(0, 1fr) minmax(360px, 420px);
+    grid-template-columns: 240px minmax(0, 1fr) auto;
     grid-template-areas: "sidebar content assistant";
   }
 
@@ -90,9 +43,58 @@
     grid-area: assistant;
     position: sticky;
     top: 0;
-    width: auto;
+    width: min(var(--assistant-panel-width, 440px), calc(100vw - 540px));
     height: 100vh;
     box-shadow: none;
+  }
+}
+
+.app-shell .assistant-panel--wide,
+.assistant-panel--wide {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.assistant-panel--wide > * {
+  width: min(100%, 80rem);
+  margin-inline: auto;
+}
+
+.assistant-panel__resize {
+  position: absolute;
+  z-index: 1;
+  inset: 0 auto 0 -6px;
+  width: 12px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.assistant-panel__resize::after {
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 3px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: var(--color-text-secondary);
+  content: "";
+}
+
+.assistant-panel__resize:hover,
+.assistant-panel__resize:focus-visible {
+  background: var(--color-accent-muted);
+}
+
+@media (max-width: 540px) {
+  .assistant-panel {
+    width: 100%;
+  }
+
+  .assistant-panel__resize,
+  .assistant-panel__wide-toggle {
+    display: none;
   }
 }
 
@@ -113,6 +115,7 @@
 
 .assistant-panel__actions {
   display: flex;
+  align-items: center;
   gap: var(--space-1);
 }
 
@@ -716,6 +719,12 @@
   resize: vertical;
 }
 
+.assistant-composer__starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .assistant-composer__input:focus {
   outline: none;
   border-color: var(--color-focus-ring);
@@ -1042,6 +1051,16 @@
   gap: var(--space-4);
 }
 
+.assistant-page__layout--focus {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.assistant-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .assistant-chatlist {
   max-height: calc(100vh - 180px);
   padding: var(--space-2);
@@ -1154,4 +1173,11 @@
     padding-right: var(--space-3);
     padding-left: var(--space-3);
   }
+}
+
+/* Thea: Gestalt neben der Ueberschrift der Seite /assistent */
+.assistant-page__heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }

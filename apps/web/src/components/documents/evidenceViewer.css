@@ -1,0 +1,57 @@
+/* Allgemeiner Seitenbetrachter mit Fundstellen (PageEvidenceViewer).
+   Gemeinsam fuer Erstattungsseite und Dokumente-Seite. */
+.evidence-viewer {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.evidence-viewer-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2);
+}
+
+.evidence-viewer-sheet {
+  position: relative;
+  line-height: 0;
+}
+
+.evidence-viewer-sheet img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.evidence-viewer-highlight {
+  position: absolute;
+  border: 2px solid var(--color-highlight);
+  background: color-mix(in srgb, var(--color-highlight) 20%, transparent);
+  pointer-events: none;
+}
+
+/* KI-Vorschlag: gestrichelt in der KI-Farbe. Der Token --ki kommt aus
+   global.css; bis dahin traegt der violette Ersatzwert. */
+.evidence-viewer-highlight--ai {
+  border: 2px dashed var(--ki, #7c3aed);
+  background: color-mix(in srgb, var(--ki, #7c3aed) 12%, transparent);
+}
+
+.evidence-viewer-highlight--confirmed {
+  border: 2px solid var(--color-positive);
+  background: color-mix(in srgb, var(--color-positive) 12%, transparent);
+}
+
+.evidence-viewer-highlight--active {
+  border-width: 3px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-highlight) 35%, transparent);
+}
+
+.evidence-viewer-note {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}

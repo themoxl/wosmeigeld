@@ -15,6 +15,7 @@ from app.api.v1.routes import (
     data_explorer,
     debt_plans,
     devices,
+    documents,
     forecast,
     funding,
     goals,
@@ -70,6 +71,7 @@ router.include_router(reserves.router)
 router.include_router(forecast.router)
 router.include_router(scenarios.router)
 router.include_router(reimbursements.router)
+router.include_router(documents.router)
 # Policenregister. Liest den Vertragsbestand, schreibt ihn aber nur ueber die
 # Statuskopplung - der Beitrag bleibt Sache des Vertragsmoduls.
 router.include_router(insurance.router)

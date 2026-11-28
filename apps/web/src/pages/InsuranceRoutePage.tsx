@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { useHousehold } from "../household/HouseholdProvider";
 import { useInvalidateContracts } from "../hooks/useContracts";
+import { ApiError } from "../lib/api";
 import {
   ackPremiumNotice,
   clearRuleDecision,
@@ -12,6 +14,7 @@ import {
   confirmPremiumNotice,
   createPremiumNotice,
   fetchBackfillPreview,
+  getInsuranceClaim,
   getInsuranceSettings,
   getInsuranceSummary,
   getNeedsCheck,
@@ -20,6 +23,7 @@ import {
   getPolicyPurpose,
   getPremiumHistory,
   insuranceBackfillPreviewQueryKey,
+  insuranceClaimQueryKey,
   insuranceDuplicatesQueryKey,
   insuranceLinesQueryKey,
   insuranceNeedsCheckQueryKey,
@@ -60,6 +64,18 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Unbekannter Fehler";
 }
 
+const POLICY_NOT_FOUND =
+  "Die verlinkte Police wurde nicht gefunden. Vielleicht wurde sie gelöscht oder gehört zu einem anderen Haushalt.";
+const CLAIM_NOT_FOUND =
+  "Der verlinkte Schadenfall wurde nicht gefunden. Vielleicht wurde er gelöscht oder gehört zu einem anderen Haushalt.";
+const CLAIM_WITHOUT_POLICY =
+  "Der verlinkte Schadenfall hängt an keiner erfassten Police und lässt sich deshalb hier nicht öffnen.";
+
+/** 404 und 422 (keine gueltige ID) bedeuten fuer einen Verweis dasselbe. */
+function isNotFound(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 404 || error.status === 422);
+}
+
 /**
  * Datenanbindung der Versicherungsseite.
  *
@@ -76,6 +92,24 @@ export function InsuranceRoutePage() {
   const queryClient = useQueryClient();
   const invalidateContracts = useInvalidateContracts();
   const [selectedPolicyId, setSelectedPolicyId] = useState<string | null>(null);
+  // Deep-Links (docs/THEA.md 4.1): "?policy_id=" oeffnet die Police,
+  // "?claim_id=" den Schadenfall in ihrem Register "Schäden". Der Parameter
+  // bleibt stehen, solange das Objekt offen ist, und verschwindet beim
+  // Schliessen ohne neuen Verlaufseintrag - "Zurück" fuehrt dann dorthin,
+  // woher der Verweis kam.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedPolicyId = searchParams.get("policy_id");
+  const linkedClaimId = searchParams.get("claim_id");
+  const clearLink = () =>
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("policy_id");
+        next.delete("claim_id");
+        return next;
+      },
+      { replace: true },
+    );
 
   const token = accessToken as string;
   const householdId = selectedHouseholdId as string;
@@ -90,6 +124,17 @@ export function InsuranceRoutePage() {
     queryFn: () => listInsurancePolicies(token, householdId),
     enabled,
   });
+  // Ein Schadenfall haengt an einer Police; erst der Einzelabruf sagt, an
+  // welcher. Derselbe Schluessel wie im Vorgangsdialog - der Abruf wird dort
+  // wiederverwendet statt doppelt gestellt.
+  const linkedClaimQuery = useQuery({
+    queryKey: insuranceClaimQueryKey(householdId, linkedClaimId ?? ""),
+    queryFn: () => getInsuranceClaim(token, householdId, linkedClaimId as string),
+    enabled: enabled && Boolean(linkedClaimId),
+    retry: false,
+  });
+  const claimPolicyId = linkedClaimId ? (linkedClaimQuery.data?.policy_id ?? null) : null;
+  const effectivePolicyId = (linkedClaimId ? claimPolicyId : linkedPolicyId) ?? selectedPolicyId;
   const tasksQuery = useQuery({
     queryKey: insuranceTasksQueryKey(householdId),
     queryFn: () => listInsuranceTasks(token, householdId),
@@ -118,9 +163,9 @@ export function InsuranceRoutePage() {
     retry: false,
   });
   const purposeQuery = useQuery({
-    queryKey: insurancePurposeQueryKey(householdId, selectedPolicyId),
-    queryFn: () => getPolicyPurpose(token, householdId, selectedPolicyId as string),
-    enabled: enabled && Boolean(selectedPolicyId),
+    queryKey: insurancePurposeQueryKey(householdId, effectivePolicyId),
+    queryFn: () => getPolicyPurpose(token, householdId, effectivePolicyId as string),
+    enabled: enabled && Boolean(effectivePolicyId),
   });
   // Die Erinnerungen aendern sich fast nie und haengen an keiner Police -
   // deshalb ein eigener Abruf mit langer Haltbarkeit und ohne Wiederholung.
@@ -143,15 +188,15 @@ export function InsuranceRoutePage() {
    * Registerwechsel erscheint, erreicht niemanden.
    */
   const premiumNoticesQuery = useQuery({
-    queryKey: insurancePremiumNoticesQueryKey(householdId, selectedPolicyId),
-    queryFn: () => listPremiumNotices(token, householdId, selectedPolicyId as string),
-    enabled: enabled && Boolean(selectedPolicyId),
+    queryKey: insurancePremiumNoticesQueryKey(householdId, effectivePolicyId),
+    queryFn: () => listPremiumNotices(token, householdId, effectivePolicyId as string),
+    enabled: enabled && Boolean(effectivePolicyId),
     retry: false,
   });
   const premiumHistoryQuery = useQuery({
-    queryKey: insurancePremiumHistoryQueryKey(householdId, selectedPolicyId),
-    queryFn: () => getPremiumHistory(token, householdId, selectedPolicyId as string),
-    enabled: enabled && Boolean(selectedPolicyId),
+    queryKey: insurancePremiumHistoryQueryKey(householdId, effectivePolicyId),
+    queryFn: () => getPremiumHistory(token, householdId, effectivePolicyId as string),
+    enabled: enabled && Boolean(effectivePolicyId),
     retry: false,
   });
 
@@ -197,6 +242,18 @@ export function InsuranceRoutePage() {
     invalidateInsuranceQueries(queryClient, householdId).then(() => {
       invalidateContracts();
     });
+
+  /** Eigene Auswahl. Ein offener Deep-Link wird dabei verlassen - sonst
+   *  gewaenne er beim naechsten Rendern wieder. */
+  const selectPolicy = (policyId: string | null) => {
+    setSelectedPolicyId(policyId);
+    if (linkedPolicyId || linkedClaimId) clearLink();
+  };
+  /** Schadenfall aus dem Verweis geschlossen: die Police bleibt offen. */
+  const closeLinkedClaim = () => {
+    setSelectedPolicyId(effectivePolicyId);
+    clearLink();
+  };
 
   const backfill = useMutation({
     mutationFn: () => runBackfill(token, householdId),
@@ -263,7 +320,7 @@ export function InsuranceRoutePage() {
       replaceInsurer(token, householdId, vars.policyId, vars.input),
     onSuccess: async (result) => {
       await invalidateInsurance();
-      setSelectedPolicyId(result.successor.id);
+      selectPolicy(result.successor.id);
     },
   });
 
@@ -331,6 +388,24 @@ export function InsuranceRoutePage() {
   const actionError = mainDue.error ?? noticeTerms.error ?? line.error;
 
   const policies = policiesQuery.data ?? [];
+  const policyKnown = (policyId: string | null) =>
+    policyId !== null && policies.some((policy) => policy.id === policyId);
+  let linkNotice: string | null = null;
+  if (linkedClaimId) {
+    if (linkedClaimQuery.isError) {
+      linkNotice = isNotFound(linkedClaimQuery.error)
+        ? CLAIM_NOT_FOUND
+        : `Der verlinkte Schadenfall konnte nicht geladen werden: ${errorMessage(linkedClaimQuery.error)}`;
+    } else if (
+      linkedClaimQuery.isSuccess &&
+      policiesQuery.isSuccess &&
+      !policyKnown(claimPolicyId)
+    ) {
+      linkNotice = CLAIM_WITHOUT_POLICY;
+    }
+  } else if (linkedPolicyId && policiesQuery.isSuccess && !policyKnown(linkedPolicyId)) {
+    linkNotice = POLICY_NOT_FOUND;
+  }
   const premiumError = premiumNoticesQuery.error ?? premiumHistoryQuery.error;
   const premiumActionError =
     premiumNotice.error ?? premiumConfirm.error ?? premiumAck.error ?? insurerSwitch.error;
@@ -338,7 +413,7 @@ export function InsuranceRoutePage() {
   // mit einer geoeffneten Police: ohne sie gibt es weder eine Zeitreihe noch
   // ein Fenster, und ein leeres Register waere eine Aussage, die niemand
   // geprueft hat.
-  const premiumRegister = selectedPolicyId
+  const premiumRegister = effectivePolicyId
     ? {
         notices: premiumNoticesQuery.data ?? [],
         steps: premiumHistoryQuery.data?.steps ?? [],
@@ -354,11 +429,11 @@ export function InsuranceRoutePage() {
         canEdit,
         successorCandidates: policies,
         onCreateNotice: (input: PremiumNoticeCreateInput) =>
-          premiumNotice.mutate({ policyId: selectedPolicyId, input }),
+          premiumNotice.mutate({ policyId: effectivePolicyId, input }),
         onConfirmNotice: (noticeId: string) => premiumConfirm.mutate(noticeId),
         onAckNotice: (noticeId: string) => premiumAck.mutate(noticeId),
         onReplaceInsurer: (input: ReplaceInsurerInput) =>
-          insurerSwitch.mutate({ policyId: selectedPolicyId, input }),
+          insurerSwitch.mutate({ policyId: effectivePolicyId, input }),
       }
     : undefined;
 
@@ -422,10 +497,14 @@ export function InsuranceRoutePage() {
       error={firstError ? errorMessage(firstError) : null}
       onReload={reload}
       canEdit={canEdit}
-      selectedPolicyId={selectedPolicyId}
-      onSelectPolicy={setSelectedPolicyId}
+      selectedPolicyId={effectivePolicyId}
+      onSelectPolicy={selectPolicy}
+      linkedClaimId={linkedClaimId && policyKnown(claimPolicyId) ? linkedClaimId : null}
+      onLinkedClaimClose={closeLinkedClaim}
+      linkNotice={linkNotice}
+      onDismissLinkNotice={clearLink}
       purpose={purposeQuery.data ?? null}
-      purposeLoading={Boolean(selectedPolicyId) && purposeQuery.isLoading}
+      purposeLoading={Boolean(effectivePolicyId) && purposeQuery.isLoading}
       purposeError={purposeQuery.error ? errorMessage(purposeQuery.error) : null}
       actionBusy={mainDue.isPending || noticeTerms.isPending || line.isPending}
       actionError={actionError ? errorMessage(actionError) : null}

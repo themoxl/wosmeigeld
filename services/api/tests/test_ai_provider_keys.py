@@ -107,7 +107,9 @@ def test_nur_der_owner_wechselt_anbieter_und_schluessel(owner: dict[str, str]) -
     assert client.put(
         "/v1/ai/provider-keys/anthropic", json={"api_key": KEY}, headers=owner
     ).status_code == 200
-    changed = client.put("/v1/ai/settings", json={"provider": "anthropic"}, headers=owner)
+    changed = client.put(
+        "/v1/ai/settings", json={"provider": "anthropic", "confirm_remote": True}, headers=owner
+    )
     assert changed.status_code == 200
     assert changed.json()["provider"] == "anthropic"
 
@@ -127,7 +129,9 @@ async def _resolved(household_id: str) -> LLMSettings:
 
 async def test_einstellungen_tragen_den_entschluesselten_schluessel(owner: dict[str, str]) -> None:
     client.put("/v1/ai/provider-keys/anthropic", json={"api_key": KEY}, headers=owner)
-    client.put("/v1/ai/settings", json={"provider": "anthropic"}, headers=owner)
+    client.put(
+        "/v1/ai/settings", json={"provider": "anthropic", "confirm_remote": True}, headers=owner
+    )
 
     resolved = await _resolved(owner["X-Household-Id"])
     assert resolved.provider == providers.ANTHROPIC
@@ -137,7 +141,9 @@ async def test_einstellungen_tragen_den_entschluesselten_schluessel(owner: dict[
 
 async def test_nicht_lesbarer_schluessel_wird_benannt(owner: dict[str, str]) -> None:
     client.put("/v1/ai/provider-keys/anthropic", json={"api_key": KEY}, headers=owner)
-    client.put("/v1/ai/settings", json={"provider": "anthropic"}, headers=owner)
+    client.put(
+        "/v1/ai/settings", json={"provider": "anthropic", "confirm_remote": True}, headers=owner
+    )
     # Geheimtext eines anderen Haushalts: AES-GCM bindet den Haushalt ein.
     foreign = keys.encrypt(uuid.uuid4(), TARGET, KEY)
     with psycopg.connect(_DSN) as conn:
@@ -177,7 +183,9 @@ def test_claude_ohne_modellwahl_und_ohne_laden(
 
     monkeypatch.setattr(anthropic_api, "list_models", listing)
     client.put("/v1/ai/provider-keys/anthropic", json={"api_key": KEY}, headers=owner)
-    client.put("/v1/ai/settings", json={"provider": "anthropic"}, headers=owner)
+    client.put(
+        "/v1/ai/settings", json={"provider": "anthropic", "confirm_remote": True}, headers=owner
+    )
 
     catalog = client.get("/v1/ai/models", headers=owner).json()
     assert catalog["provider"] == "anthropic"

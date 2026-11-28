@@ -1133,3 +1133,127 @@ describe("SettingsPage – KI-Anbieter", () => {
     });
   });
 });
+
+/**
+ * KI-Betrieb ohne CUDA (docs/KI-BETRIEB.md): Vorlagen des lokalen/OpenAI-
+ * kompatiblen Anbieters, Hinweis und Zustimmung, wenn die Daten das Heimnetz
+ * verlassen, und der freiwillige, an die Adresse gebundene API-Schluessel.
+ */
+describe("SettingsPage – KI-Betrieb ohne CUDA", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("setzt mit der Vorlage Ollama den Port und blendet das Laden in LM Studio aus", async () => {
+    const user = userEvent.setup();
+    renderSettingsPage();
+    await goToTab("KI");
+    const template = await screen.findByLabelText("Vorlage");
+    expect(template).toHaveValue("lmstudio");
+    expect(screen.getByRole("button", { name: "In LM Studio laden" })).toBeInTheDocument();
+    await user.selectOptions(template, "ollama");
+    expect(screen.getByLabelText("Ollama-URL")).toHaveValue("http://localhost:11434/v1");
+    expect(screen.queryByRole("button", { name: "In LM Studio laden" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Kontextfenster (Tokens)")).not.toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("zeigt bei einer Cloud-Adresse Hinweis, Zustimmung und freiwilligen Schlüssel", async () => {
+    const user = userEvent.setup();
+    const fetchMock = renderSettingsPage();
+    await goToTab("KI");
+    await user.selectOptions(await screen.findByLabelText("Vorlage"), "openai_compatible");
+    const url = screen.getByLabelText("Server-Adresse (Basis-URL)");
+    expect(url).toHaveValue("");
+    await user.type(url, "https://api.openai.com/v1");
+
+    const note = screen.getByRole("note");
+    expect(note).toHaveTextContent("verlassen die Daten das Heimnetz");
+    expect(note).toHaveTextContent("https://api.openai.com");
+    expect(note).toHaveTextContent("Ohne diese Bestätigung");
+    expect(screen.getByLabelText("Modell")).toHaveDisplayValue("Bitte Modell wählen");
+
+    expect(screen.getByRole("heading", { name: "API-Schlüssel (freiwillig)" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Neuer API-Schlüssel"), "sk-proj-abc");
+    await user.click(screen.getByRole("button", { name: "Hinterlegen" }));
+    await waitFor(() => expect(keyCalls(fetchMock)).toHaveLength(1));
+    const [input, init] = keyCalls(fetchMock)[0]!;
+    expect(String(input)).toMatch(/\/v1\/ai\/provider-keys\/local$/);
+    expect(JSON.parse(String(init?.body))).toEqual({
+      api_key: "sk-proj-abc",
+      base_url: "https://api.openai.com/v1",
+    });
+
+    await user.click(screen.getByLabelText(/Ich bin einverstanden/));
+    await user.click(screen.getByRole("button", { name: "Einstellungen speichern" }));
+    await waitFor(() => expect(settingsPutBodies(fetchMock)).toHaveLength(1));
+    expect(settingsPutBodies(fetchMock)[0]).toMatchObject({
+      base_url: "https://api.openai.com/v1",
+      confirm_remote: true,
+    });
+  });
+
+  it("sendet ohne Zustimmung kein confirm_remote", async () => {
+    const user = userEvent.setup();
+    const fetchMock = renderSettingsPage();
+    await goToTab("KI");
+    await user.selectOptions(await screen.findByLabelText("Vorlage"), "openai_compatible");
+    await user.type(
+      screen.getByLabelText("Server-Adresse (Basis-URL)"),
+      "https://api.openai.com/v1",
+    );
+    await user.click(screen.getByRole("button", { name: "Einstellungen speichern" }));
+    await waitFor(() => expect(settingsPutBodies(fetchMock)).toHaveLength(1));
+    expect(settingsPutBodies(fetchMock)[0]).not.toHaveProperty("confirm_remote");
+  });
+
+  it("weist einen eigenen Dienst ohne Adresse ab", async () => {
+    const user = userEvent.setup();
+    const fetchMock = renderSettingsPage();
+    await goToTab("KI");
+    await user.selectOptions(await screen.findByLabelText("Vorlage"), "openai_compatible");
+    await user.click(screen.getByRole("button", { name: "Einstellungen speichern" }));
+    expect(await screen.findByText(/Bitte die Adresse des Servers/)).toBeInTheDocument();
+    expect(settingsPutBodies(fetchMock)).toHaveLength(0);
+  });
+
+  it("verlangt für ein gespeichertes, bestätigtes Ziel keinen Haken mehr", async () => {
+    renderSettingsPage(undefined, {
+      base_url: "https://api.mistral.ai/v1",
+      base_url_source: "household",
+      privacy: {
+        leaves_home: true,
+        target: "https://api.mistral.ai",
+        confirmed: true,
+        confirmed_at: "2026-11-01T10:00:00Z",
+        message: "x",
+      },
+    } as Partial<AISettings>);
+    await goToTab("KI");
+    expect(await screen.findByLabelText("Vorlage")).toHaveValue("openai_compatible");
+    const note = screen.getByRole("note");
+    expect(note).toHaveTextContent("Bestätigt am 01.11.2026");
+    expect(screen.queryByLabelText(/Ich bin einverstanden/)).not.toBeInTheDocument();
+  });
+
+  it("weist bei einem Bestand ohne Bestätigung nur sanft darauf hin", async () => {
+    renderSettingsPage(undefined, {
+      base_url: "https://api.mistral.ai/v1",
+      base_url_source: "household",
+      privacy: { leaves_home: true, target: "https://api.mistral.ai", confirmed: false },
+    } as Partial<AISettings>);
+    await goToTab("KI");
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent("von vor der Bestätigungspflicht");
+  });
+
+  it("verlangt für eine Adresse im Heimnetz keine Zustimmung", async () => {
+    const user = userEvent.setup();
+    renderSettingsPage();
+    await goToTab("KI");
+    const url = await screen.findByLabelText("LM-Studio URL");
+    await user.clear(url);
+    await user.type(url, "http://192.168.178.40:1234/v1");
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+});

@@ -69,8 +69,9 @@ REASONS: Final[dict[str, Reason]] = {
             MODEL_UNAVAILABLE,
             "fehler",
             "Der Modellserver ist nicht erreichbar oder bietet kein chatfähiges Modell an.",
-            f"LM Studio starten bzw. die Adresse unter {_SETTINGS} › Server prüfen; bei "
-            "Claude die Internetverbindung des Servers prüfen.",
+            "Modellserver (LM Studio, Ollama) bzw. den Rechner mit dem Modell starten oder "
+            f"die Adresse unter {_SETTINGS} › Server prüfen; bei Claude oder einem anderen "
+            "Cloud-Dienst die Internetverbindung des Servers prüfen.",
         ),
         Reason(
             MODEL_MISSING,
@@ -91,8 +92,8 @@ REASONS: Final[dict[str, Reason]] = {
             "fehler",
             "Das Kontextfenster des Modells ist unbekannt - ohne Fenster lässt sich kein "
             "Antwortbudget berechnen, deshalb wird nicht gesendet.",
-            f"Modell in LM Studio laden oder unter {_SETTINGS} › Kontext höchstens "
-            "einen Wert eintragen.",
+            f"Modell im Modellserver laden (LM Studio, Ollama) oder unter {_SETTINGS} › "
+            "Kontext höchstens einen Wert eintragen.",
         ),
         Reason(
             MODEL_INPUT_TOO_LARGE,
@@ -192,8 +193,8 @@ REASONS: Final[dict[str, Reason]] = {
             "fehler",
             "Der Anbieter lehnt den API-Schlüssel ab (ungültig, widerrufen, ohne Berechtigung "
             "oder für diese Region gesperrt).",
-            f"Neuen Schlüssel in der Anthropic-Konsole erzeugen und unter {_SETTINGS} › "
-            "API-Schlüssel hinterlegen.",
+            "Neuen Schlüssel beim Anbieter erzeugen (bei Claude in der Anthropic-Konsole) "
+            f"und unter {_SETTINGS} › API-Schlüssel hinterlegen.",
         ),
         Reason(
             MODEL_CREDIT_EXHAUSTED,

@@ -39,6 +39,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.assistant.text import defuse
 from app.llm.classification import mask_pii_text
 
 ToolStatus = Literal["ok", "rejected", "error", "cancelled"]
@@ -70,18 +71,58 @@ class ToolTable:
 
 
 @dataclass(frozen=True)
+class ToolLink:
+    """Verweis auf eine Stelle der Web-App, den Thea unter der Antwort zeigt.
+
+    path ist eine interne Route und wird IMMER vom Code gebaut
+    (app/assistant/links.py) - nie aus Modelltext. label ist der sichtbare
+    Name (z. B. Vertragsname), bereits maskiert."""
+
+    label: str
+    path: str
+
+
+@dataclass(frozen=True)
+class ToolProposal:
+    """Vorschlag einer Aenderung (suggest_action, docs/THEA.md 4.3).
+
+    kind         Art; die Web-App ordnet ihr in einem eigenen Register den
+                 API-Aufruf zu - der Pfad kommt nie vom Modell
+    title        Kopf der Karte, vom Code gebaut (Namen/Betraege aus der DB,
+                 maskiert)
+    explanation  was sich aendert (Ist -> Soll), ebenfalls vom Code
+    params       {"path": {...}, "body": {...}} genau so, wie der Endpunkt
+                 sie braucht
+    links        Verweise auf die beteiligten Objekte
+
+    Die Kennung (P1, P2, ...) vergibt der Lauf (app/assistant/runner.py)."""
+
+    kind: str
+    title: str
+    explanation: str
+    params: dict[str, Any]
+    links: tuple[ToolLink, ...] = ()
+
+
+@dataclass(frozen=True)
 class ToolReply:
     """Ergebnis eines Werkzeugs.
 
-    summary  einzelne Kennzahlen (steht auf der ersten Seite)
-    table    Zeilen (seitenweise)
-    text     freier Text (z. B. Erklaerung, Feldkatalog)
-    status   ok | rejected (Argumente ungueltig) | error"""
+    summary   einzelne Kennzahlen (steht auf der ersten Seite)
+    table     Zeilen (seitenweise)
+    text      freier Text (z. B. Erklaerung, Feldkatalog)
+    links     Verweise in die App (gehen NICHT an das Modell, nur an die
+              Oberflaeche - siehe app/assistant/links.py)
+    proposal  Vorschlagskarte (nur suggest_action); das Modell bekommt
+              statt der Karte eine kurze Bestaetigung mit der Kennung
+    status    ok | rejected (Argumente ungueltig) | error"""
 
     status: ToolStatus = "ok"
     summary: dict[str, Any] | None = None
     table: ToolTable | None = None
     text: str | None = None
+    links: tuple[ToolLink, ...] = ()
+    proposal: ToolProposal | None = None
 
 
 @dataclass(frozen=True)
@@ -129,7 +170,15 @@ def object_schema(
 
 
 def mask_text(value: str) -> str:
-    """IBAN/Kontonummern maskieren (mask_pii_text plus IBAN mit Leerzeichen)."""
+    """Fremden Text fuer das Modell aufbereiten: zuerst entschaerfen (text.defuse -
+    keine Werkzeug-Syntax, keine Rollen-Token, Leitplanke 4), dann IBAN/
+    Kontonummern maskieren (mask_pii_text plus IBAN mit Leerzeichen).
+
+    Jeder Text aus der Datenbank laeuft ueber plain()/records() hierher -
+    Verwendungszwecke, Empfaenger, Notizen, Dateinamen ebenso wie
+    Dokumentinhalte. Entschaerft wird VOR dem Maskieren, damit das
+    Platzhalter-Token [MASKED] erhalten bleibt."""
+    value = defuse(value)
     return mask_pii_text(_SPACED_IBAN.sub(lambda match: f"{match.group(1)} **** [MASKED]", value))
 
 

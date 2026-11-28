@@ -261,9 +261,63 @@ class AIKeyStatus(BaseModel):
 
 class AIKeyInput(BaseModel):
     """Body von PUT /v1/ai/provider-keys/{provider}. Der Wert geht nur hinein,
-    nie wieder hinaus."""
+    nie wieder hinaus.
+
+    `base_url` nur beim lokalen/OpenAI-kompatiblen Anbieter: die Adresse, an
+    deren Ziel der Schluessel gebunden wird - so laesst er sich vor dem
+    Speichern einer neuen Adresse hinterlegen. Ohne Angabe gilt die
+    gespeicherte Adresse des Haushalts."""
 
     api_key: Annotated[str, Field(min_length=1, max_length=1000)]
+    base_url: Annotated[str, Field(max_length=500)] | None = None
+
+
+class AIPrivacyInfo(BaseModel):
+    """Verlassen Haushalts- und Gesundheitsdaten mit dieser Einstellung das
+    Heimnetz - und hat der Owner das fuer dieses Ziel bestaetigt?
+
+    leaves_home  Anthropic oder eine Adresse ausserhalb von Loopback/privatem
+                 Netz (app/llm/providers.py::home_network)
+    target       Ziel zum Lesen (https://api.openai.com), None im Heimnetz
+    confirmed    fuer genau dieses Ziel ist eine Bestaetigung gespeichert
+    message      Klartext fuer die Einstellungsseite; None im Heimnetz"""
+
+    leaves_home: bool
+    target: str | None = None
+    confirmed: bool = False
+    confirmed_at: datetime | None = None
+    message: str | None = None
+
+
+AvailabilityState = Literal["ready", "not_configured", "unreachable", "disabled"]
+
+
+class AIAvailability(BaseModel):
+    """Antwort von GET /v1/ai/availability - kann Thea gerade antworten?
+
+    Billig und zwischengespeichert (app/llm/availability.py): die Oberflaeche
+    darf sie oft fragen. Vertrag in docs/THEA.md, Abschnitt 4.6.
+
+    state           ready | not_configured | unreachable | disabled
+    provider        gewaehlter Anbieter (local = LM Studio, Ollama oder ein
+                    OpenAI-kompatibler Dienst)
+    model           Modell, mit dem geantwortet wuerde (sonst das eingestellte)
+    local           True: die Daten bleiben auf diesem Rechner bzw. im Heimnetz
+    vision          kann das Modell Bilder lesen? None = der Server sagt es nicht
+    context_window  wirksames Kontextfenster W in Token; None = unbekannt
+    message         deutscher Klartext samt Abhilfe
+    reason_code     Grund des KI-Kerns (app/llm/reasons.py), None bei ready
+    checked_at      Zeitpunkt der zugrunde liegenden Pruefung"""
+
+    state: AvailabilityState
+    provider: ProviderId = "local"
+    model: str | None = None
+    local: bool
+    vision: bool | None = None
+    context_window: int | None = None
+    message: str
+    reason_code: str | None = None
+    checked_at: datetime
 
 
 class AISettings(BaseModel):
@@ -282,7 +336,11 @@ class AISettings(BaseModel):
     providers: list[AIProviderInfo] = Field(default_factory=list)
     # Schluesselstand jedes Anbieters, der einen verlangt - auch des gerade
     # nicht gewaehlten, damit der Owner ihn vor dem Wechsel hinterlegen kann.
+    # Beim lokalen/OpenAI-kompatiblen Anbieter (Schluessel freiwillig) nur,
+    # wenn eine eigene Adresse eingetragen ist - fuer deren Ziel.
     provider_keys: list[AIKeyStatus] = Field(default_factory=list)
+    # Verlassen die Daten mit dem gespeicherten Stand das Heimnetz?
+    privacy: AIPrivacyInfo | None = None
 
     # Adresse des lokalen Servers (gilt nur fuer provider = "local").
     base_url: str
@@ -411,6 +469,12 @@ class AISettingsUpdate(BaseModel):
     context_line_enabled: bool | None = None
     assistant_retention_days: Annotated[int, Field(ge=1, le=3650)] | None = None
     clear_fields: list[AISettingsField] = Field(default_factory=list)
+    # Ausdrueckliche Bestaetigung des Owners, dass Haushalts- und
+    # Gesundheitsdaten an das (neue) Ziel ausserhalb des Heimnetzes gehen
+    # duerfen. Ohne sie lehnt die API einen solchen Wechsel mit 409 ab
+    # (routes/ai.py, docs/KI-BETRIEB.md). Keine Spalte - gespeichert wird das
+    # bestaetigte Ziel.
+    confirm_remote: bool = False
 
     @field_validator("base_url", "model_name", "searxng_base_url")
     @classmethod
@@ -533,6 +597,7 @@ AIProposalReason = Literal[
     "transaction_not_found",
     "archived_transaction",
     "version_conflict",
+    "proposal_changed",
 ]
 
 
@@ -540,6 +605,10 @@ class AIProposalItem(BaseModel):
     """Ergebnis genau einer Buchung des Vorgangs."""
 
     transaction_id: UUID
+    decision_id: UUID | None = None
+    payee_label: str | None = None
+    booked_date: date | None = None
+    amount_minor: int | None = None
     # Die aufgeloeste Zielkategorie des Vorschlags (ein Merge-Tombstone ist hier
     # bereits auf sein aktives Ziel kanonisiert). None bei no_match und bei
     # Buchungen ohne verwertbaren Vorschlag.
@@ -562,7 +631,7 @@ class AIProposalApplyInput(BaseModel):
     """Gemeinsamer Request von Vorschau und Anwendung."""
 
     # None = alle offenen Vorschlaege des Haushalts (hoechstens
-    # MAX_AI_PROPOSAL_TRANSACTIONS, juengster Vorschlag zuerst).
+    # MAX_AI_PROPOSAL_TRANSACTIONS, sichere Vorschlaege zuerst).
     transaction_ids: (
         Annotated[list[UUID], Field(max_length=MAX_AI_PROPOSAL_TRANSACTIONS)] | None
     ) = None
@@ -572,6 +641,10 @@ class AIProposalApplyInput(BaseModel):
     # diese Grenze vermischte die Review-Inbox alte Modelle mit dem gerade
     # abgeschlossenen Lauf und zeigte z. B. 160 Ergebnisse nach nur 4 Calls.
     classification_run_id: UUID | None = None
+    # Beim Anwenden einer Vorschau muss derselbe Entscheid noch aktuell sein.
+    expected_decision_ids: Annotated[
+        dict[UUID, UUID], Field(max_length=MAX_AI_PROPOSAL_TRANSACTIONS)
+    ] | None = None
     # Nur fuer apply: derselbe Wert liefert das Ergebnis des ersten Laufs
     # zurueck, statt ein zweites Mal zu schreiben.
     request_id: str | None = Field(default=None, max_length=100)

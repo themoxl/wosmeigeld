@@ -27,6 +27,7 @@ import { FoerderungenPage } from "./pages/FoerderungenPage";
 import { LebensmittelPage } from "./pages/LebensmittelPage";
 import { ReimbursementsRoutePage } from "./pages/ReimbursementsRoutePage";
 import { InsuranceRoutePage } from "./pages/InsuranceRoutePage";
+import { DokumentePage } from "./pages/DokumentePage";
 import { DatenbankPage } from "./pages/DatenbankPage";
 import { JoinHouseholdPage } from "./pages/JoinHouseholdPage";
 import { AssistantPage } from "./pages/AssistantPage";
@@ -46,6 +47,7 @@ const PAGE_COMPONENTS: Record<string, ComponentType> = {
   "/kategorien": CategoriesPage,
   "/fixkosten": ContractsPage,
   "/versicherungen": InsuranceRoutePage,
+  "/dokumente": DokumentePage,
   "/budget": BudgetPage,
   "/vorschau": ForecastPage,
   "/berichte": ReportsPage,

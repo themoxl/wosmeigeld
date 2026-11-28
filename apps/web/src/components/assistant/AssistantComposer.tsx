@@ -1,4 +1,15 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+
+// Fragevorschlaege im leeren Chat: Finanzen und die Lesewerkzeuge von Thea
+// (Fristen, Erstattungen/Bescheide, Review-Inbox; docs/THEA.md, Abschnitt 3).
+const QUESTION_STARTERS = [
+  ["Ausgaben", "Wofür habe ich diesen Monat am meisten ausgegeben?"],
+  ["Budgets", "Wie stehe ich diesen Monat bei meinen Budgets?"],
+  ["Verträge", "Welche regelmäßigen Zahlungen stehen als Nächstes an?"],
+  ["Fristen", "Welche Fristen stehen an?"],
+  ["Bescheid", "Erklär mir den letzten Bescheid."],
+  ["Review-Inbox", "Was liegt in der Review-Inbox?"],
+] as const;
 
 interface AssistantComposerProps {
   /** Ein Auftrag dieses Chats laeuft oder wartet - dann heisst der Knopf "Einreihen". */
@@ -9,10 +20,11 @@ interface AssistantComposerProps {
   onCancel?: () => void;
   cancelPending?: boolean;
   disabled?: boolean;
+  showStarters?: boolean;
 }
 
 /**
- * Eingabe des KI-Felds: Enter sendet, Shift+Enter bricht um. Laeuft schon
+ * Eingabe von Thea: Enter sendet, Shift+Enter bricht um. Laeuft schon
  * etwas, wird die Frage eingereiht statt verworfen.
  */
 export function AssistantComposer({
@@ -21,7 +33,9 @@ export function AssistantComposer({
   onCancel,
   cancelPending = false,
   disabled = false,
+  showStarters = false,
 }: AssistantComposerProps) {
+  const input = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,13 +57,31 @@ export function AssistantComposer({
 
   return (
     <div className="assistant-composer">
+      {showStarters && !draft && (
+        <div className="assistant-composer__starters" aria-label="Fragevorschläge">
+          {QUESTION_STARTERS.map(([label, question]) => (
+            <button
+              key={label}
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setDraft(question);
+                input.current?.focus();
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       <textarea
+        ref={input}
         className="assistant-composer__input"
         rows={2}
         value={draft}
         disabled={disabled}
-        aria-label="Frage an die KI"
-        placeholder="Frag die KI über deine Finanzen … (Enter senden · Shift+Enter Zeilenumbruch)"
+        aria-label="Frage an Thea"
+        placeholder="Frag Thea zu deinen Finanzen … (Enter senden · Shift+Enter Zeilenumbruch)"
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {

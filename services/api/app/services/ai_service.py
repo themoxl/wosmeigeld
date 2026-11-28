@@ -42,7 +42,7 @@ from app.llm.classification import (
     record_model_capability,
     run_canary,
 )
-from app.llm.discovery import Target, anthropic_listing, locate_target
+from app.llm.discovery import Target, anthropic_listing, discover_local, locate_target
 from app.llm.discovery import discover as _discover
 from app.llm.gateway import reasoning_plan
 from app.llm.measurements import Measurement, load_measurement, start_measurement
@@ -155,6 +155,26 @@ def _sampling_profile_schema(
     )
 
 
+def _where(url: str) -> str:
+    """Adresse zum Lesen (http://host:port ohne Pfad)."""
+    return providers.readable_target(providers.target_of(url))
+
+
+def _unreachable_text(resolved: ai_settings_service.ResolvedAISettings) -> str:
+    """Kurzer Satz, wenn keine Adresse antwortet - mit dem Namen des
+    eingestellten Servers (LM Studio, Ollama, Dienst unter ...) statt eines
+    festen "LM Studio auf Port 1234"."""
+    url = resolved.effective_base_url()
+    return f"{providers.server_label(url)} ist nicht erreichbar ({_where(url)})."
+
+
+def _refused_text(url: str, status: int) -> str:
+    return (
+        f"{_where(url)} verweigert die Modellliste (HTTP {status}) – der Dienst verlangt "
+        "einen gültigen API-Schlüssel (Einstellungen › KI, nur der Owner)."
+    )
+
+
 async def get_model_catalog(
     resolved: ai_settings_service.ResolvedAISettings,
 ) -> AIModelCatalog:
@@ -163,7 +183,8 @@ async def get_model_catalog(
     nicht chatfaehig markiert."""
     if resolved.provider == providers.ANTHROPIC:
         return await _cloud_catalog(resolved)
-    base_url, models, detailed = await discover(resolved)
+    found = await discover_local(resolved)
+    base_url, models, detailed = found.base_url, found.models, found.detailed
     if base_url is None:
         return AIModelCatalog(
             base_url=resolved.candidate_urls()[0],
@@ -173,14 +194,19 @@ async def get_model_catalog(
             sampling_profiles=[
                 _sampling_profile_schema(profile) for profile in ai_model_profiles.SAMPLING_PROFILES
             ],
-            message="LM Studio ist nicht erreichbar oder kein Dienst laeuft auf Port 1234.",
+            message=(
+                _refused_text(*found.refused)
+                if found.refused is not None
+                else _unreachable_text(resolved)
+            ),
         )
+    server = providers.server_label(base_url)
     chat_models = [model for model in models if model.is_chat_capable]
     if not models:
-        message = "LM Studio laeuft, aber es ist kein Modell installiert."
+        message = f"{server} läuft, aber es ist kein Modell installiert."
     elif not chat_models:
         message = (
-            "LM Studio laeuft, aber keines der installierten Modelle beherrscht "
+            f"{server} läuft, aber keines der installierten Modelle beherrscht "
             "Chat-Completions - Einbettungsmodelle koennen nicht klassifizieren."
         )
     elif detailed:
@@ -191,6 +217,12 @@ async def get_model_catalog(
             f"{len(chat_models)} Modelle gefunden. Dieser Server bietet nur die "
             "OpenAI-kompatible Liste - Ladezustand und Kontextfenster sind damit "
             "nicht ermittelbar."
+        )
+    if not providers.home_network(base_url):
+        # Ausserhalb des Heimnetzes waehlt der Kern kein Modell selbst
+        # (discovery.locate_target: model_not_chosen).
+        message += (
+            " Bei einem Dienst außerhalb des Heimnetzes bitte ein Modell ausdrücklich wählen."
         )
     # Reasoning-Faehigkeit steht nur in der v1-Liste. Sie fehlt bei aelteren
     # LM-Studio-Versionen - dann bleibt reasoning_options leer und die
@@ -322,7 +354,8 @@ async def _health(
                 message=(
                     found.message or f"{provider_name} ist nicht erreichbar."
                     if cloud
-                    else "LM Studio ist nicht erreichbar oder kein Dienst laeuft auf Port 1234."
+                    or found.reason_code in (reasons.MODEL_KEY_MISSING, reasons.MODEL_KEY_REJECTED)
+                    else _unreachable_text(resolved)
                 ),
                 warnings=[_warning(found.reason_code or reasons.MODEL_UNAVAILABLE, found.message)],
             ),
@@ -407,9 +440,13 @@ async def _health(
     canary_passed = bool(canary and canary.passed)
     supports_json_schema = bool(canary and canary.supports_json_schema)
 
-    if cloud and found.reason_code is not None and selected is None:
+    server = providers.server_label(found.base_url)
+    if (cloud or found.reason_code == reasons.MODEL_NOT_CHOSEN) and (
+        found.reason_code is not None and selected is None
+    ):
         # Kein Modell gewaehlt bzw. nicht beim Anbieter vorhanden - der Grund
-        # sagt es; bei einem Cloud-Anbieter wird nie automatisch gewaehlt.
+        # sagt es; bei einem Cloud-Anbieter (auch einem OpenAI-kompatiblen
+        # Dienst ausserhalb des Heimnetzes) wird nie automatisch gewaehlt.
         status = "model_missing"
         message = found.message or f"{provider_name}: kein verwendbares Modell."
         warnings.append(_warning(found.reason_code, found.message))
@@ -417,14 +454,14 @@ async def _health(
         # Ein gewaehltes, aber verschwundenes Modell wird nicht still ersetzt.
         status = "model_missing"
         message = (
-            f"Das eingestellte Modell „{resolved.model_name}“ ist in LM Studio nicht "
-            "vorhanden. Es wird bewusst kein anderes ersatzweise verwendet - bitte in "
-            "den Einstellungen ein vorhandenes Modell waehlen."
+            f"Das eingestellte Modell „{resolved.model_name}“ ist auf dem Modellserver "
+            f"({_where(found.base_url)}) nicht vorhanden. Es wird bewusst kein anderes "
+            "ersatzweise verwendet - bitte in den Einstellungen ein vorhandenes Modell waehlen."
         )
     elif not chat_models:
         status = "no_model_loaded"
         message = (
-            "LM Studio laeuft, aber es ist kein chatfaehiges Modell installiert "
+            f"{server} läuft, aber es ist kein chatfaehiges Modell installiert "
             "(Einbettungsmodelle koennen nicht klassifizieren)."
         )
     elif active_model and not resolved.is_enabled:
@@ -450,7 +487,7 @@ async def _health(
         )
     else:
         status = "no_model_loaded"
-        message = "LM Studio verfuegbar, aber kein Chat-Modell gefunden."
+        message = f"{server} ist verfügbar, aber kein Chat-Modell gefunden."
 
     effective = window.effective if window is not None else None
     reserve = (

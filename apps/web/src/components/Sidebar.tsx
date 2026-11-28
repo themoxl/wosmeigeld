@@ -12,16 +12,11 @@ import { designwahl } from "../styles/design";
 interface SidebarProps {
   onNavigate?: () => void;
   onOpenAiTasks: () => void;
-  /** Oeffnet/schliesst das KI-Feld; fehlt ohne Anmeldung oder Haushalt. */
-  onToggleAssistant?: () => void;
-  assistantOpen?: boolean;
 }
 
 export function Sidebar({
   onNavigate,
   onOpenAiTasks,
-  onToggleAssistant,
-  assistantOpen = false,
 }: SidebarProps) {
   const { session, signOut } = useAuth();
   const { households, selectedHouseholdId, selectHousehold } = useHousehold();
@@ -170,19 +165,6 @@ export function Sidebar({
 
       {/* Footer Telemetry & User Session */}
       <div className="sidebar-footer">
-        {onToggleAssistant && (
-          <button
-            type="button"
-            className={`assistant-open-btn${assistantOpen ? " assistant-open-btn--active" : ""}`}
-            aria-expanded={assistantOpen}
-            onClick={onToggleAssistant}
-            title="KI-Feld: Fragen zu deinen Finanzen, von jeder Seite aus"
-            data-testid="assistant-toggle"
-          >
-            <NavIcon name="message-circle" className="assistant-open-btn__icon" />
-            <span>KI fragen</span>
-          </button>
-        )}
         <AiTaskQueueChip onOpen={onOpenAiTasks} />
 
         {session && (

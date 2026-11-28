@@ -76,9 +76,19 @@ export interface ClaimTableProps {
   /** Ankertag fuer die Vorbelegung des Schadentages. Als Eigenschaft, damit
    *  das Register pruefbar bleibt. */
   today?: Date;
+  /** Deep-Link "?claim_id=": dieser Vorgang ist beim Oeffnen schon offen. */
+  linkedClaimId?: string | null;
+  /** Der verlinkte Vorgang wurde geschlossen - die Route raeumt die URL auf. */
+  onLinkedClaimClose?: () => void;
 }
 
-export function ClaimTable({ policy, canEdit, today }: ClaimTableProps) {
+export function ClaimTable({
+  policy,
+  canEdit,
+  today,
+  linkedClaimId = null,
+  onLinkedClaimClose,
+}: ClaimTableProps) {
   const { accessToken } = useAuth();
   const { selectedHouseholdId } = useHousehold();
   const queryClient = useQueryClient();
@@ -88,7 +98,13 @@ export function ClaimTable({ policy, canEdit, today }: ClaimTableProps) {
   const householdId = selectedHouseholdId as string;
   const enabled = Boolean(accessToken && selectedHouseholdId);
 
-  const [openClaimId, setOpenClaimId] = useState<string | null>(null);
+  const [openClaimId, setOpenClaimId] = useState<string | null>(linkedClaimId);
+  // Ein neuer Verweis bei schon offenem Register oeffnet seinen Vorgang.
+  const [seenLinkedClaimId, setSeenLinkedClaimId] = useState(linkedClaimId);
+  if (linkedClaimId !== seenLinkedClaimId) {
+    setSeenLinkedClaimId(linkedClaimId);
+    if (linkedClaimId) setOpenClaimId(linkedClaimId);
+  }
   const [formOpen, setFormOpen] = useState(false);
 
   const claimsQuery = useQuery({
@@ -246,7 +262,10 @@ export function ClaimTable({ policy, canEdit, today }: ClaimTableProps) {
           policy={policy}
           canEdit={canEdit}
           today={today}
-          onClose={() => setOpenClaimId(null)}
+          onClose={() => {
+            setOpenClaimId(null);
+            if (linkedClaimId && openClaimId === linkedClaimId) onLinkedClaimClose?.();
+          }}
         />
       )}
     </section>

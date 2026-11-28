@@ -70,10 +70,12 @@ from app.schemas.contract import (
     ContractUpcoming,
     ContractUpdate,
 )
+from app.schemas.contract_document_check import ContractDocumentCheck
 from app.schemas.review import ContractDuplicateSuggestionsResponse
 from app.services import (
     category_service,
     contract_ai_crosscheck_service,
+    contract_document_check_service,
     contract_matching_service,
     contract_service,
     contract_target_service,
@@ -1267,6 +1269,21 @@ async def amount_history_evidence(
     """
     session, household_id = ctx
     return await contract_service.build_amount_evidence(session, household_id, contract_id)
+
+
+@router.get("/{contract_id}/document-check", response_model=ContractDocumentCheck)
+async def document_check(contract_id: UUID, ctx: HouseholdSession) -> ContractDocumentCheck:
+    """Vertragsdokument <-> Vertrag <-> Buchungen je Feld, mit Befunden
+    (docs/THEA.md 4.7).
+
+    Rein lesend und ohne Modell; jede Haushaltsrolle darf lesen wie bei den
+    Belegen. Ohne verknuepftes oder ausgelesenes Dokument kommt ein Ergebnis
+    mit `no_document` bzw. `document_not_read`, kein Fehler.
+    """
+    session, household_id = ctx
+    return await contract_document_check_service.check_contract_documents(
+        session, household_id, contract_id, today=date.today()
+    )
 
 
 @router.get("/{contract_id}/free-transactions", response_model=ContractFreeTransactionsResponse)

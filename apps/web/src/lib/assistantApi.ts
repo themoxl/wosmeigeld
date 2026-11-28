@@ -4,12 +4,14 @@
 
 import { apiFetch, apiFetchResponse } from "./api";
 import type {
+  AssistantProposal,
   ChatCreateInput,
   ChatDetail,
   ChatListItem,
   ChatUpdateInput,
   CompactInput,
   MessageStatus,
+  ProposalStateInput,
   RetryInput,
   RunLog,
   SendMessageInput,
@@ -131,6 +133,25 @@ export function retryAssistantRun(
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+/**
+ * Thea: Zustand einer Vorschlagskarte melden (docs/THEA.md 4.3). "accepted"
+ * erst, nachdem der Endpunkt der Art mit 2xx geantwortet hat. Derselbe Zustand
+ * noch einmal: 200; ein entschiedener Vorschlag wechselt nicht mehr (409
+ * assistant_proposal_settled).
+ */
+export function setAssistantProposalState(
+  token: string,
+  householdId: string,
+  runId: string,
+  proposalId: string,
+  input: ProposalStateInput,
+): Promise<AssistantProposal> {
+  return apiFetch<AssistantProposal>(
+    `${runPath(runId)}/proposals/${encodeURIComponent(proposalId)}/state`,
+    { token, householdId, method: "POST", body: JSON.stringify(input) },
+  );
 }
 
 /**

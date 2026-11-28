@@ -17,6 +17,7 @@ import {
   formatSeconds,
   plural,
 } from "../../lib/assistantFormat";
+import { TheaLinks } from "../thea/TheaLinks";
 
 // Laufkarte einer Antwort (Vorbild: sia_public ki_protokoll_karte.js).
 //
@@ -234,9 +235,72 @@ function ToolRow({ tool }: { tool: RunToolResult }) {
             {formatCount(tool.result_text.length)} Zeichen
           </p>
           <pre className="assistant-run__pre">{clip(tool.result_text, RESULT_PREVIEW_CHARS)}</pre>
+          {tool.links && tool.links.length > 0 && (
+            <>
+              <p className="assistant-run__note">
+                Verweise für die Oberfläche (gehen nicht an das Modell)
+              </p>
+              <TheaLinks links={tool.links} label={`Verweise aus ${tool.key}`} />
+            </>
+          )}
         </div>
       </details>
     </li>
+  );
+}
+
+/** Werkzeuggruppen von Thea (docs/THEA.md 4.8) */
+const TOOL_GROUP_LABEL: Record<string, string> = {
+  auswertung: "Auswertung",
+  finanzen: "Finanzen",
+  vertraege: "Verträge",
+  erstattungen: "Erstattungen",
+  versicherungen: "Versicherungen",
+  fristen: "Fristen",
+  vorschlaege: "Vorschläge",
+};
+
+/**
+ * Voller oder kompakter Werkzeugmodus (4.8): bei kleinem Fenster bietet der
+ * Lauf nur Gruppen zum Oeffnen an - hier steht, welche offen waren.
+ */
+function ToolModeMetric({ log }: { log: RunLog }) {
+  if (log.tool_mode === "full") {
+    return <span title="Alle Werkzeuge passten ins Kontextfenster.">Werkzeuge: alle</span>;
+  }
+  if (log.tool_mode !== "compact") return null;
+  const groups = (log.open_tool_groups ?? []).map((group) => TOOL_GROUP_LABEL[group] ?? group);
+  return (
+    <span
+      title="Kleines Kontextfenster: Thea öffnet Werkzeuggruppen nach Bedarf."
+      data-testid="assistant-run-tool-mode"
+    >
+      Werkzeuge kompakt · {groups.length ? `offen: ${groups.join(", ")}` : "keine Gruppe geöffnet"}
+    </span>
+  );
+}
+
+const PROPOSAL_STATE_LABEL = { open: "offen", accepted: "übernommen", dismissed: "verworfen" };
+
+function ProposalRows({ log }: { log: RunLog }) {
+  const proposals = log.proposals ?? [];
+  if (proposals.length === 0) return null;
+  return (
+    <details className="assistant-run__more" open>
+      <summary>{plural(proposals.length, "Vorschlagskarte", "Vorschlagskarten")}</summary>
+      <ul className="assistant-run__rows" data-testid="assistant-run-proposals">
+        {proposals.map((proposal) => (
+          <li key={proposal.id} className="assistant-run__row assistant-run__row--event">
+            <span className="assistant-run__pill">{proposal.id}</span>
+            <span>
+              {proposal.kind}
+              {proposal.key ? ` · aus ${proposal.key}` : ""} ·{" "}
+              {PROPOSAL_STATE_LABEL[proposal.state] ?? proposal.state}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -292,6 +356,7 @@ function RunLogView({ log }: { log: RunLog }) {
             Fenster {formatCount(contextWindow.effective)} Token
           </span>
         )}
+        <ToolModeMetric log={log} />
       </p>
       <Warnings
         events={log.events}
@@ -301,6 +366,7 @@ function RunLogView({ log }: { log: RunLog }) {
             : null
         }
       />
+      <ProposalRows log={log} />
       {quiet.length > 0 && (
         <details className="assistant-run__more">
           <summary>{plural(quiet.length, "Hinweis", "Hinweise")} zum Ablauf</summary>

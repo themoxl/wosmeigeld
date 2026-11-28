@@ -1,0 +1,378 @@
+// Vorschlagskarten von Thea (docs/THEA.md 4.3): Register Art -> API-Aufruf.
+//
+// Thea schreibt nie selbst. Uebernimmt der Mensch eine Karte, ruft die
+// Web-App den normalen Endpunkt der Art mit SEINER Sitzung auf (vorhandene
+// Web-Funktionen aus lib/api.ts, lib/reimbursementsApi.ts und
+// lib/documentsApi.ts) - erst nach
+// einem 2xx wird "accepted" gemeldet. Pfadparameter kommen aus params.path,
+// der Koerper aus params.body; beides wird vorher streng geprueft. Passt eine
+// Karte nicht zum Register (unbekannte Art, fehlende oder krumme Parameter),
+// gibt es keinen Knopf - nur einen Hinweis.
+
+import {
+  ApiError,
+  applyContractReassign,
+  recalculateContractAmountHistory,
+  setTransactionCategory,
+} from "./api";
+import { createAllocation, linkReimbursementDocumentCase } from "./reimbursementsApi";
+import { createDocumentLink, type EntityType } from "./documentsApi";
+import type { AssistantProposal } from "./assistantTypes";
+
+export interface ProposalApplyContext {
+  token: string;
+  householdId: string;
+}
+
+export interface ProposalApplyResult {
+  /** Zusatzhinweis nach Erfolg (z. B. Nachrechnung fehlgeschlagen), sonst null */
+  note: string | null;
+}
+
+interface ProposalSpec<P> {
+  /** Kurzname fuer Knopf-Titel und Hinweise */
+  label: string;
+  /** Methode und Pfad laut Register, nur zur Anzeige im Tooltip */
+  endpoint: string;
+  parse: (params: AssistantProposal["params"]) => P | null;
+  apply: (ctx: ProposalApplyContext, input: P) => Promise<ProposalApplyResult>;
+  /**
+   * Wurzeln der Query-Keys (erstes Element), die nach dem Uebernehmen neu
+   * geladen werden. Ein Eintrag mit "*" am Ende gilt als Praefix.
+   */
+  invalidate: readonly string[];
+}
+
+/** IDs der App sind UUIDs; streng genug, dass nichts in Pfad oder Query rutscht. */
+const ID_PATTERN = /^[A-Za-z0-9_-]{1,80}$/;
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asId(value: unknown): string | null {
+  return typeof value === "string" && ID_PATTERN.test(value) ? value : null;
+}
+
+function asInt(value: unknown, min: number): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= min ? value : null;
+}
+
+function parts(params: AssistantProposal["params"]) {
+  const record = asRecord(params);
+  return { path: asRecord(record?.path), body: asRecord(record?.body) };
+}
+
+const NO_NOTE: ProposalApplyResult = { note: null };
+
+const setCategory: ProposalSpec<{
+  transactionId: string;
+  categoryId: string;
+  expectedVersion: number;
+}> = {
+  label: "Kategorie setzen",
+  endpoint: "PUT /v1/transactions/{transaction_id}/category",
+  parse: (params) => {
+    const { path, body } = parts(params);
+    const transactionId = asId(path?.transaction_id);
+    const categoryId = asId(body?.category_id);
+    const expectedVersion = asInt(body?.expected_version, 0);
+    if (!transactionId || !categoryId || expectedVersion === null) return null;
+    return { transactionId, categoryId, expectedVersion };
+  },
+  apply: async ({ token, householdId }, input) => {
+    await setTransactionCategory(token, householdId, input.transactionId, {
+      category_id: input.categoryId,
+      expected_version: input.expectedVersion,
+    });
+    return NO_NOTE;
+  },
+  invalidate: [
+    "transaction*",
+    "budget",
+    "insights",
+    "overview-report",
+    "review-inbox",
+    "variable-costs",
+    "explorer-rows",
+  ],
+};
+
+const assignContract: ProposalSpec<{ transactionId: string; contractId: string }> = {
+  label: "Vertrag zuordnen",
+  endpoint: "POST /v1/contracts/transactions/{transaction_id}/reassign",
+  parse: (params) => {
+    const { path, body } = parts(params);
+    const transactionId = asId(path?.transaction_id);
+    const contractId = asId(body?.target_contract_id);
+    if (!transactionId || !contractId) return null;
+    return { transactionId, contractId };
+  },
+  apply: async ({ token, householdId }, input) => {
+    await applyContractReassign(token, householdId, input.transactionId, input.contractId);
+    // Wie der Sammelfluss der Vertragsseite (useAssignTransactionsToContract):
+    // danach den Betragsverlauf nachrechnen. Die Zuordnung steht dann schon -
+    // scheitert nur die Nachrechnung, ist die Karte trotzdem uebernommen.
+    try {
+      await recalculateContractAmountHistory(token, householdId, input.contractId);
+      return NO_NOTE;
+    } catch (error) {
+      return {
+        note: `Zugeordnet. Der Betragsverlauf des Vertrags wurde nicht neu berechnet: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      };
+    }
+  },
+  invalidate: [
+    "contract*",
+    "transaction*",
+    "budget",
+    "insights",
+    "overview-report",
+    "fixed-costs-trend",
+    "review-inbox",
+  ],
+};
+
+const allocateReimbursement: ProposalSpec<{
+  caseId: string;
+  transactionId: string;
+  amountMinor: number;
+}> = {
+  label: "Erstattung zuordnen",
+  endpoint: "POST /v1/reimbursements/cases/{case_id}/allocations",
+  parse: (params) => {
+    const { path, body } = parts(params);
+    const caseId = asId(path?.case_id);
+    const transactionId = asId(body?.transaction_id);
+    const amountMinor = asInt(body?.amount_minor, 1);
+    if (!caseId || !transactionId || amountMinor === null) return null;
+    if (body?.allocation_type !== "reimbursement") return null;
+    return { caseId, transactionId, amountMinor };
+  },
+  apply: async ({ token, householdId }, input) => {
+    await createAllocation(
+      token,
+      householdId,
+      input.caseId,
+      input.transactionId,
+      input.amountMinor,
+    );
+    return NO_NOTE;
+  },
+  invalidate: ["reimbursement*", "transaction*", "overview-report", "review-inbox"],
+};
+
+const linkDocumentCase: ProposalSpec<{
+  documentId: string;
+  caseId: string;
+  expectedCaseVersion: number | undefined;
+  itemIndex: number | undefined;
+}> = {
+  label: "Beleg dem Fall zuordnen",
+  endpoint: "POST /v1/reimbursements/documents/{document_id}/case",
+  parse: (params) => {
+    const { path, body } = parts(params);
+    const documentId = asId(path?.document_id);
+    const caseId = asId(body?.case_id);
+    if (!documentId || !caseId || body?.apply_decision !== true) return null;
+    const hasVersion =
+      body.expected_case_version !== undefined && body.expected_case_version !== null;
+    const expectedCaseVersion = hasVersion ? asInt(body.expected_case_version, 1) : undefined;
+    const hasItem = body.item_index !== undefined && body.item_index !== null;
+    const itemIndex = hasItem ? asInt(body.item_index, 0) : undefined;
+    if (expectedCaseVersion === null || itemIndex === null) return null;
+    return { documentId, caseId, expectedCaseVersion, itemIndex };
+  },
+  apply: async ({ token, householdId }, input) => {
+    // Koerper wie params.body: item_index nur bei Sammelabrechnungen.
+    await linkReimbursementDocumentCase(token, householdId, input.documentId, input.caseId, {
+      apply_decision: true,
+      ...(input.expectedCaseVersion !== undefined
+        ? { expected_case_version: input.expectedCaseVersion }
+        : {}),
+      ...(input.itemIndex !== undefined ? { item_index: input.itemIndex } : {}),
+    });
+    return NO_NOTE;
+  },
+  invalidate: ["reimbursement*", "review-inbox", "overview-report"],
+};
+
+/** Ziele, die das Werkzeug fuer `link_document` anbietet (docs/THEA.md 4.3). */
+const LINK_DOCUMENT_TARGETS: ReadonlySet<string> = new Set([
+  "contract",
+  "insurance_policy",
+  "insurance_claim",
+  "transaction",
+]);
+
+const linkDocument: ProposalSpec<{
+  documentId: string;
+  entityType: EntityType;
+  entityId: string;
+}> = {
+  label: "Dokument verknüpfen",
+  endpoint: "POST /v1/documents/{document_id}/links",
+  parse: (params) => {
+    const { path, body } = parts(params);
+    const documentId = asId(path?.document_id);
+    const entityId = asId(body?.entity_id);
+    const entityType =
+      typeof body?.entity_type === "string" && LINK_DOCUMENT_TARGETS.has(body.entity_type)
+        ? (body.entity_type as EntityType)
+        : null;
+    if (!documentId || !entityId || !entityType) return null;
+    return { documentId, entityType, entityId };
+  },
+  apply: async ({ token, householdId }, input) => {
+    // `role` bleibt weg (Register); 201 neu, 200 bestand schon - beides 2xx.
+    await createDocumentLink(token, householdId, input.documentId, {
+      entity_type: input.entityType,
+      entity_id: input.entityId,
+    });
+    return NO_NOTE;
+  },
+  // Dokumente samt Verknuepfungslisten, die Vertragspruefung ("contract-…")
+  // und die Ziele selbst.
+  invalidate: ["household-documents", "contract*", "insurance*", "transaction*"],
+};
+
+/** Register Art -> Aufruf (docs/THEA.md 4.3). Neue Arten auch dort eintragen. */
+export const PROPOSAL_REGISTER = {
+  set_category: setCategory,
+  assign_contract: assignContract,
+  allocate_reimbursement: allocateReimbursement,
+  link_document_case: linkDocumentCase,
+  link_document: linkDocument,
+} as const;
+
+export type KnownProposalKind = keyof typeof PROPOSAL_REGISTER;
+
+function specOf(kind: string): ProposalSpec<unknown> | null {
+  return Object.prototype.hasOwnProperty.call(PROPOSAL_REGISTER, kind)
+    ? (PROPOSAL_REGISTER[kind as KnownProposalKind] as unknown as ProposalSpec<unknown>)
+    : null;
+}
+
+export type ProposalReadiness =
+  | {
+      ok: true;
+      label: string;
+      endpoint: string;
+      run: (ctx: ProposalApplyContext) => Promise<ProposalApplyResult>;
+    }
+  | { ok: false; reason: string };
+
+/**
+ * Kann die Web-App diese Karte uebernehmen? Liefert den fertigen Aufruf oder
+ * den Grund, warum es keinen Knopf gibt.
+ */
+export function prepareProposal(
+  proposal: Pick<AssistantProposal, "kind" | "params">,
+): ProposalReadiness {
+  const spec = specOf(proposal.kind);
+  if (!spec) {
+    return {
+      ok: false,
+      reason:
+        "Diese Art von Vorschlag kennt die Web-App noch nicht. Du kannst die Änderung über die Verweise selbst vornehmen.",
+    };
+  }
+  const input = spec.parse(proposal.params ?? {});
+  if (input === null) {
+    return {
+      ok: false,
+      reason:
+        "Der Vorschlag ist unvollständig und lässt sich nicht automatisch übernehmen. Du kannst die Änderung über die Verweise selbst vornehmen.",
+    };
+  }
+  return {
+    ok: true,
+    label: spec.label,
+    endpoint: spec.endpoint,
+    run: (ctx) => spec.apply(ctx, input),
+  };
+}
+
+/** Query-Key-Wurzeln, die nach dem Uebernehmen einer Art neu geladen werden. */
+export function proposalInvalidationRoots(kind: string): readonly string[] {
+  return specOf(kind)?.invalidate ?? [];
+}
+
+/** Trifft ein Query-Key eine der Wurzeln ("x*" = Praefix)? */
+export function matchesInvalidationRoots(
+  queryKey: readonly unknown[],
+  roots: readonly string[],
+): boolean {
+  const head = queryKey[0];
+  if (typeof head !== "string") return false;
+  return roots.some((root) =>
+    root.endsWith("*") ? head.startsWith(root.slice(0, -1)) : head === root,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Fehler beim Uebernehmen verstaendlich machen
+// ---------------------------------------------------------------------------
+
+const ERROR_TEXTS: Record<string, string> = {
+  version_conflict:
+    "Der Stand hat sich geändert: Die Buchung wurde seit dem Vorschlag bearbeitet. Öffne die Buchung oder frag Thea noch einmal.",
+  transaction_archived: "Die Buchung wurde inzwischen gelöscht.",
+  transaction_has_multiple_splits:
+    "Die Buchung ist inzwischen aufgeteilt. Eine Gesamtkategorie würde die Aufteilung überschreiben – bitte die Splits direkt bearbeiten.",
+  category_inactive:
+    "Die Kategorie ist inzwischen archiviert und kann nicht mehr zugeordnet werden.",
+  contract_transaction_not_found:
+    "Die Buchung gibt es nicht mehr oder sie ist nicht mehr sichtbar.",
+  contract_not_found: "Den Vertrag gibt es nicht mehr.",
+  transaction_overallocated:
+    "Die Buchung ist schon vollständig zugeordnet – möglicherweise auch Fällen von Personen, die du nicht siehst. Es wurde nichts zugeordnet.",
+  transaction_allocation_invalid: "Diese Zuordnung ist nicht (mehr) zulässig.",
+  transaction_allocation_currency_mismatch: "Buchung und Fall haben unterschiedliche Währungen.",
+  reimbursement_case_changed:
+    "Der Fall wurde seit dem Vorschlag geändert. Bitte die Zuordnung im Fall prüfen oder Thea noch einmal fragen.",
+  statement_item_already_linked: "Diese Position der Abrechnung ist schon einem Fall zugeordnet.",
+  household_role_readonly:
+    "Du darfst in diesem Haushalt nur lesen – Übernehmen braucht Schreibrecht.",
+  assistant_proposal_settled:
+    "Diese Karte ist schon entschieden (vielleicht in einem anderen Fenster). Der aktuelle Stand wird geladen.",
+  assistant_not_found: "Diese Karte gibt es nicht mehr.",
+  household_document_not_found: "Das Dokument gibt es nicht mehr oder es ist nicht mehr sichtbar.",
+  household_document_link_target_not_found:
+    "Das Ziel der Verknüpfung gibt es nicht mehr oder es ist nicht mehr sichtbar.",
+};
+
+/** Maschinenlesbare Kennung eines Fehlers: code aus {detail: {code}}, sonst ein detail-Wort. */
+export function proposalErrorCode(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.code) return error.code;
+  if (error.detail && /^[a-z][a-z0-9_]*$/.test(error.detail)) return error.detail;
+  return null;
+}
+
+/** Deutscher Klartext fuer einen Fehler beim Uebernehmen, Verwerfen oder Melden. */
+export function describeProposalError(error: unknown): string {
+  const code = proposalErrorCode(error);
+  if (code) {
+    const known = ERROR_TEXTS[code];
+    if (known) return `${known} (Kennung: ${code})`;
+    if (code.startsWith("statement_")) {
+      return `Die Abrechnung passt nicht zu diesem Fall. (Kennung: ${code})`;
+    }
+  }
+  if (error instanceof ApiError) {
+    if (error.isNetworkError) return error.message;
+    if (error.status === 404 && !code) {
+      return "Ein beteiligter Datensatz ist nicht mehr da oder nicht mehr sichtbar.";
+    }
+    if (error.status === 409 && !code) {
+      return "Die Änderung passt nicht mehr zum aktuellen Stand. Bitte die Verweise prüfen.";
+    }
+    return error.message;
+  }
+  return error instanceof Error ? error.message : String(error);
+}

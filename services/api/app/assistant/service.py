@@ -621,6 +621,45 @@ async def cancel_run(
     return Outcome(body={"status": status}, publish=publish)
 
 
+_PROPOSAL_STATE_NAMES = {"accepted": "übernommen", "dismissed": "verworfen"}
+
+
+async def set_proposal_state(
+    session: AsyncSession,
+    household_id: UUID,
+    user_id: UUID,
+    run_id: UUID,
+    proposal_id: str,
+    state: str,
+) -> Outcome:
+    """Zustand einer Vorschlagskarte festhalten (docs/THEA.md 4.3): die
+    Web-App meldet "accepted", nachdem der Endpunkt der Art erfolgreich
+    war, oder "dismissed". Gespeichert als Stromzeile proposal_state - so
+    zeigt GET /chats/{id} den Zustand auch nach Neuladen und auf anderen
+    Geraeten. Derselbe Zustand noch einmal aendert nichts; ein entschiedener
+    Vorschlag wechselt nicht mehr."""
+    await require_run(session, household_id, user_id, run_id, lock=True)
+    proposal, current = await store.proposal_events(session, run_id, household_id, proposal_id)
+    if proposal is None:
+        raise _not_found()
+    if current == state:
+        return Outcome(body=store.proposal_of(proposal, current))
+    if current != "open":
+        raise AssistantError(
+            409,
+            "assistant_proposal_settled",
+            f"Der Vorschlag ist schon {_PROPOSAL_STATE_NAMES.get(current, current)}.",
+        )
+    event = await store.append_event(
+        session,
+        run_id,
+        {"type": "proposal_state", "id": proposal_id, "state": state, "at": store.now_iso()},
+    )
+    return Outcome(
+        body=store.proposal_of(proposal, state), publish=[(run_channel(run_id), event)]
+    )
+
+
 async def delete_chat(
     session: AsyncSession, household_id: UUID, user_id: UUID, chat_id: UUID
 ) -> Outcome:

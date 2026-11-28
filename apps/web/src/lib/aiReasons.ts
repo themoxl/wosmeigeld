@@ -49,8 +49,9 @@ export const AI_REASONS: Readonly<Record<AiReasonCode, AiReasonInfo>> = {
     level: "fehler",
     text: "Der Modellserver ist nicht erreichbar oder bietet kein chatfähiges Modell an.",
     hint:
-      `LM Studio starten bzw. die Adresse unter ${SETTINGS} › Server prüfen; bei ` +
-      "Claude die Internetverbindung des Servers prüfen.",
+      "Modellserver (LM Studio, Ollama) bzw. den Rechner mit dem Modell starten oder " +
+      `die Adresse unter ${SETTINGS} › Server prüfen; bei Claude oder einem anderen ` +
+      "Cloud-Dienst die Internetverbindung des Servers prüfen.",
   },
   model_missing: {
     level: "fehler",
@@ -71,7 +72,9 @@ export const AI_REASONS: Readonly<Record<AiReasonCode, AiReasonInfo>> = {
     text:
       "Das Kontextfenster des Modells ist unbekannt - ohne Fenster lässt sich kein " +
       "Antwortbudget berechnen, deshalb wird nicht gesendet.",
-    hint: `Modell in LM Studio laden oder unter ${SETTINGS} › Kontext höchstens einen Wert eintragen.`,
+    hint:
+      `Modell im Modellserver laden (LM Studio, Ollama) oder unter ${SETTINGS} › ` +
+      "Kontext höchstens einen Wert eintragen.",
   },
   model_input_too_large: {
     level: "fehler",
@@ -163,10 +166,12 @@ export const AI_REASONS: Readonly<Record<AiReasonCode, AiReasonInfo>> = {
   },
   model_key_rejected: {
     level: "fehler",
-    text: "Der Anbieter lehnt den API-Schlüssel ab (ungültig, widerrufen oder ohne Berechtigung).",
+    text:
+      "Der Anbieter lehnt den API-Schlüssel ab (ungültig, widerrufen, ohne Berechtigung " +
+      "oder für diese Region gesperrt).",
     hint:
-      `Neuen Schlüssel in der Anthropic-Konsole erzeugen und unter ${SETTINGS} › ` +
-      "API-Schlüssel hinterlegen.",
+      "Neuen Schlüssel beim Anbieter erzeugen (bei Claude in der Anthropic-Konsole) " +
+      `und unter ${SETTINGS} › API-Schlüssel hinterlegen.`,
   },
   model_credit_exhausted: {
     level: "fehler",

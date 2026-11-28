@@ -29,7 +29,7 @@ RUN pip install -r requirements.txt
 COPY services/worker/worker ./worker
 COPY services/api/app ../api/app
 
-RUN mkdir -p /health-documents && chown -R app:app /app /health-documents
+RUN mkdir -p /health-documents /household-documents && chown -R app:app /app /health-documents /household-documents
 USER app
 
 CMD ["dramatiq", "worker.actors", "--processes", "1", "--threads", "4"]

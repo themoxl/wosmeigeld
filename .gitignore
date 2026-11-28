@@ -88,6 +88,7 @@ logs/
 
 # Private Gesundheitsdokumente (lokales Storage-Backend)
 .health-storage/
+.household-storage/
 
 # --- Bewusst nicht in diesem Repository ------------------------------------
 # Echte Preis- und Angebotsdaten. Das Preismodul liest Excel-Dateien ein; die
@@ -99,7 +100,10 @@ logs/
 # Planungs- und Arbeitsdokumente werden ausserhalb dieses Repositorys
 # gefuehrt. Wer sie hier ablegen will, nimmt diese Zeile heraus - dann aber
 # vorher pruefen, ob echte Betraege oder Namen darin stehen.
-/docs/
+# Ausnahmen: Nutzer- und Schnittstellendoku ohne echte Daten (Thea, KI-Betrieb).
+/docs/*
+!/docs/THEA.md
+!/docs/KI-BETRIEB.md
 
 # Private Installationskonfiguration und Zugangsdaten.
 /infra/nas/

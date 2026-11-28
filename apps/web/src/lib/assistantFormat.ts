@@ -306,7 +306,7 @@ export function segmentNumbers(content: string, items: NumberCheckItem[]): TextS
 export function numberTooltip(item: NumberCheckItem): string {
   if (item.status === "belegt") {
     const sources = item.sources.length ? item.sources.join(", ") : "ein Werkzeugergebnis";
-    return `Belegt durch ${sources} – die Zahl steht in den Daten, die die KI abgefragt hat.`;
+    return `Belegt durch ${sources} – die Zahl steht in den Daten, die Thea abgefragt hat.`;
   }
   return "Ohne Beleg – die Zahl steht in keinem Werkzeugergebnis dieses Laufs. Bitte selbst prüfen.";
 }

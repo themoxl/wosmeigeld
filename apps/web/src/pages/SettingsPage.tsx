@@ -13,6 +13,7 @@ import {
   useRemoveAIProviderKey,
   useStoreAIProviderKey,
   useUpdateAISettings,
+  type AISettingsUpdateInput,
 } from "../hooks/useAISettings";
 import { useFormatDate, useUpdateProfile } from "../hooks/useProfile";
 import { useHousehold } from "../household/HouseholdProvider";
@@ -234,7 +235,7 @@ const BUDGET_FIELDS: BudgetSpec[] = [
     toApi: percentInputToShare,
     format: formatPercent,
     rangeError: "Die Ergebnisseite muss zwischen 1 und 50 % liegen.",
-    note: "Größe einer Seite eines Werkzeugergebnisses im KI-Feld.",
+    note: "Größe einer Seite eines Werkzeugergebnisses bei Thea.",
   },
   {
     field: "run_time_limit_minutes",
@@ -249,7 +250,7 @@ const BUDGET_FIELDS: BudgetSpec[] = [
     toApi: (input) => Number(input),
     format: (value) => `${INTEGER.format(value)} Minuten`,
     rangeError: "Die Laufzeit je KI-Lauf muss eine ganze Zahl zwischen 1 und 240 Minuten sein.",
-    note: "Höchstdauer eines mehrstufigen Laufs im KI-Feld.",
+    note: "Höchstdauer eines mehrstufigen Laufs von Thea.",
   },
   {
     field: "start_chars_per_token",
@@ -286,7 +287,7 @@ const BUDGET_FIELDS: BudgetSpec[] = [
   {
     field: "assistant_retention_days",
     name: "Chats aufbewahren",
-    label: "Chats im KI-Feld aufbewahren (Tage)",
+    label: "Chats mit Thea aufbewahren (Tage)",
     min: 1,
     max: 3650,
     step: "1",
@@ -297,7 +298,7 @@ const BUDGET_FIELDS: BudgetSpec[] = [
     format: (value) => `${INTEGER.format(value)} Tage`,
     rangeError: "Die Aufbewahrung der Chats muss eine ganze Zahl zwischen 1 und 3.650 Tagen sein.",
     note:
-      "Chats im KI-Feld samt Laufprotokoll werden gelöscht, wenn sie so viele Tage nicht " +
+      "Chats mit Thea samt Laufprotokoll werden gelöscht, wenn sie so viele Tage nicht " +
       "mehr geändert wurden. Denktexte des Modells werden nie gespeichert.",
   },
 ];
@@ -385,7 +386,7 @@ function ContextBudgetLine({
     return (
       <p className="status-error" style={{ margin: 0 }}>
         {local
-          ? "LM Studio ist nicht erreichbar – ohne Server gibt es kein Fenster, und die KI ruft kein Modell auf."
+          ? "Der Modellserver ist nicht erreichbar (oder verlangt einen API-Schlüssel) – ohne Server gibt es kein Fenster, und die KI ruft kein Modell auf."
           : "Der Anbieter ist nicht erreichbar oder nicht bereit – ohne Modellliste gibt es kein Fenster, und die KI ruft kein Modell auf."}
       </p>
     );
@@ -647,7 +648,13 @@ interface AIDraft {
   /** Gewaehlter Anbieter. Ein Wechsel leert Modell und Reasoning - die
    *  Modelle des anderen Anbieters passen nicht. */
   provider: ProviderId;
+  /** Vorlage des lokalen/OpenAI-kompatiblen Anbieters (nur Oberflaeche,
+   *  nicht gespeichert - beim Laden aus der Adresse abgeleitet). */
+  template: LocalTemplateId;
   baseUrl: string;
+  /** Ziel ausserhalb des Heimnetzes, fuer das der Owner im Entwurf
+   *  ausdruecklich zugestimmt hat (geht als `confirm_remote` mit). */
+  confirmedTarget: string | null;
   modelName: string;
   contextLength: string;
   reasoning: "" | ReasoningLevel;
@@ -682,18 +689,158 @@ function ownerAwareError(error: unknown, action: string, fallback: string): stri
   return error instanceof Error ? error.message : fallback;
 }
 
+/**
+ * Vorlagen des lokalen/OpenAI-kompatiblen Anbieters. Sie setzen nur die
+ * Adresse und die passenden Hinweise - gespeichert wird weiter Anbieter +
+ * Adresse. LM Studio und Ollama an ihren ueblichen Ports, sonst "eigener
+ * Server oder Cloud-Dienst" (docs/KI-BETRIEB.md).
+ */
+type LocalTemplateId = "lmstudio" | "ollama" | "openai_compatible";
+
+interface LocalTemplate {
+  id: LocalTemplateId;
+  name: string;
+  /** Ueblicher Port; null = Adresse frei. */
+  port: number | null;
+  urlLabel: string;
+  placeholder: string;
+  hint: string;
+}
+
+const LOCAL_TEMPLATES: LocalTemplate[] = [
+  {
+    id: "lmstudio",
+    name: "LM Studio",
+    port: 1234,
+    urlLabel: "LM-Studio URL",
+    placeholder: "http://localhost:1234/v1",
+    hint:
+      "LM Studio auf diesem oder einem anderen Rechner im Heimnetz – mit NVIDIA-Karte, Apple " +
+      "Silicon (Metal) oder nur auf der CPU. Modell und Kontextfenster lassen sich von hier aus laden.",
+  },
+  {
+    id: "ollama",
+    name: "Ollama",
+    port: 11434,
+    urlLabel: "Ollama-URL",
+    placeholder: "http://localhost:11434/v1",
+    hint:
+      "Ollama läuft auch nur auf der CPU oder mit Apple Silicon. Es lädt das Modell beim ersten " +
+      "Aufruf selbst und entlädt es nach einigen Minuten; das Kontextfenster setzt " +
+      "OLLAMA_CONTEXT_LENGTH auf dem Ollama-Rechner – denselben Wert unter „Kontext höchstens“ " +
+      "eintragen.",
+  },
+  {
+    id: "openai_compatible",
+    name: "Eigener Server oder Cloud-Dienst (OpenAI-kompatibel)",
+    port: null,
+    urlLabel: "Server-Adresse (Basis-URL)",
+    placeholder: "https://api.openai.com/v1",
+    hint:
+      "Jeder Dienst mit /v1/chat/completions: vLLM, llama.cpp oder ein eigener Server im " +
+      "Heimnetz – oder ein Cloud-Dienst wie OpenAI, Mistral, OpenRouter oder Groq mit " +
+      "API-Schlüssel. Nennt der Dienst kein Kontextfenster, unter „Kontext höchstens“ den Wert " +
+      "aus seiner Modellbeschreibung eintragen.",
+  },
+];
+
+function templateOfUrl(url: string): LocalTemplateId {
+  const trimmed = url.trim();
+  if (!trimmed) return "lmstudio";
+  try {
+    const port = new URL(trimmed).port;
+    if (port === "1234") return "lmstudio";
+    if (port === "11434") return "ollama";
+  } catch {
+    // Unlesbare Adresse: frei einzutragen.
+  }
+  return "openai_compatible";
+}
+
+/** Adresse nach einem Vorlagenwechsel: derselbe Rechner, der Port der Vorlage. */
+function urlForTemplate(current: string, template: LocalTemplate): string {
+  if (template.port === null) {
+    // LM-Studio-/Ollama-Adresse ist fuer einen eigenen Dienst nur im Weg.
+    return templateOfUrl(current) === "openai_compatible" ? current : "";
+  }
+  try {
+    const parsed = new URL(current.trim());
+    return `${parsed.protocol}//${parsed.hostname}:${template.port}/v1`;
+  } catch {
+    return template.placeholder;
+  }
+}
+
+// Spiegel von services/api/app/llm/providers.py::home_network - nur fuer den
+// Hinweis im Entwurf; entscheidend ist die Pruefung der API.
+const HOME_SUFFIXES = [
+  ".local",
+  ".lan",
+  ".home",
+  ".internal",
+  ".localdomain",
+  ".home.arpa",
+  ".fritz.box",
+];
+const HOME_NAMES = new Set(["localhost", "host.docker.internal", "gateway.docker.internal"]);
+
+function isPrivateIpv4(host: string): boolean | null {
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!match) return null;
+  const a = Number(match[1]);
+  const b = Number(match[2]);
+  return (
+    a === 10 ||
+    a === 127 ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 169 && b === 254) ||
+    (a === 100 && b >= 64 && b <= 127)
+  );
+}
+
+/** Liegt die Adresse auf diesem Rechner oder im eigenen Netz? */
+function isHomeNetworkUrl(url: string): boolean {
+  let host: string;
+  try {
+    host = new URL(url.trim()).hostname.toLowerCase().replace(/\.$/, "");
+  } catch {
+    return false;
+  }
+  if (!host) return false;
+  if (host.startsWith("[")) {
+    const v6 = host.slice(1, -1);
+    return v6 === "::1" || /^f[cd]/.test(v6) || /^fe[89ab]/.test(v6);
+  }
+  const v4 = isPrivateIpv4(host);
+  if (v4 !== null) return v4;
+  return (
+    HOME_NAMES.has(host) || !host.includes(".") || HOME_SUFFIXES.some((end) => host.endsWith(end))
+  );
+}
+
+/** "https://api.openai.com/v1" -> "https://api.openai.com" (wie readable_target der API). */
+function originOf(url: string): string | null {
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.origin === "null" ? null : parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
 /** Warnsatz fuer einen Anbieter, bei dem die Daten den Haushalt verlassen. */
 function leavesHouseText(provider: AIProviderInfo): string {
   if (provider.id === "anthropic") {
     return (
       "Mit Claude verlassen die Daten den Haushalt: Buchungen, Verträge, Dokumenttexte – auch " +
-      "Gesundheitsdokumente – und Fragen aus dem KI-Feld gehen an Anthropic (Server in den " +
+      "Gesundheitsdokumente – und Fragen an Thea gehen an Anthropic (Server in den " +
       "USA). Nur der Owner kann den Anbieter wechseln."
     );
   }
   return (
     `Mit „${provider.name}“ verlassen die Daten den Haushalt: Buchungen, Verträge, ` +
-    "Dokumenttexte – auch Gesundheitsdokumente – und Fragen aus dem KI-Feld gehen an diesen " +
+    "Dokumenttexte – auch Gesundheitsdokumente – und Fragen an Thea gehen an diesen " +
     "Dienst. Nur der Owner kann den Anbieter wechseln."
   );
 }
@@ -722,6 +869,9 @@ interface AIProviderKeySectionProps {
   status: AIKeyStatus | undefined;
   /** Rolle bekannt und nicht Owner: gesperrt. Der Server prueft ohnehin. */
   locked: boolean;
+  /** Nur lokal/OpenAI-kompatibel: Adresse, an die der Schluessel gebunden
+   *  wird (auch eine noch nicht gespeicherte). Ohne sie kein Hinterlegen. */
+  baseUrl?: string;
 }
 
 /**
@@ -730,7 +880,12 @@ interface AIProviderKeySectionProps {
  * geht nur an PUT /v1/ai/provider-keys/{anbieter}. Zurueck kommt nur der
  * Stand ("…abcd"), nie der Wert.
  */
-function AIProviderKeySection({ provider, status, locked }: AIProviderKeySectionProps) {
+function AIProviderKeySection({ provider, status, locked, baseUrl }: AIProviderKeySectionProps) {
+  // Beim lokalen Anbieter ist der Schluessel freiwillig und an die Adresse
+  // gebunden; ohne Adresse gibt es kein Ziel.
+  const boundToUrl = provider.id === "local";
+  const target = boundToUrl && baseUrl ? originOf(baseUrl) : null;
+  const inputLocked = locked || (boundToUrl && !target);
   const storeMutation = useStoreAIProviderKey();
   const removeMutation = useRemoveAIProviderKey();
   const { formatDate: formatKeyDate } = useFormatDate();
@@ -745,7 +900,9 @@ function AIProviderKeySection({ provider, status, locked }: AIProviderKeySection
     setKeyMessage(null);
     setKeyError(null);
     storeMutation.mutate(
-      { provider: provider.id, apiKey: value },
+      boundToUrl && baseUrl
+        ? { provider: provider.id, apiKey: value, baseUrl }
+        : { provider: provider.id, apiKey: value },
       {
         onSuccess: () => {
           setApiKey("");
@@ -768,17 +925,20 @@ function AIProviderKeySection({ provider, status, locked }: AIProviderKeySection
   const handleRemove = () => {
     setKeyMessage(null);
     setKeyError(null);
-    removeMutation.mutate(provider.id, {
-      onSuccess: () => setKeyMessage("Schlüssel entfernt."),
-      onError: (error) =>
-        setKeyError(
-          ownerAwareError(
-            error,
-            "den API-Schlüssel entfernen",
-            "Der Schlüssel konnte nicht entfernt werden.",
+    removeMutation.mutate(
+      boundToUrl && baseUrl ? { provider: provider.id, baseUrl } : provider.id,
+      {
+        onSuccess: () => setKeyMessage("Schlüssel entfernt."),
+        onError: (error) =>
+          setKeyError(
+            ownerAwareError(
+              error,
+              "den API-Schlüssel entfernen",
+              "Der Schlüssel konnte nicht entfernt werden.",
+            ),
           ),
-        ),
-    });
+      },
+    );
   };
 
   return (
@@ -793,7 +953,7 @@ function AIProviderKeySection({ provider, status, locked }: AIProviderKeySection
       }}
     >
       <h3 id="ai-api-key-heading" className="form-label" style={{ margin: 0 }}>
-        API-Schlüssel
+        {boundToUrl ? "API-Schlüssel (freiwillig)" : "API-Schlüssel"}
       </h3>
       <p data-testid="ai-api-key-status" style={{ margin: 0 }}>
         {keyStatusText(status, formatKeyDate)}
@@ -816,7 +976,7 @@ function AIProviderKeySection({ provider, status, locked }: AIProviderKeySection
           autoComplete="off"
           spellCheck={false}
           value={apiKey}
-          disabled={locked}
+          disabled={inputLocked}
           onChange={(event) => setApiKey(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
@@ -831,7 +991,7 @@ function AIProviderKeySection({ provider, status, locked }: AIProviderKeySection
           type="button"
           className="btn-secondary"
           onClick={handleStore}
-          disabled={locked || busy || !apiKey.trim()}
+          disabled={inputLocked || busy || !apiKey.trim()}
         >
           {storeMutation.isPending ? "Wird hinterlegt…" : "Hinterlegen"}
         </button>
@@ -839,14 +999,19 @@ function AIProviderKeySection({ provider, status, locked }: AIProviderKeySection
           type="button"
           className="btn-secondary"
           onClick={handleRemove}
-          disabled={locked || busy || !status?.stored}
+          disabled={inputLocked || busy || !status?.stored}
         >
           {removeMutation.isPending ? "Wird entfernt…" : "Entfernen"}
         </button>
       </div>
       <span className="placeholder-note">
         Der Schlüssel wird verschlüsselt auf dem Server abgelegt und nie wieder angezeigt – zu sehen
-        sind danach nur seine letzten Zeichen. Erzeugt wird er in der Anthropic-Konsole.
+        sind danach nur seine letzten Zeichen.{" "}
+        {boundToUrl
+          ? target
+            ? `Nur nötig, wenn der Dienst einen verlangt (z. B. OpenAI, Mistral, OpenRouter, Groq). Er geht ausschließlich an ${target}.`
+            : "Erst die Server-Adresse eintragen – der Schlüssel wird an genau diese Adresse gebunden."
+          : "Erzeugt wird er in der Anthropic-Konsole."}
         {locked ? " Hinterlegen und entfernen kann ihn nur der Owner." : ""}
       </span>
       {keyMessage && (
@@ -954,6 +1119,7 @@ function AISettingsForm() {
   const updateMutation = useUpdateAISettings();
   const loadMutation = useLoadAIModel();
   const { selectedHousehold } = useHousehold();
+  const { formatDate: formatConsentDate } = useFormatDate();
 
   const settings = settingsQuery.data;
   const [draft, setDraft] = useState<AIDraft | null>(null);
@@ -971,7 +1137,9 @@ function AISettingsForm() {
   const current: AIDraft = draft ?? {
     isEnabled: settings?.is_enabled ?? false,
     provider: settings?.provider ?? "local",
+    template: templateOfUrl(settings?.base_url ?? ""),
     baseUrl: settings?.base_url ?? "",
+    confirmedTarget: null,
     modelName: settings?.model_name ?? "",
     contextLength: settings?.context_length ? String(settings.context_length) : "",
     reasoning: (settings?.reasoning ?? "") as "" | ReasoningLevel,
@@ -1026,6 +1194,47 @@ function AISettingsForm() {
   // Rolle unbekannt sperrt nichts - der Server prueft ohnehin.
   const ownerOnlyLocked = selectedHousehold != null && selectedHousehold.role !== "owner";
 
+  // Vorlage des lokalen Anbieters: LM Studio, Ollama oder eigener Dienst.
+  const template =
+    LOCAL_TEMPLATES.find((entry) => entry.id === current.template) ?? LOCAL_TEMPLATES[0]!;
+  const isLmStudio = isLocal && current.template === "lmstudio";
+  const handleTemplateChange = (next: LocalTemplateId) => {
+    const entry = LOCAL_TEMPLATES.find((item) => item.id === next) ?? LOCAL_TEMPLATES[0]!;
+    patch({ template: next, baseUrl: urlForTemplate(current.baseUrl, entry) });
+  };
+
+  // Datenschutz: verlassen die Daten mit dem Entwurf das Heimnetz? Die API
+  // prueft dasselbe (app/llm/providers.py) und verlangt fuer ein NEUES Ziel
+  // ausserhalb die Bestaetigung des Owners (sonst 409).
+  const draftUrl = isLocal ? current.baseUrl.trim() || (settings?.base_url ?? "") : "";
+  const draftRemote: string | null = providerInfo?.leaves_house
+    ? (originOf(providerInfo.url ?? "") ?? providerInfo.url ?? providerInfo.name)
+    : isLocal && draftUrl && !isHomeNetworkUrl(draftUrl)
+      ? (originOf(draftUrl) ?? draftUrl)
+      : null;
+  const privacy = settings?.privacy;
+  const savedRemote: string | null = privacy
+    ? privacy.leaves_home
+      ? (privacy.target ?? null)
+      : null
+    : savedProvider === "anthropic"
+      ? "https://api.anthropic.com"
+      : settings?.base_url && !isHomeNetworkUrl(settings.base_url)
+        ? originOf(settings.base_url)
+        : null;
+  const savedConfirmed = Boolean(privacy?.confirmed);
+  // Neues Ziel: ohne Zustimmung speichert die API nicht. Unveraendertes,
+  // aber unbestaetigtes Ziel (von vor der Bestaetigungspflicht): bleibt
+  // wirksam, die Zustimmung laesst sich nachholen.
+  const consentRequired = draftRemote !== null && draftRemote !== savedRemote;
+  const consentOpen = draftRemote !== null && (consentRequired || !savedConfirmed);
+  const consentGiven = draftRemote !== null && current.confirmedTarget === draftRemote;
+  const consentWhere =
+    current.provider === "anthropic" ? "Anthropic (Server in den USA)" : (draftRemote ?? "");
+  const localKeyStatus = settings?.provider_keys?.find(
+    (entry) => entry.provider === "local" && entry.target === originOf(draftUrl),
+  );
+
   const handleProviderChange = (next: ProviderId) => {
     // Die Modelle des anderen Anbieters passen nicht: Modell und Reasoning
     // leeren. Zurueck beim gespeicherten Anbieter gilt wieder dessen Wahl.
@@ -1066,8 +1275,10 @@ function AISettingsForm() {
     ? "Modelle werden gesucht…"
     : !catalogMatches
       ? `Die Modelle von „${providerName}“ werden gesucht…`
-      : (modelsQuery.data?.message ??
-        (isLocal ? "LM Studio nicht erreichbar." : `${providerName} nicht erreichbar.`));
+      : // Die Meldung des Servers nennt den eingestellten Server (LM Studio,
+        // Ollama, Dienst unter ...) bzw. einen fehlenden API-Schluessel.
+        (modelsQuery.data?.message ??
+        (isLocal ? `${template.name} nicht erreichbar.` : `${providerName} nicht erreichbar.`));
   const samplingProfile = samplingProfileFor(
     effectiveModel?.id,
     current.reasoning,
@@ -1092,6 +1303,12 @@ function AISettingsForm() {
       : { fields: {}, clear: [] };
     if ("error" in local) {
       setFormError(local.error);
+      return;
+    }
+    if (isLocal && current.template === "openai_compatible" && !current.baseUrl.trim()) {
+      setFormError(
+        "Bitte die Adresse des Servers bzw. Cloud-Dienstes eintragen (z. B. https://api.openai.com/v1).",
+      );
       return;
     }
     if (current.reasoning && supportsReasoning && !availableReasoning.includes(current.reasoning)) {
@@ -1146,32 +1363,31 @@ function AISettingsForm() {
     // mit ihm vor Augen speichert, hat ihn gesehen.
     if (legacyMaxOutputTokens !== null) clearFields.push("legacy_max_output_tokens");
 
-    updateMutation.mutate(
-      {
-        is_enabled: current.isEnabled,
-        // Immer mitsenden: unveraendert braucht es kein Owner-Recht, ein
-        // Wechsel schon (403 household_owner_required).
-        provider: current.provider,
-        ...local.fields,
-        model_name: current.modelName || null,
-        ...budget,
-        context_line_enabled: current.contextLineEnabled,
-        ...(current.reasoning ? { reasoning: current.reasoning } : {}),
-        ...(current.searxngBaseUrl.trim()
-          ? { searxng_base_url: current.searxngBaseUrl.trim() }
-          : {}),
-        auto_categorize_min_confidence: current.threshold / 100,
-        clear_fields: clearFields,
+    const input: AISettingsUpdateInput = {
+      is_enabled: current.isEnabled,
+      // Immer mitsenden: unveraendert braucht es kein Owner-Recht, ein
+      // Wechsel schon (403 household_owner_required).
+      provider: current.provider,
+      ...local.fields,
+      model_name: current.modelName || null,
+      ...budget,
+      context_line_enabled: current.contextLineEnabled,
+      ...(current.reasoning ? { reasoning: current.reasoning } : {}),
+      ...(current.searxngBaseUrl.trim() ? { searxng_base_url: current.searxngBaseUrl.trim() } : {}),
+      auto_categorize_min_confidence: current.threshold / 100,
+      clear_fields: clearFields,
+      // Nur mit ausdruecklicher Zustimmung im Entwurf - die API verlangt sie
+      // fuer ein neues Ziel ausserhalb des Heimnetzes.
+      ...(consentGiven ? { confirm_remote: true } : {}),
+    };
+    updateMutation.mutate(input, {
+      onSuccess: () => {
+        setDraft(null);
+        setSavedSuccess(true);
       },
-      {
-        onSuccess: () => {
-          setDraft(null);
-          setSavedSuccess(true);
-        },
-        onError: (error) =>
-          setFormError(ownerAwareError(error, "den Anbieter wechseln", "Speichern nicht möglich.")),
-      },
-    );
+      onError: (error) =>
+        setFormError(ownerAwareError(error, "den Anbieter wechseln", "Speichern nicht möglich.")),
+    });
   };
 
   const handleLoadModel = () => {
@@ -1269,7 +1485,28 @@ function AISettingsForm() {
         </div>
       )}
 
-      {providerInfo?.leaves_house && (
+      {isLocal && (
+        <div className="form-field" style={{ width: "100%", maxWidth: "560px" }}>
+          <label className="form-label" htmlFor="ai-template-select">
+            Vorlage
+          </label>
+          <select
+            id="ai-template-select"
+            className="form-input"
+            value={current.template}
+            onChange={(event) => handleTemplateChange(event.target.value as LocalTemplateId)}
+          >
+            {LOCAL_TEMPLATES.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.name}
+              </option>
+            ))}
+          </select>
+          <span className="placeholder-note">{template.hint}</span>
+        </div>
+      )}
+
+      {draftRemote !== null && (
         <div
           role="note"
           style={{
@@ -1284,10 +1521,50 @@ function AISettingsForm() {
             backgroundColor: "var(--color-warning-muted)",
           }}
         >
-          <p style={{ margin: 0, fontWeight: 600 }}>{leavesHouseText(providerInfo)}</p>
-          <p className="placeholder-note" style={{ margin: 0 }}>
-            {providerInfo.hint}
+          <p style={{ margin: 0, fontWeight: 600 }}>
+            {providerInfo?.leaves_house
+              ? leavesHouseText(providerInfo)
+              : `Mit dieser Adresse verlassen die Daten das Heimnetz: Buchungen, Verträge, ` +
+                `Dokumenttexte – auch Gesundheitsdokumente – und Fragen an Thea gehen an ` +
+                `${draftRemote}. Nur der Owner kann ein Ziel außerhalb des Heimnetzes einstellen.`}
           </p>
+          {providerInfo?.leaves_house && (
+            <p className="placeholder-note" style={{ margin: 0 }}>
+              {providerInfo.hint}
+            </p>
+          )}
+          {consentOpen ? (
+            <>
+              <label
+                htmlFor="ai-remote-consent"
+                style={{ display: "flex", alignItems: "flex-start", gap: "var(--space-2)" }}
+              >
+                <input
+                  id="ai-remote-consent"
+                  type="checkbox"
+                  checked={consentGiven}
+                  disabled={ownerOnlyLocked}
+                  onChange={(event) =>
+                    patch({ confirmedTarget: event.target.checked ? draftRemote : null })
+                  }
+                />
+                <span>
+                  Ich bin einverstanden, dass Haushalts- und Gesundheitsdaten an {consentWhere}{" "}
+                  gehen.
+                </span>
+              </label>
+              <span className="placeholder-note">
+                {consentRequired
+                  ? "Ohne diese Bestätigung speichert der Finanzplaner ein neues Ziel außerhalb des Heimnetzes nicht."
+                  : "Diese Einstellung stammt von vor der Bestätigungspflicht und bleibt wirksam – die Bestätigung lässt sich hier nachholen."}
+              </span>
+            </>
+          ) : (
+            <span className="placeholder-note">
+              Bestätigt
+              {privacy?.confirmed_at ? ` am ${formatConsentDate(privacy.confirmed_at)}` : ""}.
+            </span>
+          )}
         </div>
       )}
 
@@ -1301,6 +1578,17 @@ function AISettingsForm() {
           locked={ownerOnlyLocked}
         />
       )}
+      {isLocal &&
+        providerInfo &&
+        (current.template === "openai_compatible" || localKeyStatus?.stored) && (
+          <AIProviderKeySection
+            key={`local-${originOf(draftUrl) ?? ""}`}
+            provider={providerInfo}
+            status={localKeyStatus}
+            locked={ownerOnlyLocked}
+            baseUrl={current.baseUrl.trim() || undefined}
+          />
+        )}
 
       {legacyMaxOutputTokens !== null && (
         <div
@@ -1337,14 +1625,14 @@ function AISettingsForm() {
       {isLocal && (
         <div className="form-field" style={{ width: "100%", maxWidth: "560px" }}>
           <label className="form-label" htmlFor="lm-studio-url-input">
-            LM-Studio URL
+            {template.urlLabel}
           </label>
           <input
             id="lm-studio-url-input"
             className="form-input"
             value={current.baseUrl}
             onChange={(event) => patch({ baseUrl: event.target.value })}
-            placeholder="http://localhost:1234/v1"
+            placeholder={template.placeholder}
           />
           <span className="placeholder-note">
             {settings?.base_url_source === "household"
@@ -1381,10 +1669,13 @@ function AISettingsForm() {
           value={current.modelName}
           onChange={(event) => patch({ modelName: event.target.value })}
         >
-          {/* Bei einem Cloud-Anbieter waehlt der Finanzplaner nie selbst ein
+          {/* Bei einem Cloud-Anbieter - auch einem OpenAI-kompatiblen Dienst
+              ausserhalb des Heimnetzes - waehlt der Finanzplaner nie selbst ein
               (womoeglich teures) Modell - deshalb kein "Automatisch". */}
           <option value="">
-            {isLocal ? "Automatisch (erstes geladenes Modell)" : "Bitte Modell wählen"}
+            {isLocal && draftRemote === null
+              ? "Automatisch (erstes geladenes Modell)"
+              : "Bitte Modell wählen"}
           </option>
           {chatModels.map((model) =>
             isLocal ? (
@@ -1414,6 +1705,12 @@ function AISettingsForm() {
             die KI kein Modell auf.
           </span>
         )}
+        {isLocal && draftRemote !== null && !current.modelName && (
+          <span className="placeholder-note">
+            Bei einem Dienst außerhalb des Heimnetzes wählt der Finanzplaner bewusst kein Modell
+            selbst – ohne Wahl ruft die KI kein Modell auf.
+          </span>
+        )}
         {models.some((model) => !model.is_chat_capable) && (
           <span className="placeholder-note">
             Einbettungsmodelle stehen nicht zur Wahl – sie beherrschen keine Chat-Antworten und
@@ -1424,8 +1721,10 @@ function AISettingsForm() {
 
       {/* Das Kontextfenster ist ein Ladeparameter. Reasoning und Sampling
           werden dagegen mit jeder Anfrage gesendet. Bei einem Cloud-Anbieter
-          gibt es nichts zu laden - das Fenster steht in der Modellliste. */}
-      {isLocal && (
+          gibt es nichts zu laden - das Fenster steht in der Modellliste.
+          Laden ueber den Finanzplaner kann nur LM Studio; Ollama und eigene
+          Dienste laden selbst. */}
+      {isLmStudio && (
         <div className="form-field" style={{ width: "100%", maxWidth: "560px" }}>
           <label className="form-label" htmlFor="ai-context-length-input">
             Kontextfenster (Tokens)
@@ -1689,7 +1988,7 @@ function AISettingsForm() {
         </div>
       )}
 
-      {isLocal && (
+      {isLmStudio && (
         <div className="form-field" style={{ width: "100%", maxWidth: "560px" }}>
           <button
             type="button"
@@ -1764,8 +2063,8 @@ function AISettingsForm() {
             {typeof contextLineDefault === "boolean"
               ? `Vorgabe: ${contextLineDefault ? "an" : "aus"}. `
               : ""}
-            Das KI-Feld zeigt die Belegung des Fensters („Kontext: E von W Token belegt“) und sendet
-            sie dem Modell mit.
+            Thea zeigt die Belegung des Fensters („Kontext: E von W Token belegt“) und sendet sie
+            dem Modell mit.
           </span>
         </div>
       </BudgetSection>

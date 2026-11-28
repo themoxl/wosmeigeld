@@ -30,6 +30,7 @@ from app.auth.dependencies import (
 )
 from app.auth.jwt import AuthenticatedUser
 from app.core.config import get_settings
+from app.schemas.reimbursement_chain import ReimbursementChain
 from app.schemas.reimbursements import (
     BulkReimbursementMarkInput,
     BulkReimbursementMarkResult,
@@ -65,6 +66,7 @@ from app.schemas.reimbursements import (
 )
 from app.services import (
     health_document_service,
+    reimbursement_chain_service,
     reimbursement_mark_service,
     reimbursement_service,
 )
@@ -346,6 +348,18 @@ async def case_decisions(
         "order by s.created_at"
     ), {"household_id": str(household_id), "case_id": str(case_id)})).all()
     return [ReimbursementDecision(**row._mapping) for row in rows]
+
+
+@router.get("/cases/{case_id}/chain", response_model=ReimbursementChain)
+async def case_chain(case_id: UUID, session_ctx: HouseholdSession) -> ReimbursementChain:
+    """Rechnung <-> Bescheid <-> Bankeingang des Falls (docs/THEA.md 4.4).
+
+    Nur lesend und deterministisch; dieselbe Funktion liest Thea im Werkzeug
+    `reimbursement_case`."""
+    db, household_id = session_ctx
+    return await reimbursement_chain_service.build_chain(
+        db, household_id, case_id, today=date.today()
+    )
 
 
 @router.post("/documents/{document_id}/case", response_model=DocumentCaseLinkResult)

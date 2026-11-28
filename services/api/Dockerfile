@@ -22,7 +22,7 @@ COPY services/api/alembic.ini ./
 COPY services/api/alembic ./alembic
 COPY services/worker/worker ../worker/worker
 
-RUN mkdir -p /health-documents && chown -R app:app /app /health-documents
+RUN mkdir -p /health-documents /household-documents && chown -R app:app /app /health-documents /household-documents
 USER app
 
 EXPOSE 8000

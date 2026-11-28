@@ -21,11 +21,13 @@ from app.auth.dependencies import (
     require_household_owner,
 )
 from app.auth.jwt import AuthenticatedUser
-from app.llm import anthropic_api, keys, providers
+from app.core.config import get_settings
+from app.llm import anthropic_api, availability, keys, providers
 from app.llm import settings as llm_settings
 from app.llm.discovery import locate_target
 from app.llm.window import SOURCE_LMSTUDIO_V1, WindowInfo, effective_window
 from app.schemas.ai import (
+    AIAvailability,
     AIClassifyInput,
     AIClassifyResult,
     AIDecisionLog,
@@ -146,6 +148,32 @@ async def _end_run(db: AsyncSession, run_id: UUID, message: str) -> None:
     )
 
 
+@router.get("/availability", response_model=AIAvailability)
+async def fetch_ai_availability(session_ctx: HouseholdSession) -> AIAvailability:
+    """Kann Thea gerade antworten? ready | not_configured | unreachable |
+    disabled - samt Anbieter, Modell, ob die Daten im Heimnetz bleiben,
+    Bildfaehigkeit und wirksamem Kontextfenster (docs/THEA.md, 4.6).
+
+    Billig: ausgeschaltete KI fragt keinen Server; sonst gilt ein
+    zwischengespeichertes Ergebnis, und ohne eines wird hoechstens wenige
+    Sekunden gewartet (app/llm/availability.py). Kein Modellaufruf, kein
+    Vorabtest, keine Protokollzeile - eine Betrachter-Sitzung genuegt."""
+    session, household_id = session_ctx
+    resolved = await ai_settings_service.resolve(session, household_id)
+    result = await availability.check(resolved, household_id=household_id)
+    return AIAvailability(
+        state=result.state,
+        provider="anthropic" if result.provider == providers.ANTHROPIC else "local",
+        model=result.model,
+        local=result.local,
+        vision=result.vision,
+        context_window=result.context_window,
+        message=result.message,
+        reason_code=result.reason_code,
+        checked_at=result.checked_at,
+    )
+
+
 @router.get("/health", response_model=AIHealthResponse)
 async def fetch_ai_health(
     session_ctx: HouseholdSession,
@@ -194,14 +222,31 @@ async def fetch_ai_runtime(session_ctx: HouseholdSession) -> AIRuntimeStatus:
 
     base_url: str | None = None
     models: list[ai_runtime.RuntimeModel] = []
-    for candidate in resolved.candidate_urls():
-        found = await ai_runtime.list_models(candidate)
+    candidates = resolved.candidate_urls()
+    quick = get_settings().ai_discovery_timeout_seconds
+    for candidate in candidates:
+        found = await ai_runtime.list_models(candidate, timeout=quick)
         if found:
             base_url = candidate
             models = found
             break
 
-    gpu_status = await gpu_probe.probe()
+    # Die Grafikkarte DIESES Rechners sagt nur dann etwas ueber das Modell,
+    # wenn der Modellserver hier laeuft (Loopback, Docker-Host). Laeuft er auf
+    # einem anderen Rechner im Heimnetz (NAS + GPU-Rechner) oder in der Cloud,
+    # waere die Messung hier eine falsche Auskunft.
+    server_url = base_url or (candidates[0] if candidates else None)
+    if server_url is None or providers.same_machine(server_url):
+        gpu_status = await gpu_probe.probe()
+    else:
+        gpu_status = gpu_probe.GpuStatus(
+            gpus=[],
+            detail=(
+                "Das Modell läuft auf einem anderen Rechner "
+                f"({providers.readable_target(providers.target_of(server_url))}) – dessen "
+                "Grafikkarte ist von hier aus nicht sichtbar."
+            ),
+        )
     gpus = [
         AIRuntimeGpu(
             name=reading.name,
@@ -216,16 +261,19 @@ async def fetch_ai_runtime(session_ctx: HouseholdSession) -> AIRuntimeStatus:
     if not models:
         # Kein Unterschied erkennbar zwischen "LM Studio aus" und "zu alte
         # Version ohne Verwaltungsschnittstelle" - hier lohnt die zweite,
-        # billige Frage an die OpenAI-kompatible Liste.
+        # billige Frage an die OpenAI-kompatible Liste. Ollama, vLLM und
+        # Cloud-Dienste landen immer hier: sie haben keine Modellverwaltung
+        # von LM Studio.
         reachable_url, listed, _detailed = await discover(resolved)
+        name = providers.server_label(reachable_url or server_url)
         unknown = effective_window(
             None,
             cap,
             source=None,
             why_unknown=(
-                "LM Studio meldet keine Modellverwaltung (/api/v1/models)"
+                f"{name} meldet keine Modellverwaltung von LM Studio (/api/v1/models)"
                 if reachable_url is not None
-                else "LM Studio ist nicht erreichbar"
+                else f"{name} ist nicht erreichbar"
             ),
         )
         return AIRuntimeStatus(
@@ -239,11 +287,11 @@ async def fetch_ai_runtime(session_ctx: HouseholdSession) -> AIRuntimeStatus:
             gpus=gpus,
             gpu_detail=gpu_status.detail,
             message=(
-                "LM Studio antwortet, meldet aber keine Modellverwaltung "
-                "(/api/v1/models). Modell und Kontextfenster sind dann nur in "
-                "LM Studio selbst sichtbar."
+                f"{name} antwortet, meldet aber keine Modellverwaltung von LM Studio "
+                "(/api/v1/models). Modell und Kontextfenster zeigt die Statusseite "
+                "(„Verbindung prüfen“) bzw. der Server selbst."
                 if reachable_url is not None
-                else "LM Studio ist nicht erreichbar."
+                else f"{name} ist nicht erreichbar."
             ),
         )
 
@@ -432,7 +480,8 @@ async def load_ai_model(session_ctx: HouseholdEditorSession) -> AIModelLoadResul
     if base_url is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="LM Studio ist nicht erreichbar.",
+            detail=f"{providers.server_label(resolved.effective_base_url())} ist nicht "
+            "erreichbar.",
         )
 
     try:
@@ -448,6 +497,9 @@ async def load_ai_model(session_ctx: HouseholdEditorSession) -> AIModelLoadResul
             status_code=status.HTTP_409_CONFLICT, detail=str(exc)
         ) from exc
 
+    # Ladezustand und Fenster haben sich geaendert - die Verfuegbarkeit soll
+    # nicht noch Sekunden lang "Modell laden" melden.
+    availability.reset_cache()
     return AIModelLoadResult(
         model_name=resolved.model_name,
         changed=result.changed,
@@ -473,7 +525,14 @@ async def put_ai_settings(
 
     Den Anbieter wechseln darf nur der Owner: mit einem Cloud-Anbieter
     verlassen Haushaltsdaten das Haus. Wer den gewaehlten Anbieter
-    unveraendert mitschickt, aendert nichts und braucht das Recht nicht."""
+    unveraendert mitschickt, aendert nichts und braucht das Recht nicht.
+
+    Dasselbe gilt fuer jede Aenderung, die die Daten an ein NEUES Ziel
+    ausserhalb des Heimnetzes schickt (Anthropic oder eine eigene Adresse
+    wie https://api.openai.com/v1): nur der Owner, und nur mit
+    `confirm_remote: true` - sonst 409 mit Klartext. Ein schon wirksames Ziel
+    bleibt ohne neue Bestaetigung wirksam (bestehende Installationen).
+    `confirm_remote` des Owners speichert die Bestaetigung fuer das Ziel."""
     session, household_id = session_ctx
     if payload.provider is not None and role != "owner":
         row = await llm_settings.load_settings_row(session, household_id)
@@ -481,7 +540,26 @@ async def put_ai_settings(
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN, detail="household_owner_required"
             )
-    return await ai_settings_service.update(session, household_id, payload)
+    pending = await ai_settings_service.pending_remote_target(session, household_id, payload)
+    if pending is not None:
+        if role != "owner":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="household_owner_required"
+            )
+        if not payload.confirm_remote:
+            row = await llm_settings.load_settings_row(session, household_id)
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=ai_settings_service.remote_confirmation_message(
+                    pending, payload.provider or row.get("provider")
+                ),
+            )
+    return await ai_settings_service.update(
+        session,
+        household_id,
+        payload,
+        record_confirmation=payload.confirm_remote and role == "owner",
+    )
 
 
 @router.put("/provider-keys/{provider_id}", response_model=AIKeyStatus)
@@ -490,11 +568,19 @@ async def put_provider_key(
 ) -> AIKeyStatus:
     """Hinterlegt den API-Schluessel eines Anbieters - verschluesselt, an das
     Ziel des Anbieters gebunden (app/llm/keys.py). Die Antwort nennt nur
-    "hinterlegt (...abcd)", nie den Wert."""
+    "hinterlegt (...abcd)", nie den Wert.
+
+    Beim lokalen/OpenAI-kompatiblen Anbieter ist der Schluessel freiwillig und
+    an das Ziel von `base_url` gebunden (ohne Angabe: die gespeicherte eigene
+    Adresse; ohne beides 400)."""
     session, household_id = session_ctx
     try:
         return await ai_settings_service.store_key(
-            session, household_id, provider_id, payload.api_key
+            session,
+            household_id,
+            provider_id,
+            payload.api_key,
+            payload.base_url if provider_id == providers.LOCAL else None,
         )
     except (keys.ProviderKeyError, providers.ProviderError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
@@ -502,11 +588,19 @@ async def put_provider_key(
 
 @router.delete("/provider-keys/{provider_id}", response_model=AIKeyStatus)
 async def delete_provider_key(
-    provider_id: ProviderId, session_ctx: HouseholdOwnerSession
+    provider_id: ProviderId,
+    session_ctx: HouseholdOwnerSession,
+    base_url: Annotated[str | None, Query(max_length=500)] = None,
 ) -> AIKeyStatus:
+    """Entfernt den Schluessel. `base_url` wie beim Hinterlegen (nur lokal)."""
     session, household_id = session_ctx
     try:
-        return await ai_settings_service.remove_key(session, household_id, provider_id)
+        return await ai_settings_service.remove_key(
+            session,
+            household_id,
+            provider_id,
+            base_url if provider_id == providers.LOCAL else None,
+        )
     except (keys.ProviderKeyError, providers.ProviderError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 

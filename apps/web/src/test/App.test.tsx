@@ -128,12 +128,13 @@ describe("App-Shell", () => {
     // Regressionsschutz: die Umstrukturierung darf kein Navigationsziel
     // verlieren oder eine URL veraendern. 23 seit den Versicherungen
     // (/versicherungen in der Gruppe "Planung", neben den Vertraegen), 24 seit
-    // dem KI-Assistenten (/assistent in der Gruppe "Überblick").
-    expect(navItems).toHaveLength(24);
+    // dem KI-Assistenten (/assistent in der Gruppe "Überblick"), 25 seit den
+    // Dokumenten (/dokumente in der Gruppe "Planung").
+    expect(navItems).toHaveLength(25);
     const hrefs = within(nav)
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"));
-    expect(hrefs).toHaveLength(24);
+    expect(hrefs).toHaveLength(25);
     navItems.forEach((item) => {
       expect(hrefs).toContain(item.path);
       expect(within(nav).getByRole("link", { name: item.label })).toBeInTheDocument();
@@ -192,13 +193,15 @@ describe("App-Shell", () => {
     });
   });
 
-  it("oeffnet das KI-Feld per ?assistent=, laesst es die Navigation ueberstehen und schliesst es ueber KI fragen", async () => {
+  it("oeffnet Thea per ?assistent=, laesst sie die Navigation ueberstehen und schaltet ueber Pille und Alt+T", async () => {
     authState.session = fakeSession;
     renderApp("/?assistent=");
 
     const panel = await screen.findByTestId("assistant-panel");
-    expect(panel).toHaveAccessibleName("KI-Assistent");
+    expect(panel).toHaveAccessibleName("Thea");
     expect(document.querySelector(".app-shell")).toHaveClass("app-shell--assistant-open");
+    // Bei offenem Panel steht die Pille nicht da (Kopf und × uebernehmen).
+    expect(screen.queryByTestId("assistant-toggle")).not.toBeInTheDocument();
 
     // Das Feld liegt ausserhalb von <Outlet>: ein Seitenwechsel laesst es stehen.
     const nav = screen.getByRole("navigation", { name: "Hauptnavigation" });
@@ -206,13 +209,21 @@ describe("App-Shell", () => {
     expect(await screen.findByRole("heading", { name: "Lebensmittel" })).toBeInTheDocument();
     expect(screen.getByTestId("assistant-panel")).toBe(panel);
 
-    const toggle = screen.getByTestId("assistant-toggle");
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(toggle);
+    fireEvent.click(within(panel).getByRole("button", { name: "Thea schließen" }));
     expect(screen.queryByTestId("assistant-panel")).not.toBeInTheDocument();
     expect(document.querySelector(".app-shell")).not.toHaveClass("app-shell--assistant-open");
 
-    fireEvent.click(screen.getByTestId("assistant-toggle"));
+    // Die Pille ist der einzige Einstieg - kein "KI fragen" mehr daneben.
+    const pill = screen.getByTestId("assistant-toggle");
+    expect(pill).toHaveAccessibleName("Thea");
+    expect(pill).toHaveAttribute("aria-keyshortcuts", "Alt+T");
+    expect(screen.queryByText("KI fragen")).not.toBeInTheDocument();
+    fireEvent.click(pill);
+    expect(await screen.findByTestId("assistant-panel")).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "t", code: "KeyT", altKey: true });
+    expect(screen.queryByTestId("assistant-panel")).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "t", code: "KeyT", altKey: true });
     expect(await screen.findByTestId("assistant-panel")).toBeInTheDocument();
   });
 });

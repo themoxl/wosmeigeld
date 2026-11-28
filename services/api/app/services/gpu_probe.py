@@ -124,11 +124,14 @@ def _read_nvidia_smi(executable: str) -> GpuStatus:
 async def _run_nvidia_smi() -> GpuStatus:
     executable = shutil.which("nvidia-smi")
     if executable is None:
+        # Der Normalfall ohne NVIDIA-Karte (Apple Silicon, nur CPU) - kein
+        # Fehler: die KI laeuft trotzdem, nur diese Anzeige entfaellt.
         return GpuStatus(
             gpus=[],
             detail=(
-                "nvidia-smi ist auf diesem Rechner nicht verfuegbar. Laeuft die API "
-                "im Container, sagt das nichts ueber die GPU des Hosts aus."
+                "Keine Werte einer NVIDIA-Grafikkarte: nvidia-smi ist auf diesem Rechner nicht "
+                "verfügbar (z. B. Apple Silicon, nur CPU oder ein Container ohne durchgereichte "
+                "GPU). Die KI läuft davon unabhängig – nur diese Anzeige entfällt."
             ),
         )
     return await asyncio.to_thread(_read_nvidia_smi, executable)

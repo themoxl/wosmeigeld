@@ -147,10 +147,15 @@ def reasoning_capability_of(raw: Any) -> ReasoningCapability:
     )
 
 
-async def _get_json(client: httpx.AsyncClient, url: str) -> tuple[int | None, Any, str | None]:
+Headers = dict[str, str] | None
+
+
+async def _get_json(
+    client: httpx.AsyncClient, url: str, headers: Headers = None
+) -> tuple[int | None, Any, str | None]:
     """(Status, JSON, Fehlertext) - nie eine Ausnahme."""
     try:
-        response = await client.get(url)
+        response = await client.get(url, headers=headers)
     except Exception as exc:  # noqa: BLE001 - jeder Leser darf scheitern
         return None, None, f"{type(exc).__name__}: {exc}"
     status = response.status_code
@@ -162,8 +167,10 @@ async def _get_json(client: httpx.AsyncClient, url: str) -> tuple[int | None, An
         return status, None, f"keine JSON-Antwort ({type(exc).__name__})"
 
 
-async def _read_lmstudio_v1(client: httpx.AsyncClient, root: str, model: str) -> _Reading:
-    _status, payload, error = await _get_json(client, f"{root}/api/v1/models")
+async def _read_lmstudio_v1(
+    client: httpx.AsyncClient, root: str, model: str, headers: Headers = None
+) -> _Reading:
+    _status, payload, error = await _get_json(client, f"{root}/api/v1/models", headers)
     entries = payload.get("models") if isinstance(payload, dict) else None
     if not isinstance(entries, list):
         return _Reading(
@@ -233,8 +240,10 @@ async def _read_lmstudio_v1(client: httpx.AsyncClient, root: str, model: str) ->
     )
 
 
-async def _read_lmstudio_v0(client: httpx.AsyncClient, root: str, model: str) -> _Reading:
-    _status, payload, error = await _get_json(client, f"{root}/api/v0/models")
+async def _read_lmstudio_v0(
+    client: httpx.AsyncClient, root: str, model: str, headers: Headers = None
+) -> _Reading:
+    _status, payload, error = await _get_json(client, f"{root}/api/v0/models", headers)
     entries = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(entries, list):
         return _Reading(
@@ -274,8 +283,10 @@ async def _read_lmstudio_v0(client: httpx.AsyncClient, root: str, model: str) ->
     )
 
 
-async def _read_ollama(client: httpx.AsyncClient, root: str, model: str) -> _Reading:
-    _status, payload, error = await _get_json(client, f"{root}/api/ps")
+async def _read_ollama(
+    client: httpx.AsyncClient, root: str, model: str, headers: Headers = None
+) -> _Reading:
+    _status, payload, error = await _get_json(client, f"{root}/api/ps", headers)
     running = payload.get("models") if isinstance(payload, dict) else None
     if not isinstance(running, list):
         return _Reading(answered=False, reason=f"{SOURCE_OLLAMA}: {error or 'keine Modellliste'}")
@@ -293,7 +304,7 @@ async def _read_ollama(client: httpx.AsyncClient, root: str, model: str) -> _Rea
                 None
                 if loaded
                 else "Diese Ollama-Fassung meldet kein Kontextfenster - unter "
-                "„Kontext höchstens“ eintragen."
+                "„Kontext höchstens“ den Wert von OLLAMA_CONTEXT_LENGTH eintragen."
             ),
             model_loaded=True,
         )
@@ -301,22 +312,30 @@ async def _read_ollama(client: httpx.AsyncClient, root: str, model: str) -> _Rea
         answered=True,
         source=SOURCE_OLLAMA,
         reason=(
-            f"Ollama hat „{model}“ gerade nicht geladen - einmal starten (ollama run {model}) "
-            "oder „Kontext höchstens“ eintragen."
+            f"Ollama hat „{model}“ gerade nicht geladen (Ollama entlädt Modelle nach einigen "
+            f"Minuten ohne Anfrage) - einmal starten (ollama run {model}) oder unter "
+            "„Kontext höchstens“ den Wert von OLLAMA_CONTEXT_LENGTH eintragen; dann lädt "
+            "Ollama das Modell beim ersten Aufruf selbst."
         ),
         model_loaded=False,
     )
 
 
-async def _read_openai(client: httpx.AsyncClient, base_url: str, model: str) -> _Reading:
+async def _read_openai(
+    client: httpx.AsyncClient, base_url: str, model: str, headers: Headers = None
+) -> _Reading:
     base = base_url.rstrip("/")
-    _status, payload, error = await _get_json(client, f"{base}/models")
+    _status, payload, error = await _get_json(client, f"{base}/models", headers)
     entries = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(entries, list):
         return _Reading(answered=False, reason=f"/models: {error or 'keine Modellliste'}")
     for entry in entries:
         if not isinstance(entry, dict) or str(entry.get("id") or "") != model:
             continue
+        # max_model_len: vLLM; context_length: OpenRouter u. a.; context_window:
+        # Groq. max_context_length (Mistral, LM Studio v0) bleibt bewusst aussen
+        # vor: der Name steht auch fuer die blosse Hoechstlaenge - dort hilft
+        # "Kontext hoechstens".
         for name in ("max_model_len", "context_length", "context_window"):
             loaded = _positive_int(entry.get(name))
             if loaded:
@@ -331,25 +350,33 @@ async def _read_openai(client: httpx.AsyncClient, base_url: str, model: str) -> 
     return _Reading(answered=True, reason=f"/models: „{model}“ ist dort nicht aufgeführt.")
 
 
-async def _v1(client: httpx.AsyncClient, root: str, base_url: str, model: str) -> _Reading:
-    return await _read_lmstudio_v1(client, root, model)
+async def _v1(
+    client: httpx.AsyncClient, root: str, base_url: str, model: str, headers: Headers
+) -> _Reading:
+    return await _read_lmstudio_v1(client, root, model, headers)
 
 
-async def _v0(client: httpx.AsyncClient, root: str, base_url: str, model: str) -> _Reading:
-    return await _read_lmstudio_v0(client, root, model)
+async def _v0(
+    client: httpx.AsyncClient, root: str, base_url: str, model: str, headers: Headers
+) -> _Reading:
+    return await _read_lmstudio_v0(client, root, model, headers)
 
 
-async def _ollama(client: httpx.AsyncClient, root: str, base_url: str, model: str) -> _Reading:
-    return await _read_ollama(client, root, model)
+async def _ollama(
+    client: httpx.AsyncClient, root: str, base_url: str, model: str, headers: Headers
+) -> _Reading:
+    return await _read_ollama(client, root, model, headers)
 
 
-async def _openai(client: httpx.AsyncClient, root: str, base_url: str, model: str) -> _Reading:
-    return await _read_openai(client, base_url, model)
+async def _openai(
+    client: httpx.AsyncClient, root: str, base_url: str, model: str, headers: Headers
+) -> _Reading:
+    return await _read_openai(client, base_url, model, headers)
 
 
 # Feste Reihenfolge der Leser (siehe Moduldoc).
 _READERS: Final[
-    tuple[Callable[[httpx.AsyncClient, str, str, str], Awaitable[_Reading]], ...]
+    tuple[Callable[[httpx.AsyncClient, str, str, str, Headers], Awaitable[_Reading]], ...]
 ] = (_v1, _v0, _ollama, _openai)
 
 
@@ -430,6 +457,7 @@ async def read_window(
     *,
     cap: int | None = None,
     client: httpx.AsyncClient | None = None,
+    headers: Headers = None,
 ) -> WindowInfo:
     """Liest das geladene Fenster von `model` auf dem Server hinter
     `base_url` (OpenAI-kompatible Basis, z. B. http://127.0.0.1:1234/v1) und
@@ -437,17 +465,21 @@ async def read_window(
 
     Wirft nie: ein nicht erreichbarer Server ergibt ein unbekanntes Fenster
     mit Grund. `client` erlaubt Tests und Aufrufern, eine bestehende
-    Verbindung mitzugeben; sonst gilt das kurze Discovery-Zeitbudget."""
+    Verbindung mitzugeben; sonst gilt das kurze Discovery-Zeitbudget.
+    `headers` traegt den freiwilligen Schluessel eines OpenAI-kompatiblen
+    Dienstes (nur fuer genau dieses Ziel, LLMSettings.auth_headers)."""
     if client is None:
         timeout = httpx.Timeout(get_settings().ai_discovery_timeout_seconds)
         async with httpx.AsyncClient(timeout=timeout) as own_client:
-            return await read_window(base_url, model, cap=cap, client=own_client)
+            return await read_window(
+                base_url, model, cap=cap, client=own_client, headers=headers
+            )
 
     root = root_of(base_url)
     reasons: list[str] = []
     first_known: _Reading | None = None
     for read in _READERS:
-        reading = await read(client, root, base_url, model)
+        reading = await read(client, root, base_url, model, headers)
         if reading.reason:
             reasons.append(reading.reason)
         if reading.loaded is not None:

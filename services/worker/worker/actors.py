@@ -9,6 +9,7 @@ from worker.ai.orchestrator import process_classification_run
 from worker.ai.task_orchestrator import drain_queue, recover_queues
 from worker.broker import setup_broker
 from worker.contracts.orchestrator import run_reconcile, run_reconcile_all
+from worker.household_documents.orchestrator import process_document, recover_documents
 from worker.imports.orchestrator import process_import_run
 from worker.imports.processor import fail_stale_import_runs
 from worker.insurance.scan import run_insurance_scan_all
@@ -108,6 +109,38 @@ def recover_ai_task_queues() -> None:
     household_ids = asyncio.run(recover_queues())
     for household_id in household_ids:
         drain_ai_task_queue.send(str(household_id))
+
+
+@dramatiq.actor(max_retries=0, time_limit=2 * 60 * 60 * 1000)
+def process_household_document(document_id: str) -> None:
+    """Liest ein Haushaltsdokument (Textebene, OCR, ggf. Bildlesung), erkennt
+    den Typ und liest bei Vertrag, Preisanpassung und Police die Vertragsfelder
+    mit Fundstellen aus (siehe worker/household_documents/processor.py).
+
+    Eigener Actor statt der KI-Warteschlange: das Lesen ist keine KI-Aufgabe
+    und muss auch ohne KI laufen - ohne Modell endet ein Dokument als 'ready'
+    mit Text und leeren Feldern. max_retries=0 wie process_import: ein Fehlschlag
+    steht sichtbar als 'failed' am Dokument und laesst sich dort neu anstossen.
+    Zwei Stunden reichen fuer ein mehrhundertseitiges Bedingungswerk mit OCR;
+    recover_household_documents beendet, was darueber haengen bleibt."""
+    token = job_id_var.set(f"household-document:{document_id}")
+    try:
+        with job_span("process_household_document", document_id=document_id):
+            asyncio.run(process_document(document_id))
+    finally:
+        job_id_var.reset(token)
+
+
+@dramatiq.actor(max_retries=0, time_limit=5 * 60 * 1000, periodic=cron("*/5 * * * *"))
+def recover_household_documents() -> None:
+    """Alle 5 Minuten: haengende Dokumentverarbeitungen beenden, Dokumente mit
+    verlorener Nachricht (Redis beim Hochladen nicht erreichbar) neu einreihen
+    und die Dateien geloeschter Dokumente aus der Ablage raeumen - auch
+    solcher, die ueber eine Kaskade verschwunden sind (Haushalt geloescht,
+    Explorer geleert, Sicherung eingespielt). Idempotent; max_retries=0 wie
+    recover_ai_task_queues, der naechste Lauf kommt ohnehin."""
+    for document_id in asyncio.run(recover_documents()):
+        process_household_document.send(str(document_id))
 
 
 @dramatiq.actor(max_retries=1, time_limit=10 * 60 * 1000)

@@ -1,7 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useState, type FormEvent } from "react";
+import { useCallback, useMemo, useState, type FormEvent } from "react";
+import { useInRouterContext, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { DocumentInspector } from "../components/reimbursements/DocumentInspector";
+import {
+  ReimbursementChainView,
+  type ChainDocumentMeta,
+} from "../components/reimbursements/ReimbursementChainView";
 import { useHousehold } from "../household/HouseholdProvider";
 import { useReimbursementDocumentFile } from "../hooks/useReimbursementDocumentFile";
 import {
@@ -22,6 +27,7 @@ import {
   type ExtractedDocumentData,
   type DocumentLinkOptions,
   type ReimbursementCaseCandidate,
+  fetchReimbursementDocumentFile,
   fetchReimbursementDocumentPage,
   listReimbursementPayers,
   getReimbursementCasePreview,
@@ -41,6 +47,11 @@ import {
   reimbursementMarksQueryKey,
   removeReimbursementMark,
 } from "../lib/reimbursementsApi";
+import {
+  getReimbursementCaseChain,
+  reimbursementChainQueryKey,
+  reimbursementChainsQueryKey,
+} from "../lib/reimbursementChain";
 import { ReimbursementsPage } from "./ReimbursementsPage";
 
 /** Status ohne fertige Auswertung. Ein Abruf liefe hier zwangslaeufig ins 404. */
@@ -50,7 +61,105 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Unbekannter Fehler";
 }
 
+const CASE_NOT_FOUND =
+  "Der verlinkte Erstattungsfall wurde nicht gefunden. Er wurde vielleicht gelöscht, oder die Person ist für dich nicht freigegeben.";
+const DOCUMENT_NOT_FOUND =
+  "Der verlinkte Beleg wurde nicht gefunden. Er wurde vielleicht gelöscht, oder die Person ist für dich nicht freigegeben.";
+
+/**
+ * Deep-Links der Seite (docs/THEA.md 4.1): `/erstattungen?case_id=<id>`
+ * oeffnet den Vorgang, `/erstattungen?document_id=<id>` den Beleg in der
+ * Dokumentablage.
+ *
+ * Der Parameter bleibt stehen, solange das Objekt offen ist (Neuladen und
+ * Teilen zeigen dasselbe), und verschwindet beim Schliessen ohne neuen
+ * Verlaufseintrag - "Zurueck" fuehrt danach dorthin, woher der Verweis kam,
+ * statt den Dialog wieder aufzumachen.
+ */
+interface ReimbursementLink {
+  caseId: string | null;
+  documentId: string | null;
+  /** Entfernt beide Parameter, ohne einen Verlaufseintrag anzulegen. */
+  clear: () => void;
+  /** Wechselt zum Beleg - als neuer Verlaufseintrag, damit "Zurueck" zur
+   *  Kette des Vorgangs fuehrt, aus der der Beleg geoeffnet wurde. */
+  showDocument: (documentId: string) => void;
+}
+
 export function ReimbursementsRoutePage() {
+  // In der App laeuft die Seite immer im Router. Ohne Router (isolierte Tests
+  // der Datenanbindung) gibt es schlicht keine Deep-Links.
+  return useInRouterContext() ? <LinkedReimbursementsRoute /> : <ReimbursementsRoute link={null} />;
+}
+
+function LinkedReimbursementsRoute() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const caseId = searchParams.get("case_id");
+  const documentId = searchParams.get("document_id");
+  const link = useMemo<ReimbursementLink>(
+    () => ({
+      caseId,
+      documentId,
+      clear: () =>
+        setSearchParams(
+          (current) => {
+            const next = new URLSearchParams(current);
+            next.delete("case_id");
+            next.delete("document_id");
+            return next;
+          },
+          { replace: true },
+        ),
+      showDocument: (id) =>
+        setSearchParams((current) => {
+          const next = new URLSearchParams(current);
+          next.delete("case_id");
+          next.set("document_id", id);
+          return next;
+        }),
+    }),
+    [caseId, documentId, setSearchParams],
+  );
+  return <ReimbursementsRoute link={link} />;
+}
+
+/** Laedt die Kette des geoeffneten Vorgangs; die Darstellung ist reine Anzeige. */
+function CaseChain({
+  caseId,
+  token,
+  householdId,
+  documents,
+  loadDocumentPage,
+  loadDocumentFile,
+  onOpenDocument,
+}: {
+  caseId: string;
+  token: string;
+  householdId: string;
+  documents: ReadonlyMap<string, ChainDocumentMeta>;
+  loadDocumentPage: (documentId: string, page: number) => Promise<Blob>;
+  loadDocumentFile: (documentId: string) => Promise<Blob>;
+  onOpenDocument?: (documentId: string, field: string | null) => void;
+}) {
+  const chainQuery = useQuery({
+    queryKey: reimbursementChainQueryKey(householdId, caseId),
+    queryFn: () => getReimbursementCaseChain(token, householdId, caseId),
+  });
+  return (
+    <ReimbursementChainView
+      chain={chainQuery.data ?? null}
+      loading={chainQuery.isLoading}
+      error={chainQuery.error ? errorMessage(chainQuery.error) : null}
+      onRetry={() => void chainQuery.refetch()}
+      documents={documents}
+      loadDocumentPage={loadDocumentPage}
+      loadDocumentFile={loadDocumentFile}
+      onOpenDocument={onOpenDocument}
+    />
+  );
+}
+
+function ReimbursementsRoute({ link }: { link: ReimbursementLink | null }) {
   const { accessToken } = useAuth();
   const { selectedHouseholdId } = useHousehold();
   const queryClient = useQueryClient();
@@ -62,6 +171,13 @@ export function ReimbursementsRoutePage() {
   const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(null);
   const [selectedBankCaseId, setSelectedBankCaseId] = useState<string | null>(null);
   const [selectedItemIndex, setSelectedItemIndex] = useState<number | null>(null);
+  const [openCaseId, setOpenCaseId] = useState<string | null>(null);
+  // Feld, dessen Fundstelle der Beleg beim Oeffnen aus der Kette markiert.
+  const [chainFocus, setChainFocus] = useState<{ documentId: string; field: string } | null>(
+    null,
+  );
+  const linkedCaseId = link?.caseId ?? null;
+  const linkedDocumentId = link?.documentId ?? null;
 
   const marksQuery = useQuery({
     queryKey: reimbursementMarksQueryKey(householdId, true),
@@ -126,9 +242,11 @@ export function ReimbursementsRoutePage() {
   });
 
   const documents = documentsQuery.data ?? [];
+  // Ein Deep-Link geht der eigenen Auswahl vor, solange er in der URL steht.
+  const effectiveDocumentId = linkedDocumentId ?? selectedDocumentId;
   // Nach dem Loeschen verschwindet das Dokument aus der Liste; die Auswahl
   // laeuft damit von selbst ins Leere statt einen toten Verweis zu halten.
-  const selectedDocument = documents.find((item) => item.id === selectedDocumentId) ?? null;
+  const selectedDocument = documents.find((item) => item.id === effectiveDocumentId) ?? null;
   const extractionReady =
     selectedDocument !== null && !WITHOUT_EXTRACTION.has(selectedDocument.processing_status);
 
@@ -171,6 +289,19 @@ export function ReimbursementsRoutePage() {
       fetchReimbursementDocumentPage(token, householdId, selectedDocument?.id as string, page),
     [token, householdId, selectedDocument?.id],
   );
+  const documentMeta = useMemo(
+    () => new Map((documentsQuery.data ?? []).map((item) => [item.id, item])),
+    [documentsQuery.data],
+  );
+  const loadChainPage = useCallback(
+    (documentId: string, page: number) =>
+      fetchReimbursementDocumentPage(token, householdId, documentId, page),
+    [token, householdId],
+  );
+  const loadChainFile = useCallback(
+    (documentId: string) => fetchReimbursementDocumentFile(token, householdId, documentId),
+    [token, householdId],
+  );
   const loadCasePreview = useCallback(
     (caseId: string, options: DocumentLinkOptions) =>
       getReimbursementCasePreview(
@@ -183,6 +314,41 @@ export function ReimbursementsRoutePage() {
     [token, householdId, selectedDocument?.id],
   );
 
+  /** Eigene Auswahl in der Dokumentablage. Ein offener Deep-Link wird dabei
+   *  verlassen - sonst gewaenne er beim naechsten Rendern wieder. */
+  const selectDocument = (documentId: string | null) => {
+    setSelectedDocumentId(documentId);
+    setSelectedItemIndex(null);
+    setChainFocus(null);
+    if (linkedDocumentId && documentId !== linkedDocumentId) link?.clear();
+  };
+
+  const effectiveOpenCaseId = linkedCaseId ?? openCaseId;
+  const changeOpenCase = (caseId: string | null) => {
+    setOpenCaseId(caseId);
+    if (linkedCaseId && caseId !== linkedCaseId) link?.clear();
+  };
+
+  /** Aus der Kette in die Dokumentablage: Vorgang zu, Beleg auf, Fundstelle
+   *  markiert. */
+  const openDocumentFromChain = (documentId: string, field: string | null) => {
+    setOpenCaseId(null);
+    setSelectedItemIndex(null);
+    setSelectedDocumentId(documentId);
+    setChainFocus(field ? { documentId, field } : null);
+    link?.showDocument(documentId);
+  };
+
+  const caseMissing =
+    Boolean(linkedCaseId) &&
+    casesQuery.isSuccess &&
+    !(casesQuery.data ?? []).some((item) => item.id === linkedCaseId);
+  const documentMissing =
+    Boolean(linkedDocumentId) &&
+    documentsQuery.isSuccess &&
+    !documents.some((item) => item.id === linkedDocumentId);
+  const linkNotice = caseMissing ? CASE_NOT_FOUND : documentMissing ? DOCUMENT_NOT_FOUND : null;
+
   const invalidateAfterChange = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: reimbursementDocumentsQueryKey(householdId) }),
@@ -192,6 +358,7 @@ export function ReimbursementsRoutePage() {
         queryKey: ["reimbursement-case-candidates", selectedHouseholdId],
       }),
       queryClient.invalidateQueries({ queryKey: ["reimbursement-payers", householdId] }),
+      queryClient.invalidateQueries({ queryKey: reimbursementChainsQueryKey(householdId) }),
     ]);
 
   // --- Bankabgleich -------------------------------------------------------
@@ -225,6 +392,7 @@ export function ReimbursementsRoutePage() {
       queryClient.invalidateQueries({
         queryKey: reimbursementAllocationsQueryKey(householdId, caseId),
       }),
+      queryClient.invalidateQueries({ queryKey: reimbursementChainQueryKey(householdId, caseId) }),
     ]);
 
   const allocate = useMutation({
@@ -275,7 +443,7 @@ export function ReimbursementsRoutePage() {
   const removeDocument = useMutation({
     mutationFn: (documentId: string) => deleteReimbursementDocument(token, householdId, documentId),
     onSuccess: async () => {
-      setSelectedDocumentId(null);
+      selectDocument(null);
       await invalidateAfterChange();
     },
   });
@@ -305,7 +473,7 @@ export function ReimbursementsRoutePage() {
   const reprocessAll = useMutation({
     mutationFn: () => reprocessAllReimbursementDocuments(token, householdId),
     onSuccess: async () => {
-      setSelectedDocumentId(null);
+      selectDocument(null);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: reimbursementDocumentsQueryKey(householdId) }),
         queryClient.invalidateQueries({ queryKey: ["ai-tasks", selectedHouseholdId] }),
@@ -459,10 +627,23 @@ export function ReimbursementsRoutePage() {
         onReload={reload}
         onUpload={upload}
         selectedDocumentId={selectedDocument?.id ?? null}
-        onSelectDocument={(id) => {
-          setSelectedDocumentId(id);
-          setSelectedItemIndex(null);
-        }}
+        onSelectDocument={selectDocument}
+        openCaseId={effectiveOpenCaseId}
+        onOpenCaseChange={changeOpenCase}
+        renderCaseChain={(item) => (
+          <CaseChain
+            caseId={item.id}
+            token={token}
+            householdId={householdId}
+            documents={documentMeta}
+            loadDocumentPage={loadChainPage}
+            loadDocumentFile={loadChainFile}
+            onOpenDocument={link ? openDocumentFromChain : undefined}
+          />
+        )}
+        tabRequest={linkedDocumentId ? { tab: "documents", key: linkedDocumentId } : null}
+        linkNotice={linkNotice}
+        onDismissLinkNotice={link?.clear}
         onCreatePerson={(displayName) =>
           createPerson.mutateAsync(displayName).then(() => undefined)
         }
@@ -522,7 +703,8 @@ export function ReimbursementsRoutePage() {
               onConfirm={(data) => confirmExtraction.mutate(data)}
               onReprocess={() => reprocessDocument.mutate(selectedDocument.id)}
               onDelete={() => removeDocument.mutate(selectedDocument.id)}
-              onClose={() => setSelectedDocumentId(null)}
+              onClose={() => selectDocument(null)}
+              focusField={chainFocus?.documentId === selectedDocument.id ? chainFocus.field : null}
               caseCandidates={
                 candidatesQuery.data?.length ? candidatesQuery.data : manualCandidates
               }

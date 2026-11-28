@@ -101,6 +101,15 @@ class Settings(BaseSettings):
     health_document_max_bytes: int = 25 * 1024 * 1024
     health_document_max_pages: int = 120
 
+    # Haushaltsdokumente (Vertraege, Policen, Rechnungen, Preisanpassungen):
+    # eigener privater Bucket bzw. eigenes Wurzelverzeichnis NEBEN der
+    # Gesundheitsablage. Getrennt, weil Gesundheitsbelege personenbezogen
+    # berechtigt sind und Haushaltsdokumente dem ganzen Haushalt gehoeren.
+    household_documents_bucket: str = "household-documents"
+    household_documents_local_path: str = ".household-storage"
+    household_document_max_bytes: int = 25 * 1024 * 1024
+    household_document_max_pages: int = 250
+
     # Ab dieser Gesamtkonfidenz uebernimmt der Worker eine Extraktion ohne
     # Rueckfrage. Die Konfidenz erreicht 0.80 erst, wenn Anbieter, Datum und
     # Betrag alle gefunden wurden; die restlichen 0.15 kommen aus der

@@ -2,13 +2,15 @@ import { useState } from "react";
 import { Outlet, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { useHousehold } from "../household/HouseholdProvider";
+import { AiActivitySeenContext, useAiActivitySeenState } from "../hooks/useAiActivitySeen";
 import { useAiTaskCompletionEffects, useAiTasks } from "../hooks/useAiTaskQueue";
 import { Sidebar } from "./Sidebar";
 import { AiTaskQueueChip } from "./AiTaskQueueChip";
 import { AiTaskQueuePanel } from "./AiTaskQueuePanel";
 import { AssistantPanel } from "./assistant/AssistantPanel";
+import { TheaPill } from "./thea/TheaPill";
 
-/** ?assistent=<chatId> oeffnet das KI-Feld (leer = neuer Chat). */
+/** ?assistent=<chatId> oeffnet Thea (leer = neuer Chat). */
 const ASSISTANT_PARAM = "assistent";
 
 interface AssistantState {
@@ -26,6 +28,7 @@ export function Layout() {
 
   const { session } = useAuth();
   const { selectedHouseholdId } = useHousehold();
+  const seenActivity = useAiActivitySeenState(session?.user?.id, selectedHouseholdId);
   const canAsk = Boolean(session && selectedHouseholdId);
 
   // Das KI-Feld lebt hier, ausserhalb von <Outlet>: ein laufender Strom
@@ -57,8 +60,8 @@ export function Layout() {
     setSidebarOpen(false);
   };
 
-  const toggleAssistant = () => {
-    setAssistant((current) => ({ ...current, open: !current.open }));
+  const openAssistant = () => {
+    setAssistant((current) => ({ ...current, open: true }));
     closeSidebar();
   };
 
@@ -76,6 +79,14 @@ export function Layout() {
     }
   };
 
+  // Pille und Alt+T: ein Einstieg fuer beides (frueher "KI fragen" in
+  // Seitenleiste und mobiler Kopfzeile). Schliessen raeumt wie "×" auch den
+  // URL-Parameter weg.
+  const toggleAssistant = () => {
+    if (assistantVisible) closeAssistant();
+    else openAssistant();
+  };
+
   const selectAssistantChat = (chatId: string | null) => {
     setAssistant((current) => ({ ...current, chatId }));
   };
@@ -84,59 +95,48 @@ export function Layout() {
     "app-shell",
     sidebarOpen ? "app-shell--sidebar-open" : null,
     assistantVisible ? "app-shell--assistant-open" : null,
+    canAsk ? "app-shell--thea" : null,
   ]
     .filter(Boolean)
     .join(" ");
 
   return (
-    <div className={shellClass}>
-      <header className="mobile-topbar" data-testid="mobile-topbar">
-        <button
-          type="button"
-          className="mobile-menu-btn"
-          aria-label="Navigation öffnen"
-          onClick={toggleSidebar}
-          data-testid="mobile-menu-toggle"
-        >
-          Menü
-        </button>
-        <span className="mobile-topbar-brand">Finanzplaner</span>
-        {canAsk && (
+    <AiActivitySeenContext.Provider value={seenActivity}>
+      <div className={shellClass}>
+        <header className="mobile-topbar" data-testid="mobile-topbar">
           <button
             type="button"
-            className="assistant-open-btn assistant-open-btn--compact"
-            aria-expanded={assistantVisible}
-            onClick={toggleAssistant}
-            data-testid="mobile-assistant-toggle"
+            className="mobile-menu-btn"
+            aria-label="Navigation öffnen"
+            onClick={toggleSidebar}
+            data-testid="mobile-menu-toggle"
           >
-            KI fragen
+            Menü
           </button>
-        )}
-        <AiTaskQueueChip compact onOpen={() => setAiQueueOpen(true)} />
-      </header>
-      <Sidebar
-        onNavigate={closeSidebar}
-        onOpenAiTasks={() => setAiQueueOpen(true)}
-        onToggleAssistant={canAsk ? toggleAssistant : undefined}
-        assistantOpen={assistantVisible}
-      />
-      <button
-        type="button"
-        className="mobile-backdrop"
-        aria-label="Navigation schließen"
-        onClick={closeSidebar}
-      />
-      <main className="app-content" data-testid="app-content" onClick={closeSidebar}>
-        <Outlet />
-      </main>
-      {assistantVisible && (
-        <AssistantPanel
-          chatId={assistant.chatId}
-          onSelectChat={selectAssistantChat}
-          onClose={closeAssistant}
+          <span className="mobile-topbar-brand">Finanzplaner</span>
+          <AiTaskQueueChip compact onOpen={() => setAiQueueOpen(true)} />
+        </header>
+        {/* Kein onToggleAssistant mehr: die Thea-Pille ist der einzige Einstieg. */}
+        <Sidebar onNavigate={closeSidebar} onOpenAiTasks={() => setAiQueueOpen(true)} />
+        <button
+          type="button"
+          className="mobile-backdrop"
+          aria-label="Navigation schließen"
+          onClick={closeSidebar}
         />
-      )}
-      <AiTaskQueuePanel open={aiQueueOpen} onClose={() => setAiQueueOpen(false)} />
-    </div>
+        <main className="app-content" data-testid="app-content" onClick={closeSidebar}>
+          <Outlet />
+        </main>
+        {assistantVisible && (
+          <AssistantPanel
+            chatId={assistant.chatId}
+            onSelectChat={selectAssistantChat}
+            onClose={closeAssistant}
+          />
+        )}
+        {canAsk && <TheaPill open={assistantVisible} onToggle={toggleAssistant} />}
+        <AiTaskQueuePanel open={aiQueueOpen} onClose={() => setAiQueueOpen(false)} />
+      </div>
+    </AiActivitySeenContext.Provider>
   );
 }

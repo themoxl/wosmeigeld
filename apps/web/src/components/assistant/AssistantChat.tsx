@@ -9,10 +9,13 @@ import {
   useCreateAssistantChat,
   useRetryAssistantRun,
   useSendAssistantMessage,
+  useTheaStatus,
   useUpdateAssistantChat,
 } from "../../hooks/useAssistant";
 import type { ReasoningOverride } from "../../lib/assistantTypes";
 import { compactBlockReason, frontActiveMessage } from "../../lib/assistantFormat";
+import { canAskThea } from "../../lib/assistantThea";
+import { TheaOffNotice, TheaPrivacyLine, TheaSleepNotice, TheaWelcome } from "../thea/TheaNotices";
 import { AssistantComposer } from "./AssistantComposer";
 import { AssistantMessageList } from "./AssistantMessageList";
 import { CompactField } from "./CompactField";
@@ -26,9 +29,11 @@ interface AssistantChatProps {
 }
 
 /**
- * Ein Chat des KI-Felds: Verlauf, darueber die Zeile mit Denken-Schalter,
+ * Ein Chat mit Thea: Verlauf, darueber die Zeile mit Denken-Schalter,
  * Kontextbalken und "Verdichten…", darunter die Eingabe. Dieselbe Ansicht im
- * Seitenpanel und auf der Seite /assistent.
+ * Seitenpanel und auf der Seite /assistent. Ist Thea aus bzw. nicht
+ * eingerichtet (GET /v1/ai/availability), steht statt der Eingabe eine kurze
+ * Erklaerung mit Weg in die KI-Einstellungen; der Verlauf bleibt lesbar.
  */
 export function AssistantChat({ chatId, onChatCreated }: AssistantChatProps) {
   const chatQuery = useAssistantChat(chatId);
@@ -41,6 +46,9 @@ export function AssistantChat({ chatId, onChatCreated }: AssistantChatProps) {
   const retryRun = useRetryAssistantRun(chatId);
   const cancelRun = useCancelAssistantRun(chatId);
   const compact = useCompactAssistantChat(chatId);
+  const thea = useTheaStatus();
+  const availability = thea.availability;
+  const askable = canAskThea(availability);
 
   // Zustand je Chat: beim Wechsel zuruecksetzen (waehrend des Renderns,
   // nicht in einem Effekt).
@@ -140,11 +148,14 @@ export function AssistantChat({ chatId, onChatCreated }: AssistantChatProps) {
           {chatId ? (
             <p className="assistant-empty">Chat wird geladen …</p>
           ) : (
-            <p className="assistant-empty">
-              Frag nach deinen Finanzen – z. B. „Wofür habe ich im September am meisten
-              ausgegeben?“. Die KI liest Buchungen, Konten, Budgets und Verträge; ändern kann sie
-              nichts. Jede Zahl der Antwort ist als belegt oder unbelegt markiert.
-            </p>
+            <>
+              <TheaWelcome mood={thea.mood} />
+              {askable && (
+                <p className="assistant-empty">
+                  Gib eine Frage ein oder wähle einen Vorschlag für den Einstieg.
+                </p>
+              )}
+            </>
           )}
         </div>
       )}
@@ -159,43 +170,74 @@ export function AssistantChat({ chatId, onChatCreated }: AssistantChatProps) {
         </div>
       )}
 
-      <div className="assistant-toolbar">
-        <ReasoningToggle
-          value={chat ? chat.reasoning_override : newChatReasoning}
-          capability={chat?.reasoning_capability ?? "unknown"}
-          disabled={Boolean(chatId) && !chat}
-          onChange={(value) => {
-            if (chat) {
-              updateChat.mutate({ chatId: chat.id, input: { reasoning_override: value } });
-            } else {
-              setNewChatReasoning(value);
-            }
-          }}
+      {!askable && <TheaOffNotice view={availability} />}
+      {askable && availability.state === "unreachable" && (
+        <TheaSleepNotice
+          view={availability}
+          onRetry={thea.refreshAvailability}
+          retrying={thea.refreshingAvailability}
         />
-        <span className="assistant-toolbar__spacer" />
-        <ContextMeter meter={meter} />
-        <CompactField
-          key={`${chatId ?? "neu"}:${compactOpenSignal}`}
-          blockedReason={blockedReason}
-          running={compacting}
-          onCompact={handleCompact}
-          error={compactError}
-          initiallyOpen={compactOpenSignal > 0}
-        />
-      </div>
+      )}
+
+      {askable && (
+        <div className="assistant-toolbar">
+          <ReasoningToggle
+            value={chat ? chat.reasoning_override : newChatReasoning}
+            capability={chat?.reasoning_capability ?? "unknown"}
+            disabled={Boolean(chatId) && !chat}
+            onChange={(value) => {
+              if (chat) {
+                updateChat.mutate({ chatId: chat.id, input: { reasoning_override: value } });
+              } else {
+                setNewChatReasoning(value);
+              }
+            }}
+          />
+          <span className="assistant-toolbar__spacer" />
+          <ContextMeter meter={meter} />
+          <CompactField
+            key={`${chatId ?? "neu"}:${compactOpenSignal}`}
+            blockedReason={blockedReason}
+            running={compacting}
+            onCompact={handleCompact}
+            error={compactError}
+            initiallyOpen={compactOpenSignal > 0}
+          />
+          <TheaPrivacyLine view={availability} />
+        </div>
+      )}
       {updateChat.isError && (
         <p className="assistant-chat__error" role="alert">
           Denken nicht umgestellt: {updateChat.error.message}
         </p>
       )}
 
-      <AssistantComposer
-        busy={busy}
-        onSend={handleSend}
-        onCancel={busy ? handleCancel : undefined}
-        cancelPending={cancelRun.isPending}
-        disabled={Boolean(chatId) && !chat}
-      />
+      {askable ? (
+        <AssistantComposer
+          showStarters={!chatId || Boolean(chat && messages.length === 0)}
+          busy={busy}
+          onSend={handleSend}
+          onCancel={busy ? handleCancel : undefined}
+          cancelPending={cancelRun.isPending}
+          disabled={Boolean(chatId) && !chat}
+        />
+      ) : (
+        // Ohne Eingabefeld bleibt ein laufender Auftrag trotzdem abbrechbar.
+        busy && (
+          <div className="assistant-composer">
+            <div className="assistant-composer__actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={handleCancel}
+                disabled={cancelRun.isPending}
+              >
+                {cancelRun.isPending ? "bricht ab …" : "Abbrechen"}
+              </button>
+            </div>
+          </div>
+        )
+      )}
       {cancelRun.isError && (
         <p className="assistant-chat__error" role="alert">
           Abbrechen fehlgeschlagen: {cancelRun.error.message}

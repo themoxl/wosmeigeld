@@ -46,6 +46,46 @@ export interface RunSummary {
   unverified_numbers: number;
 }
 
+// ---------------------------------------------------------------------------
+// Thea: Verweise und Vorschlagskarten (docs/THEA.md 4.1-4.3)
+// ---------------------------------------------------------------------------
+
+/** Verweis unter einer Antwort: interne Route der Web-App, vom Code gebaut. */
+export interface AssistantLink {
+  /** maskiert */
+  label: string;
+  /** Router-Pfad mit Query, z. B. "/fixkosten?contract_id=…" */
+  path: string;
+}
+
+export type ProposalState = "open" | "accepted" | "dismissed";
+
+/**
+ * Vorschlagskarte (suggest_action). `kind` waehlt den API-Aufruf
+ * (Register in lib/assistantProposals.ts); `params` = { path, body } genau so,
+ * wie der Endpunkt sie braucht.
+ */
+export interface AssistantProposal {
+  /** "P1", "P2", … je Lauf */
+  id: string;
+  seq: number;
+  /** Werkzeugergebnis, aus dem die Karte stammt ("W3") */
+  key: string | null;
+  kind: string;
+  title: string;
+  explanation: string;
+  params: { path?: Record<string, unknown>; body?: Record<string, unknown> } & Record<
+    string,
+    unknown
+  >;
+  links: AssistantLink[];
+  state: ProposalState;
+}
+
+export interface ProposalStateInput {
+  state: "accepted" | "dismissed";
+}
+
 export interface ChatMessage {
   id: string;
   seq: number;
@@ -63,6 +103,14 @@ export interface ChatMessage {
   numbers: NumberCheck | null;
   context_meter: ContextMeter | null;
   run_summary: RunSummary | null;
+  /**
+   * Thea: alle Verweise des Laufs, entdoppelt, in Reihenfolge (docs/THEA.md
+   * 4.2). Fragen und Antworten ohne Verweise: []. Optional, weil aeltere
+   * Antworten bzw. Server das Feld nicht kennen - fehlt es, gilt [].
+   */
+  links?: AssistantLink[];
+  /** Thea: Vorschlagskarten des Laufs samt juengstem Zustand (4.3); fehlt = [] */
+  proposals?: AssistantProposal[];
 }
 
 /** Verdichtung des Verlaufs */
@@ -159,6 +207,8 @@ export interface RunToolResult {
   result_text: string;
   row_count: number | null;
   duration_ms: number | null;
+  /** Thea: Verweise dieses Ergebnisses (gehen nicht an das Modell); fehlt = [] */
+  links?: AssistantLink[];
 }
 
 export type RunEventLevel = "info" | "warnung" | "fehler";
@@ -203,6 +253,15 @@ export interface RunLog {
   calls: RunCall[];
   tools: RunToolResult[];
   events: RunEvent[];
+  /** Thea: Vorschlagskarten des Laufs (docs/THEA.md 4.3); fehlt = [] */
+  proposals?: AssistantProposal[];
+  /**
+   * Thea (docs/THEA.md 4.8): alle Werkzeuge angeboten ("full") oder nur
+   * Gruppen zum Oeffnen ("compact", kleines Fenster); null = unbekannt.
+   */
+  tool_mode?: "full" | "compact" | null;
+  /** Im kompakten Modus geoeffnete Werkzeuggruppen ("finanzen", "fristen", …) */
+  open_tool_groups?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -292,6 +351,23 @@ export interface StreamToolResult {
   status: RunToolStatus;
   row_count: number | null;
   preview: string;
+  /** Thea (docs/THEA.md 4.2): steht immer da; aeltere Zeilen ohne Feld = [] */
+  links?: AssistantLink[];
+}
+
+/** Thea: neue Vorschlagskarte, direkt nach dem tool_result von suggest_action */
+export interface StreamProposal extends Omit<AssistantProposal, "state"> {
+  type: "proposal";
+  state?: ProposalState;
+}
+
+/** Thea: die Web-App hat den Zustand einer Karte gemeldet */
+export interface StreamProposalState {
+  type: "proposal_state";
+  seq: number;
+  id: string;
+  state: ProposalState;
+  at?: string;
 }
 
 export interface StreamRunEvent {
@@ -332,6 +408,8 @@ export type AssistantStreamEvent =
   | StreamTool
   | StreamToolArgs
   | StreamToolResult
+  | StreamProposal
+  | StreamProposalState
   | StreamRunEvent
   | StreamMeter
   | StreamDone

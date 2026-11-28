@@ -6,9 +6,16 @@ import type {
   ChatSummary,
   ReasoningOverride,
 } from "../../lib/assistantTypes";
-import { type LiveRunState, liveActivity, liveAnswerText } from "../../lib/assistantLive";
+import {
+  type LiveRunState,
+  liveActivity,
+  liveAnswerText,
+  liveLinks,
+} from "../../lib/assistantLive";
 import { describeError, formatCount, formatDateTimeShort, plural } from "../../lib/assistantFormat";
 import { AI_SETTINGS_PATH, aiSettingsLabel } from "../../lib/aiReasons";
+import { TheaLinks } from "../thea/TheaLinks";
+import { TheaProposals } from "../thea/TheaProposalCard";
 import { NumberMarkedText } from "./NumberMarkedText";
 import { RunCard } from "./RunCard";
 
@@ -209,6 +216,8 @@ function LiveAnswer({ state, onReconnect }: { state: LiveRunState; onReconnect: 
           <span className="assistant-live__cursor" aria-hidden="true" />
         </div>
       )}
+      <TheaLinks links={liveLinks(state)} label="Verweise der Antwort" />
+      <TheaProposals runId={state.runId} proposals={state.proposals} />
     </div>
   );
 }
@@ -267,8 +276,8 @@ export function AssistantMessageList({
     >
       {messages.length === 0 && (
         <li className="assistant-empty">
-          Noch keine Frage in diesem Chat. Die KI liest deine Buchungen, Konten, Budgets und
-          Verträge – ändern kann sie nichts.
+          Noch keine Frage in diesem Chat. Thea liest deine Buchungen, Konten, Budgets, Verträge,
+          Erstattungen und Fristen – ändern kann sie nichts; Änderungen schlägt sie als Karte vor.
         </li>
       )}
       {messages.map((message) => {
@@ -318,6 +327,12 @@ export function AssistantMessageList({
                       </>
                     )}
                   </p>
+                )}
+                {!isLive && (
+                  <>
+                    <TheaLinks links={message.links} label="Verweise der Antwort" />
+                    <TheaProposals runId={message.run_id} proposals={message.proposals} />
+                  </>
                 )}
                 {message.run_id && (
                   <RunCard

@@ -16,6 +16,7 @@ ReasoningCapabilityKind = Literal["switchable", "always", "none", "unknown"]
 RunEndReason = Literal["answer", "stall", "runtime", "cancelled", "failed"]
 RunToolStatus = Literal["ok", "rejected", "error", "cancelled"]
 RunEventLevel = Literal["info", "warnung", "fehler"]
+ProposalState = Literal["open", "accepted", "dismissed"]
 
 
 class ContextMeter(BaseModel):
@@ -46,6 +47,30 @@ class RunSummary(BaseModel):
     unverified_numbers: int
 
 
+class AssistantLink(BaseModel):
+    """Verweis unter einer Antwort von Thea (docs/THEA.md 4.1/4.2): interne
+    Route der Web-App, vom Code gebaut - nie aus Modelltext."""
+
+    label: str
+    path: str
+
+
+class AssistantProposal(BaseModel):
+    """Vorschlagskarte (suggest_action, docs/THEA.md 4.3). `kind` waehlt in
+    der Web-App den API-Aufruf; `params` = {"path": {...}, "body": {...}}
+    genau so, wie der Endpunkt sie braucht."""
+
+    id: str
+    seq: int
+    key: str | None
+    kind: str
+    title: str
+    explanation: str
+    params: dict[str, Any]
+    links: list[AssistantLink]
+    state: ProposalState
+
+
 class ChatMessage(BaseModel):
     id: str
     seq: int
@@ -59,6 +84,10 @@ class ChatMessage(BaseModel):
     numbers: NumberCheck | None
     context_meter: ContextMeter | None
     run_summary: RunSummary | None
+    # Thea: Verweise und Vorschlagskarten des Laufs (leer bei Fragen und
+    # Antworten ohne solche Ergebnisse)
+    links: list[AssistantLink] = Field(default_factory=list)
+    proposals: list[AssistantProposal] = Field(default_factory=list)
 
 
 class ChatSummary(BaseModel):
@@ -153,6 +182,7 @@ class RunToolResult(BaseModel):
     result_text: str
     row_count: int | None
     duration_ms: int | None
+    links: list[AssistantLink] = Field(default_factory=list)
 
 
 class RunEvent(BaseModel):
@@ -199,6 +229,11 @@ class RunLog(BaseModel):
     calls: list[RunCall]
     tools: list[RunToolResult]
     events: list[RunEvent]
+    proposals: list[AssistantProposal] = Field(default_factory=list)
+    # Thea: Werkzeugmodus des Laufs und am Ende offene Gruppen (docs/THEA.md 4.8);
+    # None bei Verdichtungslaeufen und Laeufen von vor dieser Unterscheidung
+    tool_mode: Literal["full", "compact"] | None = None
+    open_tool_groups: list[str] = Field(default_factory=list)
 
 
 class ChatCreate(BaseModel):
@@ -235,3 +270,10 @@ class RetryRequest(BaseModel):
 
 class CancelResponse(BaseModel):
     status: MessageStatus
+
+
+class ProposalStateUpdate(BaseModel):
+    """Die Web-App meldet "accepted", nachdem der Endpunkt der Art
+    erfolgreich war, oder "dismissed"."""
+
+    state: Literal["accepted", "dismissed"]

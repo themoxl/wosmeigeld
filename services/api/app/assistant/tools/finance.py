@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1.routes import goals as goal_routes
 from app.api.v1.routes import reports as report_routes
 from app.api.v1.routes import transactions as transaction_routes
+from app.assistant import links
 from app.assistant.tools.args import (
     bool_arg,
     check_keys,
@@ -535,6 +536,7 @@ async def _contract(ctx: ToolContext, args: ToolArgs) -> ToolReply:
         text="Tabelle: Betragsverlauf des Vertrags (Preisstufen mit Gültigkeitszeitraum).",
         summary=plain(_contract_row(contract, ctx.today, categories, accounts)),
         table=table_of(records(history, drop=("id", "contract_id"))),
+        links=(links.contract(contract.id, contract.name, income=contract.direction == "income"),),
     )
 
 
@@ -757,6 +759,7 @@ async def _transaction(ctx: ToolContext, args: ToolArgs) -> ToolReply:
         text="Tabelle: Teilbeträge (Splits) der Buchung mit Kategorie bzw. Sparziel.",
         summary=plain(summary),
         table=table_of(records(splits)),
+        links=(links.transaction(detail.id, detail.payee_label),),
     )
 
 

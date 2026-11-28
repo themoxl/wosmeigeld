@@ -3924,9 +3924,13 @@ a {
 }
 
 .mobile-topbar-brand {
+  min-width: 0;
+  overflow: hidden;
   font-family: var(--font-heading);
   font-size: 18px;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .page-heading {
@@ -5042,12 +5046,92 @@ a {
   gap: var(--space-3);
 }
 
-/* Review-Steuerung: Elegante 2-Spalten-Aufteilung für Bestands- & KI-Aktionen */
+.review-overview {
+  container-type: inline-size;
+  margin-bottom: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  overflow: hidden;
+}
+
+.review-overview ul {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  background: var(--color-border);
+  list-style: none;
+}
+
+.review-overview__entry {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+
+.review-overview__entry strong {
+  color: var(--color-accent);
+  font-family: var(--font-mono);
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+
+.review-overview__entry--empty,
+.review-overview__entry--empty strong {
+  color: var(--color-text-secondary);
+}
+
+a.review-overview__entry:hover,
+a.review-overview__entry:focus-visible {
+  background: var(--color-accent-muted);
+  outline-offset: -2px;
+  text-decoration: underline;
+}
+
+.review-sections {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.review-inbox [id^="review-"],
+.review-inbox #booked-duplicates {
+  scroll-margin-top: 4rem;
+}
+
+.review-sections .booked-duplicates-panel {
+  margin-bottom: 0;
+}
+
+.review-action-notice {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--color-positive);
+  background: var(--color-positive-muted);
+}
+
 .review-control-panel {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-  gap: var(--space-4);
-  margin-bottom: var(--space-6);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 335px), 1fr));
+  gap: 1px;
+  margin-bottom: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-border);
+  overflow: hidden;
+}
+
+@container (max-width: 520px) {
+  .review-overview ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .booked-duplicates-panel {
@@ -5489,29 +5573,16 @@ a {
 }
 
 .review-control-card {
-  background-color: var(--color-surface-raised);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
   padding: var(--space-4);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: var(--space-3);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-  transition: border-color 150ms ease;
-}
-
-.review-control-card:hover {
-  border-color: var(--color-focus-ring);
 }
 
 .review-control-card--ai {
-  background: linear-gradient(
-    135deg,
-    var(--color-surface-raised) 0%,
-    color-mix(in srgb, var(--color-accent-secondary) 8%, transparent) 100%
-  );
-  border-color: color-mix(in srgb, var(--color-accent-secondary) 30%, transparent);
+  background: color-mix(in srgb, var(--color-surface-raised) 95%, var(--color-accent));
 }
 
 .review-control-card__header {
@@ -5526,24 +5597,6 @@ a {
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);
-}
-
-.review-control-card__icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-md);
-  background-color: var(--color-surface);
-  font-size: 18px;
-  flex-shrink: 0;
-  color: var(--color-text-primary);
-}
-
-.review-control-card--ai .review-control-card__icon {
-  background-color: color-mix(in srgb, var(--color-accent-secondary) 15%, transparent);
-  color: var(--color-accent-secondary);
 }
 
 .review-control-card__title h3 {
@@ -5564,8 +5617,6 @@ a {
   align-items: center;
   gap: var(--space-2);
   flex-wrap: wrap;
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--color-border);
 }
 
 .review-ai-actions {
@@ -6107,7 +6158,11 @@ a {
 .filter-tabs {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
-  overflow: hidden;
+  /* Viele Register (Vertrags-/Policendetail mit Dokumente und Pruefung) werden
+     auf schmalen Bildschirmen seitlich verschiebbar statt abgeschnitten. */
+  overflow-x: auto;
+  overflow-y: hidden;
+  max-width: 100%;
   display: inline-flex;
 }
 
@@ -6120,6 +6175,8 @@ a {
   font-weight: 500;
   cursor: pointer;
   border-right: 1px solid var(--color-border);
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .filter-tab:last-child {
@@ -9414,27 +9471,14 @@ select.grid-grouping-add {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-3);
+  padding: var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-background);
 }
 
-/* Unsichere Vorschlaege stehen ohnehin am Ende; der abweichende Rand macht
-   den Uebergang auch dann sichtbar, wenn nur ein Ausschnitt der Liste im
-   Blick ist. */
 .contract-suggestion--uncertain {
-  border-style: dashed;
-  border-color: var(--color-warning);
-}
-
-.contract-suggestions__divider {
-  margin: 0 calc(-1 * var(--space-3)) var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--color-border);
-  color: var(--color-text-secondary);
-  font-size: 13px;
-  line-height: 1.5;
+  border-left: 3px solid var(--color-warning);
 }
 
 .contract-suggestion__head {
@@ -9451,13 +9495,81 @@ select.grid-grouping-add {
   gap: var(--space-2);
 }
 
-.contract-suggestion__steps {
+.contract-suggestion__name {
   margin: 0;
+  font: 600 1rem var(--font-heading);
+  overflow-wrap: anywhere;
+}
+
+.contract-suggestion__evidence {
+  margin-top: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.contract-suggestion__evidence summary {
+  cursor: pointer;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.contract-suggestion__evidence[open] summary {
+  margin-bottom: var(--space-3);
+}
+
+.contract-suggestion__reference {
+  margin: 0 0 var(--space-2);
+  overflow-wrap: anywhere;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+
+.contract-suggestion__steps {
+  margin: 0 0 var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-left: 3px solid var(--color-focus-ring);
   background: var(--color-surface);
   font-size: 13px;
   line-height: 1.5;
+}
+
+.review-dismiss-options {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  border: 0;
+}
+
+.review-dismiss-options legend {
+  margin-bottom: var(--space-2);
+  font-weight: 600;
+}
+
+.review-dismiss-options label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.review-dismiss-options label:has(input:checked) {
+  border-color: var(--color-accent);
+  background: var(--color-accent-muted);
+}
+
+.review-dismiss-options small {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--color-text-secondary);
+}
+
+.review-dismiss-dialog .modal-actions {
+  flex-wrap: wrap;
 }
 
 /* Score-Bestandteile: Beschriftung, Balken, Wert, Begruendung. Der Balken ist
@@ -9685,6 +9797,7 @@ select.grid-grouping-add {
 .ai-queue-chip--compact {
   display: none;
   width: auto;
+  flex-shrink: 0;
   margin-left: auto;
   padding: 6px 8px;
   white-space: nowrap;
@@ -9724,10 +9837,39 @@ select.grid-grouping-add {
   margin: 0;
 }
 
-.ai-queue-panel__intro {
-  margin: var(--space-3) 0 var(--space-5);
+.ai-queue-panel__header {
+  margin-bottom: var(--space-3);
+}
+
+.ai-queue-panel__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.ai-queue-panel .btn-ghost {
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--color-text-secondary);
-  line-height: 1.5;
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.ai-queue-panel .btn-ghost:hover:not(:disabled),
+.ai-queue-panel .btn-ghost:focus-visible {
+  border-color: var(--color-border);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+}
+
+.ai-queue-panel .btn-ghost:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* Laufzeitstreifen: womit gerade gerechnet wird. Bewusst dicht gesetzt und
@@ -9821,7 +9963,7 @@ select.grid-grouping-add {
   color: var(--color-warning-strong);
 }
 
-.ai-task__delete {
+.ai-queue-panel .ai-task__delete {
   margin-left: auto;
   color: var(--color-warning-strong);
 }
@@ -9909,6 +10051,25 @@ select.grid-grouping-add {
 
   .ai-queue-panel {
     padding: var(--space-4);
+  }
+}
+
+@media (max-width: 540px) {
+  .mobile-topbar {
+    gap: var(--space-2);
+    padding-inline: var(--space-3);
+  }
+
+  .mobile-topbar-brand {
+    font-size: 0.9375rem;
+  }
+
+  .mobile-menu-btn {
+    flex-shrink: 0;
+  }
+
+  .ai-queue-chip--compact {
+    margin-left: 0;
   }
 }
 
@@ -10530,4 +10691,29 @@ select.grid-grouping-add {
 
 .design-card__list .dk-meldung {
   grid-column: 1 / -1;
+}
+
+/* ---- Thea: KI-Farbe (docs/THEA.md) -----------------------------------------
+   --ki ist die Farbe von allem, was Thea vorschlaegt oder zeigt (Gestalt,
+   gestrichelte Vorschlagskarten, Pille). Bewusst kein --color-*: die Bruecke
+   der Kasten-Designs muss sie nicht uebersetzen. Dunkle Designs (Klassisch
+   Dunkel und alle dunklen Kasten-Designs) setzen data-theme="dark"; die
+   Flaechen mischen sich aus der Kartenfarbe des Designs. Wer --ki benutzt,
+   gibt trotzdem einen Rueckfallwert an (components/thea/thea.css).
+     --ki        Linie, Rahmen, Akzent (Kontrast >= 4,5:1 zur Karte)
+     --ki-muted  zarte Flaeche hinter Thea
+     --ki-text   Text und Gesicht der Gestalt auf --ki-muted
+     --ki-on     Text auf vollflaechigem --ki */
+:root {
+  --ki: #6e48b5;
+  --ki-muted: color-mix(in srgb, #6e48b5 9%, var(--color-surface, #ffffff));
+  --ki-text: #5a3796;
+  --ki-on: #ffffff;
+}
+
+:root[data-theme="dark"] {
+  --ki: #b49ae6;
+  --ki-muted: color-mix(in srgb, #b49ae6 16%, var(--color-surface, #1b1b1e));
+  --ki-text: #d2c2f4;
+  --ki-on: #1b1b1e;
 }

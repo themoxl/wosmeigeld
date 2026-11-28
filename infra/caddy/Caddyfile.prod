@@ -27,6 +27,15 @@
 	# flush_interval - der Ping alle 10 s kaeme nicht an, und der Client gaebe
 	# die Verbindung nach 35 s Stille auf. Der Pfad mit Platzhalter in der Mitte
 	# ist laenger als /v1/* und wird deshalb vor dem allgemeinen Block geprueft.
+	# Belegupload (Haushaltsdokumente, Gesundheitsbelege): die API nimmt je Datei
+	# hoechstens 25 MB an, prueft das aber erst, nachdem der Multipart-Koerper
+	# gepuffert ist. Caddy weist groessere Koerper vorher ab, damit niemand die
+	# Platte des Servers mit einem einzigen Upload fuellen kann.
+	@document_upload path /v1/documents /v1/reimbursements/documents
+	request_body @document_upload {
+		max_size 30MB
+	}
+
 	@not_assistant_stream not path /v1/assistant/runs/*/stream
 
 	handle /v1/assistant/runs/*/stream {

@@ -10973,6 +10973,363 @@ comment on column health_insured_persons.died_on is
 
 
 -- ============================================================================
+-- Haushalts-DMS: Dokumente zu Vertraegen, Buchungen, Policen und Vorhaben
+-- ============================================================================
+-- Bis hierher gab es Dokumente nur fuer Gesundheitsbelege
+-- (reimbursement_documents). Die haengen an der versicherten Person und folgen
+-- deren engerer Sichtbarkeit (health_can_access_person). Ein Mietvertrag, eine
+-- Police oder ein Preisanpassungsschreiben gehoert dagegen dem ganzen
+-- Haushalt. Deshalb eigene Tabellen NEBEN dem Gesundheits-DMS statt einer
+-- Verallgemeinerung: Gesundheitstabellen und ihre Zugriffsregeln bleiben
+-- unberuehrt. Gemeinsam ist nur die Lese-Pipeline im Worker (Textebene, OCR,
+-- Bildlesung, Fundstellen).
+--
+-- Anders als bei den Gesundheitsbelegen wird der gelesene Text gespeichert:
+-- Volltextsuche und das spaetere Nachlesen durch Thea brauchen ihn. Die Datei
+-- selbst liegt im privaten Bucket bzw. Verzeichnis "household-documents"
+-- (HOUSEHOLD_DOCUMENTS_*), nie in Postgres.
+--
+-- Der Suchvektor ist KEINE generierte Spalte, sondern wird per Trigger
+-- gepflegt: die Haushaltssicherung spielt Zeilen mit `insert ... select *`
+-- zurueck, und eine generierte Spalte lehnt jeden mitgelieferten Wert ab.
+
+create table if not exists household_documents (
+  id                 uuid primary key default gen_random_uuid(),
+  household_id       uuid not null references households(id) on delete cascade
+                       default current_household_id(),
+  uploaded_by        uuid references auth.users(id) on delete set null default auth.uid(),
+  title              text not null check (length(btrim(title)) between 1 and 200),
+  -- null, solange weder der Nutzer noch die Erkennung etwas gesagt hat.
+  doc_type           text check (doc_type in (
+                       'contract', 'price_change', 'policy', 'invoice', 'receipt',
+                       'statement', 'tax', 'payslip', 'utility_bill', 'other')),
+  -- Wer den Typ gesetzt hat. Eine Nutzerangabe ueberschreibt keine erneute
+  -- Verarbeitung; eine Vermutung von Regel oder Modell schon.
+  doc_type_source    text check (doc_type_source in ('user', 'rule', 'model')),
+  original_filename  text not null check (length(original_filename) between 1 and 255),
+  mime_type          text not null check (mime_type in ('application/pdf', 'image/jpeg', 'image/png')),
+  size_bytes         bigint not null check (size_bytes > 0),
+  -- Bitgleiche Dubletten werden gemeldet, nicht zusammengefuehrt - deshalb
+  -- bewusst kein Unique-Index.
+  sha256             text not null check (sha256 ~ '^[0-9a-f]{64}$'),
+  storage_key        text not null unique,
+  page_count         int check (page_count is null or page_count between 1 and 500),
+  status             text not null default 'pending'
+                       check (status in ('pending', 'processing', 'ready', 'failed')),
+  error              text,
+  document_date      date,
+  notes              text check (notes is null or length(notes) <= 4000),
+  -- Neue Fassung eines Dokuments (Nachtrag, neue Police): zeigt auf die
+  -- abgeloeste. Verschwindet die alte, bleibt die neue stehen.
+  supersedes_id      uuid,
+  -- Vom Worker aus den Seitentexten geschrieben; search_vector setzt daraus,
+  -- aus Titel, Dateiname und Notiz der Trigger zusammen.
+  content_vector     tsvector,
+  search_vector      tsvector,
+  processed_at       timestamptz,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now(),
+  unique (id, household_id),
+  check (supersedes_id is null or supersedes_id <> id),
+  check ((doc_type is null) = (doc_type_source is null)),
+  foreign key (supersedes_id, household_id)
+    references household_documents(id, household_id) on delete set null (supersedes_id)
+);
+create index if not exists household_documents_list_idx
+  on household_documents (household_id, created_at desc);
+create index if not exists household_documents_sha256_idx
+  on household_documents (household_id, sha256);
+create index if not exists household_documents_type_idx
+  on household_documents (household_id, doc_type);
+create index if not exists household_documents_search_idx
+  on household_documents using gin (search_vector);
+create index if not exists household_documents_queue_idx
+  on household_documents (status, updated_at)
+  where status in ('pending', 'processing');
+create index if not exists household_documents_supersedes_idx
+  on household_documents (household_id, supersedes_id)
+  where supersedes_id is not null;
+
+create or replace function household_documents_search_refresh()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  new.search_vector :=
+       setweight(to_tsvector('german', coalesce(new.title, '')), 'A')
+    || setweight(to_tsvector('german', coalesce(new.original_filename, '')), 'B')
+    || setweight(to_tsvector('german', coalesce(new.notes, '')), 'B')
+    || coalesce(new.content_vector, ''::tsvector);
+  if tg_op = 'UPDATE' then
+    new.updated_at := now();
+  end if;
+  return new;
+end
+$$;
+drop trigger if exists household_documents_search on household_documents;
+create trigger household_documents_search
+  before insert or update on household_documents
+  for each row execute function household_documents_search_refresh();
+
+-- Gelesene Seiten: Text und Wortgeometrie. Die Fundstellen einer Extraktion
+-- entstehen durch Suchen in genau diesen Woertern; nach einer Korrektur des
+-- Nutzers sucht die API den neuen Wert darin, ohne das Dokument neu zu lesen.
+-- words: [[text, x0, y0, x1, y1, konfidenz|null, block, absatz, zeile], ...],
+-- Koordinaten als Anteil der ungedrehten Seite (wie bei den Gesundheitsbelegen).
+create table if not exists household_document_pages (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references households(id) on delete cascade
+                  default current_household_id(),
+  document_id   uuid not null,
+  page_number   int not null check (page_number between 1 and 500),
+  method        text not null,
+  rotation      int not null default 0 check (rotation in (0, 90, 180, 270)),
+  width         real,
+  height        real,
+  text          text not null default '',
+  words         jsonb not null default '[]'::jsonb,
+  warnings      jsonb not null default '[]'::jsonb,
+  created_at    timestamptz not null default now(),
+  unique (document_id, page_number),
+  foreign key (document_id, household_id)
+    references household_documents(id, household_id) on delete cascade
+);
+
+-- Verknuepfungen zu den Fachobjekten. Bewusst ohne Fremdschluessel auf die
+-- Zieltabellen (eine Spalte, sieben Ziele); die API prueft das Ziel beim
+-- Anlegen, und die Aufraeumtrigger weiter unten entfernen eine Verknuepfung,
+-- sobald ihr Ziel geloescht wird. Kein Pruef-Trigger beim Einfuegen: die
+-- Haushaltssicherung spielt Tabellen in Fremdschluessel-Reihenfolge zurueck,
+-- und diese Tabelle haengt dort an keiner Zieltabelle.
+create table if not exists household_document_links (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references households(id) on delete cascade
+                  default current_household_id(),
+  document_id   uuid not null,
+  entity_type   text not null check (entity_type in (
+                  'contract', 'transaction', 'insurance_policy', 'insurance_claim',
+                  'asset', 'project', 'debt')),
+  entity_id     uuid not null,
+  role          text check (role is null or length(btrim(role)) between 1 and 60),
+  created_by    uuid references auth.users(id) on delete set null default auth.uid(),
+  created_at    timestamptz not null default now(),
+  unique (document_id, entity_type, entity_id),
+  foreign key (document_id, household_id)
+    references household_documents(id, household_id) on delete cascade
+);
+create index if not exists household_document_links_entity_idx
+  on household_document_links (household_id, entity_type, entity_id);
+
+-- Je Verarbeitung eine Zeile; die juengste gilt. fields traegt die Werte,
+-- field_evidence die Fundstellen im Format der Gesundheitsbelege
+-- (document_extractions.field_evidence). Die Bestaetigung des Nutzers steht
+-- daneben (confirmed_fields), seine Aenderungen gegenueber dem Vorschlag in
+-- corrections - der Vorschlag selbst bleibt unveraendert nachvollziehbar.
+create table if not exists household_document_extractions (
+  id                 uuid primary key default gen_random_uuid(),
+  household_id       uuid not null references households(id) on delete cascade
+                       default current_household_id(),
+  document_id        uuid not null,
+  extractor_version  text not null,
+  status             text not null check (status in ('skipped', 'proposed', 'failed', 'confirmed')),
+  reason             text,
+  doc_type_guess     text check (doc_type_guess in (
+                       'contract', 'price_change', 'policy', 'invoice', 'receipt',
+                       'statement', 'tax', 'payslip', 'utility_bill', 'other')),
+  doc_type_source    text check (doc_type_source in ('user', 'rule', 'model')),
+  model_name         text,
+  fields             jsonb not null default '{}'::jsonb,
+  field_evidence     jsonb not null default '{}'::jsonb,
+  warnings           jsonb not null default '[]'::jsonb,
+  confirmed_fields   jsonb,
+  corrections        jsonb not null default '{}'::jsonb,
+  confirmed_by       uuid references auth.users(id) on delete set null,
+  confirmed_at       timestamptz,
+  created_at         timestamptz not null default now(),
+  foreign key (document_id, household_id)
+    references household_documents(id, household_id) on delete cascade
+);
+create index if not exists household_document_extractions_document_idx
+  on household_document_extractions (document_id, created_at desc);
+
+alter table household_documents enable row level security;
+alter table household_document_pages enable row level security;
+alter table household_document_links enable row level security;
+alter table household_document_extractions enable row level security;
+
+drop policy if exists household_documents_read on household_documents;
+create policy household_documents_read on household_documents
+  for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists household_documents_write on household_documents;
+create policy household_documents_write on household_documents
+  for all to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and can_edit_household())
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and can_edit_household());
+
+drop policy if exists household_document_pages_read on household_document_pages;
+create policy household_document_pages_read on household_document_pages
+  for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists household_document_pages_write on household_document_pages;
+create policy household_document_pages_write on household_document_pages
+  for all to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and can_edit_household())
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and can_edit_household());
+
+drop policy if exists household_document_links_read on household_document_links;
+create policy household_document_links_read on household_document_links
+  for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists household_document_links_write on household_document_links;
+create policy household_document_links_write on household_document_links
+  for all to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and can_edit_household())
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and can_edit_household());
+
+drop policy if exists household_document_extractions_read on household_document_extractions;
+create policy household_document_extractions_read on household_document_extractions
+  for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists household_document_extractions_write on household_document_extractions;
+create policy household_document_extractions_write on household_document_extractions
+  for all to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and can_edit_household())
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and can_edit_household());
+
+grant select, insert, update, delete on
+  household_documents, household_document_pages, household_document_links,
+  household_document_extractions
+to authenticated;
+revoke all on
+  household_documents, household_document_pages, household_document_links,
+  household_document_extractions
+from anon;
+
+-- Geloeschte Dateien. Zeilen verschwinden auf vielen Wegen, die keine
+-- Anwendungslogik durchlaufen: Kaskade beim Loeschen eines Haushalts, Leeren
+-- im Datenbank-Explorer, Einspielen einer Sicherung. Der Trigger merkt sich den
+-- Ablageschluessel, der Worker (recover_household_documents) loescht die Datei,
+-- sobald keine Zeile mehr darauf zeigt - eine wieder eingespielte Zeile mit
+-- demselben Schluessel behaelt ihre Datei also. Ohne household_id und ohne
+-- Policy: nur der Worker liest und leert die Tabelle.
+create table if not exists household_document_storage_trash (
+  storage_key  text primary key,
+  deleted_at   timestamptz not null default now()
+);
+alter table household_document_storage_trash enable row level security;
+revoke all on household_document_storage_trash from anon, authenticated;
+
+create or replace function household_documents_trash_storage()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into household_document_storage_trash (storage_key)
+  select distinct storage_key from removed_documents
+  on conflict (storage_key) do update set deleted_at = excluded.deleted_at;
+  return null;
+end
+$$;
+drop trigger if exists household_documents_storage_trash on household_documents;
+create trigger household_documents_storage_trash
+  after delete on household_documents
+  referencing old table as removed_documents
+  for each statement execute function household_documents_trash_storage();
+
+-- Verknuepfungen mit einem geloeschten Ziel entfernen. Ein Trigger je
+-- Zieltabelle, eine Funktion fuer alle; das Argument nennt den entity_type.
+-- Anweisungsweise mit Uebergangstabelle, damit ein Massenloeschen (Import
+-- zuruecknehmen, Haushalt leeren) eine einzige Anweisung bleibt.
+create or replace function household_document_links_cleanup()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  delete from household_document_links l
+  using removed_targets r
+  where l.entity_type = tg_argv[0]
+    and l.entity_id = r.id
+    and l.household_id = r.household_id;
+  return null;
+end
+$$;
+drop trigger if exists contracts_document_links_cleanup on contracts;
+create trigger contracts_document_links_cleanup
+  after delete on contracts referencing old table as removed_targets
+  for each statement execute function household_document_links_cleanup('contract');
+drop trigger if exists transactions_document_links_cleanup on transactions;
+create trigger transactions_document_links_cleanup
+  after delete on transactions referencing old table as removed_targets
+  for each statement execute function household_document_links_cleanup('transaction');
+drop trigger if exists insurance_policies_document_links_cleanup on insurance_policies;
+create trigger insurance_policies_document_links_cleanup
+  after delete on insurance_policies referencing old table as removed_targets
+  for each statement execute function household_document_links_cleanup('insurance_policy');
+drop trigger if exists insurance_claims_document_links_cleanup on insurance_claims;
+create trigger insurance_claims_document_links_cleanup
+  after delete on insurance_claims referencing old table as removed_targets
+  for each statement execute function household_document_links_cleanup('insurance_claim');
+drop trigger if exists assets_and_debts_document_links_cleanup on assets_and_debts;
+create trigger assets_and_debts_document_links_cleanup
+  after delete on assets_and_debts referencing old table as removed_targets
+  for each statement execute function household_document_links_cleanup('asset');
+drop trigger if exists major_projects_document_links_cleanup on major_projects;
+create trigger major_projects_document_links_cleanup
+  after delete on major_projects referencing old table as removed_targets
+  for each statement execute function household_document_links_cleanup('project');
+drop trigger if exists debt_plans_document_links_cleanup on debt_plans;
+create trigger debt_plans_document_links_cleanup
+  after delete on debt_plans referencing old table as removed_targets
+  for each statement execute function household_document_links_cleanup('debt');
+
+-- Eigener privater Bucket neben 'health-documents'; dieselbe Pruefung auf die
+-- Spalte wie dort (schlanke Profile ohne Storage-Dienst ueberspringen den
+-- Block und nutzen das lokale Dateisystem-Backend).
+do $$
+begin
+  if to_regclass('storage.buckets') is not null
+     and exists (
+       select 1 from information_schema.columns
+       where table_schema = 'storage'
+         and table_name = 'buckets'
+         and column_name = 'public'
+     ) then
+    execute $sql$
+      insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+      values ('household-documents', 'household-documents', false, 26214400,
+              array['application/pdf', 'image/jpeg', 'image/png'])
+      on conflict (id) do update set
+        public = false,
+        file_size_limit = excluded.file_size_limit,
+        allowed_mime_types = excluded.allowed_mime_types
+    $sql$;
+  end if;
+end
+$$;
+
+comment on table household_documents is
+  'Haushaltsdokumente (Vertrag, Police, Rechnung, Preisanpassung ...). Gehoeren '
+  'dem ganzen Haushalt - Gesundheitsbelege liegen getrennt in '
+  'reimbursement_documents mit personenbezogener Sichtbarkeit.';
+comment on column household_documents.sha256 is
+  'Bitgleiche Dubletten werden beim Hochladen gemeldet, nicht zusammengefuehrt.';
+
+
+-- ============================================================================
 -- Umrechnung von Haushaltseinheiten je Zutat
 -- ============================================================================
 -- Ein Rezept sagt "4 Zehen Knoblauch", die Preisliste sagt "100 g". Der
@@ -11546,6 +11903,53 @@ create policy ai_provider_keys_owner_write on ai_provider_keys for all to authen
   with check (household_id = current_household_id() and current_household_role() = 'owner');
 grant select, insert, update, delete on ai_provider_keys to authenticated;
 revoke all on ai_provider_keys from anon;
+
+-- Bestaetigung: Daten verlassen das Heimnetz (KI-Betrieb ohne CUDA,
+-- docs/KI-BETRIEB.md, docs/THEA.md Leitplanke 6)
+-- ---------------------------------------------------------------------------
+-- Der lokale Anbieter ist zugleich der OpenAI-kompatible: custom_base_url kann
+-- auf LM Studio im Heimnetz zeigen oder auf einen Cloud-Dienst (OpenAI,
+-- Mistral, OpenRouter, Groq ...). Bei Anthropic und bei jeder Adresse
+-- ausserhalb von Loopback/privatem Netz gehen Buchungen, Vertraege,
+-- Dokumenttexte - auch Gesundheitsdokumente - an einen fremden Dienst. Ein
+-- NEUES solches Ziel setzt deshalb die ausdrueckliche Bestaetigung des Owners
+-- voraus (PUT /v1/ai/settings mit confirm_remote, sonst 409;
+-- app/services/ai_settings_service.py).
+--
+-- remote_confirmed_target  Ziel (scheme://host:port wie app/llm/providers.py
+--                          target_of), fuer das die Bestaetigung gilt; NULL =
+--                          keine Bestaetigung gespeichert
+-- remote_confirmed_at/_by  wann und von wem
+--
+-- Bestand: Wer Claude schon gewaehlt hat, hat beim Wechsel den Hinweis "Mit
+-- Claude verlassen die Daten den Haushalt" gesehen - das gilt als
+-- Bestaetigung (Vorstufe unten). Eine schon eingetragene entfernte Adresse des
+-- lokalen Anbieters bleibt wirksam; die Pflicht greift erst beim naechsten
+-- Zielwechsel, die Einstellungsseite zeigt einen Hinweis zum Nachholen. Fehlen
+-- die Spalten, gilt die Pflicht je Anfrage weiter, gespeichert wird nichts.
+-- schema_sync: vorstufe Bestaetigung fuer schon gewaehltes Claude uebernehmen
+alter table ai_household_settings add column if not exists remote_confirmed_target text;
+alter table ai_household_settings add column if not exists remote_confirmed_at timestamptz;
+alter table ai_household_settings add column if not exists remote_confirmed_by uuid
+  references auth.users(id) on delete set null;
+update ai_household_settings
+   set remote_confirmed_target = 'https://api.anthropic.com:443',
+       remote_confirmed_at = coalesce(updated_at, now())
+ where provider = 'anthropic'
+   and remote_confirmed_target is null;
+-- schema_sync: ende
+alter table ai_household_settings
+  drop constraint if exists ai_household_settings_remote_confirmed_target_check;
+alter table ai_household_settings
+  add constraint ai_household_settings_remote_confirmed_target_check
+  check (remote_confirmed_target is null or char_length(remote_confirmed_target) between 1 and 300);
+comment on column ai_household_settings.remote_confirmed_target is
+  'Ziel (scheme://host:port) ausserhalb des Heimnetzes, fuer das der Owner bestaetigt hat, '
+  'dass Haushalts- und Gesundheitsdaten dorthin gehen duerfen. NULL = keine Bestaetigung.';
+comment on column ai_household_settings.remote_confirmed_at is
+  'Zeitpunkt der Bestaetigung zu remote_confirmed_target.';
+comment on column ai_household_settings.remote_confirmed_by is
+  'Wer die Bestaetigung zu remote_confirmed_target gegeben hat.';
 
 -- ---------- 26. PKV-PDF: einzelne Rechnungen und Bescheide ----------
 -- schema_sync: vorstufe PKV-Altwerte ohne Banknachweis kennzeichnen, nicht loeschen

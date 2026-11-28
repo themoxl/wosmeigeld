@@ -23,6 +23,7 @@ import {
   type InsurancePolicy,
   type PolicyPurpose,
 } from "../../lib/insuranceApi";
+import { EntityDocuments } from "../documents/EntityDocuments";
 import { ClaimTable } from "./ClaimTable";
 import { CoverageEditor } from "./CoverageEditor";
 import { ObjectsPanel } from "./ObjectsPanel";
@@ -80,7 +81,14 @@ function Row({
  * der Uebersicht der Verweis darauf, wo diese Vorgaenge stattdessen leben.
  */
 type DetailTab =
-  "overview" | "premium" | "coverage" | "persons" | "objects" | "registrations" | "claims";
+  | "overview"
+  | "premium"
+  | "coverage"
+  | "persons"
+  | "objects"
+  | "registrations"
+  | "claims"
+  | "documents";
 
 const TAB_PREFIX = "insurance-detail";
 
@@ -109,6 +117,10 @@ export interface PolicyDetailProps {
   /** Ankertag fuer Countdown und Verfallspruefung. Als Eigenschaft, damit das
    *  Band pruefbar bleibt. */
   today?: Date;
+  /** Deep-Link "?claim_id=": dieser Schadenfall geht im Register "Schäden"
+   *  sofort auf. */
+  linkedClaimId?: string | null;
+  onLinkedClaimClose?: () => void;
 }
 
 export function PolicyDetail({
@@ -126,6 +138,8 @@ export function PolicyDetail({
   onConfirmLine,
   premiumRegister,
   today,
+  linkedClaimId = null,
+  onLinkedClaimClose,
 }: PolicyDetailProps) {
   const { formatDate } = useFormatDate();
   // Die drei Eingaben starten am aktuellen Stand der Police. Die Komponente
@@ -139,7 +153,17 @@ export function PolicyDetail({
     policy.line_key === "unknown" ? "" : policy.line_key,
   );
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
-  const [activeTab, setActiveTab] = useState<DetailTab>("overview");
+  // Ein verlinkter Schadenfall oeffnet das Register "Schäden" - beim Oeffnen
+  // und, falls die Police schon offen ist, bei jedem neuen Verweis.
+  const claimsTabAllowed = !isHealthScoped(policy);
+  const [activeTab, setActiveTab] = useState<DetailTab>(
+    linkedClaimId && claimsTabAllowed ? "claims" : "overview",
+  );
+  const [seenLinkedClaimId, setSeenLinkedClaimId] = useState(linkedClaimId);
+  if (linkedClaimId !== seenLinkedClaimId) {
+    setSeenLinkedClaimId(linkedClaimId);
+    if (linkedClaimId && claimsTabAllowed) setActiveTab("claims");
+  }
 
   const deadline = policy.deadline;
   const premium = policy.premium;
@@ -206,6 +230,8 @@ export function PolicyDetail({
     { key: "objects", label: "Objekte" },
     { key: "registrations", label: "Kennzeichen" },
     ...(claimsAllowed ? [{ key: "claims" as const, label: "Schäden" }] : []),
+    // Haushalts-DMS (docs/THEA.md 4.5): Police, Nachtraege, Schreiben.
+    { key: "documents", label: "Dokumente" },
   ];
 
   return (
@@ -698,9 +724,23 @@ export function PolicyDetail({
         {/* Register "Schäden" (P5). Wie die P4-Register holt es seinen Bestand
             selbst - und es entsteht gar nicht erst, wo Vorgaenge fachlich
             nicht hingehoeren. */}
+        <TabPanel idPrefix={TAB_PREFIX} tabKey="documents" active={activeTab}>
+          <EntityDocuments
+            entityType="insurance_policy"
+            entityId={policy.id}
+            entityLabel={`der Police ${policy.line_label} · ${policy.insurer_name}`}
+          />
+        </TabPanel>
+
         {claimsAllowed && (
           <TabPanel idPrefix={TAB_PREFIX} tabKey="claims" active={activeTab}>
-            <ClaimTable policy={policy} canEdit={canEdit} today={today} />
+            <ClaimTable
+              policy={policy}
+              canEdit={canEdit}
+              today={today}
+              linkedClaimId={linkedClaimId}
+              onLinkedClaimClose={onLinkedClaimClose}
+            />
           </TabPanel>
         )}
       </div>

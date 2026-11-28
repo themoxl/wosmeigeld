@@ -51,6 +51,9 @@ export interface DocumentInspectorProps {
   selectedItemIndex?: number | null;
   onSelectItem?: (index: number | null) => void;
   linkedCase?: ReimbursementCaseCandidate | null;
+  /** Feld, dessen Fundstelle beim Oeffnen gleich markiert wird (z. B. aus
+   *  der Erstattungskette: `billed_minor`, `items.0.approved_minor`). */
+  focusField?: string | null;
 }
 
 const DOCUMENT_TYPE_OPTIONS: { value: ExtractedDocumentData["document_type"]; label: string }[] = [
@@ -773,10 +776,31 @@ export function DocumentInspector({
   selectedItemIndex = null,
   onSelectItem,
   linkedCase,
+  focusField = null,
 }: DocumentInspectorProps) {
   const [deleteArmed, setDeleteArmed] = useState(false);
   const [location, setLocation] = useState<FieldLocation | null>(null);
   const [locationMessage, setLocationMessage] = useState<string | null>(null);
+  // Die Auswertung kommt erst nach dem Oeffnen; die Fundstelle des verlangten
+  // Felds wird deshalb gesetzt, sobald sie da ist - einmal je Auswertung und
+  // Feld, danach blaettert der Nutzer frei.
+  const focusKey = focusField && extraction ? `${extraction.id}:${focusField}` : null;
+  const [appliedFocusKey, setAppliedFocusKey] = useState<string | null>(null);
+  if (focusKey && focusField && extraction && focusKey !== appliedFocusKey) {
+    setAppliedFocusKey(focusKey);
+    const entry = extraction.field_evidence[focusField] as
+      | { locations?: FieldLocation[] }
+      | undefined;
+    const found = entry?.locations?.[0];
+    if (found) {
+      setLocation(found);
+      setLocationMessage(null);
+    } else {
+      setLocationMessage(
+        "Für dieses Feld ist keine eindeutige Fundstelle vorhanden. Bitte im Original prüfen.",
+      );
+    }
+  }
   const data =
     extraction?.confirmed_data ??
     extraction?.previous_confirmed_data ??

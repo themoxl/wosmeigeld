@@ -11,6 +11,8 @@ import { FixedCostsTargetPanel } from "../components/contracts/FixedCostsTargetP
 import { IncomeOverview } from "../components/contracts/IncomeOverview";
 import { usePeople } from "../hooks/usePeople";
 import { ContractAmountHistoryPanel } from "../components/contracts/ContractAmountHistoryPanel";
+import { ContractDocumentCheckPanel } from "../components/documents/ContractDocumentCheck";
+import { EntityDocuments } from "../components/documents/EntityDocuments";
 import { TabPanel, Tabs, type TabDefinition } from "../components/Tabs";
 import { useFormatDate } from "../hooks/useProfile";
 import { formatMinorUnitsAsEuro, parseAmountToMinorUnits } from "../lib/money";
@@ -1195,13 +1197,24 @@ function ContractFormModal({
  * ganz ausserhalb, im Punktmenue der Liste. Mit den Belegen je Preisstufe und
  * dem Nachtragen waere diese Stapelung endgueltig unlesbar geworden.
  */
-type DetailTab = "overview" | "amounts" | "occurrences" | "events" | "edit";
+type DetailTab =
+  | "overview"
+  | "amounts"
+  | "occurrences"
+  | "events"
+  | "documents"
+  | "check"
+  | "edit";
 
 const DETAIL_TABS: TabDefinition<DetailTab>[] = [
   { key: "overview", label: "Übersicht" },
   { key: "amounts", label: "Betragsverlauf" },
   { key: "occurrences", label: "Fälligkeiten" },
   { key: "events", label: "Ereignisse" },
+  // Haushalts-DMS (docs/THEA.md 4.5): Vertragsunterlagen am Vertrag.
+  { key: "documents", label: "Dokumente" },
+  // Vertragspruefung Dokument <-> Vertrag <-> Buchungen (docs/THEA.md 4.7).
+  { key: "check", label: "Prüfung" },
   { key: "edit", label: "Bearbeiten" },
 ];
 
@@ -1528,6 +1541,25 @@ function ContractDetailModal({
               ))}
             </ul>
           </section>
+        </TabPanel>
+
+        <TabPanel idPrefix="contract-detail" tabKey="documents" active={tab}>
+          <div className="contract-detail__documents">
+            <EntityDocuments
+              entityType="contract"
+              entityId={contract.id}
+              entityLabel={`dem Vertrag „${contract.name}“`}
+            />
+          </div>
+        </TabPanel>
+
+        <TabPanel idPrefix="contract-detail" tabKey="check" active={tab}>
+          {/* Liest aus den Unterlagen im Register "Dokumente"; fehlt dort eine
+              Vertragsfassung, fuehrt der Befund dorthin zurueck. */}
+          <ContractDocumentCheckPanel
+            contractId={contract.id}
+            onAddDocument={() => setTab("documents")}
+          />
         </TabPanel>
 
         <TabPanel idPrefix="contract-detail" tabKey="edit" active={tab}>
@@ -2808,10 +2840,18 @@ export function ContractsPage() {
   const rescanMutation = useRescanContracts();
 
   const linkedContract = contractsQuery.data?.find((contract) => contract.id === linkedContractId);
+  // Deep-Link (docs/THEA.md 4.1): `?contract_id=` oeffnet das Vertragsdetail -
+  // unabhaengig von der Richtung der Liste, Einnahmen kommen zusaetzlich mit
+  // `richtung=einnahmen`. Kommt der Verweis aus einer KI-Pruefung
+  // (`ai_task`), steht deren Ergebnis im Betragsverlauf; sonst beginnt das
+  // Detail mit der Uebersicht.
+  const linkedTab: DetailTab = searchParams.has("ai_task") ? "amounts" : "overview";
+  const linkedContractMissing =
+    Boolean(linkedContractId) && contractsQuery.isSuccess && !linkedContract;
   const activeDialog =
     dialog ??
     (linkedContract
-      ? { kind: "detail" as const, contract: linkedContract, initialTab: "amounts" as const }
+      ? { kind: "detail" as const, contract: linkedContract, initialTab: linkedTab }
       : null);
 
   const closeDialog = () => {
@@ -2915,6 +2955,16 @@ export function ContractsPage() {
           </div>
         )}
       </div>
+
+      {linkedContractMissing && (
+        <p role="status" className="placeholder-note">
+          Der verlinkte Vertrag wurde nicht gefunden – vielleicht wurde er gelöscht oder mit einem
+          anderen zusammengeführt.{" "}
+          <button type="button" className="btn-secondary" onClick={closeDialog}>
+            Hinweis ausblenden
+          </button>
+        </p>
+      )}
 
       {/* Ergebnis des Abgleichs bleibt stehen, bis der naechste Lauf startet -
           die Zahlen sind die einzige Rueckmeldung darueber, was der Lauf

@@ -41,8 +41,12 @@ Getrennt müsste man den versionieren und zwischen Repos synchron halten.
 - Node.js 20+ und pnpm (`corepack enable`)
 - Python 3.12+ (nur für lokale Entwicklung außerhalb von Docker)
 - [Supabase CLI](https://supabase.com/docs/guides/cli) für Auth/RLS/Storage
-- Optional: [LM Studio](https://lmstudio.ai/) mit geladenem Modell für die
-  lokalen KI-Funktionen (Kategorisierung, Dokumentauswertung)
+- Optional: ein Sprachmodell für die KI-Funktionen (Assistentin Thea,
+  Kategorisierung, Dokumentauswertung) – lokal mit [LM Studio](https://lmstudio.ai/)
+  oder [Ollama](https://ollama.com/) (NVIDIA-Karte, Apple Silicon oder nur CPU),
+  über einen OpenAI-kompatiblen Dienst oder über Anthropic. Ohne KI bleibt die
+  App vollständig benutzbar. Betriebsarten, Modellgrößen und Datenschutz:
+  [`docs/KI-BETRIEB.md`](docs/KI-BETRIEB.md)
 
 ## Schnellstart
 
@@ -147,7 +151,8 @@ des Python-Codes ist handgesetzt, `ruff check` und `mypy` sind die Schranken.
 
 React/Vite (Web), Expo/React Native (Mobile), FastAPI/Pydantic v2 (API),
 PostgreSQL mit Row Level Security und Auth über Supabase, Dramatiq/Redis für
-Hintergrundjobs, lokale KI über LM Studio oder optional Anthropic (Claude), Docker
+Hintergrundjobs, optionale KI über LM Studio, Ollama, einen OpenAI-kompatiblen
+Dienst oder Anthropic (Claude), Docker
 Compose mit Caddy als Reverse Proxy. Das gesamte Schema steht in
 `supabase/migrations/0001_schema.sql` und wird dort direkt bearbeitet.
 
@@ -157,14 +162,17 @@ Finanz- und Gesundheitsdaten liegen in der selbst betriebenen Installation.
 Ob Inhalte an andere Dienste gehen, hängt von den gewählten Funktionen und
 Serveradressen ab:
 
-- **Lokale KI:** Anfragen gehen an den konfigurierten Modellserver. Wer die
-  Daten im eigenen Netz halten möchte, muss eine entsprechende Serveradresse
-  verwenden. Eine eigene URL kann auch auf einen externen Server zeigen.
+- **Lokale oder OpenAI-kompatible KI:** Anfragen gehen an die eingetragene
+  Serveradresse (LM Studio, Ollama, eigener Server). Zeigt sie auf einen Dienst
+  außerhalb des Heimnetzes (etwa OpenAI, Mistral, OpenRouter, Groq), gehen die
+  Inhalte des KI-Aufrufs dorthin; die Einstellungen weisen darauf hin, und ein
+  neues solches Ziel muss der Owner ausdrücklich bestätigen.
 - **Anthropic (Claude):** Bei Auswahl dieses Anbieters werden die für den
   jeweiligen KI-Aufruf benötigten Inhalte an Anthropic übertragen. Dazu können
-  Buchungen, Vertragsdaten, Dokumenttexte und Chatfragen gehören. Der Anbieter
-  benötigt einen hinterlegten API-Schlüssel; es gibt keinen automatischen
-  Wechsel zwischen lokalem Modell und Anthropic.
+  Buchungen, Vertragsdaten, Dokumenttexte – auch Gesundheitsdokumente – und
+  Chatfragen gehören. Der Anbieter benötigt einen hinterlegten API-Schlüssel
+  und die Bestätigung des Owners; es gibt keinen automatischen Wechsel
+  zwischen lokalem Modell und Anthropic.
 - **Mobile Push-Nachrichten:** Bei aktivierten Benachrichtigungen laufen
   Geräte-Token und Nachrichten über Expo. Einige Nachrichten enthalten
   Vertragsnamen. Beträge werden in den Push-Nachrichten nicht genannt.

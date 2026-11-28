@@ -10,7 +10,7 @@
 // Je Chat wird nur der vorderste aktive Lauf gestreamt; die Browser erlauben
 // nur wenige offene Verbindungen je Server.
 
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthProvider";
 import { useHousehold } from "../household/HouseholdProvider";
@@ -25,8 +25,22 @@ import {
   openAssistantRunStream,
   retryAssistantRun,
   sendAssistantMessage,
+  setAssistantProposalState,
   updateAssistantChat,
 } from "../lib/assistantApi";
+import {
+  matchesInvalidationRoots,
+  prepareProposal,
+  proposalErrorCode,
+  proposalInvalidationRoots,
+} from "../lib/assistantProposals";
+import {
+  type TheaAvailabilityView,
+  type TheaMood,
+  deriveTheaMood,
+  normalizeAvailability,
+} from "../lib/assistantThea";
+import { useAIAvailability } from "./useAISettings";
 import {
   type LiveRunState,
   applyConnection,
@@ -36,6 +50,7 @@ import {
 } from "../lib/assistantLive";
 import { type AssistantStreamOutcome, readAssistantStream } from "../lib/assistantStream";
 import type {
+  AssistantProposal,
   AssistantStreamEvent,
   ChatCreateInput,
   ChatDetail,
@@ -140,12 +155,17 @@ export function useAssistantChats(active = true) {
   });
 }
 
-export function useAssistantChat(chatId: string | null) {
+/**
+ * `background`: nur beobachten (Thea-Pille haelt den Chat eines laufenden
+ * Auftrags im Cache), beim Einhaengen nicht neu laden.
+ */
+export function useAssistantChat(chatId: string | null, options: { background?: boolean } = {}) {
   const { token, householdId, enabled } = useAssistantContext();
   return useQuery<ChatDetail>({
     queryKey: assistantKeys.chat(householdId, chatId ?? ""),
     queryFn: () => getAssistantChat(token, householdId, chatId as string),
     enabled: enabled && Boolean(chatId),
+    ...(options.background ? { refetchOnMount: false } : {}),
   });
 }
 
@@ -465,4 +485,255 @@ export function useAssistantLiveRun(
   }, [queryClient, householdId, runId]);
 
   return { state: runId ? (data ?? null) : null, reconnect };
+}
+
+// ---------------------------------------------------------------------------
+// Thea: Verfuegbarkeit, Vorschlagskarten, Aktivitaet (docs/THEA.md)
+// ---------------------------------------------------------------------------
+
+/**
+ * Verfuegbarkeit von Thea (GET /v1/ai/availability, 4.6). Selten gefragt:
+ * kein Dauerpolling - neu gelesen wird beim Oeffnen (neuer Beobachter) nach
+ * Ablauf der staleTime des Hooks und nach dem Speichern der KI-Einstellungen
+ * (dort invalidiert). Ein Fehler der Abfrage (z. B. 404 eines aelteren
+ * Servers) heisst "unknown" und stoert nichts.
+ */
+export function useTheaAvailability(): {
+  view: TheaAvailabilityView;
+  refresh: () => void;
+  refreshing: boolean;
+} {
+  const query = useAIAvailability({ refetchInterval: false });
+  const view = useMemo(
+    () => normalizeAvailability(query.isError ? null : query.data),
+    [query.data, query.isError],
+  );
+  const { refetch } = query;
+  const refresh = useCallback(() => {
+    void refetch();
+  }, [refetch]);
+  return { view, refresh, refreshing: query.isFetching };
+}
+
+export interface TheaActivity {
+  /** vorderster aktiver Lauf eines geladenen Chats (fuer die Pille) */
+  activeRun: { chatId: string; runId: string } | null;
+  /** offene Vorschlagskarten der jeweils letzten Antwort geladener Chats */
+  openProposals: number;
+}
+
+function liveOf(queryClient: QueryClient, householdId: string, runId: string | null) {
+  return runId
+    ? (queryClient.getQueryData<LiveRunState | null>(assistantKeys.live(householdId, runId)) ??
+        null)
+    : null;
+}
+
+function activitySnapshot(queryClient: QueryClient, householdId: string): string {
+  let activeRun: TheaActivity["activeRun"] = null;
+  let openProposals = 0;
+  if (householdId) {
+    const chats = queryClient
+      .getQueryCache()
+      .findAll({ queryKey: ["assistant", householdId, "chat"] });
+    for (const query of chats) {
+      const chat = query.state.data as ChatDetail | undefined;
+      if (!chat || !Array.isArray(chat.messages)) continue;
+      let last: ChatMessage | null = null;
+      for (const message of chat.messages) {
+        if (message.role !== "assistant") continue;
+        last = message;
+        if (activeRun || !message.run_id || !isActiveStatus(message.status)) continue;
+        const live = liveOf(queryClient, householdId, message.run_id);
+        // Abgeschlossen oder vom Server abgelehnt: nicht mehr "denkt".
+        if (!live || (!live.final && live.connection !== "lost")) {
+          activeRun = { chatId: chat.id, runId: message.run_id };
+        }
+      }
+      if (last) {
+        const live = liveOf(queryClient, householdId, last.run_id);
+        const cards = live && live.proposals.length ? live.proposals : (last.proposals ?? []);
+        openProposals += cards.filter((card) => card.state === "open").length;
+      }
+    }
+  }
+  return JSON.stringify({ activeRun, openProposals });
+}
+
+/**
+ * Was Thea gerade tut - aus dem Query-Cache der geladenen Chats und
+ * Live-Laeufe, ohne eigene Abfrage. Als Zeichenkette verglichen, damit
+ * useSyncExternalStore nur bei echten Aenderungen neu zeichnet.
+ */
+export function useTheaActivity(): TheaActivity {
+  const queryClient = useQueryClient();
+  const { householdId } = useAssistantContext();
+  const subscribe = useCallback(
+    (onChange: () => void) => queryClient.getQueryCache().subscribe(onChange),
+    [queryClient],
+  );
+  const snapshot = useSyncExternalStore(subscribe, () =>
+    activitySnapshot(queryClient, householdId),
+  );
+  return useMemo(() => JSON.parse(snapshot) as TheaActivity, [snapshot]);
+}
+
+export interface TheaStatus {
+  availability: TheaAvailabilityView;
+  activity: TheaActivity;
+  mood: TheaMood;
+  refreshAvailability: () => void;
+  refreshingAvailability: boolean;
+}
+
+/** Verfuegbarkeit + Aktivitaet -> Zustand der Gestalt (lib/assistantThea.ts). */
+export function useTheaStatus(): TheaStatus {
+  const { view, refresh, refreshing } = useTheaAvailability();
+  const activity = useTheaActivity();
+  const mood = deriveTheaMood({
+    availability: view,
+    running: activity.activeRun !== null,
+    openProposals: activity.openProposals,
+  });
+  return {
+    availability: view,
+    activity,
+    mood,
+    refreshAvailability: refresh,
+    refreshingAvailability: refreshing,
+  };
+}
+
+/** Neuer Zustand einer Karte in alle Caches, die sie zeigen. */
+function patchProposal(
+  queryClient: QueryClient,
+  householdId: string,
+  runId: string,
+  updated: AssistantProposal,
+) {
+  const merge = (cards: AssistantProposal[] | undefined) =>
+    cards?.map((card) =>
+      card.id === updated.id
+        ? { ...card, ...updated, links: updated.links?.length ? updated.links : card.links }
+        : card,
+    );
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: ["assistant", householdId, "chat"] })) {
+    queryClient.setQueryData<ChatDetail>(query.queryKey, (chat) =>
+      chat && chat.messages.some((message) => message.run_id === runId)
+        ? {
+            ...chat,
+            messages: chat.messages.map((message) =>
+              message.run_id === runId && message.proposals
+                ? { ...message, proposals: merge(message.proposals) }
+                : message,
+            ),
+          }
+        : chat,
+    );
+  }
+  queryClient.setQueryData<LiveRunState | null>(assistantKeys.live(householdId, runId), (live) =>
+    live ? { ...live, proposals: merge(live.proposals) ?? [] } : live,
+  );
+  queryClient.setQueryData<RunLog>(assistantKeys.run(householdId, runId), (log) =>
+    log && log.proposals ? { ...log, proposals: merge(log.proposals) } : log,
+  );
+}
+
+/**
+ * Karten, deren Aenderung schon gespeichert ist, deren Zustand aber noch nicht
+ * gemeldet werden konnte - je QueryClient, damit es auch ein Neuaufbau der
+ * Karte uebersteht (Live-Antwort -> gespeicherte Antwort).
+ */
+const appliedProposals = new WeakMap<QueryClient, Set<string>>();
+
+function appliedSet(queryClient: QueryClient): Set<string> {
+  let set = appliedProposals.get(queryClient);
+  if (!set) {
+    set = new Set();
+    appliedProposals.set(queryClient, set);
+  }
+  return set;
+}
+
+const appliedKey = (householdId: string, runId: string, proposalId: string) =>
+  `${householdId}:${runId}:${proposalId}`;
+
+export interface AcceptProposalInput {
+  runId: string;
+  proposal: AssistantProposal;
+  /** Die Aenderung ist schon durch, nur das Melden fehlt noch (kein zweiter Aufruf!) */
+  alreadyApplied?: boolean;
+  /** Wird direkt nach dem erfolgreichen Aufruf der Art gerufen */
+  onApplied?: (note: string | null) => void;
+}
+
+/**
+ * Uebernehmen und Verwerfen einer Vorschlagskarte (docs/THEA.md 4.3).
+ *
+ * Uebernehmen: Endpunkt der Art mit der Sitzung des Nutzers (Register in
+ * lib/assistantProposals.ts), danach betroffene Caches neu laden und erst
+ * dann "accepted" melden. Scheitert nur das Melden, ist die Aenderung schon
+ * gespeichert - der naechste Klick meldet nur noch (alreadyApplied), statt
+ * z. B. eine Erstattung doppelt zuzuordnen.
+ */
+export function useProposalDecision() {
+  const { token, householdId } = useAssistantContext();
+  const queryClient = useQueryClient();
+
+  const settle = (runId: string, updated: AssistantProposal) => {
+    patchProposal(queryClient, householdId, runId, updated);
+    void queryClient.invalidateQueries({ queryKey: assistantKeys.run(householdId, runId) });
+  };
+  const onDecisionError = (error: Error) => {
+    // Schon entschieden (anderes Fenster) oder Karte weg: den wahren Stand holen.
+    const code = proposalErrorCode(error);
+    if (code === "assistant_proposal_settled" || code === "assistant_not_found") {
+      void queryClient.invalidateQueries({ queryKey: ["assistant", householdId, "chat"] });
+    }
+  };
+
+  const applied = appliedSet(queryClient);
+  const wasApplied = useCallback(
+    (runId: string, proposalId: string) => applied.has(appliedKey(householdId, runId, proposalId)),
+    [applied, householdId],
+  );
+
+  const accept = useMutation<AssistantProposal, Error, AcceptProposalInput>({
+    mutationFn: async ({ runId, proposal, alreadyApplied, onApplied }) => {
+      const key = appliedKey(householdId, runId, proposal.id);
+      if (!alreadyApplied && !applied.has(key)) {
+        const ready = prepareProposal(proposal);
+        if (!ready.ok) throw new Error(ready.reason);
+        const result = await ready.run({ token, householdId });
+        const roots = proposalInvalidationRoots(proposal.kind);
+        void queryClient.invalidateQueries({
+          predicate: (query) => matchesInvalidationRoots(query.queryKey, roots),
+        });
+        // Die Vorschau haengt an allem (main.tsx) - auch wenn nur das Melden scheitert.
+        void queryClient.invalidateQueries({ queryKey: ["forecast"] });
+        applied.add(key);
+        onApplied?.(result.note);
+      }
+      const updated = await setAssistantProposalState(token, householdId, runId, proposal.id, {
+        state: "accepted",
+      });
+      applied.delete(key);
+      return updated;
+    },
+    retry: false,
+    onSuccess: (updated, { runId }) => settle(runId, updated),
+    onError: onDecisionError,
+  });
+
+  const dismiss = useMutation<AssistantProposal, Error, { runId: string; proposalId: string }>({
+    mutationFn: ({ runId, proposalId }) =>
+      setAssistantProposalState(token, householdId, runId, proposalId, { state: "dismissed" }),
+    retry: false,
+    onSuccess: (updated, { runId }) => settle(runId, updated),
+    onError: onDecisionError,
+  });
+
+  return { accept, dismiss, wasApplied };
 }

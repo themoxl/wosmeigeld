@@ -24,8 +24,9 @@ des Verfassers.
 import asyncio
 import json
 import logging
+import math
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -36,7 +37,7 @@ from sqlalchemy import Row, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import llm
-from app.assistant import prompts, store
+from app.assistant import links, prompts, store
 from app.assistant.compaction import SummaryState
 from app.assistant.events import EventBus, cancel_channel, get_event_bus, run_channel
 from app.assistant.loop import (
@@ -50,9 +51,17 @@ from app.assistant.loop import (
     ToolRecord,
 )
 from app.assistant.number_check import NumberCheck, Source, check
-from app.assistant.tools import domain_tools, field_catalog_text, start_context
+from app.assistant.tools import (
+    ToolGroup,
+    domain_tools,
+    field_catalog_text,
+    start_context,
+    tool_groups,
+)
 from app.assistant.tools.base import (
     ToolContext,
+    ToolLink,
+    ToolProposal,
     ToolRejected,
     ToolReply,
     ToolSpec,
@@ -61,6 +70,7 @@ from app.assistant.tools.base import (
     render_page,
 )
 from app.llm import reasons
+from app.llm.budget import number_de
 
 logger = logging.getLogger(__name__)
 
@@ -239,8 +249,12 @@ class RunRecorder:
                 "status": record.status,
                 "row_count": record.row_count,
                 "preview": _preview(record.result_text),
+                # nur fuer die Oberflaeche - im Text an das Modell stehen sie nicht
+                "links": record.links,
             }
         )
+        if record.proposal is not None:
+            await self.persist({"type": "proposal", **record.proposal, "state": "open"})
 
     async def event(
         self,
@@ -276,13 +290,38 @@ def _preview(text_value: str) -> str:
     return joined if len(joined) <= 400 else joined[:400] + " …"
 
 
+def _link_payload(items: tuple[ToolLink, ...]) -> list[dict[str, str]]:
+    """Verweise fuer die gespeicherte Stromzeile: gleiche Pfade einmal, und
+    nur interne Routen der Web-App (beginnen mit genau einem "/") - was
+    anderes kann ein Werkzeug hier nicht unterschieben."""
+    return [
+        {"label": link.label, "path": link.path}
+        for link in links.dedupe(items)
+        if link.path.startswith("/") and not link.path.startswith("//") and "\\" not in link.path
+    ]
+
+
 # ---------------------------------------------------------------- Werkzeuge
 
 
 class RunTools:
     """Werkzeuge eines Laufs (ToolRunner): die Fachwerkzeuge in READ-ONLY-
     Sitzungen, dazu result_page und reopen_result ueber die gespeicherten
-    Ergebnisse des Chats."""
+    Ergebnisse des Chats.
+
+    Verweise (ToolReply.links) und Vorschlagskarten (ToolReply.proposal)
+    gehen mit dem ToolOutcome an den Recorder und von dort in die
+    gespeicherten Stromzeilen - nie in den Text an das Modell. Fuer eine
+    Karte bekommt das Modell nur die Bestaetigung mit ihrer Kennung (P1, P2,
+    ... je Lauf); derselbe Vorschlag zweimal ergibt keine zweite Karte.
+
+    Kompakter Modus (docs/THEA.md 4.8, `compact`): angeboten werden nur
+    open_tools, result_page, reopen_result, die Werkzeuge ohne Gruppe und die
+    der geoeffneten Gruppen. Eine Gruppe bleibt bis zum Ende des Laufs offen
+    (die Schleife holt die Definitionen je Runde neu - auch nach einer
+    Verdichtung). Ruft das Modell ein Werkzeug einer geschlossenen Gruppe
+    direkt auf (etwa, weil es im Verlauf steht), wird die Gruppe dabei
+    geoeffnet."""
 
     def __init__(
         self,
@@ -292,6 +331,7 @@ class RunTools:
         session: AsyncSession,
         run: store.RunRow,
         today: date,
+        groups: list[ToolGroup] | None = None,
     ) -> None:
         self.specs = {spec.name: spec for spec in specs}
         self.session_factory = session_factory
@@ -301,10 +341,42 @@ class RunTools:
         self.page_size: Callable[[], int] | None = None
         self.replies: dict[str, ToolReply] = {}
         self.texts: dict[str, str] = {}
+        # Signatur (Art + params) -> Kennung der Karte in diesem Lauf
+        self.proposals: dict[str, str] = {}
+        self.groups = {group.name: group for group in groups or []}
+        self.group_of = {
+            spec.name: group.name for group in self.groups.values() for spec in group.specs
+        }
+        self.compact = False
+        self.open_groups: list[str] = []
+        # Meldung an das Laufprotokoll (kind, Text, details) - setzt der Lauf
+        self.on_event: Callable[[str, str, dict[str, Any]], Awaitable[None]] | None = None
+        # Passen diese Definitionen noch (Regel wie full_tools_fit)? - setzt
+        # der Lauf; ohne Pruefung passt alles.
+        self.fits: Callable[[list[dict[str, Any]]], bool] | None = None
 
-    def definitions(self) -> list[dict[str, Any]]:
+    def all_definitions(self) -> list[dict[str, Any]]:
+        """Alle Werkzeuge (voller Modus)."""
         return [
             *(spec.definition() for spec in self.specs.values()),
+            prompts.RESULT_PAGE_TOOL,
+            prompts.REOPEN_RESULT_TOOL,
+        ]
+
+    def definitions(self, *, adding: str | None = None) -> list[dict[str, Any]]:
+        """Angebotene Werkzeuge; `adding` = so, als waere diese Gruppe schon
+        offen (Pruefung vor dem Oeffnen)."""
+        if not self.compact:
+            return self.all_definitions()
+        open_groups = {*self.open_groups, *([adding] if adding else [])}
+        offered = [
+            spec
+            for spec in self.specs.values()
+            if spec.name not in self.group_of or self.group_of[spec.name] in open_groups
+        ]
+        return [
+            *(spec.definition() for spec in offered),
+            prompts.open_tools_tool(list(self.groups)),
             prompts.RESULT_PAGE_TOOL,
             prompts.REOPEN_RESULT_TOOL,
         ]
@@ -312,11 +384,50 @@ class RunTools:
     def parameters_of(self, name: str) -> dict[str, Any] | None:
         if name in self.specs:
             return self.specs[name].parameters
-        for builtin in (prompts.RESULT_PAGE_TOOL, prompts.REOPEN_RESULT_TOOL):
+        builtins = [prompts.RESULT_PAGE_TOOL, prompts.REOPEN_RESULT_TOOL]
+        if self.compact:
+            builtins.append(prompts.open_tools_tool(list(self.groups)))
+        for builtin in builtins:
             if builtin["function"]["name"] == name:
                 parameters: dict[str, Any] = builtin["function"]["parameters"]
                 return parameters
         return None
+
+    async def _open(self, group: str, *, by: str | None = None) -> ToolOutcome | None:
+        """Gruppe oeffnen - oder ablehnen, wenn ihre Definitionen neben den
+        offenen nicht mehr ins Fenster passen (Werkzeugdefinitionen lassen
+        sich nicht verdichten). None = geoeffnet."""
+        if self.fits is not None and not self.fits(self.definitions(adding=group)):
+            if self.on_event is not None:
+                await self.on_event(
+                    "tools_not_opened",
+                    f"Werkzeuggruppe {group} passt nicht mehr ins Fenster; offen: "
+                    f"{', '.join(self.open_groups) or 'keine'}.",
+                    {"group": group, "open": list(self.open_groups), "automatic": by is not None},
+                )
+            return ToolOutcome("rejected", prompts.group_too_large(group, self.open_groups))
+        self.open_groups.append(group)
+        if self.on_event is not None:
+            how = f" (beim Aufruf von {by})" if by else ""
+            await self.on_event(
+                "tools_opened",
+                f"Werkzeuggruppe {group} geöffnet{how}; offen: {', '.join(self.open_groups)}.",
+                {"group": group, "open": list(self.open_groups), "automatic": by is not None},
+            )
+        return None
+
+    async def _open_tools(self, args: dict[str, Any]) -> ToolOutcome:
+        group = str(args.get("group") or "").strip()
+        if group not in self.groups:
+            return ToolOutcome("rejected", prompts.unknown_group(group, list(self.groups)))
+        names = [spec.name for spec in self.groups[group].specs]
+        if group in self.open_groups:
+            return ToolOutcome("ok", prompts.tools_already_open(group, names))
+        refused = await self._open(group)
+        if refused is not None:
+            return refused
+        catalog = field_catalog_text() if self.groups[group].field_catalog else None
+        return ToolOutcome("ok", prompts.tools_opened(group, names, catalog))
 
     def _page_size(self) -> int:
         if self.page_size is None:
@@ -342,7 +453,14 @@ class RunTools:
             return await self._result_page(args)
         if name == "reopen_result":
             return await self._reopen(args)
+        if name == "open_tools" and self.compact:
+            return await self._open_tools(args)
         spec = self.specs[name]
+        group = self.group_of.get(name)
+        if self.compact and group is not None and group not in self.open_groups:
+            refused = await self._open(group, by=name)
+            if refused is not None:
+                return refused
         if spec.handler is None:
             return ToolOutcome("rejected", f"Fehler: „{name}“ ist hier nicht verfügbar.")
         household, user = self.row.household_id, self.row.created_by
@@ -363,10 +481,14 @@ class RunTools:
                 )
         except ToolRejected as exc:
             return ToolOutcome("rejected", f"Fehler: {exc}")
-        page = render_page(key, reply, 0, self._page_size())
-        result_text = page.text
-        if reply.status != "ok" and not result_text.startswith("Fehler"):
-            result_text = "Fehler: " + result_text
+        proposal: dict[str, Any] | None = None
+        if reply.proposal is not None and reply.status == "ok":
+            result_text, proposal = self._proposal(key, reply.proposal)
+        else:
+            page = render_page(key, reply, 0, self._page_size())
+            result_text = page.text
+            if reply.status != "ok" and not result_text.startswith("Fehler"):
+                result_text = "Fehler: " + result_text
         self.replies[key] = reply
         self.texts[key] = result_text
         table = reply.table
@@ -376,7 +498,31 @@ class RunTools:
             columns=table.columns if table is not None else None,
             rows=table.rows if table is not None else None,
             row_count=table.total if table is not None else None,
+            links=_link_payload(reply.links),
+            proposal=proposal,
         )
+
+    def _proposal(self, key: str, proposal: ToolProposal) -> tuple[str, dict[str, Any] | None]:
+        """Kennung vergeben und die Stromzeile der Karte bauen; ein schon
+        vorgeschlagener (gleiche Art, gleiche params) bekommt keine zweite."""
+        signature = json.dumps(
+            [proposal.kind, proposal.params], ensure_ascii=False, sort_keys=True, default=str
+        )
+        known = self.proposals.get(signature)
+        if known is not None:
+            return prompts.proposal_known(known, proposal.title), None
+        proposal_id = f"P{len(self.proposals) + 1}"
+        self.proposals[signature] = proposal_id
+        payload = {
+            "id": proposal_id,
+            "key": key,
+            "kind": proposal.kind,
+            "title": proposal.title,
+            "explanation": proposal.explanation,
+            "params": proposal.params,
+            "links": _link_payload(proposal.links),
+        }
+        return prompts.proposal_created(proposal_id, proposal.title, proposal.explanation), payload
 
     async def _result_page(self, args: dict[str, Any]) -> ToolOutcome:
         key = str(args.get("id") or "").strip()
@@ -830,24 +976,29 @@ async def _prepare_loop(
     day = today or date.today()
     specs = domain_tools()
     tools = RunTools(
-        specs=specs, session_factory=session_factory, session=session, run=run, today=day
+        specs=specs,
+        session_factory=session_factory,
+        session=session,
+        run=run,
+        today=day,
+        groups=tool_groups(),
     )
     transcript = history.transcript
+    mode_event: tuple[str, dict[str, Any]] | None = None
     if run.mode == "answer":
         if history.question is None:
             raise LoopFailed("question_missing", "Die Frage zu diesem Lauf fehlt.")
-        transcript.insert(
-            0,
-            {
-                "role": "system",
-                "content": prompts.system_prompt(
-                    context_line=bool(settings.context_line_enabled),
-                    start_context=await _start_context(
-                        session_factory, run, specs, day, int(runtime_seconds * 1000)
-                    ),
-                ),
-            },
-        )
+        facts = await _start_facts(session_factory, run, day, int(runtime_seconds * 1000))
+        try:
+            system, mode_event = _choose_tool_mode(
+                tools, facts, settings=settings, window=target.window, measurement=measurement
+            )
+        except llm.BudgetInputError as exc:
+            raise LoopFailed(
+                reasons.MODEL_SETTINGS_INVALID,
+                reasons.describe(reasons.MODEL_SETTINGS_INVALID, f"{exc} ({exc.field})"),
+            ) from exc
+        transcript.insert(0, {"role": "system", "content": system})
     loop = AgentLoop(
         run_id=str(run.id),
         target=target,
@@ -885,27 +1036,130 @@ async def _prepare_loop(
             reasons.describe(reasons.MODEL_SETTINGS_INVALID, f"{exc} ({exc.field})"),
         ) from exc
     tools.page_size = page_size
+
+    async def tool_event(kind: str, message: str, details: dict[str, Any]) -> None:
+        await recorder.event(kind, "info", message, details, loop.call_nr)
+
+    tools.on_event = tool_event
+    if tools.compact and history.question is not None:
+        # Fester Teil des Auftrags: Systemauftrag und aktuelle Frage - Verlauf
+        # und Werkzeugergebnisse lassen sich verdichten, Definitionen nicht.
+        fixed = [transcript[0], history.question]
+
+        def group_fits(definitions: list[dict[str, Any]]) -> bool:
+            budget = llm.plan_budget(
+                fixed,
+                window=target.window,
+                settings=settings,
+                measurement=loop.measurement or measurement,
+                tools=definitions,
+            )
+            return full_tools_fit(budget, settings.result_page_share)
+
+        tools.fits = group_fits
+    if mode_event is not None:
+        await recorder.event("tool_mode", "info", mode_event[0], mode_event[1], None)
     return loop, history
 
 
-async def _start_context(
+async def _start_facts(
     session_factory: async_sessionmaker[AsyncSession],
     run: store.RunRow,
-    specs: list[ToolSpec],
     day: date,
     timeout_ms: int,
-) -> str:
-    """Startkontext vor der ersten Antwort: Datum, Zeitraum der Daten, Konten
-    und Feldkatalog - in einer READ-ONLY-Sitzung des Verfassers."""
+) -> dict[str, Any]:
+    """Fakten des Startkontexts (Datum, Zeitraum der Daten, Konten) - in
+    einer READ-ONLY-Sitzung des Verfassers."""
     async with read_only_session(
         session_factory,
         household_id=run.household_id,
         user_id=run.created_by,
         timeout_ms=timeout_ms,
     ) as session:
-        facts = await start_context(session, run.household_id, day)
-    offers_analytics = any(spec.name == "query_analytics" for spec in specs)
-    return prompts.start_context_text(facts, field_catalog_text() if offers_analytics else None)
+        return await start_context(session, run.household_id, day)
+
+
+def full_tools_fit(budget: llm.Budget, page_share: float | None) -> bool:
+    """Passen Systemauftrag und alle Werkzeugdefinitionen "mit Reserve"?
+
+    Ja, wenn neben ihrer Eingabe samt Schaetzabstand (E + A) noch die
+    Antwortreserve (R, answer_reserve_share) UND mindestens eine
+    Ergebnisseite (result_page_share des Fensters) im freien Fenster Platz
+    haben. Keine eigene Zahl: beide Anteile sind Haushaltseinstellungen."""
+    if page_share is None or not 0 < page_share < 1:
+        raise llm.BudgetInputError(
+            "result_page_share", "Der Anteil einer Ergebnisseite muss zwischen 0 und 1 liegen."
+        )
+    page = math.floor(budget.W * page_share)
+    return budget.E + budget.A <= budget.W_free - budget.R - page
+
+
+def _choose_tool_mode(
+    tools: RunTools,
+    facts: dict[str, Any],
+    *,
+    settings: llm.LLMSettings,
+    window: llm.WindowInfo,
+    measurement: llm.Measurement,
+) -> tuple[str, tuple[str, dict[str, Any]]]:
+    """Voller oder kompakter Werkzeugmodus fuer diesen Lauf (docs/THEA.md
+    4.8) - entschieden aus Fenster, Messung und Einstellungen, nicht aus
+    einer festen Zahl. Liefert den Systemauftrag und die Meldung fuer das
+    Laufprotokoll."""
+    context_line = bool(settings.context_line_enabled)
+    offers_analytics = "query_analytics" in tools.specs
+    full_system = prompts.system_prompt(
+        context_line=context_line,
+        start_context=prompts.start_context_text(
+            facts, field_catalog_text() if offers_analytics else None
+        ),
+    )
+    full = llm.plan_budget(
+        [{"role": "system", "content": full_system}],
+        window=window,
+        settings=settings,
+        measurement=measurement,
+        tools=tools.all_definitions(),
+    )
+    page = math.floor(full.W * float(settings.result_page_share or 0))
+    room = full.W_free - full.R - page
+    details: dict[str, Any] = {
+        "window_tokens": full.W,
+        "full_tokens": full.E + full.A,
+        "room_tokens": room,
+        "tool_count": len(tools.specs),
+    }
+    if full_tools_fit(full, settings.result_page_share) or not tools.groups:
+        details.update(mode="full", open=[])
+        return full_system, (
+            f"Werkzeuge vollständig: Systemauftrag und alle {len(tools.specs)} Werkzeuge "
+            f"(≈ {number_de(full.E + full.A)} Token) passen neben Antwortreserve und einer "
+            f"Ergebnisseite ({number_de(room)} von {number_de(full.W)} Token).",
+            details,
+        )
+    tools.compact = True
+    system = prompts.system_prompt(
+        context_line=context_line,
+        start_context=prompts.start_context_text(facts, None),
+        tools_hint=prompts.compact_tools_hint(
+            [(group.name, group.summary) for group in tools.groups.values()]
+        ),
+    )
+    compact = llm.plan_budget(
+        [{"role": "system", "content": system}],
+        window=window,
+        settings=settings,
+        measurement=measurement,
+        tools=tools.definitions(),
+    )
+    details.update(mode="compact", open=[], compact_tokens=compact.E + compact.A)
+    return system, (
+        f"Werkzeuge kompakt: Systemauftrag und alle {len(tools.specs)} Werkzeuge bräuchten "
+        f"≈ {number_de(full.E + full.A)} Token, neben Antwortreserve und einer Ergebnisseite "
+        f"sind {number_de(room)} von {number_de(full.W)} frei. Angeboten wird open_tools "
+        f"(≈ {number_de(compact.E + compact.A)} Token); Gruppen öffnet das Modell bei Bedarf.",
+        details,
+    )
 
 
 async def _finish(
@@ -972,7 +1226,10 @@ async def _finish(
     if message_row is None:
         await session.commit()
         return RunResult(status=status, chat_id=run.chat_id, already_finished=True)
-    message = store.message_of(message_row)
+    # Verweise und Vorschlaege des Laufs gehoeren zur Antwort (wie in
+    # GET /chats/{id}) - aus den eben gespeicherten Stromzeilen.
+    extras = await store.run_extras(session, run.household_id, [run.id])
+    message = store.message_of(message_row, extras.get(str(run.id)))
     await recorder.persist(
         store.final_event(message, error_code=error_code, error_text=error_message)
     )

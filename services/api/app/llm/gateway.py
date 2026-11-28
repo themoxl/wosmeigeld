@@ -498,9 +498,12 @@ class _Assembled:
 
 
 async def _post_blocking(
-    client: httpx.AsyncClient, url: str, body: dict[str, Any]
+    client: httpx.AsyncClient,
+    url: str,
+    body: dict[str, Any],
+    headers: dict[str, str] | None = None,
 ) -> _Attempt:
-    response = await client.post(url, json=body)
+    response = await client.post(url, json=body, headers=headers)
     status = int(response.status_code)
     if status != 200:
         return _Attempt(status=status, error=error_text(response), response=response)
@@ -515,9 +518,10 @@ async def _post_streaming(
     emit: Callable[[StreamEvent], Awaitable[None]],
     started: float,
     first_seen: list[float],
+    headers: dict[str, str] | None = None,
 ) -> _Attempt:
     """SSE lesen. Was bis zu einem Abbruch ankam, steht im accumulator."""
-    async with client.stream("POST", url, json=body) as response:
+    async with client.stream("POST", url, json=body, headers=headers) as response:
         status = int(response.status_code)
         if status != 200:
             await response.aread()
@@ -704,6 +708,9 @@ async def _chat(
     events: list[ChatEvent] = []
     server_target = server_target_of(target.base_url)
     url = f"{target.base_url.rstrip('/')}/chat/completions"
+    # Freiwilliger Schluessel eines OpenAI-kompatiblen Dienstes - nur, wenn
+    # er fuer genau dieses Ziel hinterlegt ist (LLMSettings.auth_headers).
+    auth = settings.auth_headers(target.base_url) or None
 
     async def finish(
         result: ChatResult, *, max_tokens_sent: int | None = None
@@ -891,10 +898,10 @@ async def _chat(
             )
         elif streaming:
             work = _post_streaming(
-                client, url, body, accumulator, emit, attempt_started, first_seen
+                client, url, body, accumulator, emit, attempt_started, first_seen, auth
             )
         else:
-            work = _post_blocking(client, url, body)
+            work = _post_blocking(client, url, body, auth)
         try:
             attempt = await _race(work, hooks.cancel, hooks.deadline)
         except (

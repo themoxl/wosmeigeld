@@ -120,6 +120,20 @@ export interface InsurancePageProps {
    *  Bedarfsprofil noch Befunde noch Doppelungen - und keinen halben
    *  Bildschirm, der ohne Server nichts beantworten kann. */
   needs?: NeedsRegisterData;
+
+  /* ---- Deep-Links (docs/THEA.md 4.1) --------------------------------------
+   *
+   * Die Route liest "?policy_id=" und "?claim_id=" und reicht hier nur das
+   * Ergebnis durch: welcher Schadenfall im Policendetail gleich offen sein
+   * soll und ob ein Verweis ins Leere zeigt.
+   */
+  /** Schadenfall, der im Register "Schäden" der geoeffneten Police sofort
+   *  aufgeht. */
+  linkedClaimId?: string | null;
+  onLinkedClaimClose?: () => void;
+  /** Dezenter Hinweis statt Fehlerseite, wenn ein Verweis ins Leere zeigt. */
+  linkNotice?: string | null;
+  onDismissLinkNotice?: () => void;
 }
 
 /**
@@ -162,6 +176,10 @@ export function InsurancePage({
   onSaveSettings,
   premiumRegister,
   needs,
+  linkedClaimId = null,
+  onLinkedClaimClose,
+  linkNotice = null,
+  onDismissLinkNotice,
 }: InsurancePageProps) {
   // Welche Frist gerade aufgeklappt ist. Eine eigene Auswahl neben der Police:
   // die Herleitung beantwortet eine andere Frage als das Policendetail
@@ -192,6 +210,17 @@ export function InsurancePage({
       {error && (
         <p className="insurance-error" role="alert">
           {error}
+        </p>
+      )}
+
+      {linkNotice && (
+        <p className="insurance-note insurance-link-notice" role="status">
+          {linkNotice}{" "}
+          {onDismissLinkNotice && (
+            <button type="button" className="btn-secondary" onClick={onDismissLinkNotice}>
+              Hinweis ausblenden
+            </button>
+          )}
         </p>
       )}
 
@@ -341,6 +370,8 @@ export function InsurancePage({
           onConfirmNoticeTerms={onConfirmNoticeTerms}
           onConfirmLine={onConfirmLine}
           premiumRegister={premiumRegister}
+          linkedClaimId={linkedClaimId}
+          onLinkedClaimClose={onLinkedClaimClose}
         />
       )}
     </section>

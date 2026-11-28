@@ -6,6 +6,8 @@
 // Nachricht; dieser Zustand zeigt nur, was bis dahin passiert.
 
 import type {
+  AssistantLink,
+  AssistantProposal,
   AssistantStreamEvent,
   ChatMessage,
   ContextMeter,
@@ -42,6 +44,8 @@ export interface LiveTool {
   rowCount: number | null;
   preview: string | null;
   callNr: number | null;
+  /** Thea: Verweise aus tool_result.links (docs/THEA.md 4.2) */
+  links: AssistantLink[];
 }
 
 export type LiveConnection = "connecting" | "open" | "retrying" | "lost" | "closed";
@@ -58,6 +62,8 @@ export interface LiveRunState {
   tools: LiveTool[];
   events: RunEvent[];
   meter: ContextMeter | null;
+  /** Thea: Vorschlagskarten aus den Zeilen proposal/proposal_state (4.3) */
+  proposals: AssistantProposal[];
   lastSeq: number | null;
   connection: LiveConnection;
   /** Klartext zur Verbindung (Wiederholung, Abriss), sonst null */
@@ -79,6 +85,7 @@ export function createLiveRun(
     tools: [],
     events: [],
     meter: null,
+    proposals: [],
     lastSeq: null,
     connection: "connecting",
     connectionNote: null,
@@ -127,6 +134,7 @@ function upsertTool(
           rowCount: null,
           preview: null,
           callNr: currentCallNr(state),
+          links: [],
         };
   const next = update(base);
   const tools =
@@ -204,7 +212,38 @@ export function applyStreamEvent(state: LiveRunState, event: AssistantStreamEven
           status: event.status,
           rowCount: event.row_count ?? null,
           preview: event.preview ?? null,
+          links: Array.isArray(event.links) ? event.links : [],
         })),
+        event.seq,
+      );
+    case "proposal": {
+      const { type: _type, ...card } = event;
+      const proposal: AssistantProposal = {
+        ...card,
+        key: card.key ?? null,
+        links: Array.isArray(card.links) ? card.links : [],
+        params: card.params ?? {},
+        state: card.state ?? "open",
+      };
+      const known = state.proposals.some((item) => item.id === proposal.id);
+      return withSeq(
+        {
+          ...state,
+          proposals: known
+            ? state.proposals.map((item) => (item.id === proposal.id ? proposal : item))
+            : [...state.proposals, proposal],
+        },
+        event.seq,
+      );
+    }
+    case "proposal_state":
+      return withSeq(
+        {
+          ...state,
+          proposals: state.proposals.map((item) =>
+            item.id === event.id ? { ...item, state: event.state } : item,
+          ),
+        },
         event.seq,
       );
     case "event":
@@ -319,6 +358,20 @@ export function applyOutcome(state: LiveRunState, outcome: AssistantStreamOutcom
             : `Verbindung zum Lauf verloren (${outcome.reason}). ${outcome.attempts} neue Versuche blieben ohne Erfolg.`,
       };
   }
+}
+
+/** Thea: alle Verweise des Laufs bisher - gleicher Pfad einmal, erste Reihenfolge. */
+export function liveLinks(state: LiveRunState): AssistantLink[] {
+  const seen = new Set<string>();
+  const links: AssistantLink[] = [];
+  for (const tool of state.tools) {
+    for (const link of tool.links) {
+      if (seen.has(link.path)) continue;
+      seen.add(link.path);
+      links.push(link);
+    }
+  }
+  return links;
 }
 
 /** Antworttext, der gerade entsteht: der des letzten Aufrufs. */

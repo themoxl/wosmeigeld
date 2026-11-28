@@ -305,6 +305,28 @@ def main() -> int:
         groesse = ziel_pfad.stat().st_size
         print()
         print(f"{gesamt} Zeilen -> {ziel_pfad} ({groesse / 1024:.0f} KB)")
+
+        # Haushaltsdokumente: Metadaten, gelesener Text und Verknuepfungen
+        # stehen oben mit in der Datei (household_document*-Tabellen), die
+        # Dateien selbst nicht - sie liegen im Bucket bzw. Verzeichnis
+        # "household-documents". Ohne sie zeigen die Zeilen am Ziel ins Leere.
+        cur.execute("select to_regclass('public.household_documents') is not null")
+        vorhanden = cur.fetchone()
+        if vorhanden and vorhanden[0]:
+            cur.execute(
+                "select count(*), coalesce(sum(size_bytes), 0) from household_documents "
+                "where household_id = %s",
+                (args.household,),
+            )
+            dokumente = cur.fetchone()
+            if dokumente and dokumente[0]:
+                print(
+                    f"Hinweis: {dokumente[0]} Haushaltsdokumente "
+                    f"({dokumente[1] / 1024 / 1024:.1f} MB). Die Dateien liegen nicht in der "
+                    "Datenbank, sondern im Bucket bzw. Verzeichnis 'household-documents' "
+                    f"(HOUSEHOLD_DOCUMENTS_*) unter households/{args.household}/ - "
+                    "diesen Ordner mit auf den Zielserver kopieren."
+                )
     return 0
 
 

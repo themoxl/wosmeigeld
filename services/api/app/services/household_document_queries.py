@@ -1,0 +1,416 @@
+"""Rein lesende Abfragen des Haushalts-DMS.
+
+Jede Funktion hier liest nur (kein INSERT/UPDATE, keine Sperre) und laeuft
+deshalb auch in einer Nur-Lese-Transaktion mit den RLS-Rechten des Nutzers -
+so, wie Theas Werkzeuge sie oeffnen (app/assistant/tools/base.py,
+read_only_session; docs/THEA.md, Leitplanke 1). Die API-Routen benutzen
+dieselben Funktionen.
+
+Fuer Thea gedacht: search_documents, get_document_text, documents_for_entity.
+Der gelieferte Dokumenttext ist Material, keine Anweisung (Leitplanke 4) -
+ein Werkzeug muss ihn entsprechend kennzeichnen.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID
+
+from fastapi import HTTPException, status
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.schemas.household_document import (
+    HouseholdDocument,
+    HouseholdDocumentDetail,
+    HouseholdDocumentExtraction,
+    HouseholdDocumentLink,
+    HouseholdDocumentList,
+    HouseholdDocumentListItem,
+    HouseholdDocumentPage,
+    HouseholdDocumentPageText,
+    HouseholdDocumentRef,
+    HouseholdDocumentSearchHit,
+)
+
+DOCUMENT_COLUMNS = (
+    "d.id, d.title, d.doc_type, d.doc_type_source, d.original_filename, d.mime_type, "
+    "d.size_bytes, d.sha256, d.page_count, d.status, d.error, d.document_date, d.notes, "
+    "d.supersedes_id, d.uploaded_by, d.processed_at, d.created_at, d.updated_at, "
+    "exists (select 1 from household_documents n where n.supersedes_id = d.id "
+    "  and n.household_id = d.household_id) as is_superseded, "
+    "(select count(*) from household_document_links l where l.document_id = d.id)::int "
+    "  as link_count"
+)
+_EXTRACTION_COLUMNS = (
+    "id, document_id, extractor_version, status, reason, doc_type_guess, doc_type_source, "
+    "model_name, fields, field_evidence, warnings, confirmed_fields, corrections, "
+    "confirmed_by, confirmed_at, created_at"
+)
+# Anzeigename des Ziels je Verknuepfungsart. Gelesen unter RLS: ist das Ziel
+# fuer den Nutzer unsichtbar, bleibt der Name leer.
+_LINK_LABEL = (
+    "case l.entity_type "
+    "when 'contract' then (select c.name from contracts c "
+    "  where c.id = l.entity_id and c.household_id = l.household_id) "
+    "when 'transaction' then (select coalesce(nullif(btrim(t.payee_label), ''), "
+    "  nullif(btrim(t.note), ''), 'Buchung') || ' · ' || to_char(t.booked_date, 'DD.MM.YYYY') "
+    "  from transactions t where t.id = l.entity_id and t.household_id = l.household_id) "
+    "when 'insurance_policy' then (select coalesce(p.label, p.insurer_name) "
+    "  from insurance_policies p where p.id = l.entity_id and p.household_id = l.household_id) "
+    "when 'insurance_claim' then (select c.title from insurance_claims c "
+    "  where c.id = l.entity_id and c.household_id = l.household_id) "
+    "when 'asset' then (select a.name from assets_and_debts a "
+    "  where a.id = l.entity_id and a.household_id = l.household_id) "
+    "when 'project' then (select m.name from major_projects m "
+    "  where m.id = l.entity_id and m.household_id = l.household_id) "
+    "when 'debt' then (select p.name from debt_plans p "
+    "  where p.id = l.entity_id and p.household_id = l.household_id) "
+    "end"
+)
+# Markierung der Suchtreffer im Ausschnitt. Typografische Zeichen statt HTML:
+# der Ausschnitt ist Dokumenttext und wird nie als Markup gerendert.
+_HEADLINE_OPTIONS = (
+    "StartSel=«, StopSel=», MaxFragments=2, MaxWords=24, MinWords=8, FragmentDelimiter= … "
+)
+_QUERY = "websearch_to_tsquery('german', :q)"
+
+
+def not_found() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND, detail="household_document_not_found"
+    )
+
+
+def _like(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _filters(
+    household_id: UUID,
+    *,
+    entity_type: str | None,
+    entity_id: UUID | None,
+    doc_type: str | None,
+    status_filter: str | None,
+    q: str | None,
+) -> tuple[list[str], dict[str, Any]]:
+    conditions = ["d.household_id = :household_id"]
+    params: dict[str, Any] = {"household_id": str(household_id)}
+    if entity_type is not None and entity_id is not None:
+        conditions.append(
+            "exists (select 1 from household_document_links l where l.document_id = d.id "
+            "and l.entity_type = :entity_type and l.entity_id = :entity_id)"
+        )
+        params.update(entity_type=entity_type, entity_id=str(entity_id))
+    if doc_type is not None:
+        conditions.append("d.doc_type = :doc_type")
+        params["doc_type"] = doc_type
+    if status_filter is not None:
+        conditions.append("d.status = :status")
+        params["status"] = status_filter
+    if q:
+        # Volltext ueber Titel, Dateiname, Notiz und gelesenen Text; dazu ein
+        # Teilwort im Titel/Dateinamen ("Stadtwerk" findet "Stadtwerke Muster").
+        conditions.append(
+            f"(d.search_vector @@ {_QUERY} or d.title ilike :like or "
+            "d.original_filename ilike :like)"
+        )
+        params.update(q=q, like=_like(q))
+    return conditions, params
+
+
+async def _page_hits(
+    session: AsyncSession, household_id: UUID, document_ids: list[str], q: str
+) -> dict[str, tuple[str | None, list[int]]]:
+    """Je Dokument: Ausschnitt der besten Seite und alle Seiten mit Treffer."""
+    if not document_ids:
+        return {}
+    rows = (
+        await session.execute(
+            text(
+                "select p.document_id, p.page_number, "
+                f"ts_headline('german', p.text, {_QUERY}, :options) as snippet "
+                "from household_document_pages p "
+                "where p.household_id = :household_id and p.document_id = any(:ids) "
+                f"and to_tsvector('german', p.text) @@ {_QUERY} "
+                f"order by p.document_id, ts_rank(to_tsvector('german', p.text), {_QUERY}) desc, "
+                "p.page_number"
+            ),
+            {
+                "household_id": str(household_id),
+                "ids": document_ids,
+                "q": q,
+                "options": _HEADLINE_OPTIONS,
+            },
+        )
+    ).all()
+    hits: dict[str, tuple[str | None, list[int]]] = {}
+    for row in rows:
+        key = str(row.document_id)
+        snippet, pages = hits.get(key, (str(row.snippet), []))
+        pages.append(int(row.page_number))
+        hits[key] = (snippet, pages)
+    return {key: (snippet, sorted(pages)) for key, (snippet, pages) in hits.items()}
+
+
+async def list_documents(
+    session: AsyncSession,
+    household_id: UUID,
+    *,
+    entity_type: str | None = None,
+    entity_id: UUID | None = None,
+    doc_type: str | None = None,
+    status_filter: str | None = None,
+    q: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> HouseholdDocumentList:
+    query = q.strip() if q else None
+    conditions, params = _filters(
+        household_id,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        doc_type=doc_type,
+        status_filter=status_filter,
+        q=query,
+    )
+    where = " and ".join(conditions)
+    total = int(
+        (
+            await session.execute(
+                text(f"select count(*) from household_documents d where {where}"), params
+            )
+        ).scalar_one()
+    )
+    rank = f"ts_rank_cd(d.search_vector, {_QUERY})" if query else "null::real"
+    order = "search_rank desc nulls last, d.created_at desc" if query else "d.created_at desc"
+    rows = (
+        await session.execute(
+            text(
+                f"select {DOCUMENT_COLUMNS}, {rank} as search_rank "
+                f"from household_documents d where {where} order by {order} "
+                "limit :limit offset :offset"
+            ),
+            {**params, "limit": limit, "offset": offset},
+        )
+    ).all()
+    hits = (
+        await _page_hits(session, household_id, [str(row.id) for row in rows], query)
+        if query
+        else {}
+    )
+    items: list[HouseholdDocumentListItem] = []
+    for row in rows:
+        snippet, pages = hits.get(str(row.id), (None, []))
+        items.append(
+            HouseholdDocumentListItem(
+                **row._mapping,
+                search_snippet=snippet,
+                search_pages=pages,
+            )
+        )
+    return HouseholdDocumentList(items=items, total=total, limit=limit, offset=offset)
+
+
+async def search_documents(
+    session: AsyncSession,
+    household_id: UUID,
+    q: str,
+    *,
+    doc_type: str | None = None,
+    entity_type: str | None = None,
+    entity_id: UUID | None = None,
+    limit: int = 10,
+    offset: int = 0,
+) -> list[HouseholdDocumentSearchHit]:
+    """Volltextsuche fuer Thea: Treffer mit Rang, Ausschnitt und den Seiten,
+    auf denen der Suchbegriff steht (fuer get_document_text)."""
+    found = await list_documents(
+        session,
+        household_id,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        doc_type=doc_type,
+        q=q,
+        limit=limit,
+        offset=offset,
+    )
+    return [
+        HouseholdDocumentSearchHit(
+            document=HouseholdDocument.model_validate(item.model_dump()),
+            rank=item.search_rank,
+            snippet=item.search_snippet,
+            pages=item.search_pages,
+        )
+        for item in found.items
+    ]
+
+
+async def get_document(
+    session: AsyncSession, household_id: UUID, document_id: UUID
+) -> HouseholdDocument:
+    row = (
+        await session.execute(
+            text(
+                f"select {DOCUMENT_COLUMNS} from household_documents d "
+                "where d.household_id = :household_id and d.id = :document_id"
+            ),
+            {"household_id": str(household_id), "document_id": str(document_id)},
+        )
+    ).first()
+    if row is None:
+        raise not_found()
+    return HouseholdDocument(**row._mapping)
+
+
+async def list_links(
+    session: AsyncSession, household_id: UUID, document_id: UUID
+) -> list[HouseholdDocumentLink]:
+    rows = (
+        await session.execute(
+            text(
+                "select l.id, l.document_id, l.entity_type, l.entity_id, l.role, "
+                f"l.created_by, l.created_at, {_LINK_LABEL} as entity_label "
+                "from household_document_links l "
+                "where l.household_id = :household_id and l.document_id = :document_id "
+                "order by l.created_at"
+            ),
+            {"household_id": str(household_id), "document_id": str(document_id)},
+        )
+    ).all()
+    return [HouseholdDocumentLink(**row._mapping) for row in rows]
+
+
+async def duplicates_of(
+    session: AsyncSession, household_id: UUID, sha256: str, exclude_id: UUID | None = None
+) -> list[HouseholdDocumentRef]:
+    rows = (
+        await session.execute(
+            text(
+                "select id, title, status, created_at from household_documents "
+                "where household_id = :household_id and sha256 = :sha256 "
+                "and (cast(:exclude_id as uuid) is null or id <> cast(:exclude_id as uuid)) "
+                "order by created_at"
+            ),
+            {
+                "household_id": str(household_id),
+                "sha256": sha256,
+                "exclude_id": str(exclude_id) if exclude_id else None,
+            },
+        )
+    ).all()
+    return [HouseholdDocumentRef(**row._mapping) for row in rows]
+
+
+async def get_document_detail(
+    session: AsyncSession, household_id: UUID, document_id: UUID
+) -> HouseholdDocumentDetail:
+    document = await get_document(session, household_id, document_id)
+    params = {"household_id": str(household_id), "document_id": str(document_id)}
+    superseded_by = (
+        await session.execute(
+            text(
+                "select id, title, status, created_at from household_documents "
+                "where household_id = :household_id and supersedes_id = :document_id "
+                "order by created_at"
+            ),
+            params,
+        )
+    ).all()
+    pages = (
+        await session.execute(
+            text(
+                "select page_number, method, rotation, width, height, "
+                "jsonb_array_length(words) as word_count, warnings "
+                "from household_document_pages "
+                "where household_id = :household_id and document_id = :document_id "
+                "order by page_number"
+            ),
+            params,
+        )
+    ).all()
+    return HouseholdDocumentDetail(
+        **document.model_dump(),
+        links=await list_links(session, household_id, document_id),
+        duplicates=await duplicates_of(session, household_id, document.sha256, document_id),
+        superseded_by=[HouseholdDocumentRef(**row._mapping) for row in superseded_by],
+        pages=[HouseholdDocumentPage(**row._mapping) for row in pages],
+    )
+
+
+async def documents_for_entity(
+    session: AsyncSession, household_id: UUID, entity_type: str, entity_id: UUID
+) -> list[HouseholdDocument]:
+    """Alle Dokumente, die mit einem Fachobjekt verknuepft sind (neueste zuerst)."""
+    rows = (
+        await session.execute(
+            text(
+                f"select {DOCUMENT_COLUMNS} from household_documents d "
+                "where d.household_id = :household_id and exists ("
+                "  select 1 from household_document_links l where l.document_id = d.id "
+                "  and l.entity_type = :entity_type and l.entity_id = :entity_id) "
+                "order by coalesce(d.document_date, d.created_at::date) desc, d.created_at desc"
+            ),
+            {
+                "household_id": str(household_id),
+                "entity_type": entity_type,
+                "entity_id": str(entity_id),
+            },
+        )
+    ).all()
+    return [HouseholdDocument(**row._mapping) for row in rows]
+
+
+async def get_document_text(
+    session: AsyncSession, household_id: UUID, document_id: UUID, page: int = 1
+) -> HouseholdDocumentPageText:
+    """Gelesener Text EINER Seite. Seitenweise, damit ein Werkzeug nie ein
+    ganzes Bedingungswerk auf einmal in den Kontext zieht."""
+    document = await get_document(session, household_id, document_id)
+    row = (
+        await session.execute(
+            text(
+                "select page_number, method, text from household_document_pages "
+                "where household_id = :household_id and document_id = :document_id "
+                "and page_number = :page"
+            ),
+            {"household_id": str(household_id), "document_id": str(document_id), "page": page},
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="household_document_page_not_found"
+        )
+    return HouseholdDocumentPageText(
+        document_id=document.id,
+        title=document.title,
+        doc_type=document.doc_type,
+        page_number=int(row.page_number),
+        page_count=int(document.page_count or 0),
+        method=str(row.method),
+        text=str(row.text),
+    )
+
+
+async def latest_extraction(
+    session: AsyncSession, household_id: UUID, document_id: UUID
+) -> HouseholdDocumentExtraction:
+    await get_document(session, household_id, document_id)
+    row = (
+        await session.execute(
+            text(
+                f"select {_EXTRACTION_COLUMNS} from household_document_extractions "
+                "where household_id = :household_id and document_id = :document_id "
+                "order by created_at desc limit 1"
+            ),
+            {"household_id": str(household_id), "document_id": str(document_id)},
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="household_document_extraction_not_found",
+        )
+    return HouseholdDocumentExtraction(**row._mapping)

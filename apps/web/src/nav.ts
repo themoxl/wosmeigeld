@@ -29,9 +29,9 @@ export const navGroups: NavGroup[] = [
       { label: "Berichte", path: "/berichte", phase: 5, icon: "reports" },
       { label: "Empfehlungen", path: "/empfehlungen", icon: "sparkles" },
       { label: "Review-Inbox", path: "/review", phase: 4, icon: "inbox" },
-      // Breite Ansicht des KI-Felds mit Chatliste; dasselbe Feld liegt als
-      // Seitenpanel ueber jeder Seite ("KI fragen", docs/KI-FELD-SCHNITTSTELLE.md).
-      { label: "KI-Assistent", path: "/assistent", icon: "message-circle" },
+      // Thea in breit mit Chatliste; dieselbe Ansicht liegt als Seitenpanel
+      // ueber jeder Seite (Thea-Pille unten rechts, Alt+T; docs/THEA.md).
+      { label: "Thea", path: "/assistent", icon: "message-circle" },
     ],
   },
   {
@@ -56,6 +56,9 @@ export const navGroups: NavGroup[] = [
       // und Fixkosten (docs/VERSICHERUNGEN-PLAN.md, Abschnitt 6). Nicht in die
       // Gruppe "Geld", weil das Modul kein Geld bewegt.
       { label: "Versicherungen", path: "/versicherungen", icon: "umbrella" },
+      // Haushalts-DMS (docs/THEA.md 4.5): Vertraege, Policen und Belege als
+      // Dokumente - gehoert zu Vertraegen und Versicherungen, an denen sie haengen.
+      { label: "Dokumente", path: "/dokumente", icon: "folder" },
       // Kein eigener Eintrag "Einnahmen": Einnahmen sind Vertraege mit
       // direction='income' und liegen unter /fixkosten?richtung=einnahmen
       // (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Abschnitt 3).

@@ -110,13 +110,16 @@ class CallRecord:
 @dataclass
 class ToolOutcome:
     """Ergebnis eines Werkzeugs fuer das Modell (text) und fuer den Speicher
-    (alle Zeilen zum Weiterblaettern)."""
+    (alle Zeilen zum Weiterblaettern). links und proposal gehen nur an die
+    Oberflaeche (gespeicherte Stromzeilen), nie an das Modell."""
 
     status: str
     text: str
     columns: list[str] | None = None
     rows: list[list[Any]] | None = None
     row_count: int | None = None
+    links: list[dict[str, str]] = field(default_factory=list)
+    proposal: dict[str, Any] | None = None
 
 
 @dataclass
@@ -133,6 +136,8 @@ class ToolRecord:
     rows: list[list[Any]] | None
     row_count: int | None
     duration_ms: int
+    links: list[dict[str, str]] = field(default_factory=list)
+    proposal: dict[str, Any] | None = None
 
 
 class LoopRecorder(Protocol):
@@ -738,6 +743,8 @@ class AgentLoop:
                 rows=outcome.rows,
                 row_count=outcome.row_count,
                 duration_ms=int((time.monotonic() - started) * 1000),
+                links=outcome.links,
+                proposal=outcome.proposal,
             )
         )
         self.compactor.tool_texts[key] = outcome.text
@@ -814,7 +821,6 @@ class AgentLoop:
         return LoopOutcome(content=summary.text, end_reason="answer")
 
     async def _run(self) -> LoopOutcome:
-        tools = self.tools.definitions()
         seen: set[str] = set()
         previous_without_news = False
         rounds = 0
@@ -825,6 +831,9 @@ class AgentLoop:
                 end = "runtime"
                 break
             rounds += 1
+            # Je Runde neu: im kompakten Modus kommen geoeffnete Gruppen dazu
+            # (docs/THEA.md 4.8).
+            tools = self.tools.definitions()
             step = "Antwort" if rounds == 1 else f"Runde {rounds}"
             prepared = await self._prepare(tools)
             record, result, adapter, failure = await self._call_with_recovery(
@@ -914,7 +923,7 @@ class AgentLoop:
                 if signature not in seen:
                     news = True
                 seen.add(signature)
-            self._add_context_line(tools)
+            self._add_context_line(self.tools.definitions())
             if not news and previous_without_news:
                 await self.recorder.event(
                     "stall",

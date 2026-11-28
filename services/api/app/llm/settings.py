@@ -130,12 +130,17 @@ class LLMSettings:
     context_line_enabled: bool | None = None
     # --- Anbieter (Etappe 3, app/llm/providers.py) ------------------------
     provider: str = providers.LOCAL
-    # Entschluesselter Schluessel des Anbieters (nur wenn er einen verlangt).
+    # Entschluesselter Schluessel des Anbieters (Anthropic: Pflicht; lokal/
+    # OpenAI-kompatibel: nur wenn fuer die eingetragene Adresse hinterlegt).
     # Nie in repr/Vergleich - ApiKey zeigt seinen Wert ohnehin nicht.
     api_key: keys.ApiKey | None = field(default=None, repr=False, compare=False)
     # Warum kein Schluessel da ist, obwohl einer hinterlegt sein sollte (nicht
     # lesbar, Servergeheimnis fehlt) - None, wenn schlicht keiner hinterlegt ist.
     key_problem: str | None = None
+    # Ziel (scheme://host:port), an das api_key gebunden ist. Der Schluessel
+    # geht nie an eine andere Adresse - auch nicht an die Ersatzadressen der
+    # Kandidatenliste (siehe auth_headers()).
+    api_key_target: str | None = field(default=None, compare=False)
 
     @property
     def provider_info(self) -> providers.Provider:
@@ -145,6 +150,39 @@ class LLMSettings:
         """Feste Adresse des Anbieters; None beim lokalen Anbieter (dort gelten
         die Kandidaten aus candidate_urls())."""
         return self.provider_info.url
+
+    def auth_headers(self, url: str) -> dict[str, str]:
+        """Kopfzeilen fuer eine Anfrage an `url` beim OpenAI-kompatiblen
+        Anbieter: `Authorization: Bearer ...` nur, wenn ein Schluessel
+        hinterlegt ist UND `url` genau sein Ziel hat. Anthropic baut seinen
+        Client selbst (app/llm/anthropic_api.py) und bekommt hier nichts."""
+        if (
+            self.api_key is None
+            or self.api_key_target is None
+            or self.provider_info.url is not None
+            or providers.target_of(url) != self.api_key_target
+        ):
+            return {}
+        return {"Authorization": f"Bearer {self.api_key.reveal()}"}
+
+    def local_key_url(self) -> str:
+        """Adresse, an die der freiwillige Schluessel des lokalen Anbieters
+        gebunden ist: die eingetragene, sonst die Servervorgabe."""
+        return self.custom_base_url or get_settings().lm_studio_base_url
+
+    def effective_base_url(self) -> str:
+        """Erste Adresse eines Aufrufs (fest beim Cloud-Anbieter, sonst die
+        eingetragene bzw. die Servervorgabe)."""
+        return providers.effective_base_url(
+            self.provider, self.custom_base_url, get_settings().lm_studio_base_url
+        )
+
+    def remote_target(self) -> str | None:
+        """Ziel ausserhalb des Heimnetzes, an das Haushaltsdaten gehen - None,
+        wenn die wirksame Adresse im eigenen Netz liegt."""
+        return providers.remote_target(
+            self.provider, self.custom_base_url, get_settings().lm_studio_base_url
+        )
 
     def effective_reasoning(self, override: str | None = None) -> str | None:
         """Gewaehlte Reasoning-Stufe dieses Aufrufs: eine Uebersteuerung des
@@ -303,19 +341,33 @@ def settings_from_row(row: dict[str, Any]) -> LLMSettings:
 async def with_api_key(
     session: AsyncSession, household_id: UUID, settings: LLMSettings
 ) -> LLMSettings:
-    """Haengt den Schluessel des gewaehlten Anbieters an - nur wenn er einen
-    verlangt. Ein nicht lesbarer Schluessel wird nicht verschwiegen: er steht
-    als key_problem in den Einstellungen, und der Aufruf scheitert mit
-    model_key_missing samt diesem Satz."""
+    """Haengt den Schluessel des gewaehlten Anbieters an.
+
+    Anthropic: der Schluessel seiner festen Adresse. Ein nicht lesbarer
+    Schluessel wird nicht verschwiegen: er steht als key_problem in den
+    Einstellungen, und der Aufruf scheitert mit model_key_missing samt diesem
+    Satz.
+
+    Lokal/OpenAI-kompatibel: freiwillig - der Schluessel, der fuer das Ziel
+    der eingetragenen Adresse hinterlegt ist (z. B. https://api.openai.com),
+    sonst keiner. Ein nicht lesbarer steht ebenfalls als key_problem da; der
+    Aufruf geht dann ohne Schluessel hinaus, und der Dienst antwortet mit
+    seiner eigenen Ablehnung."""
     info = settings.provider_info
-    if info.key == "none" or info.url is None:
+    if info.key == "none":
         return settings
-    target = providers.target_of(info.url)
+    url = info.url if info.url is not None else settings.local_key_url()
+    target = providers.target_of(url)
     try:
         api_key = await keys.load_key(session, household_id, target)
     except keys.ProviderKeyError as exc:
-        return replace(settings, api_key=None, key_problem=str(exc))
-    return replace(settings, api_key=api_key, key_problem=None)
+        return replace(settings, api_key=None, key_problem=str(exc), api_key_target=None)
+    return replace(
+        settings,
+        api_key=api_key,
+        key_problem=None,
+        api_key_target=target if api_key is not None else None,
+    )
 
 
 async def load_settings(session: AsyncSession, household_id: UUID) -> LLMSettings:

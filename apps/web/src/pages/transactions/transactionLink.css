@@ -1,0 +1,13 @@
+/* Deep-Link /buchungen?transaction_id=<id> (docs/THEA.md 4.1): die verlinkte
+ * Buchung bleibt nach dem Schliessen des Dialogs in der Liste markiert. */
+.txn-tr--linked > td {
+  background-color: var(--color-highlight-muted);
+}
+
+.txn-tr--linked > td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-highlight);
+}
+
+.txn-link-notice .btn-secondary {
+  margin-left: var(--space-2);
+}

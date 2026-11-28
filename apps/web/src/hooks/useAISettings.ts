@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { useAuth } from "../auth/AuthProvider";
 import { useHousehold } from "../household/HouseholdProvider";
 import {
+  apiFetch,
   getAIHealth,
   getAIModels,
   getAISettings,
@@ -32,6 +33,48 @@ import type {
 export const aiSettingsQueryKey = (householdId: string) => ["ai-settings", householdId] as const;
 export const aiModelsQueryKey = (householdId: string) => ["ai-models", householdId] as const;
 export const aiHealthQueryKey = (householdId: string) => ["ai-health", householdId] as const;
+export const aiAvailabilityQueryKey = (householdId: string) =>
+  ["ai-availability", householdId] as const;
+
+// ---------------------------------------------------------------------------
+// Felder, die der generierte Vertrag (packages/contracts) noch nicht kennt.
+// Sie stehen in services/api/app/schemas/ai.py; nach dem naechsten Erzeugen
+// der Typen koennen diese Ergaenzungen entfallen.
+// ---------------------------------------------------------------------------
+
+/** Verlassen Haushalts- und Gesundheitsdaten mit dem gespeicherten Stand das Heimnetz? */
+export interface AIPrivacyInfo {
+  leaves_home: boolean;
+  /** Ziel zum Lesen, z. B. "https://api.openai.com"; null im Heimnetz. */
+  target?: string | null;
+  /** Fuer genau dieses Ziel ist die Bestaetigung des Owners gespeichert. */
+  confirmed?: boolean;
+  confirmed_at?: string | null;
+  message?: string | null;
+}
+
+export type AISettingsView = AISettings & { privacy?: AIPrivacyInfo | null };
+
+/**
+ * Teilaenderung samt Bestaetigung: ohne `confirm_remote` lehnt die API einen
+ * Wechsel zu einem neuen Ziel ausserhalb des Heimnetzes mit 409 ab.
+ */
+export type AISettingsUpdateInput = AISettingsUpdate & { confirm_remote?: boolean };
+
+/** GET /v1/ai/availability - kann Thea gerade antworten? (docs/THEA.md, 4.6) */
+export interface AIAvailability {
+  state: "ready" | "not_configured" | "unreachable" | "disabled";
+  provider: ProviderId;
+  model: string | null;
+  /** true: die Daten bleiben auf diesem Rechner bzw. im Heimnetz. */
+  local: boolean;
+  /** null: der Server sagt nicht, ob das Modell Bilder lesen kann. */
+  vision: boolean | null;
+  context_window: number | null;
+  message: string;
+  reason_code?: string | null;
+  checked_at: string;
+}
 
 function useAIContext() {
   const { accessToken } = useAuth();
@@ -45,7 +88,7 @@ function useAIContext() {
 
 export function useAISettings() {
   const { token, householdId, enabled } = useAIContext();
-  return useQuery<AISettings>({
+  return useQuery<AISettingsView>({
     queryKey: aiSettingsQueryKey(householdId),
     queryFn: () => getAISettings(token, householdId),
     enabled,
@@ -86,10 +129,27 @@ export function useAIHealth() {
   });
 }
 
+/**
+ * Verfuegbarkeit fuer Thea (Pille, Eingabefeld): billig und serverseitig
+ * zwischengespeichert, deshalb darf sie regelmaessig nachgefragt werden.
+ * Ein Fehler der Abfrage selbst ist kein KI-Zustand - die Oberflaeche zeigt
+ * dann den letzten bekannten Stand bzw. nichts.
+ */
+export function useAIAvailability(options: { refetchInterval?: number | false } = {}) {
+  const { token, householdId, enabled } = useAIContext();
+  return useQuery<AIAvailability>({
+    queryKey: aiAvailabilityQueryKey(householdId),
+    queryFn: () => apiFetch<AIAvailability>("/v1/ai/availability", { token, householdId }),
+    enabled,
+    staleTime: 15 * 1000,
+    refetchInterval: options.refetchInterval ?? 30 * 1000,
+  });
+}
+
 export function useUpdateAISettings() {
   const { token, householdId } = useAIContext();
   const queryClient = useQueryClient();
-  return useMutation<AISettings, Error, AISettingsUpdate>({
+  return useMutation<AISettingsView, Error, AISettingsUpdateInput>({
     mutationFn: (input) => updateAISettings(token, householdId, input),
     onSuccess: (data) => {
       queryClient.setQueryData(aiSettingsQueryKey(householdId), data);
@@ -97,6 +157,7 @@ export function useUpdateAISettings() {
       // Invalidierung stuende dort weiter die alte Warnung.
       void queryClient.invalidateQueries({ queryKey: aiHealthQueryKey(householdId) });
       void queryClient.invalidateQueries({ queryKey: aiModelsQueryKey(householdId) });
+      void queryClient.invalidateQueries({ queryKey: aiAvailabilityQueryKey(householdId) });
     },
   });
 }
@@ -137,6 +198,16 @@ function applyKeyStatus(queryClient: QueryClient, householdId: string, status: A
   void queryClient.invalidateQueries({ queryKey: aiSettingsQueryKey(householdId) });
   void queryClient.invalidateQueries({ queryKey: aiModelsQueryKey(householdId) });
   void queryClient.invalidateQueries({ queryKey: aiHealthQueryKey(householdId) });
+  void queryClient.invalidateQueries({ queryKey: aiAvailabilityQueryKey(householdId) });
+}
+
+/**
+ * Pfad des Schluessels. Beim lokalen/OpenAI-kompatiblen Anbieter ist er an
+ * die Adresse gebunden, die mitgeht (auch eine noch nicht gespeicherte).
+ */
+function keyPath(provider: ProviderId, baseUrl?: string): string {
+  const path = `/v1/ai/provider-keys/${encodeURIComponent(provider)}`;
+  return baseUrl ? `${path}?base_url=${encodeURIComponent(baseUrl)}` : path;
 }
 
 /**
@@ -150,8 +221,20 @@ function applyKeyStatus(queryClient: QueryClient, householdId: string, status: A
 export function useStoreAIProviderKey() {
   const { token, householdId } = useAIContext();
   const queryClient = useQueryClient();
-  return useMutation<AIKeyStatus, Error, { provider: ProviderId; apiKey: string }>({
-    mutationFn: ({ provider, apiKey }) => storeAIProviderKey(token, householdId, provider, apiKey),
+  return useMutation<
+    AIKeyStatus,
+    Error,
+    { provider: ProviderId; apiKey: string; baseUrl?: string }
+  >({
+    mutationFn: ({ provider, apiKey, baseUrl }) =>
+      baseUrl
+        ? apiFetch<AIKeyStatus>(keyPath(provider), {
+            token,
+            householdId,
+            method: "PUT",
+            body: JSON.stringify({ api_key: apiKey, base_url: baseUrl }),
+          })
+        : storeAIProviderKey(token, householdId, provider, apiKey),
     gcTime: 0,
     onSuccess: (status) => applyKeyStatus(queryClient, householdId, status),
   });
@@ -161,8 +244,17 @@ export function useStoreAIProviderKey() {
 export function useRemoveAIProviderKey() {
   const { token, householdId } = useAIContext();
   const queryClient = useQueryClient();
-  return useMutation<AIKeyStatus, Error, ProviderId>({
-    mutationFn: (provider) => removeAIProviderKey(token, householdId, provider),
+  return useMutation<AIKeyStatus, Error, ProviderId | { provider: ProviderId; baseUrl?: string }>({
+    mutationFn: (input) => {
+      const { provider, baseUrl } = typeof input === "string" ? { provider: input } : input;
+      return baseUrl
+        ? apiFetch<AIKeyStatus>(keyPath(provider, baseUrl), {
+            token,
+            householdId,
+            method: "DELETE",
+          })
+        : removeAIProviderKey(token, householdId, provider);
+    },
     onSuccess: (status) => applyKeyStatus(queryClient, householdId, status),
   });
 }
