@@ -165,9 +165,18 @@ def _tabelle(anweisung: str) -> str:
     return treffer.group(1)
 
 
-def _abweichung(vorher: Counter[str], nachher: Counter[str]) -> str:
+def _haushaltstabellen(verbindung: psycopg.Connection, tabellen: list[str]) -> set[str]:
+    zeilen = verbindung.execute(
+        "select table_name from information_schema.columns where table_schema = 'public' "
+        "and column_name = 'household_id' and table_name = any(%s)",
+        (tabellen,),
+    ).fetchall()
+    return {zeile[0] for zeile in zeilen}
+
+
+def _abweichung(vorher: Counter[str], nachher: Counter[str], *, ergaenzen: bool) -> str:
     weg = list((vorher - nachher).elements())[:3]
-    neu = list((nachher - vorher).elements())[:3]
+    neu = [] if ergaenzen else list((nachher - vorher).elements())[:3]
     return "\n".join(
         [*(f"  - {zeile[:400]}" for zeile in weg), *(f"  + {zeile[:400]}" for zeile in neu)]
     )
@@ -176,9 +185,13 @@ def _abweichung(vorher: Counter[str], nachher: Counter[str]) -> str:
 def test_erneut_eingespielte_stammdaten_aendern_keine_zeile() -> None:
     """Der Abgleich spielt bei jedem Lauf alle `insert into` erneut ein.
 
-    Auf einer Datenbank im Stand der Schemadatei darf das nichts aendern -
-    verglichen wird der volle Inhalt jeder Tabelle, in die eine solche
-    Anweisung schreibt. Setzte ein spaeteres UPDATE der Schemadatei einen Wert,
+    Auf einer Datenbank im Stand der Schemadatei darf das keine vorhandene
+    Zeile aendern oder entfernen - verglichen wird der volle Inhalt jeder
+    Tabelle, in die eine solche Anweisung schreibt. Globale Stammdaten (ohne
+    household_id) duerfen auch keine neuen Zeilen bekommen. In
+    Haushaltstabellen fuellen Nachtraege bewusst Luecken (z. B. der
+    Betragsverlauf fuer Vertraege ohne Verlauf); neue Zeilen sind dort
+    erlaubt. Setzte ein spaeteres UPDATE der Schemadatei einen Wert,
     den eine Stammdatenanweisung davor anders traegt, kaeme der alte Wert bei
     jedem Abgleich zurueck (so geschehen mit der Reihenfolge der v2-Gruppen
     Finanzen/Transfers). Alles in einer Transaktion, die verworfen wird; der
@@ -191,15 +204,20 @@ def test_erneut_eingespielte_stammdaten_aendern_keine_zeile() -> None:
     with psycopg.connect(_DSN) as verbindung:
         verbindung.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         try:
+            haushalt = _haushaltstabellen(verbindung, tabellen)
             vorher = {tabelle: _inhalt(verbindung, tabelle) for tabelle in tabellen}
             verbindung.execute(schema_sync.stammdaten_sql(stammdaten))
             nachher = {tabelle: _inhalt(verbindung, tabelle) for tabelle in tabellen}
         finally:
             verbindung.rollback()
     abweichungen = {
-        tabelle: _abweichung(vorher[tabelle], nachher[tabelle])
+        tabelle: text
         for tabelle in tabellen
-        if vorher[tabelle] != nachher[tabelle]
+        if (
+            text := _abweichung(
+                vorher[tabelle], nachher[tabelle], ergaenzen=tabelle in haushalt
+            )
+        )
     }
     assert not abweichungen, "Erneutes Einspielen aendert Zeilen:\n" + "\n".join(
         f"{tabelle}:\n{text}" for tabelle, text in abweichungen.items()
