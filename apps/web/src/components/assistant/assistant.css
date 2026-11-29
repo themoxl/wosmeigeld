@@ -1,4 +1,4 @@
-/* KI-Feld (docs/KI-FELD-SCHNITTSTELLE.md): Seitenpanel, Seite /assistent,
+/* KI-Feld: Seitenpanel, Seite /assistent,
    Laufkarte. Farben nur aus den Design-Variablen in global.css (Abschnitt
    "Designs") - so tragen Klassisch, Dämmerung, OLED & Co. das Feld mit.
    Feste Werte gibt es nur fuer Schatten (schwarz mit Alpha). */
@@ -15,9 +15,23 @@
   border: 0;
 }
 
-/* ---- Panel: unter 1280 px ueber dem Inhalt, ab 1280 px eigene Spalte ---- */
+/* ---- Arbeitsleiste und schwebendes Fenster ---- */
 
 .assistant-panel {
+  --assistant-floating-gap: var(--space-4);
+  --assistant-floating-right: calc(var(--assistant-floating-gap) + env(safe-area-inset-right, 0px));
+  --assistant-floating-bottom: calc(
+    var(--assistant-floating-gap) + env(safe-area-inset-bottom, 0px)
+  );
+  --assistant-floating-width: min(
+    var(--assistant-panel-width, 440px),
+    28rem,
+    calc(100vw - var(--assistant-floating-right) - var(--assistant-floating-gap))
+  );
+  --assistant-floating-height: min(
+    38rem,
+    calc(100dvh - var(--assistant-floating-bottom) - var(--assistant-floating-gap))
+  );
   position: fixed;
   top: 0;
   right: 0;
@@ -33,33 +47,115 @@
   box-shadow: -16px 0 40px rgb(0 0 0 / 18%);
 }
 
+.assistant-panel[hidden] {
+  display: none;
+}
+
+.assistant-panel--floating {
+  top: auto;
+  right: var(--assistant-floating-right);
+  bottom: var(--assistant-floating-bottom);
+  width: var(--assistant-floating-width);
+  height: var(--assistant-floating-height);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 12px 36px rgb(0 0 0 / 18%);
+}
+
+@media (max-width: 1024px) {
+  .assistant-panel {
+    z-index: 33;
+  }
+
+  .assistant-panel--floating {
+    --assistant-floating-height: min(
+      38rem,
+      calc(100dvh - var(--assistant-floating-bottom) - 4.5rem - env(safe-area-inset-top, 0px))
+    );
+  }
+}
+
 @media (min-width: 1280px) {
-  .app-shell--assistant-open {
+  .app-shell--assistant-open:has(> .assistant-panel--docked):not(
+      :has(.app-detail-slot > .detail-panel)
+    ) {
     grid-template-columns: 240px minmax(0, 1fr) auto;
     grid-template-areas: "sidebar content assistant";
   }
 
-  .app-shell--assistant-open .assistant-panel {
+  .app-shell--assistant-open > .assistant-panel--docked {
     grid-area: assistant;
     position: sticky;
     top: 0;
-    width: min(var(--assistant-panel-width, 440px), calc(100vw - 540px));
-    height: 100vh;
+    align-self: start;
+    width: min(var(--assistant-panel-width, 440px), calc(100vw - 760px));
+    height: 100dvh;
     box-shadow: none;
   }
 }
 
-.app-shell .assistant-panel--wide,
-.assistant-panel--wide {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+@media (min-width: 1025px) {
+  .app-shell:has(.app-detail-slot > .detail-panel) > .assistant-panel {
+    --assistant-floating-right: calc(
+      var(--detail-panel-width, 500px) + var(--assistant-floating-gap)
+    );
+    --assistant-floating-width: min(
+      var(--assistant-panel-width, 440px),
+      28rem,
+      calc(100vw - 240px - var(--assistant-floating-right) - var(--assistant-floating-gap))
+    );
+  }
 }
 
-.assistant-panel--wide > * {
-  width: min(100%, 80rem);
-  margin-inline: auto;
+@media (1025px <= width < 1760px) {
+  .app-shell--assistant-open:has(.app-detail-slot > .detail-panel) > .assistant-panel {
+    --assistant-floating-height: min(380px, 40dvh);
+  }
+
+  .app-shell:has(.app-detail-slot > .detail-panel) .assistant-panel .thea-welcome {
+    display: flex;
+    align-items: center;
+    padding: 0;
+    text-align: left;
+  }
+
+  .app-shell:has(.app-detail-slot > .detail-panel) .assistant-panel .thea-gestalt--empty {
+    width: 2rem;
+    height: 2rem;
+  }
+
+  /* Beide Leisten zugänglich halten, wenn nicht genug Platz für zwei Spalten ist. */
+  .app-shell--assistant-open:has(.app-detail-slot > .detail-panel) > .assistant-panel--docked {
+    position: fixed;
+    top: auto;
+    right: var(--assistant-floating-right);
+    bottom: var(--assistant-floating-bottom);
+    width: var(--assistant-floating-width);
+    height: var(--assistant-floating-height);
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 12px 36px rgb(0 0 0 / 18%);
+  }
+
+  .app-shell:has(.app-detail-slot > .detail-panel) .assistant-panel__resize {
+    display: none;
+  }
+}
+
+@media (min-width: 1760px) {
+  .app-shell--assistant-open:has(> .assistant-panel--docked):has(.app-detail-slot > .detail-panel) {
+    grid-template-columns: 240px minmax(0, 1fr) var(--detail-panel-width, 500px) auto;
+    grid-template-areas: "sidebar content detail assistant";
+  }
+
+  .app-shell--assistant-open:has(.app-detail-slot > .detail-panel) > .assistant-panel--docked {
+    width: min(
+      var(--assistant-panel-width, 440px),
+      calc(100vw - 760px - var(--detail-panel-width, 500px))
+    );
+  }
 }
 
 .assistant-panel__resize {
@@ -88,74 +184,241 @@
 }
 
 @media (max-width: 540px) {
-  .assistant-panel {
+  .assistant-panel--docked {
     width: 100%;
   }
 
-  .assistant-panel__resize,
-  .assistant-panel__wide-toggle {
+  .assistant-panel--floating {
+    --assistant-floating-gap: var(--space-2);
+  }
+
+  .assistant-panel__resize {
     display: none;
+  }
+
+  body:has(.assistant-panel[aria-modal="true"]) {
+    overflow: hidden;
   }
 }
 
+/* Kopf in einer Zeile: Gestalt | offener Chat und Zustand | Symbolknoepfe.
+   Das Aufklappfeld "Verlauf" haengt am Panel (position: fixed/sticky), nicht
+   am Kopf - so darf es hoeher werden als der Kopf und bleibt im Fenster. */
 .assistant-panel__head {
+  --assistant-head-height: 52px;
   display: flex;
+  flex: none;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4) var(--space-2);
+  gap: var(--space-2);
+  min-height: var(--assistant-head-height);
+  padding: 6px var(--space-2) 6px var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.assistant-panel--floating .assistant-panel__head {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.assistant-panel--moving .assistant-panel__head {
+  cursor: grabbing;
+}
+
+.assistant-panel--floating.assistant-panel--placed {
+  right: auto;
+  bottom: auto;
 }
 
 .assistant-panel__title {
+  overflow: hidden;
   margin: 0;
-  font-family: var(--font-heading);
-  font-size: 17px;
+  color: var(--color-text-primary);
+  font-family: var(--font-ui);
+  font-size: 14px;
   font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-panel__title:focus {
+  outline: none;
+}
+
+.assistant-panel__title:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.assistant-panel__head .thea-head__text {
+  flex: 1;
+}
+
+.assistant-panel__head .thea-head__status[data-mood="denkt"] {
+  color: var(--ki-text, var(--color-text-secondary));
+}
+
+.assistant-panel__head .thea-head__status[data-mood="wartet"] {
+  color: var(--color-warning-strong);
 }
 
 .assistant-panel__actions {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
-  gap: var(--space-1);
+  gap: 1px;
+  cursor: default;
 }
 
-.assistant-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
+/* Symbolknopf ohne Rahmen; der Name steht im aria-label und im Tooltip. */
+.thea-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
   padding: 0;
-  border: 1px solid var(--color-border);
+  border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-text-secondary);
-  font-size: 16px;
-  line-height: 1;
   text-decoration: none;
   cursor: pointer;
 }
 
-.assistant-icon-btn:hover:not(:disabled) {
-  border-color: var(--color-focus-ring);
+.thea-icon-btn:hover:not(:disabled),
+.thea-icon-btn[aria-expanded="true"] {
+  background-color: var(--color-background);
   color: var(--color-text-primary);
 }
 
-.assistant-icon-btn:focus-visible {
+.thea-icon-btn[aria-expanded="true"] {
+  color: var(--ki-text, var(--color-text-primary));
+}
+
+.thea-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.thea-icon-btn:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 1px;
 }
 
-.assistant-panel__chats {
-  display: flex;
-  gap: var(--space-2);
-  padding: 0 var(--space-4) var(--space-3);
-  border-bottom: 1px solid var(--color-border);
+.assistant-panel__menu {
+  position: absolute;
+  z-index: 5;
+  top: calc(var(--assistant-head-height) + 4px);
+  right: var(--space-2);
+  width: min(340px, calc(100% - var(--space-4)));
+  max-height: min(26rem, calc(100% - var(--assistant-head-height) - var(--space-4)));
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 18%);
+  cursor: default;
+  user-select: text;
 }
 
-.assistant-panel__select {
-  flex: 1;
+/* ---- Aufklappfeld "Verlauf" und Chatliste (Panel und Seite) ------------- */
+
+.thea-overline {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.thea-popover {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+}
+
+.thea-popover > .thea-overline {
+  padding: 2px 6px;
+}
+
+.thea-popover__note {
+  margin: 0;
+  padding: 4px 6px 6px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.thea-popover__note--error {
+  color: var(--color-warning-strong);
+}
+
+.thea-popover__more {
+  margin-top: 2px;
+  padding: 6px;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.thea-popover__more:hover {
+  color: var(--color-text-primary);
+  text-decoration: underline;
+}
+
+.thea-chatmenu {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thea-chatmenu button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
   min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.thea-chatmenu button:hover,
+.thea-chatmenu button:focus-visible {
+  background-color: var(--color-background);
+}
+
+.thea-chatmenu button:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.thea-chatmenu [aria-current="true"] button {
+  border-color: color-mix(in srgb, var(--ki, #6e48b5) 35%, transparent);
+  background-color: var(--ki-muted, var(--color-accent-muted));
+}
+
+.thea-chatmenu__title {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thea-chatmenu__meta {
+  color: var(--color-text-secondary);
+  font-size: 11px;
 }
 
 /* ---- Chat: Verlauf, Werkzeugzeile, Eingabe ----------------------------- */
@@ -165,6 +428,10 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
+}
+
+.assistant-panel .assistant-chat {
+  overflow-y: auto;
 }
 
 .assistant-chat__error {
@@ -725,6 +992,15 @@
   gap: var(--space-2);
 }
 
+.assistant-composer__suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+
 .assistant-composer__input:focus {
   outline: none;
   border-color: var(--color-focus-ring);
@@ -1046,7 +1322,7 @@
 
 .assistant-page__layout {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-columns: 272px minmax(0, 1fr);
   align-items: start;
   gap: var(--space-4);
 }
@@ -1058,16 +1334,116 @@
 .assistant-page__actions {
   display: flex;
   flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+/* Symbolknopf mit Rahmen fuer die Kopfzeile der Seite */
+.thea-icon-btn--framed {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+}
+
+/* Thea: Gestalt neben der Ueberschrift der Seite /assistent */
+.assistant-page__heading {
+  display: flex;
+  align-items: center;
   gap: var(--space-2);
 }
 
 .assistant-chatlist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   max-height: calc(100vh - 180px);
   padding: var(--space-2);
-  overflow-y: auto;
+  overflow: hidden auto;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background-color: var(--color-surface-raised);
+}
+
+/* "Neuer Chat": getoent in Theas Farbe statt als lauter Hauptknopf */
+.thea-new-chat {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 38px;
+  padding: 0 var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--ki, #6e48b5) 30%, transparent);
+  border-radius: var(--radius-sm);
+  background-color: var(--ki-muted, var(--color-accent-muted));
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.thea-new-chat svg {
+  color: var(--ki-text, currentColor);
+}
+
+.thea-new-chat:hover {
+  border-color: color-mix(in srgb, var(--ki, #6e48b5) 55%, transparent);
+}
+
+.thea-new-chat--open {
+  border-color: var(--ki, #6e48b5);
+}
+
+.thea-new-chat:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.thea-chatsearch {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 34px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+  color: var(--color-text-secondary);
+}
+
+.thea-chatsearch:focus-within {
+  border-color: var(--color-focus-ring);
+}
+
+.thea-chatsearch input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.assistant-chatlist__note {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.assistant-chatlist__group {
+  display: grid;
+  gap: 2px;
+}
+
+.assistant-chatlist__group-title {
+  padding: var(--space-1) var(--space-2) 2px;
 }
 
 .assistant-chatlist ul {
@@ -1081,30 +1457,31 @@
 .assistant-chatlist__item {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-  border-left: 3px solid transparent;
+  min-width: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
 }
 
-.assistant-chatlist__item:hover {
+.assistant-chatlist__item:hover,
+.assistant-chatlist__item:focus-within {
   background-color: var(--color-background);
 }
 
 .assistant-chatlist__item--active,
-.assistant-chatlist__item--active:hover {
-  border-left-color: var(--color-accent);
-  background-color: var(--color-accent-muted);
+.assistant-chatlist__item--active:hover,
+.assistant-chatlist__item--active:focus-within {
+  border-color: color-mix(in srgb, var(--ki, #6e48b5) 35%, transparent);
+  background-color: var(--ki-muted, var(--color-accent-muted));
 }
 
 .assistant-chatlist__open {
-  display: flex;
+  display: grid;
   flex: 1;
-  flex-direction: column;
-  align-items: flex-start;
   gap: 2px;
   min-width: 0;
-  padding: 6px var(--space-2);
+  padding: 7px var(--space-2);
   border: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-text-primary);
   font: inherit;
@@ -1112,29 +1489,50 @@
   cursor: pointer;
 }
 
+.assistant-chatlist__open:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
 .assistant-chatlist__title {
-  max-width: 100%;
   overflow: hidden;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.assistant-chatlist__meta {
-  color: var(--color-text-secondary);
-  font-family: var(--font-mono);
-  font-size: 11px;
+.assistant-chatlist__item--active .assistant-chatlist__title {
+  font-weight: 600;
 }
 
+.assistant-chatlist__meta {
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Loeschen erscheint erst beim Zeigen (Touch: immer) */
 .assistant-chatlist__delete {
-  margin-right: var(--space-1);
-  opacity: 0.6;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-right: 3px;
+  opacity: 0;
 }
 
 .assistant-chatlist__item:hover .assistant-chatlist__delete,
-.assistant-chatlist__delete:focus-visible {
+.assistant-chatlist__item:focus-within .assistant-chatlist__delete,
+.assistant-chatlist__item--active .assistant-chatlist__delete {
   opacity: 1;
+}
+
+@media (hover: none) {
+  .assistant-chatlist__delete {
+    opacity: 1;
+  }
 }
 
 .assistant-page__chat {
@@ -1158,15 +1556,13 @@
   }
 
   .assistant-chatlist {
-    max-height: 200px;
+    max-height: 240px;
   }
 
   .assistant-page__chat {
-    height: calc(100vh - 140px);
+    height: calc(100dvh - 192px - env(safe-area-inset-top, 0px));
   }
 
-  .assistant-panel__head,
-  .assistant-panel__chats,
   .assistant-toolbar,
   .assistant-composer,
   .assistant-messages {
@@ -1175,9 +1571,35 @@
   }
 }
 
-/* Thea: Gestalt neben der Ueberschrift der Seite /assistent */
-.assistant-page__heading {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+@media (pointer: coarse) {
+  .assistant-composer__actions button,
+  .assistant-composer__starters button {
+    min-height: 44px;
+  }
+
+  .thea-icon-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .assistant-chatlist__delete {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .thea-chatmenu button,
+  .assistant-chatlist__open {
+    min-height: 44px;
+  }
+
+  .assistant-chat .assistant-segmented__option {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thea-pill {
+    transition: none;
+  }
 }

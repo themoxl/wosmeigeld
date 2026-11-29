@@ -73,7 +73,6 @@ function PayeeDisclosure({
         <div className="report-payee-disclosure">
           <div className="report-payee-disclosure__heading">
             <strong>Empfänger in „{category.label}“</strong>
-            <span>Monatliche Buchungsspur innerhalb dieser Kategorie</span>
           </div>
           {payees.isLoading && !payees.data ? (
             <p className="report-state">Empfänger werden geladen…</p>
@@ -97,7 +96,7 @@ function PayeeDisclosure({
                     value: category.id,
                     from_date: month.from,
                     to_date: month.to,
-                    direction: "expense",
+                    cashflowRole: "expense",
                   });
                   detail = upsertCondition(
                     detail,
@@ -161,11 +160,8 @@ export function CategoryMonthlyReport({
   return (
     <section className="report-ledger-section" aria-labelledby="category-ledger-title">
       <div className="report-section-heading">
-        <div>
-          <p className="report-eyebrow">Vollständiges Ausgabenbuch</p>
-          <h2 id="category-ledger-title">Kategorien nach Monat</h2>
-        </div>
-        <p>Kategorie öffnen, Empfänger prüfen, anschließend die exakten Buchungen ansehen.</p>
+        <h2 id="category-ledger-title">Kategorien nach Monat</h2>
+        <p>Kategorie öffnen für Empfänger.</p>
       </div>
       <ReportLimitNotice result={result} />
       <ReportMonthlyTable
@@ -216,7 +212,7 @@ export function CategoryMonthlyReport({
               value: row.id,
               from_date: month.from,
               to_date: month.to,
-              direction: "expense",
+              cashflowRole: "expense",
             }),
           );
         }}

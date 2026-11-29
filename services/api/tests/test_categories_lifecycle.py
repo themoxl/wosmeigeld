@@ -1,6 +1,5 @@
-"""Lebenszyklus einer Kategorie (docs/KATEGORISIERUNGSPLAN.md, Abschnitte
-"Lebenszyklus einer Kategorie", "Historie, Budgets und Berichte" sowie
-Lieferabschnitte 2 und 4).
+"""Lebenszyklus einer Kategorie und ihre Wirkung auf Historie, Budgets und
+Berichte.
 
 Die fachlichen Zusagen, die hier abgesichert werden:
 
@@ -91,7 +90,7 @@ def _unique(prefix: str) -> str:
 
 
 def _sums(household_id: str) -> dict[str, int]:
-    """Die Invarianten aus dem Plan: Einnahmen, Ausgaben, Budgetplanung und
+    """Die Invarianten: Einnahmen, Ausgaben, Budgetplanung und
     Uebertraege muessen vor und nach Archivierung/Merge identisch sein."""
     row = _db_row(
         "select "
@@ -214,7 +213,7 @@ def test_move_preview_reports_history_and_apply_keeps_splits(owner: dict[str, An
     assert body["affected_budget_allocations"] == 1
     assert body["source_group_id"] == source_group
     assert body["target_group_id"] == target_group
-    # Der Plan verlangt den konkreten Hinweis auf die rueckwirkende Wirkung.
+    # Verlangt ist der konkrete Hinweis auf die rueckwirkende Wirkung.
     assert "rueckwirkend" in body["hint"]
 
     split_ids_before = sorted(
@@ -441,7 +440,7 @@ def test_archive_without_replacement_deactivates_rules_and_keeps_history(
         "select is_active, action_category_id from classification_rules where id = %(r)s",
         {"r": seeded["rule"]},
     )
-    # Eine Regel ohne Ersatz darf nicht weiterlaufen (Plan: "Regeln ohne
+    # Eine Regel ohne Ersatz darf nicht weiterlaufen ("Regeln ohne
     # Ersatz werden deaktiviert").
     assert rule[0] is False
     assert rule[1] is None
@@ -680,7 +679,7 @@ def test_stale_and_unknown_previews_are_rejected(owner: dict[str, Any]) -> None:
 @pytest.fixture()
 def merge_setup(owner: dict[str, Any]) -> dict[str, Any]:
     """Quelle und Ziel mit Buchungen, kollidierenden Budgetzeilen und
-    Uebertraegen - der vollstaendige Merge-Fall aus dem Plan."""
+    Uebertraegen - der vollstaendige Merge-Fall."""
     household_id = owner["household_id"]
     group = _new_group(household_id, _unique("Mergegruppe"))
     source = _new_category(household_id, group, _unique("Quelle"))

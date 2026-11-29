@@ -224,7 +224,7 @@ const fundingCheckRun = {
   ],
 };
 
-function renderDetailPage(financingSources: unknown[] = []) {
+function renderDetailPage(financingSources: unknown[] = [], path = "/vorhaben/project-1") {
   let fundingCheckHasRun = false;
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input.toString();
@@ -268,6 +268,13 @@ function renderDetailPage(financingSources: unknown[] = []) {
         ok: true,
         status: 200,
         json: () => Promise.resolve({ debt_plan_id: "plan-1", rows: [], warnings: [] }),
+      });
+    }
+    if (url.includes("/v1/documents?")) {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ items: [], total: 0, limit: 50, offset: 0 }),
       });
     }
     if (url.endsWith("/v1/accounts")) {
@@ -331,7 +338,7 @@ function renderDetailPage(financingSources: unknown[] = []) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={["/vorhaben/project-1"]}>
+      <MemoryRouter initialEntries={[path]}>
         <AuthProvider>
           <HouseholdProvider>
             <Routes>
@@ -362,6 +369,29 @@ describe("ProjectDetailPage", () => {
     await screen.findByText(/Zahlungsplan unvollständig/);
   });
 
+  it("verlinkt den Fördercheck mit dem gerade geöffneten Szenario", async () => {
+    renderDetailPage();
+    const link = await screen.findByRole("link", { name: "Fördercheck ↗" });
+    await waitFor(() =>
+      expect(link).toHaveAttribute(
+        "href",
+        "/foerderungen?tab=pruefung&project_id=project-1&scenario_id=scenario-1",
+      ),
+    );
+  });
+
+  it("verwendet keine fremde Szenario-ID für Berechnungen", async () => {
+    const fetchMock = renderDetailPage([], "/vorhaben/project-1?scenario_id=fremd");
+    await screen.findByText(
+      "Dieses Szenario gehört nicht zum Vorhaben oder ist nicht mehr verfügbar.",
+    );
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/scenarios/fremd/"))).toBe(
+      false,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Zum aktuellen Szenario" }));
+    expect(await screen.findByLabelText("Szenario")).toHaveValue("scenario-1");
+  });
+
   it("bietet den Statuswechsel nach Planung an", async () => {
     renderDetailPage();
     await screen.findByText("Hausbau Musterstrasse");
@@ -373,6 +403,45 @@ describe("ProjectDetailPage", () => {
     await screen.findByText("Hausbau Musterstrasse");
     await userEvent.click(screen.getByRole("tab", { name: "Kosten" }));
     await screen.findByText("+ Abschnitt");
+  });
+
+  it("zeigt im Dokumente-Tab die Unterlagen des ganzen Vorhabens", async () => {
+    const fetchMock = renderDetailPage();
+    await screen.findByText("Hausbau Musterstrasse");
+    await userEvent.click(screen.getByRole("tab", { name: "Dokumente" }));
+    expect(await screen.findByRole("heading", { name: "Dokumente" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]) => {
+          const parsed = new URL(String(url), "http://localhost");
+          return (
+            parsed.pathname.endsWith("/v1/documents") &&
+            parsed.searchParams.get("entity_type") === "project" &&
+            parsed.searchParams.get("entity_id") === "project-1"
+          );
+        }),
+      ).toBe(true),
+    );
+  });
+
+  it("verknuepft Unterlagen eines Darlehens mit dessen Tilgungsplan statt der Finanzierungsquelle", async () => {
+    const fetchMock = renderDetailPage([configuredLoan]);
+    await screen.findByText("Hausbau Musterstrasse");
+    await userEvent.click(screen.getByRole("tab", { name: "Finanzierung" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Dokumente" }));
+    expect(await screen.findByRole("heading", { name: "Dokumente" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]) => {
+          const parsed = new URL(String(url), "http://localhost");
+          return (
+            parsed.pathname.endsWith("/v1/documents") &&
+            parsed.searchParams.get("entity_type") === "debt" &&
+            parsed.searchParams.get("entity_id") === "plan-1"
+          );
+        }),
+      ).toBe(true),
+    );
   });
 
   it("wechselt in den Finanzierung-Tab und zeigt die Finanzierungsluecke", async () => {

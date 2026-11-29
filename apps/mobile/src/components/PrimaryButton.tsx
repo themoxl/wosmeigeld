@@ -17,8 +17,7 @@ type Props = {
 /**
  * Aktions-Button mit Ladezustand.
  *
- * Die Primaerfassung traegt denselben Verlauf wie der FAB (Showcase
- * ".btn-submit"/".mobile-fab") - so ist auf jedem Bildschirm dieselbe Farbe
+ * Die Primaerfassung traegt denselben Verlauf wie der FAB - so ist auf jedem Bildschirm dieselbe Farbe
  * "die Aktion, die dich weiterbringt", und alles andere bleibt ruhig.
  */
 export function PrimaryButton({
@@ -69,9 +68,8 @@ export function PrimaryButton({
   }
 
   // Beide Verlaeufe laufen bewusst innerhalb der DUNKLEN Stufe der jeweiligen
-  // Farbe. Der Showcase setzt fuer den Primaerknopf forest-500 -> #15803d,
-  // dort erreicht das weisse Label am hellen Ende aber nur 2,3:1 (dunkles
-  // Theme) - und beim Gefahrenknopf war der Verlauf sogar aufsteigend hell
+  // Farbe. Mit forest-500 -> #15803d fuer den Primaerknopf erreichte das
+  // weisse Label am hellen Ende nur 2,3:1 (dunkles Theme) - und beim Gefahrenknopf war der Verlauf sogar aufsteigend hell
   // (coral-500 -> coral-400, 3,8 bis 2,8:1). Der Verlauf bleibt als Merkmal
   // erhalten, nur eine Stufe tiefer: ueber primaryDeep/primaryDeeper bzw.
   // warningDeep steht Weiss durchgehend ueber 5:1.

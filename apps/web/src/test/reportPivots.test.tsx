@@ -10,10 +10,13 @@ import {
   compareDimensionResults,
   fairYearPeriods,
   pivotMonthlyResult,
+  reconciliationPivot,
 } from "../pages/reports/reportPivots";
 import {
   categoryMonthlyQuery,
   comparisonQuery,
+  expenseReconciliationQuery,
+  groupMonthlyQuery,
   payeeMonthlyQuery,
 } from "../pages/reports/reportQueries";
 
@@ -102,8 +105,10 @@ describe("report monthly pivots", () => {
     expect(within(table).getAllByText("-123,45 €").length).toBeGreaterThan(0);
     expect(within(table).getAllByText("·").length).toBeGreaterThanOrEqual(2);
     expect(table).toHaveClass("report-monthly-table");
-    const shell = table.closest(".report-table-shell");
-    expect(shell?.firstElementChild).toHaveClass("report-table-scroll-hint");
+    expect(screen.getByText("Seitlich scrollen")).toBeVisible();
+    const controls = screen.getByRole("group", { name: "Monate" });
+    expect(within(controls).getByRole("button", { name: "Erster Monat" })).toBeVisible();
+    expect(within(controls).getByRole("button", { name: "Letzter Monat" })).toBeVisible();
   });
 
   it("hält gebuchte Nullsummen anhand der Anzahl sichtbar und drilldown-fähig", async () => {
@@ -315,5 +320,69 @@ describe("report queries", () => {
         value: ["income", "expense"],
       },
     });
+  });
+
+  it("zählt in allen Berichtstabellen Ausgaben nach Cashflow-Rolle statt nach Vorzeichen", () => {
+    for (const query of [groupMonthlyQuery(12), categoryMonthlyQuery(12), payeeMonthlyQuery(12)]) {
+      expect(JSON.stringify(query.where)).toContain('"field":"cashflow_role"');
+      expect(JSON.stringify(query.where)).not.toContain('"field":"direction"');
+    }
+    expect(JSON.stringify(expenseReconciliationQuery(12).group_by)).toContain("category_type");
+  });
+});
+
+describe("expense reconciliation", () => {
+  const row = (
+    category: string | null,
+    category_type: string | null,
+    direction: "income" | "expense",
+    cashflow_role: "income" | "expense" | null,
+    sum_amount: number,
+    label = category ?? "",
+  ) => ({
+    category,
+    category_label: label,
+    category_type,
+    direction,
+    cashflow_role,
+    "date:month": "2026-03-01",
+    sum_amount,
+    count_amount: 1,
+  });
+
+  it("leitet alle Abbuchungen nachvollziehbar auf die Cashflow-Ausgabe über", () => {
+    const pivot = reconciliationPivot(
+      result([
+        row("food", "expense", "expense", "expense", -50000, "Lebensmittel"),
+        row(null, null, "expense", "expense", -1000),
+        row("depot", "transfer", "expense", null, -30000, "Depot"),
+        row("hobby", "expense", "expense", null, -2300, "Hobby"),
+        row("salary", "income", "expense", "income", -500, "Gehalt"),
+        row("food", "expense", "income", "expense", 4000, "Lebensmittel"),
+      ]),
+      new Date(2026, 3, 15),
+    );
+    const byKey = Object.fromEntries(pivot.rows.map((entry) => [entry.identityKey, entry]));
+
+    expect(byKey.debits?.values["2026-03"]).toBe(-83800);
+    expect(byKey["group:transfer"]?.values["2026-03"]).toBe(30000);
+    expect(byKey["group:unbudgeted"]?.values["2026-03"]).toBe(2300);
+    expect(byKey["group:income"]?.values["2026-03"]).toBe(500);
+    expect(byKey["group:refund"]?.values["2026-03"]).toBe(4000);
+    expect(byKey["transfer:depot"]?.label).toBe("Depot");
+    // Die Spalte geht auf: Abbuchungen + Überleitung = Ausgaben.
+    expect(-83800 + 30000 + 2300 + 500 + 4000).toBe(byKey.expense?.values["2026-03"]);
+    expect(byKey.expense?.values["2026-03"]).toBe(-47000);
+    expect(pivot.rows.at(0)?.identityKey).toBe("debits");
+    expect(pivot.rows.at(-1)?.identityKey).toBe("expense");
+    expect(pivot.empty).toBe(false);
+  });
+
+  it("meldet eine leere Überleitung, wenn jede Abbuchung eine Ausgabe ist", () => {
+    const pivot = reconciliationPivot(
+      result([row("food", "expense", "expense", "expense", -50000)]),
+      new Date(2026, 3, 15),
+    );
+    expect(pivot.empty).toBe(true);
   });
 });

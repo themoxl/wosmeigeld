@@ -39,7 +39,7 @@ export function ServerSetupScreen() {
   async function handleConnect() {
     const trimmed = serverUrl.trim();
     if (!/^https?:\/\/.+/i.test(trimmed)) {
-      setError("Bitte eine vollständige Adresse eingeben, z. B. http://192.168.1.23:8882");
+      setError("Bitte eine vollständige Adresse eingeben, z. B. http://192.168.0.10:8882");
       return;
     }
 
@@ -115,7 +115,7 @@ export function ServerSetupScreen() {
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
-              placeholder="http://192.168.1.23:8882"
+              placeholder="http://192.168.0.10:8882"
               testID="server-setup-url"
               editable={!connecting}
             />

@@ -1,12 +1,12 @@
 /**
- * Zahlungen eines Schadenvorgangs (docs/VERSICHERUNGEN-PLAN.md, 4.8; P5).
+ * Zahlungen eines Schadenvorgangs.
  *
  * **Derselbe Weg wie im Bankabgleich der Erstattungen, und zwar absichtlich.**
  * `BankReconciliationPanel` loest dieselbe Aufgabe - Geld auf dem Konto einem
  * Vorgang zuordnen - und hat dafuer eine Form gefunden, die zwei Dinge kann:
  * eine Sammelueberweisung deckt mehrere Vorgaenge, und jede Zuordnung ist
  * zuruecknehmbar. Ein zweiter Zuordnungsmechanismus haette beides noch einmal
- * loesen muessen und waere frueher oder spaeter anders ausgefallen (Leitsatz 1).
+ * loesen muessen und waere frueher oder spaeter anders ausgefallen.
  *
  * **Drei Wege, wie Geld zu einem Schaden gehoert - und nur einer davon ist
  * eine Ueberweisung an uns:**
@@ -127,16 +127,17 @@ export function ClaimPayments({ claim, canEdit, today }: ClaimPaymentsProps) {
   const actionError = add.error ?? remove.error;
 
   return (
-    <section className="insurance-detail-section" aria-labelledby="insurance-claim-payments">
+    <section
+      className="insurance-detail-section insurance-claim-payments"
+      aria-labelledby="insurance-claim-payments"
+    >
       <h3 id="insurance-claim-payments">Zahlungen</h3>
 
       <p className="card-body">
         {outstanding > 0
-          ? `Nach den erfassten Zahlungen stehen noch ${formatMinorUnitsAsEuro(outstanding)} aus – gemessen an ${
-              claim.approved_minor === null ? "der Forderung" : "dem anerkannten Betrag"
-            }.`
-          : "Aus den erfassten Zahlungen ergibt sich keine offene Forderung mehr."}{" "}
-        Reguliert sind laut Vorgang {formatMinorUnitsAsEuro(claim.settled_minor)}.
+          ? `${formatMinorUnitsAsEuro(outstanding)} offen (${claim.approved_minor === null ? "Basis Forderung" : "Basis anerkannter Betrag"}).`
+          : `${formatMinorUnitsAsEuro(0)} offen laut Zahlungsliste.`}{" "}
+        Laut Vorgang reguliert {formatMinorUnitsAsEuro(claim.settled_minor)}.
       </p>
 
       {actionError && (
@@ -179,13 +180,7 @@ export function ClaimPayments({ claim, canEdit, today }: ClaimPaymentsProps) {
         </div>
       )}
 
-      {payments.length === 0 && (
-        <p className="insurance-empty-note">
-          Zu diesem Vorgang ist noch keine Zahlung erfasst. Eine Auszahlung wird aus den
-          Kontobewegungen zugeordnet; eine Direktzahlung an die Werkstatt hat keine eigene Buchung
-          und wird von Hand erfasst.
-        </p>
-      )}
+      {payments.length === 0 && <p className="insurance-empty-note">Keine Zahlungen erfasst.</p>}
 
       {canEdit && (
         <>
@@ -200,11 +195,15 @@ export function ClaimPayments({ claim, canEdit, today }: ClaimPaymentsProps) {
           )}
           {!candidatesQuery.isLoading && !candidatesQuery.error && candidates.length === 0 && (
             <p className="insurance-empty-note">
-              Keine offene Buchung gefunden, die zu diesem Vorgang passen könnte. Kommt die Zahlung
-              erst noch, erscheint sie nach dem nächsten Kontoimport hier – gesucht wird ab dem
-              Meldetag, über Betrag, Verwendungszweck und die Gegenseite des Versicherers.
+              Keine offene Buchung gefunden. Neue Treffer erscheinen nach dem Kontoimport.
             </p>
           )}
+          <details className="insurance-form-details">
+            <summary>Suchkriterien</summary>
+            <p className="insurance-form-help">
+              Offene Buchungen ab Meldetag nach Betrag, Verwendungszweck und Versicherer.
+            </p>
+          </details>
           {candidates.length > 0 && (
             <div
               className="insurance-table-scroll"
@@ -483,11 +482,10 @@ function ManualPaymentForm({
 
   return (
     <form className="insurance-action-card" onSubmit={handleSubmit}>
-      <h4 className="insurance-panel-subtitle">Zahlung ohne eigene Buchung erfassen</h4>
+      <h4 className="insurance-panel-subtitle">Zahlung ohne Kontobuchung</h4>
       <p className="insurance-form-help">
-        Für Geld, das am Konto vorbeigelaufen ist: der Versicherer zahlt direkt an die Werkstatt
-        oder den Dienstleister, oder die Selbstbeteiligung wurde bar beglichen. Diese Zeile trägt
-        bewusst keine Buchungskennung – sie kann deshalb auch kein Ankerdatum belegen.
+        Für Direktzahlungen oder bar bezahlte Selbstbeteiligung. Ohne Buchung fehlt der Nachweis für
+        ein Ankerdatum.
       </p>
 
       <div className="insurance-action-row">

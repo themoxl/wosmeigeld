@@ -1,5 +1,5 @@
 /**
- * Register "Deckung" (docs/VERSICHERUNGEN-PLAN.md, 2.3 Punkt 2 und 4.6; P4).
+ * Register "Deckung".
  *
  * **Dieses Register ist der Grund, warum die Katalogspalten `typically_covers`
  * heissen.** Solange hier nichts erfasst ist, sagt das Register "Zweck", was in
@@ -179,20 +179,15 @@ export function CoverageEditor({ policy, canEdit }: CoverageEditorProps) {
 
   return (
     <section className="insurance-panel" aria-labelledby="insurance-coverage-title">
-      <h3 id="insurance-coverage-title">Was ist an dieser Police vereinbart?</h3>
+      <h3 id="insurance-coverage-title">Versicherte Bausteine</h3>
 
-      <p className="insurance-scope-note" role="note">
-        Solange hier nichts erfasst ist, zeigt das Register „Zweck“ die Aussage des Katalogs: was in
-        dieser Sparte <em>typischerweise</em> enthalten ist. Sobald mindestens ein Baustein erfasst
-        ist, steht dort stattdessen, was an <em>Ihrer</em> Police vereinbart ist – und der Vorbehalt
-        „Ihre konkrete Police kann abweichen“ gilt für diese beiden Spalten nicht mehr.
-      </p>
-      <p className="insurance-form-help">
-        Zurzeit:{" "}
-        {coverages.length === 0
-          ? "Katalogaussage der Sparte – kein Baustein erfasst."
-          : `${coverages.length} ${coverages.length === 1 ? "Baustein" : "Bausteine"} erfasst; das Register „Zweck“ spricht über diese Police.`}
-      </p>
+      {!loading && !loadError && (
+        <p className="insurance-form-help" role="note">
+          {coverages.length === 0
+            ? "„Zweck“ zeigt die übliche Deckung laut Katalog. Sobald ein Baustein erfasst ist, zeigt „Zweck“ die Angaben dieser Police."
+            : `${coverages.length} ${coverages.length === 1 ? "Baustein" : "Bausteine"} erfasst. „Zweck“ zeigt die Angaben dieser Police.`}
+        </p>
+      )}
 
       {loadError && (
         <p className="insurance-error" role="alert">
@@ -203,9 +198,8 @@ export function CoverageEditor({ policy, canEdit }: CoverageEditorProps) {
 
       {!loading && catalog.length === 0 && coverages.length === 0 && (
         <p className="insurance-empty-note">
-          Für die Sparte „{policy.line_label}“ führt der Katalog keine Bausteine. Ist die Sparte
-          noch offen, klären Sie sie zuerst im Register „Übersicht“ – die Bausteinliste hängt an
-          ihr.
+          Keine Bausteine im Katalog für „{policy.line_label}“. Die Sparte lässt sich in der
+          „Übersicht“ auswählen.
         </p>
       )}
 
@@ -472,11 +466,8 @@ function CoverageForm({
       {canEdit && (
         <div className="insurance-action-card">
           <p className="insurance-form-help">
-            Gespeichert wird die vollständige Liste: was auf „nicht erfasst“ steht, ist danach an
-            dieser Police nicht mehr hinterlegt.
-            {clearsEverything
-              ? " Damit wäre kein Baustein mehr erfasst – das Register „Zweck“ zeigt danach wieder die Aussage des Katalogs."
-              : ""}
+            „Nicht erfasst“ entfernt den Baustein aus der Police.
+            {clearsEverything ? " „Zweck“ zeigt danach wieder die Angaben des Katalogs." : ""}
           </p>
           <div className="insurance-action-row">
             <button type="submit" className="btn-primary" disabled={busy}>

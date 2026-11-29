@@ -10,8 +10,8 @@ type Props = {
 };
 
 /**
- * Flache Sparziel-Auswahl fuer den Split-Editor (Architekturplan 6.7:
- * goal_id sitzt am Split, analog zu category_id) - Struktur-Pendant zu
+ * Flache Sparziel-Auswahl fuer den Split-Editor (goal_id sitzt am Split,
+ * analog zu category_id) - Struktur-Pendant zu
  * CategoryPicker, aber ohne Gruppenkoepfe.
  *
  * Die getroffene Wahl traegt eine ausgeschriebene Pille "Gewählt" statt nur

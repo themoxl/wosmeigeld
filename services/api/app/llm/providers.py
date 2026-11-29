@@ -1,12 +1,11 @@
-"""KI-Anbieter: wohin ein Aufruf geht und was dafuer gilt (Etappe 3).
+"""KI-Anbieter: wohin ein Aufruf geht und was dafuer gilt.
 
-Vorbild ist die Anbieterwahl in SIA (server/ki/anbieter.py) und im Audit
-Companion (audit_companion/ai/providers.py). Jeder Eintrag sagt offen, was
+Jeder Eintrag sagt offen, was
 gilt: welche Adresse feststeht, ob ein API-Schluessel noetig ist, ob die Daten
 eines Aufrufs den Haushalt verlassen und ob ein Modell ausdruecklich gewaehlt
 sein muss. Die Oberflaeche zeigt genau diese Liste (AISettings.providers).
 
-Fest gewaehlt, kein stiller Wechsel (Entscheidung des Besitzers, 11.10.2026):
+Fest gewaehlt, kein stiller Wechsel (bewusste Festlegung):
 der Haushalt waehlt einen Anbieter, und nur der wird angesprochen. Faellt er
 aus, scheitert der Aufruf mit benanntem Grund - es gibt keinen Rueckfall von
 Claude auf LM Studio oder umgekehrt.

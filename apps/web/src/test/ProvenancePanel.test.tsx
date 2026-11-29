@@ -7,7 +7,7 @@ import { HouseholdProvider } from "../household/HouseholdProvider";
 import { ProvenancePanel } from "../components/ProvenancePanel";
 import type { SplitProvenance, TransactionProvenance } from "../lib/types";
 
-// docs/ANALYSE-EXPLORER-PLAN.md, Baustein A: geprueft wird die Zusage, dass
+// Herkunft einer Kategoriezuordnung: geprueft wird die Zusage, dass
 // die Oberflaeche aus den Herkunftsfeldern einen lesbaren Satz macht - und
 // gerade KEINE rohen reason_code-Werte anzeigt.
 

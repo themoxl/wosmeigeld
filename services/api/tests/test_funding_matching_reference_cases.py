@@ -1,5 +1,5 @@
-"""Referenzfaelle fuer die Foerder-Matching-Engine (Plan 15.3, Teilmenge ohne
-Importpipeline -- diese folgt in `test_funding_import_service.py`)."""
+"""Referenzfaelle fuer die Foerder-Matching-Engine (ohne Importpipeline --
+diese folgt in `test_funding_import_service.py`)."""
 
 from datetime import date
 from typing import Any

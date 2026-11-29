@@ -190,7 +190,7 @@ const contracts = [
     amount_minor: 320000,
     next_due_date: "2026-08-28",
   }),
-  // Die beiden folgenden bilden den Fall aus Plan I11 ab: eine Jahrespraemie
+  // Die beiden folgenden bilden diesen Fall ab: eine Jahrespraemie
   // ueber 600 EUR kostet mehr als ein Abo fuer 9,99 EUR/Monat, steht aber bei
   // jeder Sortierung nach Monatsbetrag hinter ihm.
   contract({
@@ -453,7 +453,7 @@ const aiCrosscheck = {
 };
 
 // Ergebnis von POST /v1/contracts/merge. `merge_id` ist der Anker fuer das
-// sofortige Rueckgaengigmachen (Plan 19.7).
+// sofortige Rueckgaengigmachen.
 const mergeResult = {
   contract: contract({
     contract_key: "DE000200000100000000000000001234567",
@@ -466,7 +466,7 @@ const mergeResult = {
 };
 
 // ---------------------------------------------------------------------------
-// Belege je Preisstufe, freie Buchungen, Nachtragen (Plan 19.7/19.11)
+// Belege je Preisstufe, freie Buchungen, Nachtragen
 // ---------------------------------------------------------------------------
 //
 // Die Daten bilden einen Festnetzvertrag ab: zwei Preisstufen, die beide am
@@ -847,7 +847,7 @@ function renderContractsPage(
         json: () => Promise.resolve(meResponse(role)),
       });
     }
-    // Die Einnahmenansicht wertet seit Stufe 6 zusaetzlich aus.
+    // Die Einnahmenansicht wertet zusaetzlich aus.
     if (url.includes("/v1/contracts/income-summary")) {
       return Promise.resolve({
         ok: true,
@@ -1027,6 +1027,8 @@ describe("ContractsPage", () => {
 
     const row = screen.getByRole("row", { name: /Musterfunk Festnetz/ });
     expect(within(row).getByText("-39,95 €")).toBeInTheDocument();
+    expect(within(row).queryByText("-479,40 €")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Jahr" }));
     expect(within(row).getByText("-479,40 €")).toBeInTheDocument();
   });
 
@@ -1041,6 +1043,9 @@ describe("ContractsPage", () => {
     // Einnahmen stehen positiv da, waehrend Ausgaben negativ dargestellt werden.
     const row = screen.getByRole("row", { name: /Gehalt/ });
     expect(within(row).getByText("3.200,00 €")).toBeInTheDocument();
+    expect(screen.queryByTestId("income-overview")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Einnahmenanalyse & Personen/ }));
+    expect(screen.getByTestId("income-overview")).toBeInTheDocument();
   });
 
   it("legt selten gebrauchte Zeilenaktionen hinter ein Punktmenü", async () => {
@@ -1063,8 +1068,9 @@ describe("ContractsPage", () => {
     const fetchMock = renderContractsPage();
     await screen.findByText("Musterfunk Festnetz");
 
-    const row = screen.getByRole("row", { name: /Musterfunk Festnetz/ });
-    await userEvent.click(within(row).getByRole("button", { name: "Bearbeiten" }));
+    await userEvent.click(screen.getByRole("button", { name: "Musterfunk Festnetz" }));
+    const detail = await screen.findByRole("dialog", { name: "Musterfunk Festnetz" });
+    await userEvent.click(within(detail).getByRole("button", { name: "Bearbeiten" }));
 
     const nameField = await screen.findByLabelText("Name *");
     await userEvent.clear(nameField);
@@ -1128,15 +1134,47 @@ describe("ContractsPage", () => {
   it("liefert der mobilen Vertragskarte lesbare Feldgruppen statt gequetschter Spalten", async () => {
     renderContractsPage();
     const row = await screen.findByRole("row", { name: /Hausratversicherung/ });
-    expect(row).toHaveClass("contract-list-card");
-    expect(row.querySelector('[data-label="Vertrag"]')).toHaveClass("contract-list-card__name");
-    expect(row.querySelector('[data-label="Rhythmus"]')).toHaveClass(
-      "contract-list-card__frequency",
+    expect(row).toHaveClass("contracts-ledger-row");
+    expect(row.querySelector('[data-label="Vertrag"]')).toHaveClass("contracts-ledger-name");
+    expect(row.querySelector('[data-label="Nächste Zahlung"]')).toHaveTextContent(
+      "Jährlich · 600,00 €",
     );
-    expect(row.querySelector('[data-label="Status"]')).toHaveClass("contract-list-card__status");
-    expect(row.querySelector('[data-label="Betrag"]')).toHaveTextContent("-600,00 €");
-    expect(row.querySelector('[data-label="Pro Jahr"]')).toHaveTextContent("-600,00 €");
-    expect(row.querySelector('[data-label="Aktionen"]')).toHaveClass("contract-list-card__actions");
+    expect(row.querySelector('[data-label="Hinweise"]')).toHaveTextContent("Fixkosten-Rücklage");
+    expect(row.querySelector('[data-label="Pro Monat"]')).toHaveTextContent("-50,00 €");
+    expect(row.querySelector('[data-label="Aktionen"]')).toHaveClass("contracts-ledger-actions");
+  });
+
+  it("zeigt beide Finanzströme und filtert direkt auf ausgebliebene Zahlungen", async () => {
+    renderContractsPage();
+    await screen.findByText("Musterfunk Festnetz");
+    expect(screen.getByText("Einnahmen / Monat")).toBeInTheDocument();
+    expect(screen.getByText("Fixkosten / Monat")).toBeInTheDocument();
+    expect(screen.getByText("37 %")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Top 3: 99 % der aktiven Fixkosten/ }),
+    ).toBeInTheDocument();
+    const alert = screen.getByRole("button", { name: /1 mit ausgebliebener Zahlung/ });
+    await userEvent.click(alert);
+    expect(alert).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Wohnungsmiete")).toBeInTheDocument();
+    expect(screen.queryByText("Musterfunk Festnetz")).not.toBeInTheDocument();
+    await userEvent.click(alert);
+    expect(screen.getByText("Musterfunk Festnetz")).toBeInTheDocument();
+  });
+
+  it("gruppiert Verträge mit Zwischensummen und klappt die Gruppe ein und aus", async () => {
+    renderContractsPage();
+    await screen.findByText("Musterfunk Festnetz");
+    await userEvent.click(screen.getByRole("button", { name: "Nach Gruppen" }));
+    const group = screen.getByRole("button", { name: /Versicherungen.*1 Vertrag/ });
+    expect(group).toHaveTextContent("-50,00 €");
+    await userEvent.click(group);
+    expect(screen.queryByText("Hausratversicherung")).not.toBeInTheDocument();
+    expect(group).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(group);
+    expect(screen.getByText("Hausratversicherung")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Jahr" }));
+    expect(group).toHaveTextContent("-600,00 €");
   });
 
   it("beendet einen Vertrag über das Zeilenmenü", async () => {
@@ -1331,7 +1369,8 @@ describe("ContractsPage", () => {
     expect(within(missedRow).getByText("Zahlung ausgeblieben")).toBeInTheDocument();
     // Der Status bleibt trotzdem "Aktiv": der Abgleich zaehlt nur, er entscheidet
     // nicht.
-    expect(within(missedRow).getByText("Aktiv")).toBeInTheDocument();
+    expect(within(missedRow).queryByText("Aktiv")).not.toBeInTheDocument();
+    expect(within(missedRow).queryByText("Beendet")).not.toBeInTheDocument();
 
     const payingRow = screen.getByRole("row", { name: /Musterfunk Festnetz/ });
     expect(within(payingRow).queryByText("Zahlung ausgeblieben")).not.toBeInTheDocument();
@@ -1375,7 +1414,7 @@ describe("ContractsPage", () => {
     // Die Prognosekarte bringt eine zweite Tabelle mit; ohne diese Eingrenzung
     // liefe die Reihenfolgepruefung ueber beide.
     const positionOf = (name: string) => {
-      const table = screen.getByRole("columnheader", { name: "Laufzeit" }).closest("table");
+      const table = screen.getByRole("table", { name: "Vertragsliste" });
       expect(table).not.toBeNull();
       return within(table as HTMLElement)
         .getAllByRole("row")
@@ -1393,7 +1432,7 @@ describe("ContractsPage", () => {
     );
 
     // Nach Jahreskosten dreht sich das um: 600 EUR im Jahr sind mehr als
-    // 9,99 EUR im Monat (119,88 EUR im Jahr) - genau der Fall aus Plan I11,
+    // 9,99 EUR im Monat (119,88 EUR im Jahr) - genau der Fall,
     // den eine Sortierung nach Monatsbetrag falsch herum zeigt.
     expect(positionOf("Wohnungsmiete")).toBe(0);
     expect(positionOf("Hausratversicherung")).toBe(1);
@@ -1407,7 +1446,7 @@ describe("ContractsPage", () => {
 
     // Auf die Vertragstabelle eingrenzen - "Hausratversicherung" steht sonst
     // auch in der Kuendigungsfristen-Karte, die keinem Filter unterliegt.
-    const table = () => screen.getByRole("columnheader", { name: "Laufzeit" }).closest("table");
+    const table = () => screen.getByRole("table", { name: "Vertragsliste" });
     expect(within(table() as HTMLElement).getByText("Wohnungsmiete")).toBeInTheDocument();
 
     await userEvent.selectOptions(
@@ -1429,7 +1468,7 @@ describe("ContractsPage", () => {
     renderContractsPage();
     await screen.findByText("Musterfunk Festnetz");
 
-    const table = () => screen.getByRole("columnheader", { name: "Laufzeit" }).closest("table");
+    const table = () => screen.getByRole("table", { name: "Vertragsliste" });
 
     await userEvent.selectOptions(
       screen.getByRole("combobox", { name: "Kategorie" }),
@@ -1448,7 +1487,7 @@ describe("ContractsPage", () => {
     await screen.findByText("Musterfunk Festnetz");
 
     const positionOf = (name: string) => {
-      const table = screen.getByRole("columnheader", { name: "Laufzeit" }).closest("table");
+      const table = screen.getByRole("table", { name: "Vertragsliste" });
       expect(table).not.toBeNull();
       return within(table as HTMLElement)
         .getAllByRole("row")
@@ -1828,7 +1867,7 @@ describe("ContractsPage", () => {
 
     // Ein ungueltiges Muster meldet sich verstaendlich, statt abzustuerzen
     // oder stillschweigend nichts zu finden (die eigentliche Absicherung
-    // liegt im Server, siehe test_transactions_phase2.py).
+    // liegt im Server, siehe test_transactions.py).
     await userEvent.clear(screen.getByLabelText("Text in Empfänger oder Zweck"));
     await userEvent.type(screen.getByLabelText("Text in Empfänger oder Zweck"), "(unclosed");
     await userEvent.click(screen.getByRole("button", { name: "Suchen" }));
@@ -1869,7 +1908,7 @@ describe("ContractsPage", () => {
   });
 
   // -------------------------------------------------------------------------
-  // Gegenpruefung durch das Sprachmodell (Plan 19.11)
+  // Gegenpruefung durch das Sprachmodell
   // -------------------------------------------------------------------------
 
   it("stößt die Gegenprüfung an, auch wenn die deterministische Prüfung nichts gefunden hat", async () => {
@@ -2070,7 +2109,7 @@ describe("ContractsPage", () => {
   });
 
   // -------------------------------------------------------------------------
-  // Rueckgaengig machen und Query-Invalidierung (Plan 19.7/19.10/19.12)
+  // Rueckgaengig machen und Query-Invalidierung
   // -------------------------------------------------------------------------
 
   it("bietet unmittelbar nach dem Zusammenführen das Rückgängigmachen an", async () => {
@@ -2086,8 +2125,8 @@ describe("ContractsPage", () => {
     await within(previewDialog).findByText(/1 Preisstufe\(n\) wandern in den Verlauf/);
     await userEvent.click(within(previewDialog).getByRole("button", { name: "Zusammenführen" }));
 
-    // Bis Phase 5 schloss sich der Dialog hier und "Rückgängig" stand nur tief
-    // im Ereignisverlauf - Akzeptanzkriterium 19.12 damit nicht erfüllt.
+    // Früher schloss sich der Dialog hier und "Rückgängig" stand nur tief
+    // im Ereignisverlauf - genau das soll nicht mehr passieren.
     const doneDialog = await screen.findByRole("dialog", { name: "Zusammengeführt" });
     expect(
       within(doneDialog).getByRole("button", { name: "Zusammenführung rückgängig machen" }),
@@ -2135,7 +2174,7 @@ describe("ContractsPage", () => {
     await within(previewDialog).findByText(/1 Preisstufe\(n\) wandern in den Verlauf/);
     await userEvent.click(within(previewDialog).getByRole("button", { name: "Zusammenführen" }));
 
-    // Die Lücke aus 19.14 Punkt 9: ohne diese Invalidierung stand die
+    // Ohne diese Invalidierung stand die
     // Duplikatkarte nach dem Merge weiter mit dem inzwischen ausgeblendeten
     // Quellvertrag da und bot denselben Merge ein zweites Mal an.
     await waitFor(() => expect(suggestionCalls()).toBeGreaterThan(before));

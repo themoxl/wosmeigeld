@@ -24,8 +24,8 @@ const ASSET_CLASS_OPTIONS: { value: AssetClass; label: string }[] = [
   { value: "other", label: "Sonstiges" },
 ];
 
-// Formular zum Erfassen eines Vermoegenswerts oder einer Schuld (Phase 7,
-// Architekturplan Abschnitt 11.2). Von app/mehr/vermoegen.tsx aus erreichbar.
+// Formular zum Erfassen eines Vermoegenswerts oder einer Schuld. Von
+// app/mehr/vermoegen.tsx aus erreichbar.
 export default function NeuesVermoegenScreen() {
   const theme = useTheme();
   const router = useRouter();

@@ -1,7 +1,7 @@
 # services/worker
 
-Dramatiq-Worker mit Redis-Broker. Uebernimmt ab Phase 3 Import- und
-Analysejobs, ab Phase 6 KI-Klassifikationsjobs (Architekturplan Abschnitt 17).
+Dramatiq-Worker mit Redis-Broker. Uebernimmt Import- und Analysejobs sowie
+KI-Klassifikationsjobs.
 
 ## Lokale Entwicklung ohne Docker
 
@@ -9,10 +9,34 @@ Analysejobs, ab Phase 6 KI-Klassifikationsjobs (Architekturplan Abschnitt 17).
 python -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
-dramatiq worker.actors --processes 1 --threads 4
+cd ../..
+python scripts/dev.py --services worker
 ```
 
 Erwartet einen erreichbaren Redis unter `REDIS_URL` (siehe `.env`).
+
+## Queue-Pools und Leistungsprofile
+
+Der Startweg im Container und in `scripts/dev.py` ist `python -m worker.launcher`.
+Der Launcher startet separate Dramatiq-Prozessgruppen, filtert jede auf ihre
+Queues und stoppt sie gemeinsam. Dadurch bleibt Verarbeitungskapazitaet fuer
+Thea reserviert, wenn die anderen Pools mit langen Hintergrundjobs ausgelastet
+sind.
+
+| `WORKER_PROFILE`      | Thea | Finanzen                        | Dokumente | Wartung   |
+| --------------------- | ---- | ------------------------------- | --------- | --------- |
+| `sparsam`             | 1x1  | gemeinsam 1 Prozess x 2 Threads | gemeinsam | gemeinsam |
+| `balanced` (Standard) | 1x1  | 1x1                             | 1x1       | 1x1       |
+| `performance`         | 1x2  | 2x2                             | 2x1       | 1x1       |
+
+Die Werte bedeuten jeweils Prozesse x Threads. Die Alt-Queue `default`
+wird ebenfalls verarbeitet, im Finanz- bzw. gemeinsamen Hintergrund-Pool.
+In `.env.example` sind die optionalen `WORKER_*_PROCESSES`- und
+`WORKER_*_THREADS`-Variablen fuer jeden Pool dokumentiert. Aenderungen
+erfordern einen Neustart des Worker-Dienstes. Mehr Slots brauchen mehr RAM
+und DB-Verbindungen; KI-Parallelitaet haengt weiterhin auch vom Modellserver
+ab. Ein Startplan laesst sich ohne Redis-Kontakt mit `python -m worker.launcher
+--dry-run` anzeigen (im Worker-Umfeld).
 
 ## Tests, Lint, Typpruefung
 
@@ -49,11 +73,10 @@ Der gemeinsame synthetische Vergleichsbestand liegt in
 `scripts/benchmark_pkv_pdf.py`. Aus dem Repo-Root:
 
 ```powershell
-./services/worker/.venv/Scripts/python.exe scripts/benchmark_pkv_pdf.py --audit-root C:/Pfad/zum/Audit-Companion
+./services/worker/.venv/Scripts/python.exe scripts/benchmark_pkv_pdf.py
 ```
 
-Der optionale Audit-Pfad muss dessen vorhandenes Venv enthalten. Ohne ihn
-werden nur alter und neuer PKV-Leser verglichen. Der JSON-Bericht wird unter
+Verglichen werden alter und neuer PKV-Leser. Der JSON-Bericht wird unter
 `dogfood-output/pkv-pdf-benchmark.json` abgelegt. Die sechs Varianten pruefen
 Digital-PDF, Scan, Mischdokument, Scan mit digitaler Fusszeile, niedrigen
 Kontrast und Drehung. Das ist ein Regressionstest ohne Modellaufruf und keine

@@ -105,10 +105,9 @@ function todayIso(): string {
 }
 
 /**
- * Schnellerfassung als Bottom-Sheet (Showcase: "Quick-Add Bottom Sheet (Touch
- * Numpad)").
+ * Schnellerfassung als Bottom-Sheet mit eigenem Ziffernblock.
  *
- * Die Begruendung aus dem Showcase ist der Bauplan: eine Ausgabe soll an der
+ * Die Begruendung ist der Bauplan: eine Ausgabe soll an der
  * Supermarktkasse in unter fuenf Sekunden erfasst sein. Deshalb kein
  * Formular mit Systemtastatur, sondern Betrag - Kategorie - Speichern in
  * genau dieser Reihenfolge, alles ohne Scrollen erreichbar.
@@ -290,7 +289,7 @@ export function QuickAddSheet({ visible, onClose, onSuccess }: Props) {
 
         <Numpad onPress={handleKey} onClear={handleClear} testID="quick-add-numpad" />
 
-        {/* Der Showcase kennt kein Empfaengerfeld. Es bleibt trotzdem: ohne
+        {/* Das Empfaengerfeld ist optional, bleibt aber: ohne
             Bezeichnung steht in der Buchungsliste spaeter nur ein Betrag, und
             die Buchung ist beim Pruefen nicht wiederzuerkennen. */}
         <TextField

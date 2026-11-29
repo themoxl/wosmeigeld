@@ -1,7 +1,6 @@
-"""Haushaltsweiter Legacy-Reparaturlauf (docs/VERTRAEGE-FIXKOSTEN-PLAN.md,
-Abschnitt 19.9/19.12, P5.1b).
+"""Haushaltsweiter Legacy-Reparaturlauf.
 
-Der Referenzfall ist aus dem Plan uebernommen: drei Legacy-Zeilen
+Der Referenzfall: drei Legacy-Zeilen
 "Musterfunk Deutschland GmbH" (39,95 EUR, 49,95 EUR, 99,90 EUR), obwohl es
 fachlich zwei Vertraege sind - ein Festnetzvertrag mit einer Preissenkung
 (49,95 -> 39,95, gleiches Vertragskonto) und ein davon unabhaengiger
@@ -43,7 +42,7 @@ PROVIDER = "Musterfunk Deutschland GmbH"
 
 # Zahltage der beiden geseedeten Reihen. Sie stehen als Konstanten da, weil sie
 # doppelt gebraucht werden: als Buchungstag UND als `due_day` des Vertrags -
-# genau dieses Paar prueft der Faelligkeitsabgleich (Abschnitt 19.9 Punkt 3).
+# genau dieses Paar prueft der Faelligkeitsabgleich.
 FESTNETZ_DUE_DAY = 3
 MOBILFUNK_DUE_DAY = 17
 
@@ -430,7 +429,7 @@ async def test_a_different_payee_link_beats_the_matching_name(
 async def test_a_far_off_due_day_blocks_the_match(
     household_headers: Headers, account_id: str
 ) -> None:
-    """Faelligkeitstag als Trennmerkmal (Abschnitt 19.9 Punkt 3).
+    """Faelligkeitstag als Trennmerkmal.
 
     Der Betrag passt, der Anbieter passt, aber gebucht wird am 17. und faellig
     ist der 2. - das ist keine Verschiebung auf den naechsten Bankarbeitstag
@@ -534,7 +533,7 @@ async def test_apply_enriches_all_three_and_is_idempotent(
     )
     by_id = {str(row["id"]): row for row in rows}
     # 49,95 und 39,95 teilen denselben Schluessel - genau das macht sie danach
-    # ueber die schluesselbewusste Duplikaterkennung (P5.1a) auffindbar.
+    # ueber die schluesselbewusste Duplikaterkennung auffindbar.
     assert by_id[alt["id"]]["contract_key"] == by_id[neu["id"]]["contract_key"] == "1122334455"
     assert by_id[mobil["id"]]["contract_key"] == "0011223344"
     for contract_id in (alt["id"], neu["id"], mobil["id"]):
@@ -649,7 +648,7 @@ async def test_a_manually_set_key_is_never_touched(
     assert plan.skipped_manual == 1
     assert plan.contracts_enriched == 0
 
-    # Abschnitt 19.9: das Ergebnis muss nennen, WELCHE Zeile uebersprungen wurde.
+    # Das Ergebnis muss nennen, WELCHE Zeile uebersprungen wurde.
     # Eine blosse Zahl laesst nicht nachpruefen, ob der Lauf das Richtige
     # ausgelassen hat.
     assert [

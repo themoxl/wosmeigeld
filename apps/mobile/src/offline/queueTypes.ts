@@ -5,7 +5,7 @@ import type {
   TransactionDetail,
 } from "../api/types";
 
-// Phase 9 (Offline-Write-Queue): Typen fuer noch nicht synchronisierte
+// Offline-Write-Queue: Typen fuer noch nicht synchronisierte
 // Buchungs-Schreibvorgaenge. Die Payloads sind bewusst genau die
 // Request-Koerper des Backend-Vertrags (siehe ../api/types), damit ein
 // persistierter Eintrag nach einem App-Update nicht plotzlich zu einem
@@ -53,9 +53,8 @@ export type QueueUpdatePayload = Omit<PatchTransactionInput, "expected_version">
 export type QueueSplitsPayload = Omit<PutTransactionSplitsInput, "expected_version">;
 /**
  * Nur die Kategorie: Body von PUT /v1/transactions/{id}/category ohne das
- * Versionsfeld (docs/KATEGORISIERUNGSPLAN.md, "Manuelle Mehrfachzuordnung":
- * "Mobile kann Offline-Aenderungen pro Buchung in die bestehende Queue
- * legen").
+ * Versionsfeld. Mobile legt Offline-Aenderungen der Mehrfachzuordnung pro
+ * Buchung in die bestehende Queue.
  *
  * Bewusst eine EIGENE Eintragsart statt "splits" mit einem einzigen Split:
  * der Kategorieendpunkt lehnt eine Mehrfachsplit-Buchung mit

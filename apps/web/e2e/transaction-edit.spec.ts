@@ -2,10 +2,7 @@ import { randomUUID } from "node:crypto";
 import { test, expect } from "./fixtures/household-fixture";
 
 test.describe("Buchung bearbeiten", () => {
-  test("Status und Notiz lassen sich über das Bearbeiten-Modal ändern", async ({
-    page,
-    seeded,
-  }) => {
+  test("Status und Notiz lassen sich in der Detailleiste ändern", async ({ page, seeded }) => {
     const originalMarker = `e2e-edit-orig-${randomUUID()}`;
     const updatedMarker = `e2e-edit-updated-${randomUUID()}`;
 
@@ -24,10 +21,6 @@ test.describe("Buchung bearbeiten", () => {
 
     await row.getByRole("button", { name: "Buchung bearbeiten" }).click();
 
-    // Modal-Felder haben teils identischen Label-Text wie das "Neue Buchung"-
-    // Formular darunter ("Datum", "Konto", "Notiz" ist Teilstring von
-    // "Notiz (optional)") - ohne Scoping auf den Dialog waere getByLabel(...)
-    // mehrdeutig, solange die Seite dahinter im DOM bleibt.
     const dialog = page.getByRole("dialog", { name: "Buchung bearbeiten" });
     await expect(dialog).toBeVisible();
 

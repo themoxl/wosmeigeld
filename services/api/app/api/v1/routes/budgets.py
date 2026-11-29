@@ -1,4 +1,4 @@
-"""API-Endpunkte fuer Budgetierung, Allokationen, Monatsabschluss und Matrix (Phase 5)."""
+"""API-Endpunkte fuer Budgetierung, Allokationen, Monatsabschluss und Matrix."""
 
 from typing import Annotated
 from uuid import UUID

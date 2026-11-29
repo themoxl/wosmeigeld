@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { useHousehold } from "../household/HouseholdProvider";
-import { Modal } from "../components/Modal";
+import { DetailPanel } from "../components/DetailPanel";
 import { ProvenancePanel } from "../components/ProvenancePanel";
 import { TransactionDrilldown } from "../components/analytics/TransactionDrilldown";
 import { TransactionTable } from "../components/analytics/TransactionTable";
@@ -38,8 +38,10 @@ import type {
   DimensionRef,
   MeasureRef,
 } from "../lib/types";
+import "./explorerPage.css";
+import "./tableFilterBar.css";
 
-// Der Buchungs-Explorer (docs/ANALYSE-EXPLORER-PLAN.md, Baustein C).
+// Der Buchungs-Explorer.
 //
 // Das bestehende Buchungsregister bleibt die schnelle Erfassungs- und
 // Korrekturansicht; diese Seite ist die analytische Sicht: Filter je Spalte
@@ -83,8 +85,13 @@ export function ExplorerPage() {
   const { accessToken } = useAuth();
   const { selectedHouseholdId } = useHousehold();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [detailTransactionId, setDetailTransactionId] = useState<string | null>(null);
-  const [drilldown, setDrilldown] = useState<AnalyticsQuery | null>(null);
+  const [detail, setDetail] = useState<
+    | (({ kind: "segment"; query: AnalyticsQuery } | { kind: "transaction"; id: string }) & {
+        householdId: string | null;
+      })
+    | null
+  >(null);
+  if (detail && detail.householdId !== selectedHouseholdId) setDetail(null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [treeSort, setTreeSort] = useState<GroupSortKey>({
     key: "sum_amount",
@@ -125,6 +132,8 @@ export function ExplorerPage() {
 
   const conditions = useMemo(() => collectConditions(query.where), [query.where]);
   const isAggregate = query.grain === "aggregate";
+  const optionCount =
+    Number(query.include_transfers ?? false) + Number(query.only_on_budget ?? false);
   const groupBy = useMemo(() => query.group_by ?? [], [query.group_by]);
   const availableGroups = useMemo(() => groupOptions(catalog), [catalog]);
 
@@ -302,14 +311,9 @@ export function ExplorerPage() {
   }, [isAggregate, data, tree]);
 
   return (
-    <section className="page">
-      <div className="page-header">
-        <div>
-          <h1 className="page-heading">Explorer</h1>
-          <p className="placeholder-note">
-            Alle Buchungen filtern, gruppieren und bis zur Einzelbuchung aufklappen.
-          </p>
-        </div>
+    <section className="page explorer-page">
+      <div className="page-header table-page-heading">
+        <h1 className="page-heading">Explorer</h1>
         <div className="explorer-header-actions">
           {!isAggregate && (
             <ColumnPicker
@@ -328,101 +332,115 @@ export function ExplorerPage() {
       </div>
 
       {/* ---------- Filterleiste ---------- */}
-      <div className="card explorer-filters">
-        <form
-          className="explorer-search"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setQuery({ ...query, search: searchDraft.trim() || null, cursor: null });
-          }}
-        >
-          <input
-            className="form-input"
-            placeholder="Empfänger, Verwendungszweck oder Notiz durchsuchen…"
-            value={searchDraft}
-            onChange={(event) => setSearchDraft(event.target.value)}
-            aria-label="Volltextsuche"
-          />
-          <button type="submit" className="btn-secondary">
-            Suchen
-          </button>
-        </form>
-
-        <div className="explorer-controls">
-          <label className="explorer-control">
-            <span className="form-label">Zeitraum</span>
-            <select
-              className="form-input"
-              value={periodKeyOf(query)}
-              onChange={(event) => {
-                const preset = PERIOD_PRESETS.find((p) => p.key === event.target.value);
-                if (preset) setQuery({ ...query, period: preset.period, cursor: null });
-              }}
-            >
-              {PERIOD_PRESETS.map((preset) => (
-                <option key={preset.key} value={preset.key}>
-                  {preset.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <AddFilterControl
-            fields={catalog?.fields ?? []}
-            query={query}
-            onConditionChange={(condition) => {
-              if (condition) applyCondition(condition.field, condition);
+      <div className="card explorer-filters table-filter-bar">
+        <div className="table-filter-main">
+          <form
+            className="explorer-search"
+            role="search"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setQuery({ ...query, search: searchDraft.trim() || null, cursor: null });
             }}
-          />
-
-          <label className="explorer-toggle">
+          >
             <input
-              type="checkbox"
-              checked={query.include_transfers ?? false}
-              onChange={(event) =>
-                setQuery({ ...query, include_transfers: event.target.checked, cursor: null })
-              }
+              className="form-input"
+              type="search"
+              placeholder="Empfänger, Zweck, Notiz"
+              value={searchDraft}
+              onChange={(event) => setSearchDraft(event.target.value)}
+              aria-label="Volltextsuche"
             />
-            Umbuchungen einbeziehen
-          </label>
+            <button type="submit" className="btn-secondary">
+              Suchen
+            </button>
+          </form>
 
-          <label className="explorer-toggle">
-            <input
-              type="checkbox"
-              checked={query.only_on_budget ?? false}
-              onChange={(event) =>
-                setQuery({ ...query, only_on_budget: event.target.checked, cursor: null })
-              }
+          <div
+            className="table-filter-fields explorer-query-fields"
+            role="group"
+            aria-label="Auswertungsfilter"
+          >
+            <label className="table-filter-field">
+              <span className="form-label">Zeitraum</span>
+              <select
+                className="form-input"
+                value={periodKeyOf(query)}
+                onChange={(event) => {
+                  const preset = PERIOD_PRESETS.find((p) => p.key === event.target.value);
+                  if (preset) setQuery({ ...query, period: preset.period, cursor: null });
+                }}
+              >
+                {PERIOD_PRESETS.map((preset) => (
+                  <option key={preset.key} value={preset.key}>
+                    {preset.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <AddFilterControl
+              fields={catalog?.fields ?? []}
+              query={query}
+              onConditionChange={(condition) => {
+                if (condition) applyCondition(condition.field, condition);
+              }}
             />
-            Nur On-Budget-Konten
-          </label>
+          </div>
         </div>
 
-        <GroupingBar
-          groups={groupingEntries}
-          available={availableGroups.filter(
-            (option) => !groupingEntries.some((entry) => entry.key === option.key),
-          )}
-          onAdd={(key) => applyGroupBy([...groupBy, parseDimensionKey(key)])}
-          onRemove={(key) =>
-            applyGroupBy(groupBy.filter((dimension) => dimensionKey(dimension) !== key))
-          }
-          onMove={(key, delta) => {
-            const index = groupBy.findIndex((dimension) => dimensionKey(dimension) === key);
-            const target = index + delta;
-            if (index < 0 || target < 0 || target >= groupBy.length) return;
-            const next = [...groupBy];
-            const [entry] = next.splice(index, 1);
-            if (entry) next.splice(target, 0, entry);
-            applyGroupBy(next);
-          }}
-          onClear={() => applyGroupBy([])}
-          note={
-            groupingEntries.length > 0
-              ? "Summe, Ø/Monat und Anzahl je Ebene; ein Klick auf die unterste Ebene zeigt die Buchungen."
-              : undefined
-          }
-        />
+        <div className="table-filter-options">
+          <GroupingBar
+            groups={groupingEntries}
+            available={availableGroups.filter(
+              (option) => !groupingEntries.some((entry) => entry.key === option.key),
+            )}
+            onAdd={(key) => applyGroupBy([...groupBy, parseDimensionKey(key)])}
+            onRemove={(key) =>
+              applyGroupBy(groupBy.filter((dimension) => dimensionKey(dimension) !== key))
+            }
+            onMove={(key, delta) => {
+              const index = groupBy.findIndex((dimension) => dimensionKey(dimension) === key);
+              const target = index + delta;
+              if (index < 0 || target < 0 || target >= groupBy.length) return;
+              const next = [...groupBy];
+              const [entry] = next.splice(index, 1);
+              if (entry) next.splice(target, 0, entry);
+              applyGroupBy(next);
+            }}
+            onClear={() => applyGroupBy([])}
+            note={
+              groupingEntries.length > 0
+                ? "Je Gruppe: Summe, Ø/Monat und Anzahl. Die letzte Ebene öffnet die Buchungen."
+                : undefined
+            }
+          />
+
+          <details className="table-filter-details explorer-inclusion-options">
+            <summary>Weitere Filter{optionCount > 0 && ` (${optionCount})`}</summary>
+            <div className="explorer-inclusion-fields">
+              <label className="explorer-toggle">
+                <input
+                  type="checkbox"
+                  checked={query.include_transfers ?? false}
+                  onChange={(event) =>
+                    setQuery({ ...query, include_transfers: event.target.checked, cursor: null })
+                  }
+                />
+                Umbuchungen einbeziehen
+              </label>
+              <label className="explorer-toggle">
+                <input
+                  type="checkbox"
+                  checked={query.only_on_budget ?? false}
+                  onChange={(event) =>
+                    setQuery({ ...query, only_on_budget: event.target.checked, cursor: null })
+                  }
+                />
+                Nur On-Budget-Konten
+              </label>
+            </div>
+          </details>
+        </div>
 
         {(conditions.length > 0 || query.search) && (
           <div className="filter-chips">
@@ -489,9 +507,15 @@ export function ExplorerPage() {
                 description={`Summe je ${groupingEntries[0]?.label ?? "Gruppe"} (oberste Ebene).`}
                 onSegmentClick={(index) => {
                   const node = tree[index];
-                  if (node?.row) setDrilldown(drilldownQuery(query, node.row));
+                  if (node?.row) {
+                    setDetail({
+                      kind: "segment",
+                      query: drilldownQuery(query, node.row),
+                      householdId: selectedHouseholdId,
+                    });
+                  }
                 }}
-                tableFallback={<TransactionTable result={data} onRowClick={() => undefined} />}
+                tableFallback={<TransactionTable result={data} />}
               />
             </div>
           )}
@@ -587,7 +611,11 @@ export function ExplorerPage() {
                 }}
                 onRowClick={(row) => {
                   if (typeof row.transaction_id === "string") {
-                    setDetailTransactionId(row.transaction_id);
+                    setDetail({
+                      kind: "transaction",
+                      id: row.transaction_id,
+                      householdId: selectedHouseholdId,
+                    });
                   }
                 }}
               />
@@ -619,18 +647,18 @@ export function ExplorerPage() {
         </>
       )}
 
-      {drilldown && (
+      {detail?.kind === "segment" && (
         <TransactionDrilldown
           title="Buchungen zu diesem Segment"
-          query={drilldown}
-          onClose={() => setDrilldown(null)}
+          query={detail.query}
+          onClose={() => setDetail(null)}
         />
       )}
 
-      {detailTransactionId && (
-        <Modal title="Buchung" onClose={() => setDetailTransactionId(null)}>
-          <ProvenancePanel transactionId={detailTransactionId} />
-        </Modal>
+      {detail?.kind === "transaction" && (
+        <DetailPanel key={detail.id} title="Buchung" onClose={() => setDetail(null)}>
+          <ProvenancePanel transactionId={detail.id} />
+        </DetailPanel>
       )}
     </section>
   );
@@ -638,10 +666,12 @@ export function ExplorerPage() {
 
 function ResultSummary({ result, busy }: { result: AnalyticsResult; busy: boolean }) {
   const total = result.total_row?.sum_amount;
+  const [singular, plural] =
+    result.grain === "rows" ? ["Buchung", "Buchungen"] : ["Gruppe", "Gruppen"];
   return (
     <div className="explorer-summary">
       <span>
-        <strong>{result.row_count}</strong> {result.grain === "rows" ? "Buchungen" : "Gruppen"}
+        <strong>{result.row_count}</strong> {result.row_count === 1 ? singular : plural}
       </span>
       {typeof total === "number" && (
         <span>

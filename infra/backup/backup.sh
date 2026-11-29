@@ -16,12 +16,14 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 OUT_DIR="${BACKUP_OUT_DIR:-$BACKUP_LIB_DIR/out}"
 RETENTION="${BACKUP_RETENTION_COUNT:-14}"
 RECIPIENT="${AGE_RECIPIENT:-}"
+DOCUMENT_ROOT="${BACKUP_HOUSEHOLD_DOCUMENTS_ROOT:-}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --out-dir) OUT_DIR="$2"; shift 2 ;;
     --retention) RETENTION="$2"; shift 2 ;;
     --recipient) RECIPIENT="$2"; shift 2 ;;
+    --household-documents-root) DOCUMENT_ROOT="$2"; shift 2 ;;
     *) die "unbekanntes Argument: $1" ;;
   esac
 done
@@ -31,6 +33,10 @@ require_cmd tar
 require_cmd sha256sum
 [ -n "${DATABASE_URL:-}" ] || die "DATABASE_URL ist nicht gesetzt"
 [ -n "$RECIPIENT" ] || die "AGE_RECIPIENT (oder --recipient) ist erforderlich (siehe README.md)"
+if [ -n "$DOCUMENT_ROOT" ]; then
+  require_cmd python3
+  [ -d "$DOCUMENT_ROOT" ] || die "DMS-Wurzelverzeichnis nicht gefunden"
+fi
 
 mkdir -p "$OUT_DIR"
 
@@ -67,10 +73,24 @@ pg_tool pg_dump --format=custom --data-only --no-owner --no-privileges \
 
 log "Erzeuge Manifest (Zeilenzahl + Pruefsumme je Tabelle)..."
 _source_psql() { pg_tool psql "$LIBPQ_URL" "$@"; }
-generate_manifest _source_psql "$WORKDIR/manifest.json" "$(redact_url "$DATABASE_URL")"
+generate_manifest _source_psql "$WORKDIR/manifest.json" "$(redact_url "$DATABASE_URL")" 1
 
-log "Packe Dump + Manifest..."
-tar -C "$WORKDIR" -cf "$WORKDIR/${BASENAME}.tar" dump.bin manifest.json
+log "Sichere benutzereigene Foerderprogramme und Versionen separat..."
+export_household_funding _source_psql "$WORKDIR/household_funding.csv"
+parts=(dump.bin manifest.json household_funding.csv)
+
+if [ -n "$DOCUMENT_ROOT" ]; then
+  log "Sichere und pruefe Originale aus dem lokalen Haushalts-DMS (ohne Gesundheitsbelege)..."
+  document_storage_rows _source_psql "$WORKDIR/document_rows.json"
+  python3 "$BACKUP_LIB_DIR/dms_storage.py" pack --root "$DOCUMENT_ROOT" \
+    --rows "$WORKDIR/document_rows.json" --output "$WORKDIR/household_documents.zip"
+  parts+=(household_documents.zip)
+else
+  warn "Originale im DMS-Dateispeicher sind NICHT im Backup enthalten. Lokale Ablage: --household-documents-root; Supabase: separater Bucket-Backup."
+fi
+
+log "Packe Dump, Manifest und weitere Sicherungsbestandteile..."
+tar -C "$WORKDIR" -cf "$WORKDIR/${BASENAME}.tar" "${parts[@]}"
 
 log "Verschluessele fuer $RECIPIENT..."
 age_encrypt "$RECIPIENT" "$WORKDIR/${BASENAME}.tar" "$OUT_DIR/${BASENAME}.tar.age"

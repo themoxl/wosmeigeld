@@ -1,4 +1,4 @@
-"""Personen des Haushalts (Liquiditaetsplan, Stufe 6).
+"""Personen des Haushalts.
 
 Bewusst schmal: anlegen, umbenennen, sortieren, loeschen. Personen sind kein
 eigenes Fachobjekt mit Historie, sondern die Gruppierungsachse der Einnahmen -

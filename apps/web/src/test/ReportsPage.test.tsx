@@ -7,7 +7,7 @@ import { AuthProvider } from "../auth/AuthProvider";
 import { HouseholdProvider } from "../household/HouseholdProvider";
 import { ReportsPage } from "../pages/ReportsPage";
 
-// docs/ANALYSE-EXPLORER-PLAN.md, Baustein E. Diagramme rendern auf Canvas und
+// Berichte. Diagramme rendern auf Canvas und
 // sind in jsdom nicht pruefbar - deshalb hat jedes Diagramm einen Umschalter
 // "Als Tabelle anzeigen". Der ist gleichzeitig Barrierefreiheit und die
 // Testoberflaeche; genau darueber laufen diese Tests.
@@ -168,7 +168,7 @@ const mockPayeeResult = {
   total_row: { sum_amount: -55000, count_amount: 9 },
 };
 
-// Register "Vorhaben" (docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md, 11.7): eigener
+// Register "Vorhaben": eigener
 // Datenpfad ueber `/v1/projects/reports-overview`, keine Analytics-Abfrage.
 const mockProjectReports = [
   {
@@ -358,6 +358,25 @@ describe("ReportsPage", () => {
     expect(rowsCall?.where).toEqual({
       condition: { field: "cashflow_role", op: "eq", value: "expense" },
     });
+  });
+
+  it("springt zum letzten Monat neben der festen Bezeichnung und zurück", async () => {
+    renderReportsPage();
+    await userEvent.click(await screen.findByRole("tab", { name: "Kategorien" }));
+
+    const scrollRegion = await screen.findByRole("region", {
+      name: "Kategorien nach Monat, seitlich scrollbar",
+    });
+    const label = within(scrollRegion).getByRole("columnheader", { name: "Gruppe / Kategorie" });
+    const lastMonth = within(scrollRegion).getByRole("columnheader", { name: "Juni 2026" });
+    vi.spyOn(label, "getBoundingClientRect").mockReturnValue(new DOMRect(24, 0, 230, 36));
+    vi.spyOn(lastMonth, "getBoundingClientRect").mockReturnValue(new DOMRect(830, 0, 112, 36));
+    scrollRegion.scrollLeft = 100;
+
+    await userEvent.click(screen.getByRole("button", { name: "Letzter Monat" }));
+    expect(scrollRegion.scrollLeft).toBe(676);
+    await userEvent.click(screen.getByRole("button", { name: "Erster Monat" }));
+    expect(scrollRegion.scrollLeft).toBe(0);
   });
 
   it("öffnet aus einer Matrixzelle die Buchungen der Kategorie in diesem Monat", async () => {

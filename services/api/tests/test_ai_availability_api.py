@@ -127,7 +127,7 @@ def test_availability_reports_the_contract_fields(owner: dict[str, str]) -> None
 
 
 def test_availability_unreachable_when_the_model_computer_is_off(owner: dict[str, str]) -> None:
-    assert _settings_put(owner, base_url="http://192.168.178.40:1234/v1").status_code == 200
+    assert _settings_put(owner, base_url="http://192.168.0.40:1234/v1").status_code == 200
     down = TargetResult(
         target=None,
         base_url=None,
@@ -150,7 +150,7 @@ def test_availability_unreachable_when_the_model_computer_is_off(owner: dict[str
 
 def test_home_network_addresses_need_no_confirmation(owner: dict[str, str]) -> None:
     for url in (
-        "http://192.168.178.40:11434/v1",
+        "http://192.168.0.40:11434/v1",
         "http://ki-rechner:1234/v1",
         "http://host.docker.internal:1234/v1",
     ):
@@ -184,7 +184,7 @@ def test_a_cloud_address_needs_the_owners_confirmation(owner: dict[str, str]) ->
     # auch nicht vom Editor.
     assert _settings_put(editor, temperature=0.4).status_code == 200
     # Zurueck ins Heimnetz geht immer.
-    back = _settings_put(editor, base_url="http://192.168.178.40:1234/v1")
+    back = _settings_put(editor, base_url="http://192.168.0.40:1234/v1")
     assert back.status_code == 200
     assert back.json()["privacy"]["leaves_home"] is False
     # Wieder zum schon bestaetigten Ziel: nur mit gespeicherter Bestaetigung
@@ -299,7 +299,7 @@ def test_runtime_does_not_report_this_gpu_for_a_model_elsewhere(owner: dict[str,
         model_name=None,
         reasoning=None,
         reasoning_effort=lambda: None,
-        candidate_urls=lambda: ["http://192.168.178.40:11434/v1", "http://127.0.0.1:1234/v1"],
+        candidate_urls=lambda: ["http://192.168.0.40:11434/v1", "http://127.0.0.1:1234/v1"],
         context_cap_tokens=8192,
     )
     probe = AsyncMock(side_effect=AssertionError("GPU dieses Rechners nicht fragen"))
@@ -310,7 +310,7 @@ def test_runtime_does_not_report_this_gpu_for_a_model_elsewhere(owner: dict[str,
         patch("app.api.v1.routes.ai.ai_runtime.list_models", AsyncMock(return_value=[])),
         patch(
             "app.api.v1.routes.ai.discover",
-            AsyncMock(return_value=("http://192.168.178.40:11434/v1", [], False)),
+            AsyncMock(return_value=("http://192.168.0.40:11434/v1", [], False)),
         ),
         patch("app.api.v1.routes.ai.gpu_probe.probe", probe),
     ):

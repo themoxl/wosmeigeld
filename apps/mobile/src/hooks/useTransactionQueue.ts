@@ -11,7 +11,7 @@ import { useConnectivity } from "./useConnectivity";
 const RETRY_TICK_MS = 10_000;
 
 /**
- * Phase 9 (Offline-Write-Queue): genau EINMAL nahe der Wurzel montieren
+ * Offline-Write-Queue: genau EINMAL nahe der Wurzel montieren
  * (siehe app/_layout.tsx). Verkabelt den Queue-Processor mit dem jeweils
  * aktuellen Access-Token und stoesst einen Flush an bei
  *   - Netzwerk-Reconnect,

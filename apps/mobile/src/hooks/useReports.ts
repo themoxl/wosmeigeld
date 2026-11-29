@@ -16,7 +16,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { useHousehold } from "../household/HouseholdProvider";
 
 /**
- * Datenzugang der Berichte (docs/ANALYSE-EXPLORER-PLAN.md, Baustein E).
+ * Datenzugang der Berichte.
  *
  * Aufbau wie useForecast.ts: Query-Key beginnt mit der Familie, danach der
  * Haushalt, danach die Parameter; `enabled` haengt an Token und Haushalt.

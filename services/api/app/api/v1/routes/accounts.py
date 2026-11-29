@@ -130,11 +130,11 @@ async def list_reconciliations(account_id: UUID, ctx: HouseholdSession) -> list[
 async def reconcile_account(
     account_id: UUID, payload: ReconcileInput, ctx: HouseholdEditorSession
 ) -> Reconciliation:
-    """Kontoabstimmung (Abschnitt 6.2/10.3): vergleicht den vom Nutzer
+    """Kontoabstimmung: vergleicht den vom Nutzer
     eingegebenen Kontoauszugssaldo mit dem aus den Buchungen berechneten
     Saldo zum Stichtag. Bei Uebereinstimmung werden die betroffenen
     Buchungen als 'reconciled' markiert (schreibgeschuetzt-Signal fuers UI,
-    keine harte DB-Sperre in Phase 2)."""
+    keine harte DB-Sperre)."""
     session, household_id = ctx
 
     computed_balance_minor = await fetch_account_balance_as_of(

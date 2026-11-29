@@ -16,7 +16,7 @@ HEARTBEAT_KEY = "worker:heartbeat"
 class HeartbeatMiddleware(dramatiq.Middleware):
     """Schreibt periodisch einen Zeitstempel nach Redis, damit
     `GET /v1/system/health` in services/api erkennen kann, ob ein
-    Worker-Prozess aktiv ist. Siehe Architekturplan Abschnitt 16.
+    Worker-Prozess aktiv ist.
     """
 
     def __init__(self, settings: Settings) -> None:

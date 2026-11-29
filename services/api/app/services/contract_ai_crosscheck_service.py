@@ -1,6 +1,6 @@
 """Gegenpruefung durch das lokal eingebundene Sprachmodell.
 
-docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Abschnitt 19.11 (P5.3). Der Dienst kennt zwei
+Der Dienst kennt zwei
 Modi, die sich Vorfilterung, Belegaufbereitung, Maskierung, Antwortpruefung und
 Modellanbindung teilen:
 
@@ -8,8 +8,8 @@ Modellanbindung teilen:
   (dieselbe Leistung nach einer Preisaenderung) oder sind es ZWEI getrennte
   Vertraege desselben Anbieters?
 * **Freie Buchungen** (`check_transactions_for_contract`): gehoert diese noch
-  keinem Vertrag zugeordnete Buchung zu DIESEM Vertrag? Das ist die Nachlese zu
-  Abschnitt 19.7 - der Nutzer hat die fehlenden Buchungen von Hand gesucht und
+  keinem Vertrag zugeordnete Buchung zu DIESEM Vertrag? Das ist die Nachlese zur
+  manuellen Zuordnung - der Nutzer hat die fehlenden Buchungen von Hand gesucht und
   laesst den Rest suchen. Auch hier gilt: das Modell schlaegt vor, zugeordnet
   wird ueber den bestehenden `reassign`-Weg durch den Nutzer.
 
@@ -24,13 +24,12 @@ einem migrierten Bestand sind beide Felder bei allen Legacy-Uebernahmen leer
 und saemtliche Buchungen tragen `payee_id is null` - die Abfrage kann dort
 nichts vorschlagen, obwohl drei Zeilen desselben Anbieters fachlich zwei
 Vertraege sind.
-Genau diese Restmenge ist der Fall, fuer den Abschnitt 19.11 das Modell
-zulaesst.
+Genau fuer diese Restmenge ist das Modell zugelassen.
 
 Was das Modell darf und was nicht
 ---------------------------------
 Es beurteilt und begruendet in Klartext. Es schreibt kein Feld, fuehrt keinen
-Merge aus und liefert keine Prozent-"Konfidenz" (Leitsatz 8 und Abschnitt 18).
+Merge aus und liefert keine Prozent-"Konfidenz".
 Das Antwortschema kennt deshalb gar kein Konfidenzfeld, und eine Begruendung
 mit Prozentangabe wird verworfen statt gekuerzt. Das Ergebnis wird nicht
 persistiert; bestaetigt wird ueber die bestehende Merge-Vorschau.
@@ -40,7 +39,7 @@ Deterministische Vorfilterung vor jedem Modellaufruf
 1. Nur nicht zusammengefuehrte Vertraege (`merged_into_id is null`) mit
    gleicher Richtung und gleichem normalisiertem Anbieter/Empfaenger.
 2. Zwei vorhandene, VERSCHIEDENE `contract_key` schliessen das Paar hart aus
-   (Leitsatz 4) - solche Paare werden nicht einmal gefragt.
+   - solche Paare werden nicht einmal gefragt.
 3. Vom Nutzer verneinte Paare bleiben verneint. Die Bedingung ist woertlich
    dieselbe wie in `rules_service` (contract_events kind='dismissed', Feld
    `payload->>'duplicate_of'`, symmetrisch in beide Richtungen) - eine zweite,
@@ -495,7 +494,7 @@ CROSSCHECK_JSON_SCHEMA: Final[dict[str, Any]] = {
         },
         # Kein Konfidenzfeld, und `additionalProperties: false` verhindert, dass
         # das Modell eines dazuerfindet. Das ist die erste Durchsetzung von
-        # Leitsatz 8, die Pruefung in `parse_crosscheck_answer` die zweite.
+        # "keine Prozent-Konfidenz", die Pruefung in `parse_crosscheck_answer` die zweite.
         "required": ["gehoert_zusammen", "begruendung"],
         "additionalProperties": False,
     },
@@ -574,14 +573,14 @@ def build_crosscheck_user_prompt(
     return "\n".join(lines)
 
 
-# Die Durchsetzung von "keine Prozent-Konfidenz" (Leitsatz 8). Gleiche Bauart
+# Die Durchsetzung von "keine Prozent-Konfidenz". Gleiche Bauart
 # wie die Ziffernsperre in `insights_service._advice_is_clean`: der Prompt
 # verbietet es, diese Pruefung macht es verbindlich.
 #
 # Bewusst eng gefasst. Eine vollstaendige Ziffernsperre waere hier falsch - die
 # Vertragsreferenz zu nennen IST die geforderte Begruendung. Und ein
-# sprachlicher Vorbehalt ("vermutlich derselbe Anschluss") bleibt erlaubt: der
-# Plan verlangt eine vorsichtige Formulierung, verboten ist nur die
+# sprachlicher Vorbehalt ("vermutlich derselbe Anschluss") bleibt erlaubt: eine
+# vorsichtige Formulierung ist gewollt, verboten ist nur die
 # scheingenaue Zahl.
 _FORBIDDEN_IN_REASON: Final = re.compile(
     r"%|\bprozent\w*|\bkonfidenz\w*|\bconfidence\w*|\bscore\w*",
@@ -880,7 +879,7 @@ async def crosscheck_household(
 
 
 # ---------------------------------------------------------------------------
-# Zweiter Modus: freie Buchungen zu EINEM Vertrag (Abschnitt 19.7)
+# Zweiter Modus: freie Buchungen zu EINEM Vertrag
 # ---------------------------------------------------------------------------
 #
 # Der Ablauf ist derselbe wie oben, nur ist die Frage eine andere. Die
@@ -1088,7 +1087,7 @@ async def check_transactions_for_contract(
     Paar-Modus und ebenso bindend: erst die vollstaendige deterministische
     Vorauswahl (frei, Richtung, Zeitraum, Betragsband, Anbieterwort), dann die
     Deckelung, dann erst der erste Modellaufruf. Eine vom Nutzer geloeste
-    Buchung ist damit schon vor dem Modell unsichtbar (Leitsatz 5), und die
+    Buchung ist damit schon vor dem Modell unsichtbar, und die
     Kandidatenmenge haengt nicht davon ab, ob ein Modell erreichbar war.
     """
     contract = await contract_service.require_contract(session, household_id, contract_id)

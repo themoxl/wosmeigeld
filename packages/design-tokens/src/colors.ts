@@ -1,4 +1,4 @@
-// Siehe FINANZ_APP_ARCHITEKTURPLAN.md Abschnitt 10.1 (Designrichtung):
+// Designrichtung:
 // neutrale helle Arbeitsflaeche als Standard, optionales dunkles Carbon-Theme,
 // Waldgruen fuer positive Finanzzustaende, Koralle fuer Warnungen/Ausgaben,
 // Gold nur fuer Ziele und ausgewaehlte Highlights.
@@ -135,6 +135,28 @@ export const darkTheme: ThemeTokens = {
   accentSecondary: brand.gold[300],
   overlay: "rgba(22, 22, 20, 0.45)",
   info: "#2F6F9E",
+};
+
+export const householdBookTheme: ThemeTokens = {
+  ...lightTheme,
+  background: "#F6F5EF",
+  surface: "#FFFEFA",
+  surfaceRaised: "#F2F4EE",
+  border: "#DCE2D8",
+  textPrimary: "#182B27",
+  textSecondary: "#53665D",
+  positive: "#176049",
+  positiveMuted: "#DEEEE5",
+  warningMuted: "#F7E5E0",
+  warningStrong: "#9B382E",
+  highlight: "#79501A",
+  highlightMuted: "#F8EAD1",
+  focusRing: "#996721",
+  accent: "#176049",
+  accentMuted: "#DEEEE5",
+  onAccent: "#FFFEFA",
+  accentSecondary: "#79501A",
+  overlay: "rgba(24, 43, 39, 0.45)",
 };
 
 // Kategoriale Diagrammfarben (Apache ECharts). Bewusst neutral gehalten und

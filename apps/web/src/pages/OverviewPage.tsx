@@ -3,10 +3,13 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
 import { useHousehold } from "../household/HouseholdProvider";
 import { getOverviewReport, getProjectDashboardSummary } from "../lib/api";
+import { formatMonthYear } from "../lib/dates";
 import { formatMinorUnitsAsEuro } from "../lib/money";
 import { ProgressBar } from "../components/ProgressBar";
+import { DocumentReminderAttention } from "../components/documents/DocumentReminderAttention";
 import { rateFixedCostsRatio } from "../hooks/useContracts";
 import type { OverviewReportResponse, ProjectDashboardSummary } from "../lib/types";
+import "./overviewPage.css";
 
 /**
  * Sind die Vertragskennzahlen in dieser Antwort ueberhaupt enthalten?
@@ -26,7 +29,7 @@ function hasFixedCostsFields(report: OverviewReportResponse): boolean {
 }
 
 /**
- * Fixkostenkennzahlen (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, I7 und I8).
+ * Fixkostenkennzahlen.
  *
  * "Verfuegbar nach Fixkosten" beantwortet die Frage, die der Budgetrest nicht
  * beantwortet: was bleibt, wenn alles Vereinbarte abgebucht ist - auch das, was
@@ -92,8 +95,7 @@ function FixedCostsMetrics({ report }: { report: OverviewReportResponse }) {
 /**
  * Sind die Vorhaben-Dashboardkennzahlen in dieser Antwort enthalten?
  *
- * Eigener Endpunkt (`/v1/projects/dashboard-summary`, docs/
- * VORHABEN-GROSSINVESTITIONEN-PLAN.md, 11.7), also derselbe Schutz wie bei
+ * Eigener Endpunkt (`/v1/projects/dashboard-summary`), also derselbe Schutz wie bei
  * `hasFixedCostsFields`: eine zwischengespeicherte alte Antwort darf die
  * Startseite nicht mit `undefined.toFixed` abschiessen.
  */
@@ -121,7 +123,7 @@ const DASHBOARD_WARNING_LABELS: Record<string, string> = {
 };
 
 /**
- * Vorhaben-Uebersichtskarte (docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md, 11.7).
+ * Vorhaben-Uebersichtskarte.
  *
  * Eigene Reihe unter den Fixkosten statt vermischt mit Einnahmen/Ausgaben/
  * Budgetrest: eine Bausumme ist weder eine Buchung noch ein vereinbarter
@@ -217,44 +219,35 @@ export function OverviewPage() {
   });
 
   return (
-    <section className="page" data-testid="page-overview">
+    <section className="page overview-page" data-testid="page-overview">
       <div className="page-header">
         <div>
           <h1 className="page-heading">Übersicht</h1>
-          <p className="placeholder-note">
-            Ihr zentrales Finanz-Dashboard mit Kennzahlen, Cashflow und Budgetstatus.
-          </p>
+          {report &&
+            Number.isFinite(report.current_year) &&
+            Number.isFinite(report.current_month) && (
+              <p className="placeholder-note">
+                {formatMonthYear(new Date(report.current_year, report.current_month - 1, 1))}
+              </p>
+            )}
         </div>
       </div>
 
       {/* Hinweis-Banner bei offenen Review-Fällen */}
       {report && report.open_review_count > 0 && (
-        <div
-          className="selection-bar"
-          style={{
-            marginBottom: "var(--space-5)",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-          }}
-        >
-          <div>
-            <span className="selection-bar-count">
-              ⚠️ {report.open_review_count} offene Review-Fälle
-            </span>
-            <span className="selection-bar-message" style={{ marginLeft: "var(--space-2)" }}>
-              Es gibt unklassifizierte Umsätze oder offene Abo-/Dubletten-Vorschläge.
-            </span>
-          </div>
-          <Link
-            to="/review"
-            className="btn-primary"
-            style={{ padding: "4px 10px", fontSize: "12px", textDecoration: "none" }}
-          >
-            Zur Review-Inbox &rarr;
+        <div className="overview-review">
+          <strong>
+            {report.open_review_count === 1
+              ? "1 offener Fall"
+              : `${report.open_review_count} offene Fälle`}
+          </strong>
+          <Link to="/review" className="btn-primary overview-review__link">
+            In der Review-Inbox prüfen
           </Link>
         </div>
       )}
+
+      <DocumentReminderAttention />
 
       {isLoading && <p className="placeholder-note">Lade Dashboard-Daten...</p>}
 
@@ -273,14 +266,12 @@ export function OverviewPage() {
               <span className="metric-value transaction-amount--positive">
                 {formatMinorUnitsAsEuro(report.total_income_minor)}
               </span>
-              <span className="metric-hint">Gesamte Einnahmen im Zeitraum</span>
             </div>
             <div className="card metric-card">
               <span className="metric-label">Ausgaben</span>
               <span className="metric-value transaction-amount--negative">
                 {formatMinorUnitsAsEuro(report.total_expense_minor)}
               </span>
-              <span className="metric-hint">Gesamte Ausgaben im Zeitraum</span>
             </div>
             <div className="card metric-card">
               <span className="metric-label">Netto-Ersparnis</span>

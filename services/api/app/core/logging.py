@@ -6,10 +6,9 @@ from datetime import UTC, datetime
 from app.core.log_redaction import redact_extra, redact_text
 from app.core.request_context import request_id_var
 
-# Strukturierte JSON-Logs mit Request-ID und PII-Redaction, siehe
-# Architekturplan Abschnitt 16 (Observability) und docs/SICHERHEIT.md
-# Punkt 7 (IBAN/Kontonummer/Verwendungszweck werden in Logs maskiert - seit
-# Phase 3 existieren diese Felder tatsaechlich).
+# Strukturierte JSON-Logs mit Request-ID und PII-Redaction
+# (IBAN/Kontonummer/Verwendungszweck werden in Logs maskiert - die
+# Importplattform liefert diese Felder tatsaechlich).
 
 # Standard-Attribute eines logging.LogRecord (siehe Python-Doku) - alles
 # darueber hinaus in record.__dict__ stammt aus logger.info(..., extra={...})

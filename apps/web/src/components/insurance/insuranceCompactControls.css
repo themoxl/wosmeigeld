@@ -1,0 +1,241 @@
+/* Compact visible controls inside the larger pointer target. */
+:is(.insurance-overview, .insurance-side-panel)
+  :is(button, a):is(
+    .btn-primary,
+    .btn-secondary,
+    .btn-danger,
+    .filter-tab,
+    .detail-panel__back,
+    .detail-panel__close,
+    .insurance-quiet-action,
+    .insurance-icon-action
+  ) {
+  --insurance-control-inset: 0px;
+  --insurance-control-inline-inset: 0px;
+  --insurance-control-fill: transparent;
+  --insurance-control-stroke: transparent;
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  box-sizing: border-box;
+  min-block-size: 30px;
+  align-items: center;
+  justify-content: center;
+  padding: calc(4px + var(--insurance-control-inset)) 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: 13px;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+:is(.insurance-overview, .insurance-side-panel)
+  :is(button, a):is(
+    .btn-primary,
+    .btn-secondary,
+    .btn-danger,
+    .filter-tab,
+    .detail-panel__back,
+    .detail-panel__close,
+    .insurance-quiet-action,
+    .insurance-icon-action
+  )::before {
+  position: absolute;
+  z-index: -1;
+  inset: var(--insurance-control-inset) var(--insurance-control-inline-inset);
+  border: 1px solid var(--insurance-control-stroke);
+  border-radius: inherit;
+  background: var(--insurance-control-fill);
+  content: "";
+  pointer-events: none;
+}
+
+:is(.insurance-overview, .insurance-side-panel) :is(button, a).btn-primary {
+  --insurance-control-fill: var(--color-accent);
+  --insurance-control-stroke: var(--color-accent);
+}
+
+:is(.insurance-overview, .insurance-side-panel) :is(button, a).btn-danger {
+  --insurance-control-fill: var(--color-warning-strong);
+  --insurance-control-stroke: var(--color-warning-strong);
+}
+
+:is(.insurance-overview, .insurance-side-panel) :is(button, a).btn-secondary {
+  --insurance-control-stroke: var(--color-border);
+}
+
+:is(.insurance-overview, .insurance-side-panel)
+  :is(button, a):is(
+    .btn-secondary,
+    .filter-tab,
+    .detail-panel__back,
+    .detail-panel__close,
+    .insurance-quiet-action,
+    .insurance-icon-action
+  ):hover:not(:disabled, [aria-disabled="true"]) {
+  --insurance-control-fill: var(--color-accent-muted);
+  --insurance-control-stroke: transparent;
+  background: transparent;
+}
+
+:is(.insurance-overview, .insurance-side-panel)
+  :is(button, a):is(.insurance-quiet-action, .insurance-icon-action) {
+  --insurance-control-stroke: transparent;
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+:is(.insurance-overview, .insurance-side-panel)
+  button:is(.insurance-quiet-action, .insurance-icon-action):disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+:is(.insurance-overview, .insurance-side-panel) [role="tablist"].filter-tabs {
+  border: 0;
+  background: transparent;
+}
+
+:is(.insurance-overview, .insurance-side-panel) button.filter-tab {
+  font-size: 12px;
+}
+
+:is(.insurance-overview, .insurance-side-panel) button.filter-tab--active {
+  --insurance-control-fill: var(--color-accent-muted);
+  color: var(--color-accent);
+}
+
+.insurance-side-panel button.detail-panel__back {
+  margin-bottom: 2px;
+}
+
+:is(.insurance-overview, .insurance-side-panel)
+  button:is(.insurance-icon-action, .detail-panel__close) {
+  inline-size: 30px;
+  block-size: 30px;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+}
+
+:is(.insurance-overview, .insurance-side-panel)
+  :is(button, a):is(
+    .btn-primary,
+    .btn-secondary,
+    .btn-danger,
+    .filter-tab,
+    .detail-panel__back,
+    .detail-panel__close,
+    .insurance-quiet-action,
+    .insurance-icon-action
+  ):focus-visible,
+:is(.insurance-overview, .insurance-side-panel)
+  :is(
+    .insurance-record-disclosure,
+    .insurance-overview-settings-notes,
+    .insurance-policy-form__contact,
+    .insurance-form-details
+  )
+  > summary:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+:is(.insurance-overview, .insurance-side-panel)
+  :is(
+    .insurance-record-disclosure,
+    .insurance-overview-settings-notes,
+    .insurance-policy-form__contact,
+    .insurance-form-details
+  )
+  > summary {
+  box-sizing: border-box;
+  min-block-size: 30px;
+  padding-block: 6px;
+  color: var(--color-accent);
+  font-size: 13px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.insurance-side-panel .insurance-form-details {
+  border-block-start: 1px solid var(--color-border);
+}
+
+.insurance-side-panel .insurance-form-details > summary {
+  font-weight: 600;
+}
+
+.insurance-side-panel .insurance-form-details > :not(summary) {
+  margin-block: 0 8px;
+}
+
+.insurance-side-panel :is(.insurance-notice-form, .insurance-date-pair, .insurance-form-grid) {
+  gap: var(--space-3);
+}
+
+.insurance-side-panel .insurance-date-pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+
+.insurance-side-panel .insurance-notice-form > .insurance-note {
+  margin: 0;
+}
+
+.insurance-side-panel .insurance-disclosure > .insurance-quiet-action {
+  align-self: flex-start;
+}
+
+.insurance-side-panel .insurance-claim-payments {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.insurance-side-panel .insurance-claim-payments > .insurance-empty-note {
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+@media (max-width: 600px), (any-pointer: coarse) {
+  .insurance-side-panel .insurance-notice-form .insurance-switch {
+    min-block-size: 44px;
+  }
+
+  :is(.insurance-overview, .insurance-side-panel)
+    :is(button, a):is(
+      .btn-primary,
+      .btn-secondary,
+      .btn-danger,
+      .filter-tab,
+      .detail-panel__back,
+      .detail-panel__close,
+      .insurance-quiet-action,
+      .insurance-icon-action
+    ) {
+    --insurance-control-inset: 6px;
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+
+  :is(.insurance-overview, .insurance-side-panel)
+    button:is(.insurance-icon-action, .detail-panel__close) {
+    --insurance-control-inline-inset: 6px;
+    inline-size: 44px;
+    block-size: 44px;
+  }
+
+  :is(.insurance-overview, .insurance-side-panel)
+    :is(
+      .insurance-record-disclosure,
+      .insurance-overview-settings-notes,
+      .insurance-policy-form__contact,
+      .insurance-form-details
+    )
+    > summary {
+    min-block-size: 44px;
+    padding-block: 12px;
+  }
+}

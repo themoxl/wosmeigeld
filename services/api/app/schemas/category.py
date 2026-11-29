@@ -1,4 +1,4 @@
-"""Vertrag der Kategorienverwaltung (docs/KATEGORISIERUNGSPLAN.md).
+"""Vertrag der Kategorienverwaltung.
 
 Category/CategoryGroup bleiben der rueckwaertskompatible Picker-Baum von
 GET /v1/categories - sie wurden nur additiv um Felder erweitert, die der
@@ -19,7 +19,7 @@ CategoryDefaultType = Literal["income", "expense", "transfer"]
 CategoryBudgetBucket = Literal["needs", "wants", "savings"]
 CategoryOrigin = Literal["standard", "user", "legacy"]
 
-# Obergrenze aus dem Plan ("Maximal 500 Buchungen pro Vorgang"). Bewusst hier
+# Obergrenze: maximal 500 Buchungen pro Vorgang. Bewusst hier
 # und nicht nur in der Route: Preview und Apply muessen dieselbe Grenze haben.
 MAX_BULK_TRANSACTIONS = 500
 
@@ -77,7 +77,7 @@ class CategoryGroup(BaseModel):
 class CategoryReferenceCounts(BaseModel):
     """Wie oft eine Kategorie referenziert wird, aufgeschluesselt nach Tabelle.
 
-    Der Plan unterscheidet historische Referenzen (bleiben erhalten) von
+    Unterschieden werden historische Referenzen (bleiben erhalten) von
     zukunftswirksamen (muessen bei Archivierung ersetzt oder geloest werden) -
     deshalb wird derselbe Typ zweimal verwendet statt einer Gesamtzahl."""
 
@@ -400,9 +400,8 @@ class StandardPackageResult(BaseModel):
 # ---------------------------------------------------------------------------
 # KI-Kategorievorschlaege
 # ---------------------------------------------------------------------------
-# Umsetzung von Planentscheidung 8 ("KI darf vorschlagen, nicht erfinden") und
-# der offenen Frage aus docs/KI-FINANZASSISTENT-PLAN.md ("Soll die KI neue
-# Kategorien anlegen? Vorschlagen: ja. Automatisch anlegen: nein.").
+# Grundsatz: Die KI darf vorschlagen, nicht erfinden. Neue Kategorien schlaegt
+# sie vor, legt sie aber nie automatisch an.
 #
 # Die Klassifikation eines Einzelbelegs bleibt bewusst auf bestehende IDs
 # festgenagelt. Hier laeuft der andere Weg: aus mehreren aehnlichen Buchungen
@@ -410,7 +409,7 @@ class StandardPackageResult(BaseModel):
 # Kategorie vorschlagen.
 
 # Kleinste Clustergroesse. Ein einzelner Beleg rechtfertigt keine neue
-# Kategorie - genau das verlangt Planentscheidung 8.
+# Kategorie - die KI soll vorschlagen, nicht erfinden.
 MIN_SUGGESTION_CLUSTER_SIZE = 2
 
 # Obergrenze der Cluster pro Lauf. Jeder Cluster ist ein LLM-Aufruf gegen einen

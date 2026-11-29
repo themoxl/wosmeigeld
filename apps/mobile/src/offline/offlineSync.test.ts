@@ -278,8 +278,7 @@ describe("Offline-Kern: Erfassen ohne Netz bis zur Synchronisation", () => {
   });
 
   it("uebertraegt eine offline gesetzte Kategorie ueber PUT .../category", async () => {
-    // Bulk-Zuordnung ohne Netz: pro Buchung ein Eintrag (siehe
-    // docs/KATEGORISIERUNGSPLAN.md, "Manuelle Mehrfachzuordnung").
+    // Bulk-Zuordnung ohne Netz: pro Buchung ein Eintrag.
     fetchMock.mockImplementation(networkFailure);
     await enqueueEntry(
       createEntry({

@@ -360,7 +360,10 @@ export function ReimbursementChainView({
         : null;
     const label = decision.payer_name ? `Genehmigt (${decision.payer_name})` : "Genehmigt";
     return (
-      <li key={decision.submission_id ?? `manual-${index}`} className="reimbursement-chain-decision">
+      <li
+        key={decision.submission_id ?? `manual-${index}`}
+        className="reimbursement-chain-decision"
+      >
         <p className="reimbursement-chain-card-title">
           {manual ? "Entscheidung am Vorgang" : (decision.payer_name ?? "Kostenträger unbekannt")}
           {payerType && <span className="reimbursement-chain-tag">{payerType}</span>}
@@ -391,7 +394,9 @@ export function ReimbursementChainView({
             <div>
               <dt>Selbstbehalt</dt>
               <dd>
-                <span className="reimbursement-chain-value">{money(decision.deductible_minor)}</span>
+                <span className="reimbursement-chain-value">
+                  {money(decision.deductible_minor)}
+                </span>
               </dd>
             </div>
           )}
@@ -399,7 +404,9 @@ export function ReimbursementChainView({
             <div>
               <dt>Nicht erstattungsfähig</dt>
               <dd>
-                <span className="reimbursement-chain-value">{money(decision.noncovered_minor)}</span>
+                <span className="reimbursement-chain-value">
+                  {money(decision.noncovered_minor)}
+                </span>
               </dd>
             </div>
           )}
@@ -544,7 +551,9 @@ export function ReimbursementChainView({
         key: "outstanding",
         label: "Offen",
         minor: totals.outstanding_minor,
-        hint: hasDecision ? "genehmigt, aber nicht eingegangen" : "erwartet, aber nicht eingegangen",
+        hint: hasDecision
+          ? "genehmigt, aber nicht eingegangen"
+          : "erwartet, aber nicht eingegangen",
         alert: totals.outstanding_minor > 0,
       },
       {
@@ -605,10 +614,7 @@ export function ReimbursementChainView({
 
   return (
     <div className="reimbursement-chain">
-      <p className="reimbursement-chain-intro">
-        Rechnung, Bescheid und Bankeingang nebeneinander. Jede Zahl mit „Seite“ führt zur markierten
-        Stelle im Beleg.
-      </p>
+      <p className="reimbursement-chain-intro">Beträge mit Seitenangabe öffnen die Fundstelle.</p>
 
       {single && chain.lines[0] && outcomeBanner(chain.lines[0], 0)}
 
@@ -657,9 +663,7 @@ export function ReimbursementChainView({
                 <button
                   type="button"
                   className="btn-secondary"
-                  onClick={() =>
-                    onOpenDocument(shown.evidence.document_id, shown.evidence.field)
-                  }
+                  onClick={() => onOpenDocument(shown.evidence.document_id, shown.evidence.field)}
                 >
                   In der Ablage prüfen
                 </button>

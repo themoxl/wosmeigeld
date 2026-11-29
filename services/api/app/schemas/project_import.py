@@ -1,6 +1,6 @@
-"""Request-/Response-Schemas fuer den Excel-/CSV-Kostenplanimport (Plan
-Abschnitt 10). Eigene Datei statt Erweiterung von schemas/projects.py: das
-Zielschema (Datei-Preview/Apply-Fluss) ist inhaltlich unabhaengig von den
+"""Request-/Response-Schemas fuer den Excel-/CSV-Kostenplanimport. Eigene
+Datei statt Erweiterung von schemas/projects.py: das Zielschema
+(Datei-Preview/Apply-Fluss) ist inhaltlich unabhaengig von den
 Vorhaben-Kernschemas und wuerde diese sonst unnoetig aufblaehen."""
 
 from datetime import date

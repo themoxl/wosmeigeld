@@ -11,7 +11,7 @@ import type { ClassificationRun } from "../lib/types";
 
 /**
  * Zustand des KI-Laufs - haushaltsbezogen und ausschliesslich serverseitig
- * gehalten (siehe docs/KI-FINANZASSISTENT-PLAN.md, Ausbaustufe 0).
+ * gehalten.
  *
  * Vorher lebte die Run-ID in einem `useState` der Review-Seite: der
  * Hintergrundjob lief nach einem Seitenwechsel zwar weiter, die Oberflaeche

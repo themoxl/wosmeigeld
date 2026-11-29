@@ -1,6 +1,5 @@
-"""Sichere Vorpruefung fuer Importdateien (Architekturplan Abschnitt 7.3,
-Schritt 3): Groessenlimit, ZIP-Bomb-Schutz, XML ohne externe Entitaeten,
-Zeilenlimit."""
+"""Sichere Vorpruefung fuer Importdateien: Groessenlimit, ZIP-Bomb-Schutz,
+XML ohne externe Entitaeten, Zeilenlimit."""
 
 import io
 import zipfile
@@ -38,8 +37,8 @@ def check_row_count(row_count: int) -> None:
 def extract_single_file_from_zip(file_bytes: bytes) -> tuple[bytes, str]:
     """Entpackt ein ZIP mit GENAU EINER Datei (typisch fuer von Banken
     gezippte CAMT-Exporte). Mehrere Dateien pro ZIP sind bewusst nicht
-    unterstuetzt (Architekturplan Abschnitt 7.1: "ZIP-Pakete mit mehreren
-    Bankdateien" ist als Erweiterung vorgesehen, nicht Startumfang)."""
+    unterstuetzt (ZIP-Pakete mit mehreren Bankdateien sind als Erweiterung
+    vorgesehen, nicht Startumfang)."""
     try:
         with zipfile.ZipFile(io.BytesIO(file_bytes)) as zf:
             infos = [i for i in zf.infolist() if not i.is_dir()]

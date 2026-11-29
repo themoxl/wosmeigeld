@@ -11,7 +11,7 @@ import type {
 } from "../lib/insuranceApi";
 
 /**
- * Zahlungen eines Schadenvorgangs (docs/VERSICHERUNGEN-PLAN.md, 4.8; P5).
+ * Zahlungen eines Schadenvorgangs.
  *
  * Drei Aussagen tragen diese Ansicht, und alle drei sind leicht zu verfehlen:
  *
@@ -457,11 +457,11 @@ describe("ClaimPayments – Geld, das nie über das Konto lief", () => {
       }),
     );
 
-    const satz = screen.getByText(/Reguliert sind laut Vorgang/);
+    const satz = screen.getByText(/Laut Vorgang reguliert/);
     expect(satz).toHaveTextContent(betrag(100000));
     expect(satz).not.toHaveTextContent(betrag(320000));
     // Und der offene Rest misst sich am anerkannten Betrag, nicht an der Forderung.
-    expect(satz).toHaveTextContent("gemessen an dem anerkannten Betrag");
+    expect(satz).toHaveTextContent("Basis anerkannter Betrag");
     expect(satz).toHaveTextContent(betrag(200000));
   });
 
@@ -483,9 +483,10 @@ describe("ClaimPayments – Geld, das nie über das Konto lief", () => {
     dienstStarten([]);
     zeigeZahlungen();
 
+    expect(screen.getByText("Keine Zahlungen erfasst.")).toBeVisible();
     expect(
-      screen.getByText(/Zu diesem Vorgang ist noch keine Zahlung erfasst/),
-    ).toBeInTheDocument();
+      screen.getByText(/Für Direktzahlungen oder bar bezahlte Selbstbeteiligung/),
+    ).toBeVisible();
   });
 });
 

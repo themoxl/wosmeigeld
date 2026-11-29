@@ -13,7 +13,7 @@ import {
 } from "./queueReducer";
 import type { Queue, QueueConflict, QueueEntry } from "./queueTypes";
 
-// Phase 9 (Offline-Write-Queue): AsyncStorage-Persistenz der Queue nach
+// Offline-Write-Queue: AsyncStorage-Persistenz der Queue nach
 // demselben Muster wie ../utils/transferLinkCache.ts (ein JSON-Blob unter
 // einem festen Key), ergaenzt um einen In-Memory-Zwischenstand plus
 // Subscriber-Mechanismus (useSyncExternalStore in den Hooks), damit die UI
@@ -117,8 +117,8 @@ export function enqueueEntry(entry: QueueEntry): Promise<void> {
 /**
  * Mehrere Eintraege in EINEM Schreibvorgang einreihen.
  *
- * Die Mehrfachzuordnung von Kategorien darf bis zu 500 Buchungen umfassen
- * (docs/KATEGORISIERUNGSPLAN.md). Ueber enqueueEntry() waeren das 500
+ * Die Mehrfachzuordnung von Kategorien darf bis zu 500 Buchungen umfassen.
+ * Ueber enqueueEntry() waeren das 500
  * serialisierte AsyncStorage-Schreibvorgaenge auf eine mit jedem Schritt
  * groesser werdende Queue - spuerbar langsam und ohne Nutzen, weil ohnehin
  * erst am Ende geflusht wird. Die Kompaktierungsregeln aus enqueue() gelten
@@ -160,8 +160,7 @@ export function retryConflictedEntry(entryId: string, currentVersion?: number): 
 
 /**
  * Alles verwerfen - beim Abmelden aufzurufen, damit keine Schreibvorgaenge
- * eines vorherigen Nutzers auf dem Geraet zurueckbleiben (Mandantentrennung,
- * Architekturplan Abschnitt 5).
+ * eines vorherigen Nutzers auf dem Geraet zurueckbleiben (Mandantentrennung).
  */
 export function clearQueue(): Promise<void> {
   return mutate(() => []);

@@ -1,4 +1,4 @@
-"""Zahlenpruefung des KI-Felds (Port von sia_public ki_zahlenpruefung.js)."""
+"""Zahlenpruefung des KI-Felds."""
 
 from app.assistant.number_check import Source, check, readings, source_values
 

@@ -1,7 +1,7 @@
 """Exportiert genau EINEN Haushalt als einspielbare .sql-Datei.
 
 Gedacht fuer den Umzug der Entwicklungsdatenbank auf einen echten Server
-(siehe infra/nas/README.md): dort soll der reale Haushalt landen, nicht die
+(z. B. eine NAS): dort soll der reale Haushalt landen, nicht die
 Testhaushalte, die daneben liegen.
 
     python scripts/export_household.py --household <uuid> --out umzug.sql

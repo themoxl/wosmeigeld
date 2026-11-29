@@ -1,7 +1,7 @@
 """Service-Logik fuer Klassifikationsregeln, Payee-Normalisierung und Review-Inbox.
 
 Die Fixkostenerkennung liegt seit der Erkennung v2 nicht mehr hier, sondern in
-`contract_detection_service` (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Abschnitt 6).
+`contract_detection_service`.
 Dieses Modul stellt nur noch die Inbox zusammen und projiziert die dort
 ermittelten Kandidaten auf die Antwortmodelle.
 
@@ -243,13 +243,14 @@ join contracts newer
  )
 left join payees np on np.id = newer.payee_id and np.household_id = newer.household_id
 where older.household_id = :household_id
+  and older.merged_into_id is null and newer.merged_into_id is null
   and older.status in ('active', 'paused', 'cancelled', 'ended')
   and newer.status in ('active', 'paused', 'cancelled', 'ended')
   and older.last_seen_date is not null
   and newer.first_seen_date is not null
   and older.last_seen_date < newer.first_seen_date
   and (newer.first_seen_date - older.last_seen_date) <= {_DUPLICATE_MAX_GAP_SQL}
-  -- Schluesselbewusste Ausschlussregel (Abschnitt 19.8, Leitsatz 4): tragen
+  -- Schluesselbewusste Ausschlussregel: tragen
   -- beide Vertraege einen Schluessel und sind sie VERSCHIEDEN, ist das Paar
   -- kein Vorschlag - auch nicht bei gleichem Anbieter, gleicher Frequenz und
   -- knapper zeitlicher Luecke. Fehlt einer der beiden Schluessel, bleibt das
@@ -285,7 +286,7 @@ async def get_contract_duplicate_suggestions(
     getrennte Eintraege entstanden sind. Die Erkennung selbst legt solche Paare
     nicht mehr an, sie erkennt Preisstufen inzwischen als einen Vertrag.
 
-    Seit Abschnitt 19.8 zaehlt der Vertragsschluessel: gleiche, nicht-leere
+    Der Vertragsschluessel zaehlt: gleiche, nicht-leere
     Schluessel sind ein starker Beleg (`evidence_strength='strong'`), fehlt
     einer, bleibt es ein schwaecherer Pruefvorschlag (`'review'`). Zwei
     VERSCHIEDENE Schluessel schliessen das Paar bereits in der SQL-Abfrage aus.
@@ -416,7 +417,7 @@ from (
     and ce.kind = 'price_change'
     and ce.acknowledged_at is null
     -- Ein zusammengefuehrter Vertrag ist ueberall sonst unsichtbar; eine
-    -- Rueckfrage zu ihm liefe ins Leere (Abschnitt 19.7, Soft-Merge).
+    -- Rueckfrage zu ihm liefe ins Leere (Soft-Merge).
     and c.merged_into_id is null
     and c.status in ('active', 'cancelled')
 ) amount_change
@@ -444,7 +445,7 @@ async def get_contract_amount_change_checks(
     Fall, in dem ein stilles Uebernehmen den Sollbetrag nach unten zieht.
 
     `acknowledged_at` ist der Ausblendmerker; eine eigene Tabelle braucht es
-    dafuer nicht (Spalte existiert seit Phase 4). Dieselbe Spalte liest der
+    dafuer nicht. Dieselbe Spalte liest der
     naechtliche Push-Filter - siehe den Docstring der Annahme-Route
     `_confirm_contract_amount_change` in api/v1/routes/review.py.
     """
@@ -1169,6 +1170,7 @@ async def get_review_inbox(
             "c.frequency, c.missed_periods, c.last_seen_date, c.next_due_date "
             "from contracts c "
             "where c.household_id = :household_id "
+            "and c.merged_into_id is null "
             "and c.status in ('active', 'cancelled') "
             "and c.missed_periods >= :min_missed "
             "order by c.missed_periods desc, c.name asc limit 50"

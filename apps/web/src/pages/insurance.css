@@ -1,21 +1,25 @@
-/* Versicherungen (docs/VERSICHERUNGEN-PLAN.md, P1).
+/* Versicherungen.
  *
  * Die wichtigste Regel dieser Datei ist fachlich und nicht kosmetisch: ein
  * bestaetigtes Datum und ein angenommenes duerfen einander nie aehnlich sehen.
  * Bestaetigt ist kraeftig und traegt einen Countdown, angenommen ist ruhig,
  * gestrichelt unterstrichen und ausdruecklich ohne Countdown, nicht berechenbar
- * ist eine Aussage in Warnfarbe. Wer hier eine Farbe angleicht, hebelt
- * Abschnitt 2.4 des Plans aus.
+ * ist eine Aussage in Warnfarbe. Wer hier eine Farbe angleicht, zeigt eine
+ * Annahme wie eine Tatsache.
  *
  * Vier Tokens fehlen dem globalen Satz (faint, gesenkte Flaeche, kraeftiger
  * Rand). Sie werden hier aus vorhandenen Tokens gemischt, damit kein zweiter
  * Farbsatz neben @finanzplaner/design-tokens entsteht.
  */
 
-.insurance-page {
+.insurance-page,
+.insurance-side-panel {
   --insurance-faint: color-mix(in srgb, var(--color-text-secondary) 72%, var(--color-background));
   --insurance-sunk: color-mix(in srgb, var(--color-background) 55%, var(--color-surface-raised));
   --insurance-rule: color-mix(in srgb, var(--color-border) 65%, var(--color-text-secondary));
+}
+
+.insurance-page {
   max-width: 1580px;
   margin: 0 auto;
   color: var(--color-text-primary);
@@ -25,10 +29,6 @@
   align-items: flex-end;
   gap: var(--space-4);
   flex-wrap: wrap;
-}
-
-.insurance-page .page-header .card-body {
-  max-width: 62ch;
 }
 
 .insurance-error {
@@ -527,11 +527,36 @@
 
 /* ---------- Policendetail ---------- */
 
-/* Der Ernstfallblock legt vier bis sechs Angaben nebeneinander; auf den 860 px
-   des Standarddialogs brechen sie in eine Spalte um und die Nummer rutscht
-   unter die Falz. */
-.insurance-detail-modal {
-  max-width: 1040px;
+.insurance-side-panel .detail-panel__body {
+  container-type: inline-size;
+}
+
+.insurance-side-panel .insurance-detail[hidden] {
+  display: none;
+}
+
+.insurance-side-panel .insurance-detail .filter-tabs {
+  flex-shrink: 0;
+}
+
+.insurance-side-panel .insurance-kv-row dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.insurance-side-panel .insurance-derivation {
+  margin-bottom: 0;
+}
+
+@container (max-width: 610px) {
+  .insurance-side-panel .insurance-allocate-row {
+    flex-wrap: wrap;
+  }
+
+  .insurance-side-panel .insurance-allocate-row .insurance-field {
+    flex: 1 1 8rem;
+    min-width: 0;
+  }
 }
 
 .insurance-detail {
@@ -633,7 +658,7 @@
 }
 
 /* Der Vorbehalt steht ueber dem Text, den er einordnet - als Fussnote wirkte
-   er wie Kleingedrucktes (Plan 3.11). */
+   er wie Kleingedrucktes. */
 .insurance-purpose-caveat {
   margin: 0 0 var(--space-2);
   font-size: 11.5px;
@@ -773,7 +798,7 @@
   text-decoration: underline;
 }
 
-/* ---------- Fristenleiste ueber zwoelf Monate (P2) ---------- */
+/* ---------- Fristenleiste ueber zwoelf Monate ---------- */
 
 /* Die Achse braucht Breite: zwoelf Monatsmarken und ein Dutzend Namen. Sie
    bekommt sie ueber eine feste Mindestbreite und scrollt notfalls waagerecht -
@@ -977,7 +1002,7 @@ button.insurance-tl-mark:focus-visible {
   color: var(--color-warning-strong, var(--color-warning));
 }
 
-/* ---------- Herleitung einer Frist (P2) ---------- */
+/* ---------- Herleitung einer Frist ---------- */
 
 .insurance-derivation {
   margin-bottom: var(--space-6);
@@ -1145,7 +1170,7 @@ button.insurance-tl-mark:focus-visible {
   line-height: 1.45;
 }
 
-/* ---------- Erinnerungen (P2) ---------- */
+/* ---------- Erinnerungen ---------- */
 
 .insurance-settings {
   display: flex;
@@ -1209,7 +1234,7 @@ button.insurance-tl-mark:focus-visible {
   max-width: 82ch;
 }
 
-/* ---------- Beitraege: Band, Treppe, Dialoge (P3) ---------- */
+/* ---------- Beitraege: Band, Treppe, Dialoge ---------- */
 
 /* Das Sonderkuendigungsband ist der einzige Streifen dieses Moduls, der laut
    werden darf. Er steht fuer eine Frist, die in Tagen laeuft und danach weg
@@ -1369,7 +1394,7 @@ button.insurance-tl-mark:focus-visible {
   flex-wrap: wrap;
 }
 
-/* ---------- Formulare der beiden Dialoge (P3) ---------- */
+/* ---------- Formulare der beiden Dialoge ---------- */
 
 .insurance-notice-form {
   display: flex;
@@ -1530,7 +1555,7 @@ button.insurance-tl-mark:focus-visible {
   }
 }
 
-/* ---------- Register Personen, Objekte, Kennzeichen, Deckung (P4) ---------- */
+/* ---------- Register Personen, Objekte, Kennzeichen, Deckung ---------- */
 
 /* Vier Register mit derselben Bauform: Ueberschrift, ein Satz, eine Liste, ein
    Formular. Sie sehen absichtlich gleich aus - der Nutzer soll nicht bei jedem
@@ -1880,7 +1905,7 @@ ul.insurance-error {
   }
 }
 
-/* ---------- Schäden: Band, Zeitstrahl, Zahlungen (P5) ---------- */
+/* ---------- Schäden: Band, Zeitstrahl, Zahlungen ---------- */
 
 /* Das Band des Schadenfalls ist dasselbe Bauteil wie das der
    Beitragsanpassung - dieselbe Art Information, deshalb dieselbe Form. Nur
@@ -2067,17 +2092,17 @@ ul.insurance-error {
   }
 }
 
-/* ---------- Bedarfsabgleich: Profil, Befunde, Doppelungen (P6) ---------- */
+/* ---------- Bedarfsabgleich: Profil, Befunde, Doppelungen ---------- */
 
 /* Die Gestaltungsregel dieses Abschnitts ist dieselbe wie die fachliche: KEINE
    Bewertung. Es gibt hier deshalb bewusst keine Farbskala ueber die sieben
    Ergebniszustaende - kein Rot fuer "Luecke", kein Gruen fuer "erfuellt". Eine
-   solche Skala waere der Schutzscore, nur gemalt, und der ist ein Nicht-Ziel
-   des Plans (10.2). Was einen Befund einordnet, ist seine Gruppe und sein
+   solche Skala waere der Schutzscore, nur gemalt, und der ist bewusst
+   ausgeschlossen. Was einen Befund einordnet, ist seine Gruppe und sein
    Wortlaut. Farbe traegt hier nur zweierlei: der ruhige Hinweiskasten und die
    Fehlerzeile - beides Aussagen ueber die Anwendung, nicht ueber den Nutzer.
 
-   Die Klassen heissen `insurance-*` und nicht `.finding-row` wie in Plan 6:
+   Die Klassen heissen `insurance-*` und nicht etwa `.finding-row`:
    diese Datei traegt durchgehend das Modulpraefix, und ein einzelner
    praefixloser Selektor in einer global geladenen Datei ist genau die Stelle,
    an der spaeter etwas anderes mitgefaerbt wird. */

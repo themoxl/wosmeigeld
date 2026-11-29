@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { test, expect } from "./fixtures/household-fixture";
 
-// Ergaenzt projects.spec.ts um die P4-Abnahme aus
-// docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md Abschnitt 15.6: Transaktion einer
+// Ergaenzt projects.spec.ts: Transaktion einer
 // Kostenposition zuordnen (Ist/Rest aktualisieren sich) sowie Excel-/CSV-
 // Export des Kostenplans.
 test.describe("Vorhaben Ist-Kosten und Export", () => {

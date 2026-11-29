@@ -7,9 +7,7 @@ import { AuthProvider } from "../auth/AuthProvider";
 import { HouseholdProvider } from "../household/HouseholdProvider";
 import { TransactionsPage } from "../pages/TransactionsPage";
 
-// Buchungsregister (Architekturplan 10.3) mit den nachgezogenen Filtern aus
-// docs/ANALYSE-EXPLORER-PLAN.md ("Noch offen: die fehlenden Filter im
-// bestehenden Buchungsregister").
+// Buchungsregister mit seinen Filtern.
 //
 // Die Arbeitsteilung wird hier ausdruecklich mitgeprueft: Volltextsuche und
 // Zeitraum gehen an den Server, Spaltenfilter und Gruppierung wirken auf die
@@ -144,7 +142,7 @@ const transactions = [
 
 const requestedUrls: string[] = [];
 
-function renderRegister() {
+function renderRegister(accountList = accounts) {
   requestedUrls.length = 0;
   vi.stubGlobal(
     "fetch",
@@ -155,7 +153,7 @@ function renderRegister() {
         Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(data) });
 
       if (url.includes("/v1/me")) return json(meResponse);
-      if (url.includes("/v1/accounts")) return json(accounts);
+      if (url.includes("/v1/accounts")) return json(accountList);
       if (url.includes("/v1/categories/catalog")) return json({ groups: [] });
       if (url.includes("/v1/categories")) return json(categoryGroups);
       if (url.includes("/v1/goals")) return json([]);
@@ -199,6 +197,21 @@ function bodyRows() {
 }
 
 describe("Buchungsregister", () => {
+  it("zeigt die Währung des ausgewählten Kontos am Betragsfeld", async () => {
+    renderRegister(
+      accounts.map((account) =>
+        account.id === "acc-2" ? { ...account, currency: "USD" } : account,
+      ),
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Neue Buchung" }));
+    const form = screen.getByRole("dialog", { name: "Neue Buchung" });
+    const amount = within(form).getByRole("textbox", { name: "Betrag" });
+    await waitFor(() => expect(amount).toHaveAccessibleDescription("EUR"));
+    await userEvent.selectOptions(within(form).getByRole("combobox", { name: "Konto" }), "acc-2");
+    expect(within(form).getByText("USD")).toBeVisible();
+    expect(amount).toHaveAccessibleDescription("USD");
+  });
+
   beforeEach(() => {
     // Spaltenwahl liegt im localStorage - ohne Zuruecksetzen truege ein Test
     // den Zustand des vorherigen mit sich.

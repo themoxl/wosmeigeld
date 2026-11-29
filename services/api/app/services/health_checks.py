@@ -115,8 +115,7 @@ async def check_lm_studio(settings: Settings) -> dict[str, str]:
             return entry
 
     # LM Studio ist optional: deterministische Regeln funktionieren ohne KI
-    # weiter (Architekturplan Abschnitt 19, Risiko "LM Studio ist nicht
-    # verfuegbar"). Ein fehlender Dienst ist daher "degraded", nicht "down".
+    # weiter. Ein fehlender Dienst ist daher "degraded", nicht "down".
     return {
         "service": "lm_studio",
         "status": "degraded",

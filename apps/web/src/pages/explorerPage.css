@@ -1,0 +1,38 @@
+.explorer-page {
+  container: explorer-page / inline-size;
+  min-width: 0;
+}
+
+.explorer-page .explorer-header-actions {
+  flex-wrap: wrap;
+}
+
+.explorer-page .explorer-summary {
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.explorer-page .explorer-filters {
+  margin-bottom: var(--space-2);
+}
+
+.explorer-inclusion-fields {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+}
+
+@container explorer-page (max-width: 34rem) {
+  .explorer-page .explorer-query-fields {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .explorer-page .explorer-toggle {
+    min-height: 44px;
+  }
+
+  .explorer-page .explorer-header-actions .btn-secondary {
+    min-height: 36px;
+    padding-inline: var(--space-2);
+  }
+}

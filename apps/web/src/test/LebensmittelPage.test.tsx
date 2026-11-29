@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -258,6 +258,7 @@ const mockIngredients = [
 ];
 
 function renderLebensmittelPage(options?: {
+  initialPath?: string;
   meals?: Array<Record<string, unknown>>;
   dishes?: Array<Record<string, unknown>>;
   ingredients?: Array<Record<string, unknown>>;
@@ -268,15 +269,36 @@ function renderLebensmittelPage(options?: {
   shoppingLists?: Array<Record<string, unknown>>;
   shoppingItems?: Array<Record<string, unknown>>;
   weeks?: Array<Record<string, unknown>>;
+  summary?: Record<string, unknown>;
   requests?: Array<{ url: string; init?: RequestInit }>;
+  linkedDocuments?: Array<Record<string, unknown>>;
+  candidateDocuments?: Array<Record<string, unknown>>;
   /** Ersetzt die Antwort auf POST .../plan-suggestions (z. B. 503 mit KI-Grund). */
   planSuggestionResponse?: { status: number; body: unknown };
 }) {
+  const linkedDocuments = [...(options?.linkedDocuments ?? [])];
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString();
       options?.requests?.push({ url, init });
+      if (url.includes("/v1/documents")) {
+        if (init?.method === "POST" && url.endsWith("/links")) {
+          const document = options?.candidateDocuments?.find((entry) =>
+            url.endsWith(`/documents/${entry.id}/links`),
+          );
+          if (document) linkedDocuments.push(document);
+          return Promise.resolve({ ok: true, status: 201, json: () => Promise.resolve({}) });
+        }
+        const items = url.includes("entity_type=dish")
+          ? linkedDocuments
+          : (options?.candidateDocuments ?? []);
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ items, total: items.length, offset: 0, limit: 50 }),
+        });
+      }
       // Reihenfolge wichtig: die spezifischeren Pfade zuerst. "/v1/me" ist
       // ein Praefix von "/v1/meal-weeks", und "/v1/meal-weeks" ist eines von
       // ".../plan-suggestions" - ".includes" wuerde sonst falsch anschlagen.
@@ -384,7 +406,7 @@ function renderLebensmittelPage(options?: {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: () => Promise.resolve(mockSummary),
+          json: () => Promise.resolve(options?.summary ?? mockSummary),
         });
       }
       if (url.includes("/v1/meal-weeks")) {
@@ -488,7 +510,7 @@ function renderLebensmittelPage(options?: {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[options?.initialPath ?? "/lebensmittel"]}>
         <AuthProvider>
           <HouseholdProvider>
             <LebensmittelPage />
@@ -576,7 +598,7 @@ describe("LebensmittelPage", () => {
 
     // Plankosten (Essensplan + Einkaufsliste) und Istkosten (verknuepfte
     // Transaktionen) werden als eigenstaendige Werte ausgewiesen - keine
-    // Vermischung, wie es das Abnahmekriterium aus Abschnitt 17 verlangt.
+    // Vermischung.
     expect(screen.getByText("100,00 €")).toBeInTheDocument(); // Wochenbudget
     expect(screen.getByText("12,00 €")).toBeInTheDocument(); // Geschaetzt (Essensplan)
     expect(screen.getByText("5,50 €")).toBeInTheDocument(); // Geplant (Einkaufsliste)
@@ -595,7 +617,7 @@ describe("LebensmittelPage", () => {
     expect(screen.getByText("54,50 €")).toBeInTheDocument();
   });
 
-  it("legt eine Mahlzeit direkt über die Tabellenzeile an", async () => {
+  it("legt eine Mahlzeit direkt über das Eingabeformular an", async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = [];
     const user = userEvent.setup();
     renderLebensmittelPage({ requests });
@@ -637,6 +659,35 @@ describe("LebensmittelPage", () => {
 
     expect(screen.getByText("Kalenderwoche 32 · 2026")).toBeInTheDocument();
     expect(screen.queryByText("3. – 9. August 2026")).not.toBeInTheDocument();
+  });
+
+  it("speichert Budget und Notiz in der geöffneten Woche, auch beim Weiterblättern", async () => {
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    const user = userEvent.setup();
+    renderLebensmittelPage({ requests });
+
+    await screen.findByText("3. – 9. August 2026");
+    await user.click(screen.getByRole("button", { name: "Budget & Notiz" }));
+    const panel = screen.getByRole("dialog", { name: "Woche 3. – 9. August 2026" });
+    const budget = within(panel).getByLabelText("Wochenbudget (€)");
+    expect(panel).toHaveClass("detail-panel");
+    await user.clear(budget);
+    await user.type(budget, "80,50");
+    await user.type(within(panel).getByLabelText("Notiz"), "Vorräte nutzen");
+    await user.click(screen.getByRole("button", { name: "Nächste Woche" }));
+
+    expect(screen.getByText("10. – 16. August 2026")).toBeInTheDocument();
+    expect(budget).toHaveValue("80,50");
+    await user.click(within(panel).getByRole("button", { name: "Speichern" }));
+    await waitFor(() => expect(panel).not.toBeInTheDocument());
+    const request = requests.find(
+      (entry) => entry.url.endsWith("/v1/meal-weeks/week-1") && entry.init?.method === "PATCH",
+    );
+    expect(request).toBeDefined();
+    expect(JSON.parse(String(request?.init?.body))).toEqual({
+      budget_minor: 8050,
+      note: "Vorräte nutzen",
+    });
   });
 
   it("blättert fortlaufend zur nächsten Woche und legt sie mit einem Klick an", async () => {
@@ -718,6 +769,105 @@ describe("LebensmittelPage", () => {
     expect(screen.getByLabelText("Chili con Carne: Gericht")).toHaveValue("Chili con Carne");
     expect(screen.getByLabelText("Chili con Carne: Portionen")).toHaveValue(4);
     expect(screen.getByText("3×")).toBeInTheDocument();
+  });
+
+  it("öffnet ein verknüpftes Gericht direkt aus dem DMS und zeigt seine Originale", async () => {
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    const user = userEvent.setup();
+    const source = { id: "doc-1", title: "Originalrezept", status: "ready", doc_type: null };
+    const candidate = { id: "doc-2", title: "Kochbuch", status: "ready", doc_type: null };
+    renderLebensmittelPage({
+      initialPath: "/lebensmittel?dish_id=dish-1",
+      dishes: [mockDish],
+      ingredients: mockIngredients,
+      linkedDocuments: [source],
+      candidateDocuments: [candidate],
+      requests,
+    });
+    expect(await screen.findByRole("link", { name: "Originalrezept" })).toHaveAttribute(
+      "href",
+      "/dokumente?document_id=doc-1",
+    );
+    expect(screen.getByRole("button", { name: "Gerichte (1)" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(requests.some(({ url }) => url.includes("entity_type=dish&entity_id=dish-1"))).toBe(
+      true,
+    );
+    await user.click(screen.getByRole("button", { name: "Vorhandenes Dokument verknüpfen" }));
+    await user.click(await screen.findByRole("button", { name: /Kochbuch.*Chili con Carne/ }));
+    expect(await screen.findByRole("link", { name: "Kochbuch" })).toHaveAttribute(
+      "href",
+      "/dokumente?document_id=doc-2",
+    );
+    const linkRequest = requests.find(
+      ({ url, init }) => url.endsWith("/documents/doc-2/links") && init?.method === "POST",
+    );
+    expect(JSON.parse(String(linkRequest?.init?.body))).toEqual({
+      entity_type: "dish",
+      entity_id: "dish-1",
+    });
+    await user.click(screen.getByRole("button", { name: /Essensplan/ }));
+    expect(screen.queryByRole("heading", { name: "Gerichte-Katalog" })).not.toBeInTheDocument();
+  });
+
+  it("bewahrt Quellenhinweise aus alten Gerichtsnotizen und übernimmt sie erst nach Bestätigung", async () => {
+    const documentId = "1f606ef5-d5bf-4ba2-9e5f-8de2505c3110";
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    const user = userEvent.setup();
+    renderLebensmittelPage({
+      initialPath: "/lebensmittel?dish_id=dish-1",
+      dishes: [{ ...mockDish, note: `Kochen.\n\nDMS-Quelle: ${documentId} | Alte Rezeptquelle` }],
+      candidateDocuments: [{ id: documentId, title: "Alte Rezeptquelle", status: "ready" }],
+      requests,
+    });
+    expect(await screen.findByRole("link", { name: "Alte Rezeptquelle" })).toHaveAttribute(
+      "href",
+      `/dokumente?document_id=${documentId}`,
+    );
+    const confirm = await screen.findByRole("button", { name: "Quelle in Dokumente übernehmen" });
+    expect(requests.some(({ init }) => init?.method === "POST")).toBe(false);
+    await user.click(confirm);
+    await waitFor(() => {
+      expect(confirm).not.toBeInTheDocument();
+      expect(screen.getAllByRole("link", { name: "Alte Rezeptquelle" })).toHaveLength(1);
+    });
+    const linked = requests.find(
+      ({ url, init }) => url.endsWith(`/documents/${documentId}/links`) && init?.method === "POST",
+    );
+    expect(JSON.parse(String(linked?.init?.body))).toEqual({
+      entity_type: "dish",
+      entity_id: "dish-1",
+      role: "source",
+    });
+  });
+
+  it("unterstützt den Thea-Link zur gewählten Woche", async () => {
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    renderLebensmittelPage({
+      initialPath: "/lebensmittel?tab=essensplan&week_start=2026-08-03",
+      weeks: [{ ...mockMealWeek, id: "week-2", week_start: "2026-08-10" }, mockMealWeek],
+      requests,
+    });
+    await waitFor(() =>
+      expect(requests.some(({ url }) => url.endsWith("/meal-weeks/week-1/summary"))).toBe(true),
+    );
+    expect(screen.getByRole("button", { name: /Essensplan/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("unterstützt den Thea-Link zum Gerichte-Katalog ohne Vorwahl", async () => {
+    renderLebensmittelPage({ initialPath: "/lebensmittel?tab=gerichte", dishes: [mockDish] });
+    expect(await screen.findByRole("button", { name: "Gerichte (1)" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(
+      screen.getByRole("button", { name: "Zutaten von Chili con Carne öffnen" }),
+    ).toHaveAttribute("aria-expanded", "false");
   });
 
   it("klappt die Zutatenliste eines Gerichts auf und legt eine Zutat an", async () => {
@@ -992,6 +1142,7 @@ describe("LebensmittelPage", () => {
     // Zeigt, worauf sich eine Preisänderung auswirkt.
     expect(screen.getByText("2×")).toBeInTheDocument();
 
+    await user.click(screen.getByRole("button", { name: "+ Neuer Preis" }));
     await user.type(screen.getByLabelText("Neuer Preis: Zutat"), "Hackfleisch");
     await user.type(screen.getByLabelText("Neuer Preis: Preis"), "5,49");
     await user.clear(screen.getByLabelText("Neuer Preis: Packungsmenge"));
@@ -1018,6 +1169,7 @@ describe("LebensmittelPage", () => {
     renderLebensmittelPage({ prices: mockPrices });
 
     await user.click(await screen.findByRole("button", { name: "Preise" }));
+    await user.click(await screen.findByRole("button", { name: "+ Neuer Preis" }));
     await user.type(screen.getByLabelText("Neuer Preis: Zutat"), "nudeln");
 
     // Zwei Preise für dieselbe Zutat wären genau das, was die Liste
@@ -1354,8 +1506,7 @@ describe("LebensmittelPage", () => {
 
     await user.click(summary);
     expect(screen.getByText("Hackfleisch")).toBeInTheDocument();
-    expect(screen.getByText(/Chili con Carne/)).toBeInTheDocument();
-    expect(screen.getByText(/Bolognese/)).toBeInTheDocument();
+    expect(screen.getByText(/500 g \(Chili con Carne\) · 300 g \(Bolognese\)/)).toBeInTheDocument();
   });
 
   it("legt einen fehlenden Preis direkt in der Lückenzeile an", async () => {
@@ -1427,7 +1578,7 @@ describe("LebensmittelPage", () => {
     // muss nicht neu getippt werden.
     expect(screen.getByLabelText("Tomatensauce: Preis")).toHaveValue("0,89");
     expect(screen.getByLabelText("Tomatensauce: Einheit")).toHaveValue("Pkg");
-    expect(screen.getByText(/das Rezept rechnet in „Pkg"/)).toBeInTheDocument();
+    expect(screen.getByText(/Preis: 400 g · Rezept: Pkg/)).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Tomatensauce: Packungsmenge"), "1");
     await user.click(screen.getByRole("button", { name: "Korrigieren" }));
@@ -1643,5 +1794,175 @@ describe("LebensmittelPage", () => {
     expect(
       await screen.findByText(/Keine Preislücken — jede Zutat mit Menge hat einen/),
     ).toBeInTheDocument();
+  });
+
+  it("zeigt ohne festgelegtes Budget keinen irreführenden verfügbaren Rest", async () => {
+    renderLebensmittelPage({
+      weeks: [{ ...mockMealWeek, budget_minor: 0 }],
+      summary: { ...mockSummary, budget_minor: 0, remaining_vs_budget_minor: -4550 },
+    });
+    const overview = await screen.findByRole("region", { name: "Wochenkosten und Budget" });
+    expect(within(overview).getByRole("button", { name: "Budget festlegen" })).toBeInTheDocument();
+    expect(within(overview).queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(within(overview).getByText("—")).toBeInTheDocument();
+  });
+
+  it("ordnet Mahlzeiten nach Wochentagen und übernimmt den gewählten Tag ins Formular", async () => {
+    const user = userEvent.setup();
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    const meal = {
+      meal_week_id: "week-1",
+      meal_type: "dinner",
+      servings: 2,
+      estimated_cost_minor: 450,
+      note: null,
+      created_at: "2026-08-01T00:00:00Z",
+      updated_at: "2026-08-01T00:00:00Z",
+    };
+    renderLebensmittelPage({
+      requests,
+      meals: [
+        { ...meal, id: "meal-2", meal_date: "2026-08-05", dish_name: "Mittwochsgericht" },
+        { ...meal, id: "meal-1", meal_date: "2026-08-03", dish_name: "Montagsgericht" },
+      ],
+    });
+    const monday = await screen.findByRole("region", { name: /^Montag,/ });
+    expect(within(monday).getByLabelText("Montagsgericht: Gericht")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("region", { name: /^Mittwoch,/ })).getByLabelText(
+        "Mittwochsgericht: Gericht",
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Mahlzeit am Freitag hinzufügen" }));
+    expect(screen.getByLabelText("Neue Mahlzeit: Datum")).toHaveValue("2026-08-07");
+    await user.type(screen.getByLabelText("Neue Mahlzeit: Gericht"), "Suppe");
+    await user.click(screen.getByRole("button", { name: "+ Hinzufügen" }));
+    await waitFor(() => {
+      const request = requests.find(
+        (entry) => entry.url.endsWith("/v1/meals") && entry.init?.method === "POST",
+      );
+      expect(JSON.parse(String(request?.init?.body))).toMatchObject({
+        meal_date: "2026-08-07",
+        dish_name: "Suppe",
+      });
+    });
+  });
+
+  it("macht falsch zugeordnete Daten sichtbar und verhindert neue Mahlzeiten außerhalb der Woche", async () => {
+    const user = userEvent.setup();
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    renderLebensmittelPage({
+      requests,
+      meals: [
+        {
+          id: "meal-1",
+          meal_week_id: "week-1",
+          meal_date: "2026-08-17",
+          meal_type: "dinner",
+          dish_name: "Falscher Tag",
+          servings: 2,
+          estimated_cost_minor: 450,
+          note: null,
+          created_at: "2026-08-01T00:00:00Z",
+          updated_at: "2026-08-01T00:00:00Z",
+        },
+      ],
+    });
+    expect(await screen.findByText("1 Mahlzeit liegt außerhalb dieser Woche")).toBeInTheDocument();
+    await user.click(screen.getByText("Datum prüfen"));
+    const wrongDate = screen.getByLabelText("Falscher Tag: Datum");
+    expect(wrongDate).toHaveValue("2026-08-17");
+    fireEvent.change(wrongDate, { target: { value: "2026-08-06" } });
+    fireEvent.blur(wrongDate);
+    await waitFor(() =>
+      expect(
+        requests.some(
+          (entry) =>
+            entry.url.endsWith("/v1/meals/meal-1") &&
+            entry.init?.body === JSON.stringify({ meal_date: "2026-08-06" }),
+        ),
+      ).toBe(true),
+    );
+    await user.type(screen.getByLabelText("Neue Mahlzeit: Gericht"), "Neue Mahlzeit");
+    fireEvent.change(screen.getByLabelText("Neue Mahlzeit: Datum"), {
+      target: { value: "2026-08-17" },
+    });
+    expect(screen.getByRole("button", { name: "+ Hinzufügen" })).toBeDisabled();
+    expect(screen.getByText("Wähle ein Datum innerhalb dieser Woche.")).toBeInTheDocument();
+  });
+
+  it("findet ein Gericht per Suche und bereitet einen Eintrag vor, ohne sofort zu speichern", async () => {
+    const user = userEvent.setup();
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    renderLebensmittelPage({
+      requests,
+      dishes: [mockDish, { ...mockDish, id: "dish-2", name: "Linsensuppe", category: "vegan" }],
+    });
+    await user.click(await screen.findByRole("button", { name: "Gerichte (2)" }));
+    await user.type(screen.getByRole("searchbox", { name: "Gerichte durchsuchen" }), "linsen");
+    expect(screen.queryByLabelText("Chili con Carne: Gericht")).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Linsensuppe in den Wochenplan übernehmen" }),
+    );
+    expect(screen.getByLabelText("Neue Mahlzeit: Gericht")).toHaveValue("Linsensuppe");
+    expect(screen.getByLabelText("Neue Mahlzeit: Portionen")).toHaveValue(4);
+    expect(
+      requests.some((entry) => entry.url.endsWith("/v1/meals") && entry.init?.method === "POST"),
+    ).toBe(false);
+    await user.clear(screen.getByLabelText("Neue Mahlzeit: Portionen"));
+    await user.type(screen.getByLabelText("Neue Mahlzeit: Portionen"), "2");
+    expect(screen.getByLabelText("Neue Mahlzeit: Geschätzte Kosten")).toHaveValue("4,75");
+  });
+
+  it("zeigt Einkaufsfortschritt und lässt zusätzliche Artikeldaten gezielt aufklappen", async () => {
+    const user = userEvent.setup();
+    renderLebensmittelPage({
+      shoppingLists: [einkaufsliste],
+      shoppingItems: [
+        einkaufsposten({ id: "item-1", name: "Zwiebeln", category: "Gemüse", quantity: "3.00" }),
+        einkaufsposten({
+          id: "item-2",
+          name: "Nudeln",
+          category: "Trockenware",
+          is_purchased: true,
+        }),
+      ],
+    });
+    await user.click(await screen.findByRole("button", { name: "Einkaufsliste (1)" }));
+    expect(await screen.findByText("1 von 2 gekauft")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Einkaufsfortschritt" })).toHaveAttribute(
+      "value",
+      "1",
+    );
+    expect(screen.getByText("Gemüse")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Zwiebeln: Menge")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Details zu Zwiebeln" }));
+    expect(screen.getByLabelText("Zwiebeln: Menge")).toHaveValue("3");
+  });
+
+  it("zeigt die Preisliste sofort und lädt offene Zutaten in überschaubaren Gruppen", async () => {
+    const user = userEvent.setup();
+    const gaps = Array.from({ length: 12 }, (_, index) => ({
+      ...mockPriceGap,
+      name: `Zutat ${index + 1}`,
+      key: `zutat-${index + 1}`,
+    }));
+    renderLebensmittelPage({ prices: mockPrices, priceGaps: gaps });
+    await user.click(await screen.findByRole("button", { name: "Preise" }));
+    const gapButton = await screen.findByRole("button", {
+      name: /12 Zutaten ohne verwertbaren Preis/,
+    });
+    expect(gapButton).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByLabelText("Nudeln: Preis")).toBeInTheDocument();
+    await user.click(gapButton);
+    expect(screen.getAllByRole("button", { name: "+ Preis" })).toHaveLength(8);
+    await user.click(screen.getByRole("button", { name: "Weitere 4 anzeigen" }));
+    expect(screen.getAllByRole("button", { name: "+ Preis" })).toHaveLength(12);
+    await user.type(
+      screen.getByRole("searchbox", { name: "Offene Preise durchsuchen" }),
+      "Zutat 10",
+    );
+    expect(screen.getAllByRole("button", { name: "+ Preis" })).toHaveLength(1);
+    expect(screen.getByLabelText("Zutat 10: Preis")).toBeInTheDocument();
   });
 });

@@ -1,7 +1,7 @@
 import { formatMinorUnitsAsEuro, parseAmountToMinorUnits } from "./money";
 import type { AnalyticsColumn, AnalyticsCompareOp, AnalyticsCondition } from "./types";
 
-// Das Operatorangebot der Spaltenfilter (docs/ANALYSE-EXPLORER-PLAN.md, C.1).
+// Das Operatorangebot der Spaltenfilter.
 //
 // Bewusst EINE Quelle fuer beide Tabellen: der Explorer schickt die erzeugte
 // Bedingung an den Server, das Buchungsregister wertet dieselbe Bedingung im

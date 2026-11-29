@@ -1,9 +1,9 @@
 /**
- * Befunde des Bedarfsabgleichs (docs/VERSICHERUNGEN-PLAN.md, 10.2 und 10.3; P6).
+ * Befunde des Bedarfsabgleichs.
  *
  * **Diese Datei ist die Stelle, an der ein Schutzscore entstehen wuerde, wenn
- * man ihn nicht ausdruecklich verhindert.** Der Plan schliesst ihn aus (10.2:
- * kein Score, keine Note, keine Sterne, kein Gesamtbalken), und die
+ * man ihn nicht ausdruecklich verhindert.** Er ist bewusst ausgeschlossen
+ * (kein Score, keine Note, keine Sterne, kein Gesamtbalken), und die
  * Versuchung, "3 von 7 erfuellt" oder einen gruenen Ring darueber zu setzen,
  * kommt nicht aus der API - sie kommt aus der Oberflaeche. Deshalb gilt hier:
  *
@@ -29,6 +29,7 @@
  */
 
 import { useState } from "react";
+import { NavIcon } from "../NavIcon";
 import { useFormatDate } from "../../hooks/useProfile";
 import { formatMinorUnitsAsEuro } from "../../lib/money";
 import {
@@ -41,12 +42,20 @@ import {
   RULE_DECISION_REASON_LABEL,
   type InsurancePolicy,
   type NeedsCheckResult,
+  type NeedsCompletenessItem,
   type NeedsFinding,
   type NeedsOutcome,
+  type RiskField,
   type RuleDecisionInput,
   type RuleDecisionKind,
   type RuleDecisionReason,
 } from "../../lib/insuranceApi";
+import { InsuranceAreaIcon } from "./InsuranceAreaIcon";
+import {
+  insuranceFindingQuestion,
+  missingFieldForFinding,
+  RISK_AREAS,
+} from "./insurancePresentation";
 
 /**
  * Die vier Gruppen und die Ergebniszustaende, die in sie fallen.
@@ -54,8 +63,7 @@ import {
  * `overinsured` steht bewusst hinten bei den weggelegten Befunden und nicht bei
  * den Luecken: "Police vorhanden, Regel greift nicht" ist keine Fehlstelle. Weit
  * oben und in Signalfarbe gezeigt liest sich derselbe Satz als Aufforderung zu
- * kuendigen - und damit als Beratung, die dieses Werkzeug nicht erteilt
- * (Leitsatz 3 der Phase).
+ * kuendigen - und damit als Beratung, die dieses Werkzeug nicht erteilt.
  */
 interface OutcomeGroup {
   id: string;
@@ -70,38 +78,28 @@ const GROUPS: OutcomeGroup[] = [
   {
     id: "gaps",
     title: "Wofür kein Schutz erfasst ist",
-    lead:
-      "Zu diesen Regeln findet der Abgleich in Ihrem Bestand keine passende Police oder eine " +
-      "unter dem geprüften Wert. Was fehlt, steht als Sparte da – nicht als Angebot.",
+    lead: "Keine passende Police erfasst oder erfasster Wert unter dem Regelwert.",
     outcomes: ["gap", "underinsured"],
     collapsed: false,
   },
   {
     id: "unclear",
     title: "Wofür eine Angabe fehlt",
-    lead:
-      "Diese Regeln konnten nicht zu Ende geprüft werden. Das ist ein Ergebnis und kein Fehler: " +
-      "solange die Angabe fehlt, behauptet der Abgleich hier weder eine Lücke noch das Gegenteil.",
+    lead: "Offene Angaben lassen den Schutz ungeklärt.",
     outcomes: ["unclear"],
     collapsed: false,
   },
   {
     id: "fulfilled",
     title: "Was die Regeln als vorhanden gefunden haben",
-    lead:
-      "Geprüft wurde, ob eine Police der Sparte besteht und ob sie den im Regelsatz hinterlegten " +
-      "Wert erreicht. Mehr sagt eine erfüllte Regel nicht – über die Bedingungen Ihrer Police " +
-      "weiß der Abgleich nichts.",
+    lead: "Geprüft sind die Sparte und der Regelwert. Für den Schutz gelten die Policenbedingungen.",
     outcomes: ["fulfilled"],
     collapsed: true,
   },
   {
     id: "closed",
     title: "Weggelegtes und Nichtzutreffendes",
-    lead:
-      "Befunde, die Sie weggelegt haben, Regeln, deren Bedingung auf Sie nicht zutrifft, und " +
-      "Policen, zu denen keine Regel greift. Sie stehen hier vollständig, damit nachvollziehbar " +
-      "bleibt, was der Abgleich geprüft und wieder verworfen hat.",
+    lead: "Hier stehen weggelegte Befunde und Policen oder Angaben ohne zutreffende Regel.",
     outcomes: ["dismissed", "overinsured", "not_applicable"],
     collapsed: true,
   },
@@ -146,7 +144,7 @@ function findingKey(finding: NeedsFinding): string {
  * An welche Police eine Entscheidung gehaengt wird.
  *
  * Der Regelfall ist `null` - die meisten Regeln zeigen auf eine FEHLENDE Police,
- * und eine Entscheidung dazu ist regelweit (Plan 4.9). Nur wo der Befund auf
+ * und eine Entscheidung dazu ist regelweit. Nur wo der Befund auf
  * genau eine vorhandene Police zeigt, wird sie mitgegeben: sonst gaelte das
  * Wegdruecken einer zu niedrigen Deckungssumme auch fuer jede spaeter erfasste
  * Police derselben Sparte.
@@ -348,6 +346,10 @@ interface FindingCardProps {
   onDecide: (ruleKey: string, input: RuleDecisionInput) => void;
   onClearDecision: (ruleKey: string, policyId: string | null) => void;
   onOpenPolicy: (policyId: string) => void;
+  missingFields?: NeedsCompletenessItem[];
+  onOpenProfile?: (finding: NeedsFinding) => void;
+  onCreatePolicy?: (lineKey: string) => void;
+  onAskThea?: (question: string) => void;
 }
 
 function FindingCard({
@@ -358,131 +360,201 @@ function FindingCard({
   onDecide,
   onClearDecision,
   onOpenPolicy,
+  missingFields,
+  onOpenProfile,
+  onCreatePolicy,
+  onAskThea,
 }: FindingCardProps) {
   const { formatDate } = useFormatDate();
   const facts = Object.entries(finding.triggered_by);
   const tier = finding.priority ?? finding.need_tier ?? null;
+  const missingProfileField = missingFieldForFinding(finding, missingFields ?? []);
+  const lineKey = finding.line_key;
+  const canRecordPolicy =
+    canEdit &&
+    onCreatePolicy &&
+    lineKey &&
+    finding.matched_policy_ids.length === 0 &&
+    (finding.outcome === "gap" ||
+      (finding.outcome === "unclear" && missingFields !== undefined && !missingProfileField));
+  const marked = finding.decision?.decision === "accepted" && !finding.decision.expired;
 
   return (
     <li className="insurance-finding">
-      <div className="insurance-finding-head">
-        <strong className="insurance-finding-headline">{finding.headline}</strong>
-        {/* Der Zustand als Wort, nicht als Farbe. */}
-        <span className="insurance-finding-outcome">{NEEDS_OUTCOME_LABEL[finding.outcome]}</span>
-      </div>
+      <details className="insurance-finding-disclosure">
+        <summary className="insurance-finding-summary">
+          <InsuranceAreaIcon area={finding.risk_field} />
+          <span className="insurance-finding-identity">
+            <strong className="insurance-finding-headline">{finding.headline}</strong>
+            <span className="insurance-finding-person">
+              {RISK_AREAS[finding.risk_field]?.label ?? "Versicherung"}
+              {finding.person_name ? ` · Betrifft ${finding.person_name}` : ""}
+              {missingProfileField && (
+                <span className="insurance-finding-missing">
+                  {" "}
+                  · Offen: {missingProfileField.label ?? needsFactLabel(missingProfileField.field)}
+                </span>
+              )}
+              {marked ? " · Vorgemerkt" : ""}
+            </span>
+          </span>
+          {/* Der Zustand als Wort, nicht als Farbe. */}
+          <span className="insurance-finding-outcome">{NEEDS_OUTCOME_LABEL[finding.outcome]}</span>
+          <span className="insurance-row-chevron" aria-hidden="true" />
+        </summary>
 
-      {finding.person_name && (
-        <p className="insurance-finding-person">Betrifft {finding.person_name}</p>
-      )}
+        <div className="insurance-finding-content">
+          <div className="insurance-finding-explanation">
+            <h4 className="insurance-finding-basis-title">Was bedeutet das?</h4>
+            <p className="insurance-finding-why">{finding.rationale}</p>
 
-      <p className="insurance-finding-why">{finding.rationale}</p>
-
-      {/* Zwei verschiedene Saetze, deshalb zwei Absaetze: die Begruendung oben
+            {/* Zwei verschiedene Saetze, deshalb zwei Absaetze: die Begruendung oben
           sagt, wofuer die Sparte da ist; dieser sagt, was am Bestand DIESES
           Haushalts dazu gefunden wurde. Ohne ihn stuende ein Ergebniszustand
           da, ohne dass er sich erklaert. Bei `unclear` ersetzt der Dienst
           bereits die Begruendung - dann steht hier derselbe Satz nicht
           zweimal. */}
-      {finding.outcome_reason && finding.outcome_reason !== finding.rationale && (
-        <p className="insurance-finding-outcome-reason">{finding.outcome_reason}</p>
-      )}
+            {finding.outcome_reason && finding.outcome_reason !== finding.rationale && (
+              <p className="insurance-finding-outcome-reason">{finding.outcome_reason}</p>
+            )}
+          </div>
 
-      {/* Quelle und Pruefdatum stehen an JEDEM Befund. Ein Begruendungssatz ohne
-          nachpruefbare Herkunft waere eine Behauptung des Werkzeugs. */}
-      <p className="insurance-finding-source">
-        <span className="insurance-finding-rule">Regel {finding.rule_key}</span>
-        {finding.source_url ? (
-          <>
-            {" · Quelle: "}
-            <a href={finding.source_url} target="_blank" rel="noreferrer noopener">
-              {finding.source_url}
-            </a>
-          </>
-        ) : (
-          " · ohne hinterlegte Quelle"
-        )}
-        {finding.source_checked_on
-          ? ` · geprüft am ${formatDate(finding.source_checked_on)}`
-          : " · ohne Prüfdatum"}
-      </p>
+          <div className="insurance-finding-basis">
+            <h4 className="insurance-finding-basis-title">Worauf dieser Befund beruht</h4>
+            {facts.length > 0 ? (
+              <dl className="insurance-finding-facts">
+                {facts.map(([fact, value]) => (
+                  <div key={fact} className="insurance-finding-fact">
+                    <dt>{needsFactLabel(fact)}</dt>
+                    <dd>{formatNeedsFactValue(value)}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <p className="insurance-finding-fact-empty">
+                Diese Regel greift unabhängig von Ihren Angaben zum Haushalt.
+              </p>
+            )}
 
-      <div className="insurance-finding-basis">
-        <h4 className="insurance-finding-basis-title">Worauf dieser Befund beruht</h4>
-        {facts.length > 0 ? (
-          <dl className="insurance-finding-facts">
-            {facts.map(([fact, value]) => (
-              <div key={fact} className="insurance-finding-fact">
-                <dt>{needsFactLabel(fact)}</dt>
-                <dd>{formatNeedsFactValue(value)}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : (
-          <p className="insurance-finding-fact-empty">
-            Diese Regel greift unabhängig von Ihren Angaben zum Haushalt.
+            <p className="insurance-finding-policies">
+              {finding.matched_policy_ids.length > 0 ? (
+                <>
+                  Herangezogene Policen:{" "}
+                  {finding.matched_policy_ids.map((policyId, index) => (
+                    <span key={policyId}>
+                      {index > 0 && ", "}
+                      <button
+                        type="button"
+                        className="insurance-linklike"
+                        onClick={() => onOpenPolicy(policyId)}
+                      >
+                        {policyNames.get(policyId) ?? "Police ohne Namen"}
+                      </button>
+                    </span>
+                  ))}
+                </>
+              ) : (
+                <>
+                  Keine Police herangezogen
+                  {finding.line_label
+                    ? ` – erfasst ist keine der Sparte ${finding.line_label}.`
+                    : "."}
+                </>
+              )}
+            </p>
+
+            {/* Betraege nur, wenn der Regelsatz sie mitliefert - eine selbst
+            gerechnete Zahl waere genau die Scheingenauigkeit, die hier
+            ausgeschlossen ist. */}
+            {(finding.target_value_minor ?? null) !== null && (
+              <p className="insurance-finding-values">
+                Geprüft gegen {formatMinorUnitsAsEuro(finding.target_value_minor as number)}
+                {(finding.gap_value_minor ?? null) !== null &&
+                  ` – es fehlen ${formatMinorUnitsAsEuro(finding.gap_value_minor as number)}`}
+                .
+              </p>
+            )}
+          </div>
+
+          {/* Quelle und Prüfdatum stehen an jedem Befund. */}
+          <p className="insurance-finding-source">
+            <span className="insurance-finding-rule">Regel {finding.rule_key}</span>
+            {finding.source_url ? (
+              <>
+                {" · "}
+                <a
+                  href={finding.source_url}
+                  title={finding.source_url}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                >
+                  Quelle öffnen
+                </a>
+              </>
+            ) : (
+              " · ohne hinterlegte Quelle"
+            )}
+            {finding.source_checked_on
+              ? ` · geprüft am ${formatDate(finding.source_checked_on)}`
+              : " · ohne Prüfdatum"}
           </p>
-        )}
 
-        <p className="insurance-finding-policies">
-          {finding.matched_policy_ids.length > 0 ? (
-            <>
-              Herangezogene Policen:{" "}
-              {finding.matched_policy_ids.map((policyId, index) => (
-                <span key={policyId}>
-                  {index > 0 && ", "}
-                  <button
-                    type="button"
-                    className="insurance-linklike"
-                    onClick={() => onOpenPolicy(policyId)}
-                  >
-                    {policyNames.get(policyId) ?? "Police ohne Namen"}
-                  </button>
-                </span>
-              ))}
-            </>
-          ) : (
-            <>
-              Keine Police herangezogen
-              {finding.line_label ? ` – erfasst ist keine der Sparte ${finding.line_label}.` : "."}
-            </>
-          )}
-        </p>
-
-        {/* Betraege nur, wenn der Regelsatz sie mitliefert - eine selbst
-            gerechnete Zahl waere genau die Scheingenauigkeit, die 10.2
-            ausschliesst. */}
-        {(finding.target_value_minor ?? null) !== null && (
-          <p className="insurance-finding-values">
-            Geprüft gegen {formatMinorUnitsAsEuro(finding.target_value_minor as number)}
-            {(finding.gap_value_minor ?? null) !== null &&
-              ` – es fehlen ${formatMinorUnitsAsEuro(finding.gap_value_minor as number)}`}
-            .
-          </p>
-        )}
-      </div>
-
-      {/* Die Bedarfsstufe darf gezeigt werden, aber sie ist eine Einordnung des
+          {/* Die Bedarfsstufe darf gezeigt werden, aber sie ist eine Einordnung des
           Katalogs und keine Aufforderung: eingeklappt, ohne Farbe, ohne
-          Rangwort (Plan 10.3, Schluss). */}
-      {tier && (
-        <details className="insurance-finding-tier">
-          <summary>Einordnung im Katalog</summary>
-          <p className="insurance-form-help">
-            {NEED_TIER_LABEL[tier]}
-            {finding.priority && finding.need_tier && finding.priority !== finding.need_tier
-              ? ` Der Katalog führt die Sparte allgemein als ${finding.need_tier}; für diesen Haushalt greift die Regel mit ${finding.priority}.`
-              : ""}
-          </p>
-        </details>
-      )}
+          Rangwort. */}
+          {tier && (
+            <details className="insurance-finding-tier">
+              <summary>Einordnung im Katalog</summary>
+              <p className="insurance-form-help">
+                {NEED_TIER_LABEL[tier]}
+                {finding.priority && finding.need_tier && finding.priority !== finding.need_tier
+                  ? ` Der Katalog führt die Sparte allgemein als ${finding.need_tier}; für diesen Haushalt greift die Regel mit ${finding.priority}.`
+                  : ""}
+              </p>
+            </details>
+          )}
 
-      <DecisionControls
-        finding={finding}
-        canEdit={canEdit}
-        busy={busy}
-        onDecide={onDecide}
-        onClearDecision={onClearDecision}
-      />
+          {((missingProfileField && onOpenProfile) || canRecordPolicy || onAskThea) && (
+            <div className="insurance-finding-next-actions">
+              {missingProfileField && onOpenProfile && (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => onOpenProfile(finding)}
+                >
+                  Angaben öffnen
+                </button>
+              )}
+              {canRecordPolicy && lineKey && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => onCreatePolicy?.(lineKey)}
+                >
+                  Vorhandene Police erfassen
+                </button>
+              )}
+              {onAskThea && (
+                <button
+                  type="button"
+                  className="btn-secondary insurance-thea-action"
+                  onClick={() => onAskThea(insuranceFindingQuestion(finding))}
+                >
+                  <NavIcon name="sparkles" className="insurance-glyph" /> Thea fragen
+                </button>
+              )}
+            </div>
+          )}
+
+          <DecisionControls
+            finding={finding}
+            canEdit={canEdit}
+            busy={busy}
+            onDecide={onDecide}
+            onClearDecision={onClearDecision}
+          />
+        </div>
+      </details>
     </li>
   );
 }
@@ -495,6 +567,10 @@ interface FindingListProps {
   onDecide: (ruleKey: string, input: RuleDecisionInput) => void;
   onClearDecision: (ruleKey: string, policyId: string | null) => void;
   onOpenPolicy: (policyId: string) => void;
+  missingFields?: NeedsCompletenessItem[];
+  onOpenProfile?: (finding: NeedsFinding) => void;
+  onCreatePolicy?: (lineKey: string) => void;
+  onAskThea?: (question: string) => void;
 }
 
 function FindingList({
@@ -505,6 +581,10 @@ function FindingList({
   onDecide,
   onClearDecision,
   onOpenPolicy,
+  missingFields,
+  onOpenProfile,
+  onCreatePolicy,
+  onAskThea,
 }: FindingListProps) {
   return (
     <ul className="insurance-finding-list">
@@ -518,6 +598,10 @@ function FindingList({
           onDecide={onDecide}
           onClearDecision={onClearDecision}
           onOpenPolicy={onOpenPolicy}
+          missingFields={missingFields}
+          onOpenProfile={onOpenProfile}
+          onCreatePolicy={onCreatePolicy}
+          onAskThea={onAskThea}
         />
       ))}
     </ul>
@@ -541,6 +625,10 @@ export interface NeedsResultsProps {
   onDecide: (ruleKey: string, input: RuleDecisionInput) => void;
   onClearDecision: (ruleKey: string, policyId: string | null) => void;
   onOpenPolicy: (policyId: string) => void;
+  missingFields?: NeedsCompletenessItem[];
+  onOpenProfile?: (finding: NeedsFinding) => void;
+  onCreatePolicy?: (lineKey: string) => void;
+  onAskThea?: (question: string) => void;
 }
 
 export function NeedsResults({
@@ -555,20 +643,44 @@ export function NeedsResults({
   onDecide,
   onClearDecision,
   onOpenPolicy,
+  missingFields,
+  onOpenProfile,
+  onCreatePolicy,
+  onAskThea,
 }: NeedsResultsProps) {
   const { formatDate } = useFormatDate();
+  const [search, setSearch] = useState("");
+  const [area, setArea] = useState<RiskField | "all">("all");
 
   const policyNames = new Map(policies.map((policy) => [policy.id, policyDisplayName(policy)]));
   const findings = result?.findings ?? [];
-  // Plan 10.2: "Ein Risikofeld ohne erfasste Police zeigt 'nichts erfasst',
-  // nicht 'Luecke'." Ein vollstaendig rotes Bild bei leerer Erfassung ist so
+  const needle = search.trim().toLocaleLowerCase("de-DE");
+  const filtering = needle !== "" || area !== "all";
+  const visible = findings.filter(
+    (finding) =>
+      (area === "all" || finding.risk_field === area) &&
+      (!needle ||
+        [
+          finding.headline,
+          finding.line_label,
+          finding.person_name,
+          finding.rule_key,
+          RISK_AREAS[finding.risk_field]?.label,
+          NEEDS_OUTCOME_LABEL[finding.outcome],
+        ]
+          .join(" ")
+          .toLocaleLowerCase("de-DE")
+          .includes(needle)),
+  );
+  // Ein Risikofeld ohne erfasste Police zeigt "nichts erfasst", nicht
+  // "Luecke". Ein vollstaendig rotes Bild bei leerer Erfassung ist so
   // falsch wie ein gruenes - deshalb traegt die erste Gruppe in diesem Zustand
   // einen Satz, der die Aussage zurueckstuft.
   const emptyRegister = policies.length === 0;
 
   const groups = GROUPS.map((group) => ({
     group,
-    entries: findings
+    entries: visible
       .filter((finding) => group.outcomes.includes(finding.outcome))
       .sort(
         (left, right) =>
@@ -584,19 +696,35 @@ export function NeedsResults({
 
   return (
     <section className="insurance-block" aria-labelledby="insurance-needs-results-title">
-      <div className="insurance-block-head">
+      <div className="insurance-block-head insurance-needs-head">
         <h2 className="insurance-block-title" id="insurance-needs-results-title">
-          Was die Regeln gefunden haben
+          Ergebnisse
         </h2>
         <span className="insurance-block-hint">
-          feste Regeln, keine Bewertung, keine Empfehlung
+          Regelbasiert · keine Empfehlung
+          {result?.checked_on ? ` · Stand ${formatDate(result.checked_on)}` : ""}
         </span>
+        {result && (
+          <details className="insurance-needs-missing insurance-check-scope">
+            <summary>Was die Prüfung abdeckt</summary>
+            <p className="insurance-scope-note" role="note">
+              {result.disclaimer}
+            </p>
+            {result.checked_on && (
+              <p className="insurance-form-help">
+                Stand {formatDate(result.checked_on)}. Der Abgleich wird bei jedem Aufruf neu
+                berechnet. Gespeichert bleiben Ihre Entscheidungen.
+              </p>
+            )}
+          </details>
+        )}
       </div>
 
-      <div className="card insurance-needs-card">
+      <div className="insurance-needs-results">
         {loading && !result && <p className="card-body">Der Abgleich läuft …</p>}
-        {error && !result && (
+        {error && (
           <p className="insurance-error" role="alert">
+            {result ? "Nicht alle Angaben konnten aktualisiert werden: " : ""}
             {error}
           </p>
         )}
@@ -608,24 +736,63 @@ export function NeedsResults({
 
         {result && (
           <>
-            {/* Der Hinweis kommt aus dem Antwortkoerper, nicht aus dem JSX -
-                P6-Abnahme: "Der Disclaimer steht im API-Body, nicht nur in der
-                Fusszeile." */}
-            <p className="insurance-scope-note" role="note">
-              {result.disclaimer}
-            </p>
-
-            {result.checked_on && (
-              <p className="insurance-form-help">
-                Dieser Abgleich wurde am {formatDate(result.checked_on)} gerechnet. Er wird bei
-                jedem Aufruf neu gerechnet; gespeichert bleibt nur, was Sie hier entscheiden.
-              </p>
+            {emptyRegister &&
+              !groups.some(({ group }) => group.id === "gaps") &&
+              findings.length > 0 && (
+                <p className="insurance-check-empty-note">
+                  Noch keine Police erfasst. Die Hinweise beziehen sich nur auf den Erfassungsstand,
+                  nicht darauf, ob tatsächlich Versicherungsschutz besteht.
+                </p>
+              )}
+            {findings.length > 0 && (
+              <div
+                className={`insurance-finding-tools${filtering ? " insurance-finding-tools--active" : ""}`}
+              >
+                <label className="insurance-register-search">
+                  <span className="insurance-visually-hidden">Hinweise durchsuchen</span>
+                  <NavIcon name="search" className="insurance-glyph" />
+                  <input
+                    type="search"
+                    className="form-input"
+                    placeholder="Hinweise durchsuchen"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
+                </label>
+                <label className="insurance-register-filter">
+                  <span className="insurance-visually-hidden">Hinweise nach Bereich filtern</span>
+                  <select
+                    className="form-input"
+                    value={area}
+                    onChange={(event) => setArea(event.target.value as RiskField | "all")}
+                  >
+                    <option value="all">Alle Bereiche</option>
+                    {(Object.keys(RISK_AREAS) as RiskField[]).map((key) => (
+                      <option key={key} value={key}>
+                        {RISK_AREAS[key].label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {filtering && (
+                  <button
+                    type="button"
+                    className="btn-secondary insurance-quiet-action"
+                    onClick={() => {
+                      setSearch("");
+                      setArea("all");
+                    }}
+                  >
+                    Filter zurücksetzen
+                  </button>
+                )}
+              </div>
             )}
-
             {groups.length === 0 ? (
               <p className="insurance-empty-note">
-                Es gibt nichts zu zeigen. Das heißt nicht „alles in Ordnung“, sondern dass keine
-                Regel des Katalogs zu Ihren Angaben und Ihrem Bestand etwas sagen konnte.
+                {filtering
+                  ? "Keine passenden Hinweise."
+                  : "Der Abgleich konnte mit den vorhandenen Angaben keine Regel auswerten."}
               </p>
             ) : (
               groups.map(({ group, entries }) => {
@@ -638,12 +805,20 @@ export function NeedsResults({
                     onDecide={onDecide}
                     onClearDecision={onClearDecision}
                     onOpenPolicy={onOpenPolicy}
+                    missingFields={missingFields}
+                    onOpenProfile={onOpenProfile}
+                    onCreatePolicy={onCreatePolicy}
+                    onAskThea={onAskThea}
                   />
                 );
 
                 if (group.collapsed) {
                   return (
-                    <details key={group.id} className="insurance-finding-group">
+                    <details
+                      key={group.id}
+                      className="insurance-finding-group insurance-finding-group--closed"
+                      open={filtering}
+                    >
                       <summary>{group.title}</summary>
                       <p className="insurance-finding-group-lead">{group.lead}</p>
                       {list}
@@ -659,9 +834,7 @@ export function NeedsResults({
                     <p className="insurance-finding-group-lead">{group.lead}</p>
                     {group.id === "gaps" && emptyRegister && (
                       <p className="insurance-empty-note">
-                        In diesem Haushalt ist noch keine einzige Police erfasst. Was hier steht,
-                        ist deshalb keine Lücke, sondern der Stand der Erfassung: die Regeln haben
-                        nichts gefunden, weil noch nichts da ist.
+                        Der Bestand ist leer. Die Befunde beziehen sich auf den Erfassungsstand.
                       </p>
                     )}
                     {list}

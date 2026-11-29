@@ -19,15 +19,14 @@ import {
 } from "../lib/insuranceApi";
 
 /**
- * Register "Schäden" und der Vorgang darin (docs/VERSICHERUNGEN-PLAN.md, 4.8;
- * P5).
+ * Register "Schäden" und der Vorgang darin.
  *
  * Geprueft werden die vier Aussagen, an denen dieses Register haengt und die
  * eine Oberflaeche leicht falsch macht:
  *
  * 1. **Gesundheit gehoert nicht hierher.** An einer PKV-Police entsteht das
  *    Register gar nicht erst - stattdessen steht dort der Weg zur
- *    Erstattungsseite (Leitsatz 2). Ein Register, das jeden Anlageversuch mit
+ *    Erstattungsseite. Ein Register, das jeden Anlageversuch mit
  *    einem Serverfehler beantwortet, waere schlimmer als keines.
  * 2. **Offene Stufen sehen offen aus.** Der Zeitstrahl beantwortet die Frage
  *    "was fehlt noch" nur, wenn die noch nicht erreichten Stufen ueberhaupt
@@ -381,6 +380,10 @@ function dienstStarten(
       return antwort(vorgaenge.get(einzeln[1] as string) ?? null);
     }
 
+    if (url.pathname === "/v1/documents") {
+      return antwort({ items: [], total: 0, limit: 50, offset: 0 });
+    }
+
     return antwort([]);
   });
 
@@ -528,8 +531,25 @@ describe("Schadenregister – wo ein Vorgang hingehört", () => {
     expect(letzterAufruf("GET", "/v1/insurance/claims").suche).toContain("policy_id=p-hausrat");
   });
 
+  it("öffnet die Erfassung direkt und behält den Entwurf beim Registerwechsel", async () => {
+    dienstStarten([]);
+    zeigeDetail(police());
+
+    await userEvent.click(screen.getByRole("button", { name: "Schaden erfassen" }));
+    const input = screen.getByLabelText("Was ist passiert");
+    expect(input).toHaveFocus();
+    await userEvent.type(input, "Fenster beschädigt");
+    await userEvent.click(screen.getByRole("tab", { name: "Übersicht" }));
+    expect(input).not.toBeVisible();
+    await userEvent.click(screen.getByRole("tab", { name: "Schäden" }));
+    expect(input).toBeVisible();
+    expect(input).toHaveValue("Fenster beschädigt");
+    await userEvent.click(screen.getByRole("button", { name: "Abbrechen" }));
+    expect(screen.getByRole("button", { name: "Vorgang erfassen" })).toHaveFocus();
+  });
+
   it("verweist auf die Erstattungen, wenn der Server einen Vorgang als gesundheitsnah abweist", async () => {
-    // Der Trigger aus Leitsatz 2 ist die letzte Instanz - auch dort antwortet
+    // Der Server-Trigger ist die letzte Instanz - auch dort antwortet
     // die Oberfläche mit dem Weg und nicht mit der Rohkennung.
     dienstStarten([], { anlageFehler: "insurance_claim_health_scoped" });
     zeigeRegister();
@@ -608,9 +628,7 @@ describe("ClaimTable – die Liste der Vorgänge", () => {
     dienstStarten([]);
     zeigeRegister();
 
-    expect(
-      await screen.findByText(/An dieser Police ist kein Vorgang erfasst/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Keine Vorgänge erfasst/)).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
@@ -681,6 +699,26 @@ describe("ClaimTable – die Liste der Vorgänge", () => {
 });
 
 describe("Zeitstrahl – offene Stufen sehen offen aus", () => {
+  it("zeigt die mit dem Schadenfall verknuepften Dokumente", async () => {
+    dienstStarten([vorgang()]);
+    zeigeRegister();
+    await screen.findByText("Leitungswasser Bad");
+    await vorgangOeffnen("Leitungswasser Bad");
+    expect(screen.getByRole("heading", { name: "Dokumente" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        aufrufe.some(({ pfad, suche }) => {
+          const params = new URLSearchParams(suche);
+          return (
+            pfad === "/v1/documents" &&
+            params.get("entity_type") === "insurance_claim" &&
+            params.get("entity_id") === "claim-1"
+          );
+        }),
+      ).toBe(true),
+    );
+  });
+
   it("zeigt alle vier Stufen und die noch nicht erreichten als „steht aus“", async () => {
     dienstStarten([vorgang()]);
     zeigeRegister();
@@ -849,7 +887,7 @@ describe("Zeitstrahl – offene Stufen sehen offen aus", () => {
   });
 });
 
-describe("Sonderkündigungsband – der fehlende Anker ist ein Satz", () => {
+describe("Sonderkündigungsband", () => {
   it("nennt statt eines leeren Fristfeldes, was fehlt und was daraus folgt", async () => {
     dienstStarten([
       vorgang({
@@ -865,9 +903,11 @@ describe("Sonderkündigungsband – der fehlende Anker ist ein Satz", () => {
     await vorgangOeffnen("Leitungswasser Bad");
 
     expect(screen.getByText("Sonderkündigungsrecht besteht")).toBeInTheDocument();
-    const fristende = bandFeld("Fristende");
-    expect(fristende).toHaveTextContent(CLAIM_ANCHOR_MISSING_TEXT);
-    expect(fristende.textContent?.trim()).not.toBe("");
+    expect(screen.getByText("Fristende offen")).toBeVisible();
+    const fehlendeAngabe = screen.getByText(CLAIM_ANCHOR_MISSING_TEXT);
+    expect(fehlendeAngabe).not.toBeVisible();
+    await userEvent.click(screen.getByText("Herkunft und Wirkung"));
+    expect(fehlendeAngabe).toBeVisible();
 
     // Und der Satz nennt den Anker der Sparte: den Abschluss der
     // Verhandlungen, nicht die Entscheidung des Versicherers.
@@ -892,7 +932,9 @@ describe("Sonderkündigungsband – der fehlende Anker ist ein Satz", () => {
     await screen.findByText("Leitungswasser Bad");
     await vorgangOeffnen("Leitungswasser Bad");
 
-    expect(bandFeld("Fristende")).toHaveTextContent(CLAIM_ANCHOR_MISSING_TEXT);
+    expect(screen.getByText("Fristende offen")).toBeVisible();
+    await userEvent.click(screen.getByText("Herkunft und Wirkung"));
+    expect(screen.getByText(CLAIM_ANCHOR_MISSING_TEXT)).toBeVisible();
     expect(screen.getByText(/Sonderkündigungsrecht besteht seit dem Schadentag/)).toHaveTextContent(
       "der Anerkennung oder Ablehnung des Freistellungsanspruchs oder der Rechtskraft des Urteils",
     );
@@ -926,6 +968,8 @@ describe("Sonderkündigungsband – der fehlende Anker ist ein Satz", () => {
     expect(bandFeld("Empfohlen absenden bis")).toHaveTextContent("08.09.2026");
     expect(bandFeld("Empfohlen absenden bis")).toHaveTextContent("noch 25 Tage");
     expect(bandFeld("Rechtliches Fristende")).toHaveTextContent("15.09.2026");
+    await userEvent.click(screen.getByText("Herkunft und Wirkung"));
+    expect(bandFeld("Kündigung wirkt")).toBeVisible();
     expect(bandFeld("Kündigung wirkt")).toHaveTextContent(
       "sofort oder zum Schluss der laufenden Versicherungsperiode",
     );
@@ -950,9 +994,12 @@ describe("Sonderkündigungsband – der fehlende Anker ist ein Satz", () => {
     await screen.findByText("Leitungswasser Bad");
     await vorgangOeffnen("Leitungswasser Bad");
 
-    expect(bandFeld("Empfohlen absenden bis")).toHaveTextContent("15.09.2026");
+    expect(bandFeld("Rechtliches Fristende")).toHaveTextContent("15.09.2026");
+    expect(screen.queryByText("Empfohlen absenden bis")).not.toBeInTheDocument();
     expect(screen.queryByText(/noch \d+ Tage/)).not.toBeInTheDocument();
     expect(screen.queryByText(/^heute$/)).not.toBeInTheDocument();
+    expect(screen.getByText("Datum selbst gesetzt")).toBeVisible();
+    await userEvent.click(screen.getByText("Herkunft und Wirkung"));
     expect(screen.getByText(/Voraussichtlich, gerechnet ab dem 15\.08\.2026/)).toHaveTextContent(
       "dieser Anker wurde von Ihnen gesetzt und ist nicht belegt",
     );
@@ -975,7 +1022,7 @@ describe("Sonderkündigungsband – der fehlende Anker ist ein Satz", () => {
     await vorgangOeffnen("Leitungswasser Bad");
 
     expect(screen.getByText("Sonderkündigungsrecht ist verfallen")).toBeInTheDocument();
-    expect(bandFeld("Fenster endete am")).toHaveTextContent("15.07.2026");
+    expect(bandFeld("Fristende")).toHaveTextContent("15.07.2026");
     expect(screen.getByText(/Das Fenster bleibt sichtbar/)).toBeInTheDocument();
   });
 
@@ -1105,13 +1152,13 @@ describe("Vorgangsaktionen – was der Statuswechsel aussagt", () => {
     await vorgangOeffnen("Leitungswasser Bad");
 
     expect(screen.getByLabelText("Abgeschlossen am")).toHaveValue("2026-07-20");
-    expect(screen.getByText(/Der zugeordnete Kontoumsatz wandert mit/)).toBeInTheDocument();
+    expect(screen.getByText("Belegt durch Kontoumsatz")).toBeVisible();
 
     // Ein anderes Datum ist keine Buchung mehr, sondern eine Einschätzung.
     fireEvent.change(screen.getByLabelText("Abgeschlossen am"), {
       target: { value: "2026-07-25" },
     });
-    expect(screen.getByText(/bleibt das Ankerdatum eine Angabe von Ihnen/)).toBeInTheDocument();
+    expect(screen.getByText("Wird als eigene Angabe gespeichert")).toBeVisible();
 
     await userEvent.click(screen.getByRole("button", { name: "Abschluss eintragen" }));
     await waitFor(() => expect(letzterAufruf("POST", "/close-negotiations")).toBeTruthy());
@@ -1137,8 +1184,9 @@ describe("Vorgangsaktionen – was der Statuswechsel aussagt", () => {
     await screen.findByText("Leitungswasser Bad");
     await vorgangOeffnen("Leitungswasser Bad");
 
-    expect(screen.getByText(/schlägt das Werkzeug bewusst kein Datum vor/)).toHaveTextContent(
-      "die Entscheidung ist hier der Anfang der Verhandlung und nicht ihr Ende",
+    await userEvent.click(screen.getByText("Grundlage der Frist"));
+    expect(screen.getByText(/Bei einer teilweisen Regulierung/)).toHaveTextContent(
+      "ist die Entscheidung der Anfang der Verhandlung. Trage den tatsächlichen Abschluss ein.",
     );
     // Nicht das Entscheidungsdatum, sondern der Ankertag der Ansicht.
     expect(screen.getByLabelText("Abgeschlossen am")).toHaveValue("2026-08-14");

@@ -1,4 +1,4 @@
-// Bausteine des Handy-Designsystems (docs/mobile_redesign_showcase.html).
+// Bausteine des Handy-Designsystems.
 //
 // Regel fuer neue Bildschirme: erst hier nachsehen, dann bauen. Jede Karte,
 // jede Pille und jeder Betrag der App soll aus denselben Teilen bestehen -

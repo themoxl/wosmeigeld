@@ -92,16 +92,16 @@ def _fresh_cache() -> Any:
         "http://localhost:1234/v1",
         "http://127.0.0.1:11434/v1",
         "http://[::1]:1234/v1",
-        "http://192.168.178.20:1234/v1",
+        "http://192.168.0.20:1234/v1",
         "http://10.0.0.5:8000/v1",
-        "http://172.20.1.1:8000/v1",
+        "http://172.16.0.1:8000/v1",
         "http://100.101.1.2:1234/v1",  # Tailscale (CGNAT)
         "http://host.docker.internal:1234/v1",
         "http://ki-rechner:11434/v1",  # Rechnername im LAN
         "http://ki-rechner.fritz.box:1234/v1",
         "http://nas.local:8080/v1",
         "http://gpu.home.arpa:8000/v1",
-        "http://3232281108:1234/v1",  # 192.168.178.20 als Zahl
+        "http://3232235540:1234/v1",  # 192.168.0.20 als Zahl
         "http://0x7f000001:1234/v1",  # 127.0.0.1 hexadezimal
     ],
 )
@@ -137,7 +137,7 @@ def test_remote_target_follows_provider_and_address() -> None:
     assert providers.remote_target("anthropic", None, lm) == "https://api.anthropic.com:443"
     assert providers.remote_target("local", None, lm) is None
     assert providers.remote_target("local", OPENAI, lm) == "https://api.openai.com:443"
-    assert providers.remote_target("local", "http://192.168.1.9:1234/v1", lm) is None
+    assert providers.remote_target("local", "http://192.168.0.9:1234/v1", lm) is None
     # Auch eine Servervorgabe ausserhalb des Heimnetzes wird benannt.
     assert providers.remote_target("local", None, OPENAI) == "https://api.openai.com:443"
 
@@ -145,7 +145,7 @@ def test_remote_target_follows_provider_and_address() -> None:
 def test_same_machine_is_only_this_computer() -> None:
     assert providers.same_machine("http://127.0.0.1:1234/v1")
     assert providers.same_machine("http://host.docker.internal:1234/v1")
-    assert not providers.same_machine("http://192.168.1.20:1234/v1")
+    assert not providers.same_machine("http://192.168.0.20:1234/v1")
     assert not providers.same_machine(OPENAI)
 
 
@@ -235,7 +235,7 @@ async def test_a_cloud_service_never_picks_a_model_by_itself() -> None:
     async with client:
         cloud = await locate_target(_with_key(), client=client)
         lan = await locate_target(
-            _settings(custom_base_url="http://192.168.1.20:8000/v1"), client=client
+            _settings(custom_base_url="http://192.168.0.20:8000/v1"), client=client
         )
 
     assert cloud.reason_code == reasons.MODEL_NOT_CHOSEN
@@ -334,11 +334,11 @@ def test_states_from_the_target_result() -> None:
     assert ready.reason_code is None
 
     lan = availability.from_target(
-        _settings(custom_base_url="http://192.168.1.20:11434/v1"),
-        _ready("http://192.168.1.20:11434/v1", _model(kind="unknown")),
+        _settings(custom_base_url="http://192.168.0.20:11434/v1"),
+        _ready("http://192.168.0.20:11434/v1", _model(kind="unknown")),
     )
     assert lan.local is True and lan.vision is None
-    assert "im Heimnetz (http://192.168.1.20:11434)" in lan.message
+    assert "im Heimnetz (http://192.168.0.20:11434)" in lan.message
 
     cloud = availability.from_target(_with_key(), _ready(OPENAI, _model(kind="unknown")))
     assert cloud.local is False
@@ -469,7 +469,7 @@ async def test_unreachable_server() -> None:
     client, _seen = _server(down)
     async with client:
         result = await availability.check(
-            _settings(custom_base_url="http://192.168.1.20:1234/v1"), client=client
+            _settings(custom_base_url="http://192.168.0.20:1234/v1"), client=client
         )
     assert result.state == "unreachable"
     assert result.reason_code == reasons.MODEL_UNAVAILABLE
@@ -541,7 +541,7 @@ async def test_an_unexpected_error_is_a_state_not_an_exception(
 
 def test_server_label_names_the_configured_server() -> None:
     assert providers.server_label("http://host.docker.internal:1234/v1") == "LM Studio"
-    assert providers.server_label("http://192.168.1.20:11434/v1") == "Ollama"
+    assert providers.server_label("http://192.168.0.20:11434/v1") == "Ollama"
     assert providers.server_label("http://ki-rechner:8000/v1") == "Der Modellserver"
     assert providers.server_label(OPENAI) == "Der Dienst unter https://api.openai.com"
     assert providers.server_label(None) == "Der Modellserver"
@@ -562,9 +562,9 @@ async def _catalog(
 
 
 async def test_catalog_messages_name_the_server(monkeypatch: pytest.MonkeyPatch) -> None:
-    ollama = _settings(custom_base_url="http://192.168.1.20:11434/v1")
+    ollama = _settings(custom_base_url="http://192.168.0.20:11434/v1")
     down = await _catalog(monkeypatch, ollama, LocalDiscovery(None, [], False))
-    assert down.message == "Ollama ist nicht erreichbar (http://192.168.1.20:11434)."
+    assert down.message == "Ollama ist nicht erreichbar (http://192.168.0.20:11434)."
     assert "LM Studio" not in down.message and "1234" not in down.message
 
     refused = await _catalog(
@@ -584,7 +584,7 @@ async def test_catalog_messages_name_the_server(monkeypatch: pytest.MonkeyPatch)
     assert "ausdrücklich wählen" in listed.message
 
     empty = await _catalog(
-        monkeypatch, ollama, LocalDiscovery("http://192.168.1.20:11434/v1", [], False)
+        monkeypatch, ollama, LocalDiscovery("http://192.168.0.20:11434/v1", [], False)
     )
     assert empty.message == "Ollama läuft, aber es ist kein Modell installiert."
 
@@ -596,7 +596,7 @@ async def test_status_messages_name_the_server(monkeypatch: pytest.MonkeyPatch) 
 
         return locate
 
-    ollama = _settings(custom_base_url="http://192.168.1.20:11434/v1")
+    ollama = _settings(custom_base_url="http://192.168.0.20:11434/v1")
     monkeypatch.setattr(
         ai_service,
         "locate_target",
@@ -612,7 +612,7 @@ async def test_status_messages_name_the_server(monkeypatch: pytest.MonkeyPatch) 
         ),
     )
     down = await ai_service.check_lm_studio_health(ollama)
-    assert down.message == "Ollama ist nicht erreichbar (http://192.168.1.20:11434)."
+    assert down.message == "Ollama ist nicht erreichbar (http://192.168.0.20:11434)."
 
     key_missing = reasons.describe(reasons.MODEL_KEY_MISSING, "HTTP 401")
     monkeypatch.setattr(

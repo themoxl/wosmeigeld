@@ -1,6 +1,6 @@
 import { Platform, type ViewStyle } from "react-native";
 
-// Masse des Handy-Designsystems (docs/mobile_redesign_showcase.html).
+// Masse des Handy-Designsystems.
 //
 // Reine Zahlen statt CSS-Strings: React Native rechnet in
 // dichteunabhaengigen Punkten ohne Einheit. Ein Umrechnungshelfer fuer die
@@ -20,7 +20,7 @@ export const space = {
 } as const;
 
 /**
- * Grosse Radien sind das auffaelligste Merkmal des Showcase: Karten 20,
+ * Grosse Radien sind das auffaelligste Merkmal des Handy-Designsystems: Karten 20,
  * Innenkacheln/Buttons 14, Bottom-Sheets 28.
  */
 export const radii = {

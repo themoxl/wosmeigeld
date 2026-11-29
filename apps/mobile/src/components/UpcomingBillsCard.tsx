@@ -15,8 +15,8 @@ const UPCOMING_WINDOW_DAYS = 14;
 /** Hoechstens vier Zeilen: darunter ist es eine Uebersicht, darueber eine Liste. */
 const MAX_ROWS = 4;
 
-// Woher eine geplante Zahlung stammt. Der Showcase schreibt hier
-// "Dauerauftrag"/"Lastschrift" - das weiss die Vorschau nicht, sie kennt nur
+// Woher eine geplante Zahlung stammt. Bewusst nicht "Dauerauftrag"/
+// "Lastschrift" - das weiss die Vorschau nicht, sie kennt nur
 // die Quelle der Bewegung. Lieber die belegbare Herkunft als eine erfundene
 // Zahlungsart.
 const SOURCE_LABELS: Record<ForecastFlow["source_kind"], string> = {
@@ -26,7 +26,7 @@ const SOURCE_LABELS: Record<ForecastFlow["source_kind"], string> = {
 };
 
 /**
- * Die naechsten Faelligkeiten mit dem Saldo DANACH (Showcase, Abschnitt 1).
+ * Die naechsten Faelligkeiten mit dem Saldo DANACH.
  *
  * Der Saldo je Zeile ist der eigentliche Zweck der Karte: eine Liste
  * anstehender Abbuchungen beantwortet nicht, ob sie gedeckt sind - erst

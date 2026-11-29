@@ -1,5 +1,5 @@
 """Finanzierungsquellen, Haushaltsannahmen, Folgekosten, Zeitreihe und
-Projektabschluss (Plan 7.3/7.4, P2)."""
+Projektabschluss."""
 
 import uuid
 from datetime import date

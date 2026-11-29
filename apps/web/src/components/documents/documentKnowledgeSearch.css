@@ -1,0 +1,72 @@
+.knowledge-search {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.knowledge-search h3,
+.knowledge-search p {
+  margin: 0;
+}
+
+.knowledge-search-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.knowledge-search-form label {
+  display: grid;
+  gap: 0.25rem;
+  flex: 1 1 12rem;
+}
+
+.knowledge-search-index {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.knowledge-search-index small {
+  flex: 1 0 100%;
+}
+
+.knowledge-search-results {
+  display: grid;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  gap: 0.75rem;
+}
+
+.knowledge-search-results li {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border, #cbd5e1);
+  border-radius: 0.5rem;
+}
+
+.knowledge-search-hit-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.knowledge-search-results li p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.knowledge-search-results li button {
+  justify-self: start;
+}
+
+.knowledge-search-paging {
+  display: flex;
+  gap: 0.5rem;
+}

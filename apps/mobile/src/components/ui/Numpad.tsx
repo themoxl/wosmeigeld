@@ -46,7 +46,7 @@ const A11Y: Record<NumpadKey, string> = {
 /**
  * Eigener Ziffernblock statt der Systemtastatur.
  *
- * Der Grund steht im Showcase: die Systemtastatur verdeckt das halbe Display
+ * Der Grund: die Systemtastatur verdeckt das halbe Display
  * und zwingt zum Zielen auf 8mm-Tasten. Ein 3x4-Raster mit 56dp-Tasten laesst
  * sich an der Kasse blind und einhaendig bedienen - und darunter bleibt Platz
  * fuer Kategorie und Speichern-Knopf, ohne zu scrollen.

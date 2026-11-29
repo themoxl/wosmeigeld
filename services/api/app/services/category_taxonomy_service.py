@@ -1,5 +1,4 @@
-"""Standardpaket-Dienst (docs/KATEGORISIERUNGSPLAN.md, Abschnitt "Versioniertes
-Standardpaket und bestehende Haushalte").
+"""Standardpaket-Dienst: versioniertes Standardpaket und bestehende Haushalte.
 
 Die additive Installation selbst liegt bewusst als SQL-Funktion
 `install_category_taxonomy()` in Migration 0007: sie ist idempotent, laeuft
@@ -9,7 +8,7 @@ fachlichen Abgleich mit dem Bestand ("bereits vorhanden", "moegliche
 Entsprechung", "Namenskonflikt"), die kurzlebige Vorschau in
 `category_operations` und die Idempotenz ueber `request_id`.
 
-Grundregel des Plans: Anwenden ist rein additiv. Es wird nichts geloescht,
+Grundregel: Anwenden ist rein additiv. Es wird nichts geloescht,
 archiviert, verschoben oder umbenannt, und eine vorhandene Kategorie wird nur
 nach ausdruecklicher Bestaetigung (`confirmed_matches`) einem Standard-Schluessel
 zugeordnet.

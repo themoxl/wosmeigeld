@@ -1,10 +1,10 @@
-"""Projekt- und Doppelzaehlungsreferenzen (Plan 15.2, P2-Teilmenge).
+"""Projekt- und Doppelzaehlungsreferenzen (Finanzierungsteil).
 
 Deckt die Finanzierungs-/Haushalts-/Zielwirkungs-Faelle ab: Kostenformel-
 Referenzen (Forecast-Vorrang, Storno, Puffer) sind bereits in
 `test_project_cost_calculation.py` (reiner Rechenkern) und
 `test_projects_crud.py` (API) abgedeckt; Istkosten-Faelle (Erstattung,
-Teilzuordnung, archivierte Buchung) folgen mit der P4-Zuordnungs-API.
+Teilzuordnung, archivierte Buchung) gehoeren zur Zuordnungs-API.
 """
 
 import uuid

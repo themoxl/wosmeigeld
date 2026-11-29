@@ -9,7 +9,7 @@ import { PrimaryButton } from "./PrimaryButton";
 import { TextField } from "./TextField";
 import { Card } from "./ui";
 
-// Kategorieformular (docs/KATEGORISIERUNGSPLAN.md, "Kategorieformular").
+// Kategorieformular.
 // Wird von app/kategorie-neu.tsx und app/kategorie/[id].tsx verwendet - die
 // Validierung darf sich zwischen Anlegen und Bearbeiten nicht unterscheiden.
 

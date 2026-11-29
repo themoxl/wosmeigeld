@@ -1,9 +1,9 @@
-"""Request-/Response-Schemas fuer den dynamischen Foerderkatalog (Plan
-Abschnitt 6/7.5). Die Regel-DSL selbst (`criteria_json`/`benefit_json`/
-`combination_rules_json`) bleibt bewusst als lose `dict[str, Any]` typisiert
--- sie wird von `funding_matching_service.py` strukturell ausgewertet, nicht
-hier vorab in ein starres Pydantic-Modell gezwungen, damit neue DSL-Knoten
-keine Schema-Migration brauchen (nicht unterstuetzte Knoten fuehren dort zu
+"""Request-/Response-Schemas fuer den dynamischen Foerderkatalog. Die
+Regel-DSL selbst (`criteria_json`/`benefit_json`/`combination_rules_json`)
+bleibt bewusst als lose `dict[str, Any]` typisiert -- sie wird von
+`funding_matching_service.py` strukturell ausgewertet, nicht hier vorab in
+ein starres Pydantic-Modell gezwungen, damit neue DSL-Knoten keine
+Schema-Migration brauchen (nicht unterstuetzte Knoten fuehren dort zu
 `unknown`, nicht zum Absturz)."""
 
 from datetime import date, datetime
@@ -21,7 +21,7 @@ CatalogRunStatus = Literal["running", "succeeded", "failed"]
 
 
 class EligibilityProfileInput(BaseModel):
-    """Private Foerderkriterien-Eingaben (Plan 4.10). `facts` deckt die von
+    """Private Foerderkriterien-Eingaben. `facts` deckt die von
     `funding_matching_service.EligibilityFacts` unterstuetzten Felder ab, wird
     aber hier als offenes Dict gefuehrt, damit ein neues Fact-Feld nicht
     zwingend eine API-Schema-Aenderung braucht; die Engine validiert beim
@@ -63,6 +63,16 @@ class FundingProgramSummary(BaseModel):
     source_version: str | None = None
     retrieved_at: datetime | None = None
     source_url: str | None = None
+
+
+class FundingProgramVersionRef(BaseModel):
+    """Stored catalog version identity for selection and document links."""
+
+    id: UUID
+    source_version: str
+    retrieved_at: datetime
+    valid_from: date | None
+    valid_to: date | None
 
 
 class FundingProgramVersionDetail(BaseModel):
@@ -181,7 +191,7 @@ class CombinationEvaluateResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Foerderkatalog-Import/-Export (Import-Plan S3/S4)
+# Foerderkatalog-Import/-Export
 # ---------------------------------------------------------------------------
 
 PreviewStatus = Literal["new", "updated", "unchanged", "conflict", "invalid"]

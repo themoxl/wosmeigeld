@@ -111,7 +111,7 @@ export function AppLockProvider({ children }: PropsWithChildren) {
   return <AppLockContext.Provider value={value}>{children}</AppLockContext.Provider>;
 }
 
-/** Zustand und Aktionen des biometrischen App-Locks (Architekturplan Abschnitt 5 "Mobile Sicherheit"). */
+/** Zustand und Aktionen des biometrischen App-Locks. */
 export function useAppLock(): AppLockContextValue {
   const ctx = useContext(AppLockContext);
   if (!ctx) {

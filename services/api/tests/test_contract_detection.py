@@ -1,4 +1,4 @@
-"""Erkennung v2 - reine Funktionstests ohne Datenbank (Abschnitt 6 des Plans).
+"""Erkennung v2 - reine Funktionstests ohne Datenbank.
 
 `contract_detection_service` ist bewusst zweigeteilt: alles Rechnende arbeitet
 auf `DetectionTx`, nur die Funktionen am Dateiende sprechen mit Postgres. Diese
@@ -16,6 +16,7 @@ Der wichtigste Test dieser Datei ist
 den Fehler fest, wegen dem die Miete in der Liste als "Woechentlich" stand.
 """
 
+from dataclasses import replace
 from datetime import date, timedelta
 from uuid import UUID
 
@@ -94,7 +95,7 @@ def _monthly(
 
 
 # ---------------------------------------------------------------------------
-# 6.1 Vertragsschluessel aus dem Verwendungszweck
+# Vertragsschluessel aus dem Verwendungszweck
 # ---------------------------------------------------------------------------
 
 
@@ -113,7 +114,7 @@ def _monthly(
 def test_the_known_patterns_are_read_from_a_single_purpose(
     purpose: str, expected: str
 ) -> None:
-    """Die fuenf im Plan genannten Muster, jedes einzeln nachgewiesen."""
+    """Die fuenf unterstuetzten Muster, jedes einzeln nachgewiesen."""
     assert det.extract_mandate_key(purpose) == expected
     assert det.extract_contract_key([purpose]) == (expected, "mandate")
 
@@ -121,7 +122,7 @@ def test_the_known_patterns_are_read_from_a_single_purpose(
 @pytest.mark.parametrize(
     ("purpose", "expected"),
     [
-        # Schreibweisen eines Telefonanbieters (Abschnitt 19.3) - fuehrende
+        # Schreibweisen eines Telefonanbieters - fuehrende
         # Nullen bleiben Teil des Schluessels, ein numerischer Vergleich wuerde
         # 0011223344 und 11223344 gleichsetzen.
         ("MUSTERFUNK MOBILFUNK KUNDENKONTO 0011223344", "0011223344"),
@@ -309,7 +310,7 @@ def test_an_installment_plan_is_read_from_the_purpose(
     purpose: str, expected: tuple[int, int] | None
 ) -> None:
     assert det.extract_installment_plan(purpose) == expected
-    # Der Plan nennt die Funktion an einer Stelle so; der Alias haelt beide
+    # Die Funktion ist auch unter diesem Namen bekannt; der Alias haelt beide
     # Namen gueltig.
     assert det.parse_installments is det.extract_installment_plan
 
@@ -323,12 +324,12 @@ def test_collector_accounts_are_recognised_by_their_first_token() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 6.3 Rhythmuserkennung
+# Rhythmuserkennung
 # ---------------------------------------------------------------------------
 
 
 def test_the_rent_is_monthly_although_weekly_matches_every_gap() -> None:
-    """Der Regressionstest fuer den Scoring-Fehler (Abschnitt 6.3).
+    """Der Regressionstest fuer den Scoring-Fehler.
 
     Ein einziger vorgezogener Zahltag erzeugt die Abstaende 31/28/25/36/31.
     "Woechentlich mit ausgelassenen Wochen" erklaert JEDEN davon (22 bis 34
@@ -503,7 +504,7 @@ def test_the_direct_debit_flag_is_read_from_the_bank_transaction_code() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 6.2 Preisstufen statt getrennter Cluster
+# Preisstufen statt getrennter Cluster
 # ---------------------------------------------------------------------------
 
 
@@ -620,7 +621,7 @@ def test_a_gap_of_less_than_half_a_period_still_counts_as_overlapping() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 6.4 Vertrags-Score
+# Vertrags-Score
 # ---------------------------------------------------------------------------
 
 
@@ -779,7 +780,7 @@ def test_the_payment_method_of_a_candidate_is_the_mean_of_its_bookings() -> None
 
 
 def test_the_helmsauer_case_stays_below_the_visibility_threshold() -> None:
-    """Referenzfall aus Abschnitt 14: zwei Arztzahlungen im Quartalsabstand.
+    """Referenzfall: zwei Arztzahlungen im Quartalsabstand.
 
     Der Score bleibt unter 0.40 und der Fall erscheint gar nicht - nicht
     einmal als unsicherer Vorschlag. Zwei Bestandteile tragen das: der Betrag
@@ -974,7 +975,7 @@ def test_a_price_ladder_stays_one_candidate_with_both_steps() -> None:
 
 
 def test_a_collector_account_without_a_key_produces_nothing() -> None:
-    """Zahlungsdienstleister sind keine Vertragspartner (Abschnitt 6.5)."""
+    """Zahlungsdienstleister sind keine Vertragspartner."""
     rows = [
         _tx(index, date(2026, month, 8), amount, payee="Klarna Bank AB", purpose="KLARNA")
         for index, (month, amount) in enumerate(
@@ -1192,3 +1193,202 @@ def test_the_legacy_projection_refuses_semiannual_and_uncertain_candidates() -> 
     assert candidate.frequency == "semiannual"
     assert candidate.as_legacy_item() is None
     assert candidate.as_legacy_detail() is None
+
+
+# ---------------------------------------------------------------------------
+# Eine bestaetigte Zusammenfuehrung bleibt auch bei einer neuen Erkennung
+# wirksam. Hier laeuft derselbe Filter wie beim Aufruf der Review-Inbox.
+# ---------------------------------------------------------------------------
+
+
+_TARGET = UUID(int=1001)
+_SOURCE = UUID(int=1002)
+
+
+def _known_identity(
+    contract_id: UUID,
+    amount: int,
+    *,
+    payee: str = "Testfirma GmbH",
+    key: str | None = None,
+    first: date | None = None,
+    last: date | None = None,
+    merged_on: date | None = None,
+) -> det.KnownContractIdentity:
+    return det.KnownContractIdentity(
+        contract_id=contract_id,
+        root_id=_TARGET,
+        payee_id=None,
+        payee_keys=frozenset({payee_key(payee)}),
+        contract_key=key,
+        amount_minor=amount,
+        tolerance_amount_minor=100,
+        frequency="monthly",
+        direction="expense",
+        status="active",
+        first_seen_date=first,
+        last_seen_date=last,
+        merged_on=merged_on,
+    )
+
+
+def test_already_assigned_payments_cannot_become_a_new_contract() -> None:
+    rows = _monthly(3, [1, 2, 3, 4], -4_500, payee="Neu normalisierter Anbieter")
+    [candidate] = det.cluster_candidates(rows)
+    assert candidate.amount_minor == 4_500
+    known = det.KnownContracts(
+        {_TARGET: [_known_identity(_TARGET, 3_000)]},
+        {},
+        {},
+        {row.transaction_id: _TARGET for row in rows},
+    )
+    assert det.filter_known_contracts(rows, known) == []
+
+
+def test_merge_remembers_the_targets_old_price_even_without_a_linked_payment() -> None:
+    rows = _monthly(3, [1, 2, 3], -1_000, payee="Musterstream GmbH") + [
+        _tx(i, date(2026, i, 3), -1_500, payee="Musterstream Europe") for i in range(4, 7)
+    ]
+    target = _known_identity(_TARGET, 1_500, payee="Musterstream GmbH")
+    source = _known_identity(
+        _SOURCE, 1_500, payee="Musterstream Europe", merged_on=date(2026, 7, 1)
+    )
+    before_merge = replace(
+        target,
+        amount_minor=1_000,
+        first_seen_date=date(2026, 1, 3),
+        last_seen_date=date(2026, 3, 3),
+        merged_on=date(2026, 7, 1),
+    )
+    # Ein Altbestand kann falsche Stufendaten haben (alle Stufen am Tag der
+    # Migration angelegt). Das Merge-Journal enthaelt trotzdem den alten Satz.
+    known = det.KnownContracts(
+        {_TARGET: [target, source]},
+        {_TARGET: [before_merge]},
+        {_TARGET: [det.KnownPriceStage(1_500, date(2026, 7, 1), None)]},
+        {},
+    )
+    assert len(det.cluster_candidates(rows)) == 2
+    assert det.filter_known_contracts(rows, known) == []
+
+
+@pytest.mark.parametrize("linked", [True, False])
+def test_further_price_change_after_merge_is_not_a_new_contract(linked: bool) -> None:
+    rows = [
+        _tx(i, date(2026, i, 3), -3_000 if i <= 3 else -4_000 if i <= 6 else -4_500)
+        for i in range(1, 10)
+    ]
+    [candidate] = det.cluster_candidates(rows)
+    assert [abs(step.amount_minor) for step in candidate.amount_steps] == [3_000, 4_000, 4_500]
+    target = _known_identity(_TARGET, 4_000, first=date(2026, 1, 3), last=date(2026, 6, 3))
+    source = _known_identity(_SOURCE, 3_000, merged_on=date(2026, 6, 5))
+    known = det.KnownContracts(
+        {_TARGET: [target, source]},
+        {},
+        {},
+        {row.transaction_id: _TARGET for row in rows[:6]} if linked else {},
+    )
+    assert det.filter_known_contracts(rows, known) == []
+
+
+def test_a_price_stage_only_blocks_the_historical_period() -> None:
+    target = _known_identity(_TARGET, 4_000)
+    source = _known_identity(
+        _SOURCE,
+        3_000,
+        first=date(2026, 1, 3),
+        last=date(2026, 3, 3),
+        merged_on=date(2026, 4, 4),
+    )
+    known = det.KnownContracts(
+        {_TARGET: [target, source]},
+        {},
+        {_TARGET: [det.KnownPriceStage(3_000, date(2026, 1, 3), date(2026, 3, 31))]},
+        {},
+    )
+    assert det.filter_known_contracts(_monthly(3, [1, 2, 3], -3_000), known) == []
+    # Der ehemalige Preis ist kein allgemeiner Ausschluss fuer das ganze
+    # Unternehmen. Eine spaetere neue Reihe darf wieder gefunden werden.
+    [new] = det.filter_known_contracts(_monthly(17, [7, 8, 9], -3_000), known)
+    assert new.amount_minor == 3_000
+
+
+def test_an_existing_price_history_also_covers_unlinked_old_bookings() -> None:
+    known = det.KnownContracts(
+        {_TARGET: [_known_identity(_TARGET, 4_000)]},
+        {},
+        {_TARGET: [det.KnownPriceStage(3_000, date(2026, 1, 1), date(2026, 3, 31))]},
+        {},
+    )
+    assert det.filter_known_contracts(_monthly(3, [1, 2, 3], -3_000), known) == []
+
+
+def test_a_merged_source_key_is_still_a_valid_identity() -> None:
+    known = det.KnownContracts(
+        {
+            _TARGET: [
+                _known_identity(_TARGET, 4_000, key="TARGET-1122"),
+                _known_identity(_SOURCE, 3_000, key="SOURCE-3344", merged_on=date(2026, 4, 4)),
+            ]
+        },
+        {},
+        {},
+        {},
+    )
+    rows = _monthly(3, [7, 8, 9], -5_500, purpose="MANDATSREF: SOURCE-3344")
+    assert det.filter_known_contracts(rows, known) == []
+
+
+def test_a_different_contract_key_is_new_even_at_the_same_price() -> None:
+    known = det.KnownContracts(
+        {_TARGET: [_known_identity(_TARGET, 4_000, key="EXISTING-1122")]}, {}, {}, {}
+    )
+    rows = _monthly(3, [7, 8, 9], -4_000, purpose="MANDATSREF: NEW-3344")
+    [new] = det.filter_known_contracts(rows, known)
+    assert new.contract_key == "NEW-3344"
+
+
+def test_a_parallel_contract_at_the_same_price_without_a_key_is_not_lost() -> None:
+    linked = _monthly(3, [1, 2, 3, 4, 5, 6], -4_000)
+    parallel = [_tx(100 + i, date(2026, i, 17), -4_000) for i in range(1, 7)]
+    known = det.KnownContracts(
+        {_TARGET: [_known_identity(_TARGET, 4_000)]},
+        {},
+        {},
+        {row.transaction_id: _TARGET for row in linked},
+    )
+    [new] = det.filter_known_contracts([*linked, *parallel], known)
+    assert {row.transaction_id for row in new.transactions} == {
+        row.transaction_id for row in parallel
+    }
+
+
+def test_explicitly_unassigned_payments_are_not_suggested_again() -> None:
+    rows = _monthly(3, [1, 2, 3, 4], -4_000)
+    known = det.KnownContracts({}, {}, {}, {row.transaction_id: None for row in rows})
+    assert det.filter_known_contracts(rows, known) == []
+
+
+def test_ai_payee_rename_does_not_turn_the_same_bank_payee_into_a_contract() -> None:
+    rows = [
+        replace(row, raw_payee_label="Testfirma GmbH")
+        for row in _monthly(3, [1, 2, 3, 4], -4_000, payee="Neuer KI Name")
+    ]
+    known = det.KnownContracts({_TARGET: [_known_identity(_TARGET, 4_000)]}, {}, {}, {})
+    assert det.filter_known_contracts(rows, known) == []
+
+
+def test_a_new_series_after_a_long_gap_is_not_hidden_by_old_assignments() -> None:
+    linked = _monthly(3, [1, 2, 3], -3_000)
+    new_rows = [_tx(100 + i, date(2026, i, 3), -5_000) for i in range(8, 12)]
+    known = det.KnownContracts(
+        {_TARGET: [_known_identity(_TARGET, 3_000)]},
+        {},
+        {},
+        {row.transaction_id: _TARGET for row in linked},
+    )
+    [candidate] = det.filter_known_contracts([*linked, *new_rows], known)
+    assert candidate.amount_minor == 5_000
+    assert set(row.transaction_id for row in candidate.transactions) == {
+        row.transaction_id for row in new_rows
+    }

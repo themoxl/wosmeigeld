@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID, uuid4
@@ -92,12 +93,20 @@ async def list_documents(
     *,
     person_id: UUID | None = None,
     case_id: UUID | None = None,
+    document_ids: Sequence[UUID] | None = None,
 ) -> list[ReimbursementDocument]:
     conditions = ["household_id = :household_id"]
     params: dict[str, object] = {"household_id": str(household_id)}
     if person_id is not None:
         conditions.append("insured_person_id = :person_id")
         params["person_id"] = str(person_id)
+    if document_ids is not None:
+        # Interner, engerer Scope (z. B. Mitgliedschaft im privaten Ordner).
+        # Eine leere Auswahl bedeutet keine Dokumente, nie ungefiltertes Lesen.
+        if not document_ids:
+            return []
+        conditions.append("id = any(cast(:document_ids as uuid[]))")
+        params["document_ids"] = [str(item) for item in document_ids]
     if case_id is not None:
         conditions.append("(case_id = :case_id or exists (select 1 from "
                           "reimbursement_document_links l where l.document_id = "

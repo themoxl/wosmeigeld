@@ -15,6 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.schemas.import_platform import ImportRun
 from app.services import (
     category_service,
     payee_link_service,
@@ -117,6 +118,45 @@ RUN_ACTIVE_TRANSACTION_COUNT_EXPRESSION = (
     " and t.household_id = import_runs.household_id "
     " and not t.is_archived) as active_transaction_count"
 )
+
+# Die Laufzeile, wie jede Antwort sie zeigt (ImportRun): started_at,
+# cancel_requested, detected_columns, sample_raw und die berechneten Spalten
+# gehoeren hinein - ohne sie zeigte die Oberflaeche fuer einen Lauf ohne
+# Worker einen Fortschritt, der nie endet, und der Mapping-Dialog haette im
+# Zustand 'needs_mapping' nichts anzuzeigen (dort existieren noch keine
+# import_rows). Jede Abfrage mit dieser Spaltenliste muss `stale_minutes`
+# binden.
+IMPORT_RUN_COLUMNS = (
+    "id, account_id, mapping_profile_id, filename, file_size_bytes, detected_format, "
+    "status, total_rows, new_count, duplicate_count, transfer_candidate_count, "
+    "error_count, error_message, created_at, started_at, completed_at, "
+    f"cancel_requested, detected_columns, sample_raw, {RUN_IS_STALE_EXPRESSION}, "
+    f"{RUN_COMMITTED_COUNT_EXPRESSION}, {RUN_ACTIVE_TRANSACTION_COUNT_EXPRESSION}"
+)
+
+# So viele Laeufe zeigt die Liste (GET /v1/imports und Thea).
+IMPORT_RUN_LIST_LIMIT = 50
+
+
+async def list_import_runs(
+    session: AsyncSession, household_id: UUID, *, limit: int = IMPORT_RUN_LIST_LIMIT
+) -> list[ImportRun]:
+    """Die letzten Importlaeufe des Haushalts, neueste zuerst (GET /v1/imports;
+    Thea liest dieselbe Liste in import_status)."""
+    rows = (
+        await session.execute(
+            text(
+                f"select {IMPORT_RUN_COLUMNS} from import_runs "
+                "where household_id = :household_id order by created_at desc limit :limit"
+            ),
+            {
+                "household_id": str(household_id),
+                "stale_minutes": STALE_RUN_AFTER_MINUTES,
+                "limit": limit,
+            },
+        )
+    ).all()
+    return [ImportRun(**row._mapping) for row in rows]
 
 # Spalten, die als Schnappschuss ins audit_log gehen und gleichzeitig die
 # vollstaendige Laufzeile fuer die HTTP-Antwort liefern.
@@ -522,7 +562,7 @@ async def commit_single_row(
         if rule_match["note"]:
             final_note = rule_match["note"]
 
-    # Empfaengerverknuepfung (Plan 19.2): ohne sie bleibt payee_id leer, und der
+    # Empfaengerverknuepfung: ohne sie bleibt payee_id leer, und der
     # Vertragsabgleich kommt ueber identity_score 0,60 nicht hinaus - die
     # Preisaenderungserkennung verlangt 0,80. Die `action_payee_id` einer Regel
     # ist eine ausdrueckliche Nutzerkonfiguration und wird deshalb NIE

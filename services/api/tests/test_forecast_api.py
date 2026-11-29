@@ -322,7 +322,7 @@ def test_settings_default_and_roundtrip(household_headers: dict[str, str]) -> No
         "variable_basis": "max",
         "variable_lookback_months": 6,
         "horizon_months": 24,
-        # Die Push-Schalter sind vorgabeweise an (Stufe 5d): sie melden nur
+        # Die Push-Schalter sind vorgabeweise an: sie melden nur
         # Zustandswechsel, eine stumme Vorgabe waere hier die Ueberraschung.
         "notify_shortfall": True,
         "notify_below_buffer": True,
@@ -355,7 +355,7 @@ def test_settings_default_and_roundtrip(household_headers: dict[str, str]) -> No
 
 
 def test_notify_switches_survive_the_roundtrip(household_headers: dict[str, str]) -> None:
-    """Die drei Schalter steuern den Lauf notify_forecast_alerts (Stufe 5d).
+    """Die drei Schalter steuern den Lauf notify_forecast_alerts.
     Wer sie nicht mitschickt, schaltet nichts ab - sonst loeschte ein Client,
     der nur den Puffer aendert, stillschweigend die Benachrichtigungen."""
     body = {
@@ -480,7 +480,8 @@ def _simulate(headers: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
 def test_simulation_without_changes_equals_the_base(
     household_headers: dict[str, str],
 ) -> None:
-    """Leitsatz 2 auch ueber die API: gleiche Zahlen, Feld fuer Feld."""
+    """Szenario und Vorschau teilen einen Rechenkern, auch ueber die API: gleiche
+    Zahlen, Feld fuer Feld."""
     _create_account(household_headers, opening_balance_minor=100_000)
     due = TODAY + timedelta(days=3)
     _create_contract(
@@ -598,7 +599,7 @@ def _hint_codes(payload: dict[str, Any]) -> set[str]:
 def test_simulation_hints_at_the_tax_class_when_a_second_salary_joins(
     household_headers: dict[str, str],
 ) -> None:
-    """Seit Stufe 6 kennt `contracts` Art und Person - der Hinweis darf sich
+    """`contracts` kennt Art und Person - der Hinweis darf sich
     deshalb nicht mehr mit "irgendeine Einnahme existiert" begnuegen."""
     _create_account(household_headers, opening_balance_minor=100_000)
     due = TODAY + timedelta(days=3)

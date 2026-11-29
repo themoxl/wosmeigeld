@@ -155,23 +155,20 @@ describe("PremiumNoticeModal – die beiden Daten", () => {
     expect(screen.getByLabelText(WIRKUNG)).toHaveAttribute("type", "date");
   });
 
-  it("nennt im Hilfetext, welches der beiden Daten die Frist ausloest", () => {
+  it("unterscheidet das Zugangsdatum und den frühesten Kündigungszeitpunkt", async () => {
     renderModal();
 
-    const zugang = feld(ZUGANG);
-    expect(zugang).toHaveTextContent("§ 40 Abs. 1 S. 1 VVG lässt die Frist ab Zugang laufen");
-    expect(zugang).toHaveTextContent("Der Tag, an dem der Brief bei Ihnen ankam");
-    // Der haeufigste Fehler beim Ausfuellen steht ausdruecklich dabei.
-    expect(zugang).toHaveTextContent("nicht das Datum auf dem Briefkopf");
-    expect(zugang).toHaveTextContent("ein Monat, in der privaten Kranken- und Pflegeversicherung");
-
-    const wirkung = feld(WIRKUNG);
-    expect(wirkung).toHaveTextContent("Er verlängert die Frist nicht.");
-    expect(wirkung).toHaveTextContent(
-      "Er ist aber das früheste Datum, zu dem eine Kündigung wirkt",
+    expect(feld(ZUGANG)).toHaveTextContent("Der tatsächliche Zugang des Schreibens.");
+    expect(feld(WIRKUNG)).toHaveTextContent(
+      "Ab diesem Tag kann die Kündigung frühestens wirken. Das Fristende bleibt gleich.",
     );
-    // Die Fristaussage darf nur an EINEM der beiden Felder stehen.
-    expect(wirkung).not.toHaveTextContent("lässt die Frist ab Zugang laufen");
+
+    const herleitung = screen.getByText(/Ab Zugang läuft die Frist nach § 40 Abs. 1 S. 1 VVG/);
+    expect(herleitung).not.toBeVisible();
+    await userEvent.click(screen.getByText("Fristberechnung und Übernahme"));
+    expect(herleitung).toBeVisible();
+    expect(herleitung).toHaveTextContent(/Kranken- und Pflegeversicherung sind es zwei Monate/);
+    expect(herleitung).toHaveTextContent(/tatsächliche Zugang unabhängig vom Briefdatum/);
   });
 
   it("stellt die beiden Daten nebeneinander, nicht untereinander", () => {
@@ -210,8 +207,8 @@ describe("PremiumNoticeModal – die beiden Daten", () => {
   it("rechnet die Frist nicht selbst, sondern sagt, wer sie rechnet", () => {
     renderModal();
     expect(
-      screen.getByText(/Fristende, letzter sicherer Zustelltag und empfohlenes Handlungsdatum/),
-    ).toHaveTextContent("samt Feiertagen des Bundeslands, in das die Kündigung geht.");
+      screen.getByText(/Fristende, letzter sicherer Zustelltag und Handlungstermin/),
+    ).toHaveTextContent("Die Berechnung berücksichtigt Feiertage am Zustellort.");
     // Kein gerechnetes Datum im Dialog - weder Fristende noch Countdown.
     expect(screen.queryByText(/noch \d+ Tage/)).toBeNull();
     expect(screen.queryByText(/Rechtliches Fristende/)).toBeNull();
@@ -317,9 +314,7 @@ describe("PremiumNoticeModal – der Vergleichsbeitrag", () => {
     renderModal();
     expect(screen.queryByLabelText("Vergleichsbeitrag")).toBeNull();
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "Auf der Rechnung steht ein Vergleichsbeitrag" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Vergleichsbeitrag eintragen" }));
     expect(screen.getByLabelText("Vergleichsbeitrag")).toBeInTheDocument();
   });
 });
@@ -333,7 +328,7 @@ describe("PremiumNoticeModal – die Vorschau sagt nur, was ein Fenster ausschli
   });
 
   it("nennt bei vereinbarter Dynamik den Grund und laesst das Erfassen trotzdem zu", async () => {
-    // Leitsatz 3: eine planmaessige Dynamikstufe ist keine Erhoehung im Sinne
+    // Eine planmaessige Dynamikstufe ist keine Erhoehung im Sinne
     // des § 40 VVG - erfasst wird sie trotzdem.
     const { onSubmit } = renderModal({ dynamic_agreed: true });
 
@@ -398,9 +393,7 @@ describe("PremiumNoticeModal – nichts entscheidet unsichtbar", () => {
     // auf dem Bildschirm nicht mehr sieht.
     const { onSubmit } = renderModal();
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "Auf der Rechnung steht ein Vergleichsbeitrag" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Vergleichsbeitrag eintragen" }));
     await userEvent.type(screen.getByLabelText("Vergleichsbeitrag"), "99,00");
     await userEvent.click(screen.getByRole("button", { name: "Vergleichsbeitrag ausblenden" }));
     expect(screen.queryByLabelText("Vergleichsbeitrag")).toBeNull();
@@ -415,9 +408,7 @@ describe("PremiumNoticeModal – nichts entscheidet unsichtbar", () => {
 
     // Wer die Klappe wieder oeffnet, findet ein leeres Feld - der zugeklappte
     // Zustand behauptet also dasselbe wie das Feld darunter.
-    await userEvent.click(
-      screen.getByRole("button", { name: "Auf der Rechnung steht ein Vergleichsbeitrag" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Vergleichsbeitrag eintragen" }));
     expect(screen.getByLabelText("Vergleichsbeitrag")).toHaveValue("");
   });
 
@@ -427,9 +418,7 @@ describe("PremiumNoticeModal – nichts entscheidet unsichtbar", () => {
     // lesbar" zu einem Feld, das nicht auf dem Bildschirm steht.
     const { onSubmit } = renderModal();
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "Auf der Rechnung steht ein Vergleichsbeitrag" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Vergleichsbeitrag eintragen" }));
     await userEvent.type(screen.getByLabelText("Vergleichsbeitrag"), "abc");
     await userEvent.click(screen.getByRole("button", { name: "Vergleichsbeitrag ausblenden" }));
 
@@ -479,11 +468,11 @@ describe("PremiumNoticeModal – nichts entscheidet unsichtbar", () => {
 });
 
 describe("PremiumNoticeModal – Wege hinaus", () => {
-  it("sagt, dass aus dem Schreiben kein zweiter Beitrag an der Police entsteht", () => {
+  it("zeigt die Übernahme in den verknüpften Vertrag", () => {
     renderModal();
     expect(
-      screen.getByText(/Aus dem Schreiben entsteht kein zweiter Beitrag an der Police/),
-    ).toHaveTextContent("Der neue Betrag wandert erst mit „Betrag übernehmen“ in den Vertrag.");
+      screen.getByText("„Betrag übernehmen“ schreibt den neuen Beitrag in den Vertrag."),
+    ).toBeInTheDocument();
   });
 
   it("bricht auf Wunsch ab, ohne etwas zu senden", async () => {

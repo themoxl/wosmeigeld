@@ -3,5 +3,7 @@
 	encode zstd gzip
 	# SPA-Fallback fuer client-seitiges Routing (react-router-dom).
 	try_files {path} /index.html
+	# Laufzeit-Einstellungen aendern sich mit der Installation, nie cachen.
+	header /runtime-config.js Cache-Control "no-store"
 	file_server
 }

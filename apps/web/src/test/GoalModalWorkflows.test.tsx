@@ -156,6 +156,13 @@ function renderGoalsPage(
           json: () => Promise.resolve({ ...wish, ...JSON.parse(String(init.body)) }),
         });
       }
+      if (/\/v1\/wishlist\/wish-[1234]\/start-savings-plan$/.test(url) && init?.method === "POST") {
+        return Promise.resolve({
+          ok: true,
+          status: 201,
+          json: () => Promise.resolve({ goal, item: { ...wish, goal_id: goal.id } }),
+        });
+      }
       if (url.endsWith("/v1/wishlist") && init?.method === "POST") {
         return Promise.resolve({ ok: true, status: 201, json: () => Promise.resolve(wish) });
       }
@@ -208,14 +215,17 @@ describe("Inline- und Lebenszyklus-Workflows für Sparziele und Wunschliste", ()
     vi.unstubAllGlobals();
   });
 
-  it("legt ein Sparziel in der permanenten Tabellenzeile an und leert sie danach", async () => {
+  it("legt ein Sparziel erst nach Öffnen des Anlageformulars an und leert es danach", async () => {
     const requests: CapturedRequest[] = [];
     const user = userEvent.setup();
     renderGoalsPage("savings", requests);
 
+    await screen.findByRole("button", { name: "Sparziel Notgroschen bearbeiten" });
+    expect(screen.queryByLabelText("Neues Sparziel: Bezeichnung")).not.toBeInTheDocument();
+    expect(requestBody(requests, "/v1/goals", "POST")).toBeUndefined();
+    await user.click(screen.getByRole("button", { name: "+ Neuer Spartopf" }));
     const nameInput = await screen.findByLabelText("Neues Sparziel: Bezeichnung");
     const targetInput = screen.getByLabelText("Neues Sparziel: Zielbetrag");
-    expect(screen.queryByRole("button", { name: "+ Neues Sparziel" })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     await user.type(nameInput, "Urlaub");
@@ -241,11 +251,17 @@ describe("Inline- und Lebenszyklus-Workflows für Sparziele und Wunschliste", ()
     });
   });
 
-  it("speichert Sparzielzellen per Enter, stellt per Escape wieder her und validiert lokal", async () => {
+  it("zeigt Sparziele zunächst lesbar, speichert erst im Bearbeitungsmodus und validiert lokal", async () => {
     const requests: CapturedRequest[] = [];
     const user = userEvent.setup();
     renderGoalsPage("savings", requests);
 
+    const editButton = await screen.findByRole("button", {
+      name: "Sparziel Notgroschen bearbeiten",
+    });
+    expect(screen.queryByLabelText("Notgroschen: Bezeichnung")).not.toBeInTheDocument();
+    expect(requestBody(requests, "/v1/goals/goal-1", "PATCH")).toBeUndefined();
+    await user.click(editButton);
     const nameInput = await screen.findByLabelText("Notgroschen: Bezeichnung");
     await user.clear(nameInput);
     await user.type(nameInput, "Reserve");
@@ -296,13 +312,44 @@ describe("Inline- und Lebenszyklus-Workflows für Sparziele und Wunschliste", ()
     expect(screen.getByRole("button", { name: "Aktiv (1)" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Erreicht (1)" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Archiviert (1)" })).toBeInTheDocument();
-    expect(screen.getByDisplayValue("Urlaub erreicht")).toBeInTheDocument();
+    expect(screen.getByText("Urlaub erreicht")).toBeInTheDocument();
     expect(screen.getByText("Ziel erreicht")).toBeInTheDocument();
     expect(screen.queryByText("Altes Sparziel")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Archiviert (1)" }));
     expect(screen.getByText("Altes Sparziel")).toBeInTheDocument();
     expect(screen.queryByLabelText("Altes Sparziel: Bezeichnung")).not.toBeInTheDocument();
+  });
+
+  it("zeigt den tatsächlichen Fortschritt getrennt von der kalkulatorischen Monatsrücklage", async () => {
+    const requests: CapturedRequest[] = [];
+    renderGoalsPage("savings", requests, {
+      goals: [
+        { ...goal, effective_monthly_reserve_minor: 17500, include_in_planning: true },
+        { ...reachedGoal, effective_monthly_reserve_minor: 7500, include_in_planning: true },
+        { ...archivedGoal, effective_monthly_reserve_minor: 90000, include_in_planning: true },
+        {
+          ...goal,
+          id: "goal-4",
+          name: "Nicht eingeplantes Ziel",
+          target_amount_minor: 200000,
+          current_amount_minor: 10000,
+          effective_monthly_reserve_minor: 10000,
+          include_in_planning: false,
+        },
+      ],
+    });
+
+    const progress = await screen.findByRole("progressbar", { name: /Notgroschen.*30/ });
+    expect(progress).toHaveAttribute("aria-valuenow", "30");
+    expect(progress).toHaveAttribute("aria-valuemax", "100");
+    const metrics = screen.getByLabelText("Kennzahlen der aktuellen Spartöpfe");
+    expect(within(metrics).getByText("5.500,00 €")).toBeInTheDocument();
+    expect(within(metrics).getByText("1.500,00 €")).toBeInTheDocument();
+    expect(within(metrics).getByText("175,00 €")).toBeInTheDocument();
+    expect(
+      requests.some((entry) => entry.init?.method === "PATCH" || entry.init?.method === "POST"),
+    ).toBe(false);
   });
 
   it("archiviert und restauriert Sparziele direkt per PATCH ohne DELETE", async () => {
@@ -366,15 +413,18 @@ describe("Inline- und Lebenszyklus-Workflows für Sparziele und Wunschliste", ()
     });
   });
 
-  it("legt einen offenen Wunsch in der permanenten Tabellenzeile an und leert sie danach", async () => {
+  it("legt einen offenen Wunsch bewusst im Anlagepanel an und leert den Entwurf danach", async () => {
     const requests: CapturedRequest[] = [];
     const user = userEvent.setup();
     renderGoalsPage("wishlist", requests);
 
+    await screen.findByRole("button", { name: "Tourenrad bearbeiten" });
+    expect(screen.queryByLabelText("Neuer Wunsch: Bezeichnung")).not.toBeInTheDocument();
+    expect(requestBody(requests, "/v1/wishlist", "POST")).toBeUndefined();
+    await user.click(screen.getByRole("button", { name: "+ Neuer Wunsch" }));
     const nameInput = await screen.findByLabelText("Neuer Wunsch: Bezeichnung");
     const priceInput = screen.getByLabelText("Neuer Wunsch: Preis");
-    expect(screen.queryByRole("button", { name: "+ Neuer Wunsch" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
 
     await user.type(nameInput, "Kamera");
     await user.type(priceInput, "799,00");
@@ -384,10 +434,11 @@ describe("Inline- und Lebenszyklus-Workflows für Sparziele und Wunschliste", ()
       const payload = requestBody(requests, "/v1/wishlist", "POST");
       expect(payload).toMatchObject({ name: "Kamera", price_minor: 79900, priority: 1 });
       expect(payload).not.toHaveProperty("status");
-      expect(nameInput).toHaveValue("");
-      expect(priceInput).toHaveValue("");
-      expect(nameInput).toHaveFocus();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
+    await user.click(screen.getByRole("button", { name: "+ Neuer Wunsch" }));
+    expect(await screen.findByLabelText("Neuer Wunsch: Bezeichnung")).toHaveValue("");
+    expect(screen.getByLabelText("Neuer Wunsch: Preis")).toHaveValue("");
   });
 
   it("filtert Wunschstatus und berechnet KPIs nur aus offenen Wünschen", async () => {
@@ -397,7 +448,7 @@ describe("Inline- und Lebenszyklus-Workflows für Sparziele und Wunschliste", ()
       wishes: [wish, deferredWish, purchasedWish, archivedWish],
     });
 
-    await screen.findByDisplayValue("Tourenrad");
+    await screen.findByText("Tourenrad");
     const metrics = await screen.findByLabelText("Kennzahlen der offenen Wunschliste");
     await waitFor(() => {
       expect(within(metrics).getByText("1.200,00 €")).toBeInTheDocument();
@@ -415,36 +466,68 @@ describe("Inline- und Lebenszyklus-Workflows für Sparziele und Wunschliste", ()
       "true",
     );
     expect(screen.getByRole("button", { name: "Zurückgestellt (1)" })).toBeInTheDocument();
-    expect(screen.queryByDisplayValue("Espressomaschine")).not.toBeInTheDocument();
+    expect(screen.queryByText("Espressomaschine")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Zurückgestellt (1)" }));
-    expect(screen.getByDisplayValue("Espressomaschine")).toBeInTheDocument();
-    expect(screen.queryByDisplayValue("Tourenrad")).not.toBeInTheDocument();
+    expect(screen.getByText("Espressomaschine")).toBeInTheDocument();
+    expect(screen.queryByText("Tourenrad")).not.toBeInTheDocument();
   });
 
-  it("speichert Wunschzellen auf Blur, stellt Escape wieder her und validiert lokal", async () => {
+  it("durchsucht Wünsche nach Name oder Notiz ohne Filterzählungen oder Daten zu verändern", async () => {
+    const requests: CapturedRequest[] = [];
+    const user = userEvent.setup();
+    renderGoalsPage("wishlist", requests, {
+      wishes: [wish, { ...deferredWish, status: "open", note: "Mit Mühle" }],
+    });
+    await screen.findByText("Tourenrad");
+    const search = screen.getByRole("searchbox", { name: "Wünsche durchsuchen" });
+    await user.type(search, "gepäckträger");
+    expect(screen.getByText("Tourenrad")).toBeInTheDocument();
+    expect(screen.queryByText("Espressomaschine")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Offen (2)" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await user.clear(search);
+    await user.type(search, "unbekannt");
+    expect(screen.getByText("Keine passenden Wünsche")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Suche zurücksetzen" }));
+    expect(screen.getByText("Espressomaschine")).toBeInTheDocument();
+    expect(
+      requests.some((entry) => entry.init?.method === "PATCH" || entry.init?.method === "POST"),
+    ).toBe(false);
+  });
+
+  it("speichert Wünsche erst nach Bestätigung, verwirft ungespeicherte Änderungen und validiert lokal", async () => {
     const requests: CapturedRequest[] = [];
     const user = userEvent.setup();
     renderGoalsPage("wishlist", requests);
 
+    await user.click(await screen.findByRole("button", { name: "Tourenrad bearbeiten" }));
     const nameInput = await screen.findByLabelText("Tourenrad: Bezeichnung");
     await user.clear(nameInput);
     await user.type(nameInput, "Reiserad");
     await user.tab();
+    expect(requestBody(requests, "/v1/wishlist/wish-1", "PATCH")).toBeUndefined();
+    await user.click(screen.getByRole("button", { name: "Änderungen speichern" }));
     await waitFor(() => {
       expect(requestBody(requests, "/v1/wishlist/wish-1", "PATCH")).toEqual({
         name: "Reiserad",
       });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
-    const noteInput = screen.getByLabelText("Tourenrad: Notiz");
+    const editButton = await screen.findByRole("button", {
+      name: /Reiserad bearbeiten|Tourenrad bearbeiten/,
+    });
+    await user.click(editButton);
+    const noteInput = await screen.findByLabelText(/(?:Tourenrad|Reiserad): Notiz/);
     expect(noteInput.tagName).toBe("TEXTAREA");
-    expect(noteInput).toHaveAttribute("rows", "3");
     await user.click(noteInput);
     await user.clear(noteInput);
     await user.type(noteInput, "Neuer Entwurf");
-    await user.keyboard("{Escape}");
-    expect(noteInput).toHaveValue("Mit Gepäckträger");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Schließen" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
       requests.some(
         (entry) =>
@@ -453,10 +536,16 @@ describe("Inline- und Lebenszyklus-Workflows für Sparziele und Wunschliste", ()
       ),
     ).toBe(false);
 
-    const priorityInput = screen.getByLabelText("Tourenrad: Priorität");
+    await user.click(
+      await screen.findByRole("button", { name: /Reiserad bearbeiten|Tourenrad bearbeiten/ }),
+    );
+    expect(await screen.findByLabelText(/(?:Tourenrad|Reiserad): Notiz/)).toHaveValue(
+      "Mit Gepäckträger",
+    );
+    const priorityInput = screen.getByLabelText(/(?:Tourenrad|Reiserad): Priorität/);
     await user.clear(priorityInput);
     await user.type(priorityInput, "6");
-    await user.tab();
+    await user.click(screen.getByRole("button", { name: "Änderungen speichern" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Priorität 1–5");
     expect(priorityInput).toHaveValue(6);
     expect(
@@ -470,6 +559,7 @@ describe("Inline- und Lebenszyklus-Workflows für Sparziele und Wunschliste", ()
 
   it("behandelt einen statuslosen Legacy-Wunsch überall als offen", async () => {
     const requests: CapturedRequest[] = [];
+    const user = userEvent.setup();
     const legacyWish = Object.fromEntries(
       Object.entries(wish).filter(([key]) => key !== "status"),
     ) as unknown as typeof wish;
@@ -479,7 +569,8 @@ describe("Inline- und Lebenszyklus-Workflows für Sparziele und Wunschliste", ()
       "aria-pressed",
       "true",
     );
-    expect(screen.getByDisplayValue("Tourenrad")).toBeInTheDocument();
+    expect(screen.getByText("Tourenrad")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Tourenrad bearbeiten" }));
     expect(screen.getByLabelText("Tourenrad: Status")).toHaveValue("open");
   });
 
@@ -489,9 +580,11 @@ describe("Inline- und Lebenszyklus-Workflows für Sparziele und Wunschliste", ()
     renderGoalsPage("wishlist", requests, { wishes: [deferredWish] });
 
     await user.click(await screen.findByRole("button", { name: "Zurückgestellt (1)" }));
+    await user.click(screen.getByRole("button", { name: "Espressomaschine bearbeiten" }));
     const statusSelect = screen.getByLabelText("Espressomaschine: Status");
     await user.selectOptions(statusSelect, "purchased");
-    await user.tab();
+    expect(requestBody(requests, "/v1/wishlist/wish-2", "PATCH")).toBeUndefined();
+    await user.click(screen.getByRole("button", { name: "Änderungen speichern" }));
 
     await waitFor(() => {
       expect(requestBody(requests, "/v1/wishlist/wish-2", "PATCH")).toEqual({
@@ -503,21 +596,58 @@ describe("Inline- und Lebenszyklus-Workflows für Sparziele und Wunschliste", ()
 
   it("bewahrt archivierte Zielverknüpfungen, schließt sie aber in der Add-Zeile aus", async () => {
     const requests: CapturedRequest[] = [];
+    const user = userEvent.setup();
     renderGoalsPage("wishlist", requests, {
       goals: [goal, archivedGoal],
       wishes: [{ ...wish, goal_id: archivedGoal.id }],
     });
 
+    await user.click(await screen.findByRole("button", { name: "Tourenrad bearbeiten" }));
     const existingSelect = await screen.findByLabelText("Tourenrad: Sparziel");
     expect(
       within(existingSelect).getByRole("option", { name: "Altes Sparziel (Archiviert)" }),
     ).toBeInTheDocument();
     expect(existingSelect).toHaveValue("goal-3");
 
-    const addSelect = screen.getByLabelText("Neuer Wunsch: Sparziel");
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Schließen" }));
+    await user.click(screen.getByRole("button", { name: "+ Neuer Wunsch" }));
+    const addSelect = await screen.findByLabelText("Neuer Wunsch: Sparziel");
     expect(within(addSelect).getByRole("option", { name: "Notgroschen" })).toBeInTheDocument();
     expect(
       within(addSelect).queryByRole("option", { name: /Altes Sparziel/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it("legt einen Sparplan für einen Wunsch erst nach einem gültigen, bewussten Absenden an", async () => {
+    const requests: CapturedRequest[] = [];
+    const user = userEvent.setup();
+    renderGoalsPage("wishlist", requests, { wishes: [{ ...wish, goal_id: null }] });
+
+    const startButton = await screen.findByRole("button", { name: /Sparplan starten/ });
+    expect(requestBody(requests, "/v1/wishlist/wish-1/start-savings-plan", "POST")).toBeUndefined();
+    await user.click(startButton);
+    const panel = await screen.findByRole("dialog", { name: "Sparplan für Tourenrad" });
+    await user.selectOptions(within(panel).getByLabelText("Planungsart"), "monthly_amount");
+    await user.click(within(panel).getByRole("button", { name: "Spartopf anlegen" }));
+    expect(await within(panel).findByRole("alert")).toHaveTextContent("positiven Monatsbetrag");
+    expect(requestBody(requests, "/v1/wishlist/wish-1/start-savings-plan", "POST")).toBeUndefined();
+
+    await user.type(within(panel).getByLabelText("Monatsbetrag"), "125,50");
+    await user.type(within(panel).getByLabelText("Bereits gespart"), "200,00");
+    await user.click(
+      within(panel).getByRole("checkbox", { name: "Im Monatsplan berücksichtigen" }),
+    );
+    expect(requestBody(requests, "/v1/wishlist/wish-1/start-savings-plan", "POST")).toBeUndefined();
+    await user.click(within(panel).getByRole("button", { name: "Spartopf anlegen" }));
+    await waitFor(() => {
+      expect(requestBody(requests, "/v1/wishlist/wish-1/start-savings-plan", "POST")).toEqual({
+        planning_mode: "monthly_amount",
+        target_date: null,
+        monthly_contribution_minor: 12550,
+        starting_amount_minor: 20000,
+        include_in_planning: false,
+      });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
   });
 });

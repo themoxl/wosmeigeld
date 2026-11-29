@@ -7,7 +7,7 @@ import { Badge, Card, CardLabel } from "../../src/components/ui";
 import { useAccounts } from "../../src/hooks/useAccounts";
 import { space, typeScale, useTheme } from "../../src/theme";
 
-// Konten-Screen (Auftrag Punkt 5): Liste via GET /v1/accounts, Anlegen ueber
+// Konten-Screen: Liste via GET /v1/accounts, Anlegen ueber
 // app/mehr/konten-neu.tsx.
 export default function KontenScreen() {
   const theme = useTheme();

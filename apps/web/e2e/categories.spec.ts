@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { test, expect } from "./fixtures/household-fixture";
 
-// End-to-End aus docs/KATEGORISIERUNGSPLAN.md, Verifikation Punkt 10 (Web-Teil):
+// End-to-End der Kategorienverwaltung (Web-Teil):
 // Kategorie anlegen -> im Picker finden -> Buchung zuweisen -> archivieren ->
-// Historie prüfen. Der Kern der Abnahme ist, dass Archivieren nichts löscht:
+// Historie prüfen. Der Kern ist, dass Archivieren nichts löscht:
 // die Buchung zeigt die Kategorie danach weiterhin, nur mit Badge.
 test.describe("Kategorienverwaltung", () => {
   test("Kategorie anlegen, zuweisen, archivieren – Historie bleibt sichtbar", async ({

@@ -1,7 +1,6 @@
 """API-Schluessel der KI-Anbieter: verschluesselt je Haushalt und Ziel.
 
-Vorbild ist die Schluesselablage des Audit Companion (ai/providers.py): ein
-Schluessel ist an das Ziel seiner Adresse gebunden (scheme://host:port) und
+Ein Schluessel ist an das Ziel seiner Adresse gebunden (scheme://host:port) und
 geht nie an ein anderes; die Oberflaeche erfaehrt nur "hinterlegt (...abcd)".
 
 Anders als dort (Windows-DPAPI je Rechner) laeuft der Finanzplaner auf einem

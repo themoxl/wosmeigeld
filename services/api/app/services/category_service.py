@@ -1,5 +1,4 @@
-"""Zentraler Kategorie-Resolver (docs/KATEGORISIERUNGSPLAN.md, Abschnitt
-"Zentraler Kategorie-Resolver").
+"""Zentraler Kategorie-Resolver.
 
 Die einzige fachliche Eingangstuer fuer Kategorie-IDs. Jeder Schreibpfad -
 Buchung anlegen, Split ersetzen, Bulk, Review, Regeln, Fixkosten, Abos,

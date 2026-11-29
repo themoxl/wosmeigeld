@@ -1,6 +1,6 @@
-"""Analyse-Abfragevertrag (docs/ANALYSE-EXPLORER-PLAN.md, Baustein B).
+"""Analyse-Abfragevertrag.
 
-Drei Sorten Test, entsprechend den drei Zusagen des Bausteins:
+Drei Sorten Test, entsprechend den drei Zusagen des Abfragevertrags:
 
 1. Der Kompiler ist eine reine Funktion - Feld-/Aggregat-/Operatorpruefung und
    die Injektionsfestigkeit laufen ohne Datenbank.
@@ -645,6 +645,60 @@ def test_cashflow_drilldown_rows_sum_to_the_displayed_values(
     assert "Unkategorisierte Belastung" not in {row["payee"] for row in income_rows}
     assert "Unkategorisierte Belastung" in {row["payee"] for row in net_rows}
     assert "Depot" not in {row["payee"] for row in net_rows}
+
+
+def test_expense_reconciliation_bridges_all_debits_to_cashflow_expense(
+    headers: dict[str, str], seeded: dict[str, str], account_id: str
+) -> None:
+    """Die Ueberleitung im Bericht: alle Abbuchungen minus der Abbuchungen
+    ohne Ausgabenrolle plus verrechnete Erstattungen ergibt genau die
+    Cashflow-Ausgabe. `category_type` benennt dabei den Grund."""
+    _tx(headers, account_id, "2026-06-26", 2000, seeded["grocery"], "Erstattung")
+    _tx(headers, account_id, "2026-06-26", -10000, seeded["salary"], "Gehaltskorrektur")
+    transfer = _category_id(headers, TRANSFER_SAVING)
+    _tx(headers, account_id, "2026-06-26", -50000, transfer, "Depot")
+    restaurant = _category_id(headers, RESTAURANT)
+    _set_unbudgeted(headers, restaurant)
+
+    trend = client.get("/v1/reports/cashflow-trend?months=24", headers=headers).json()
+    june = next(m for m in trend["months"] if m["year"] == 2026 and m["month"] == 6)
+
+    result = _run(
+        headers,
+        {
+            "grain": "aggregate",
+            "group_by": [
+                {"field": "category"},
+                {"field": "category_type"},
+                {"field": "direction"},
+                {"field": "cashflow_role"},
+            ],
+            "measures": [{"field": "amount", "aggregate": "sum"}],
+            "period": {"kind": "custom", "from_date": "2026-06-01", "to_date": "2026-06-30"},
+            "where": {
+                "any_of": [
+                    {"condition": {"field": "direction", "op": "eq", "value": "expense"}},
+                    {"condition": {"field": "cashflow_role", "op": "eq", "value": "expense"}},
+                ]
+            },
+            "only_on_budget": True,
+        },
+    )
+    rows = result["rows"]
+    debits = sum(r["sum_amount"] for r in rows if r["direction"] == "expense")
+    excluded = [r for r in rows if r["direction"] == "expense" and r["cashflow_role"] != "expense"]
+    refunds = sum(
+        r["sum_amount"]
+        for r in rows
+        if r["direction"] == "income" and r["cashflow_role"] == "expense"
+    )
+
+    assert debits - sum(r["sum_amount"] for r in excluded) + refunds == -june["expense_minor"]
+    reasons = {r["category"]: r["category_type"] for r in excluded}
+    assert reasons[transfer] == "transfer"
+    assert reasons[seeded["salary"]] == "income"
+    assert reasons[restaurant] == "expense"
+    assert refunds == 2000
 
 
 def test_a_planned_amount_keeps_an_unbudgeted_category_in_both_sums(

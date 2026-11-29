@@ -4,6 +4,7 @@ import type {
   ReimbursementTransactionCandidate,
 } from "../../lib/reimbursementsApi";
 import { formatMinorUnitsAsEuro, parseAmountToMinorUnits } from "../../lib/money";
+import { DetailPanel } from "../DetailPanel";
 
 /** Nur das, was der Bankabgleich vom Vorgang wirklich braucht. Bewusst nicht
  *  der volle Vorgangstyp aus der Seite - sonst zoege die Komponente die Seite
@@ -81,10 +82,7 @@ export function BankReconciliationPanel({
           <h2 className="card-heading" id="bank-reconcile-heading">
             Bankabgleich
           </h2>
-          <p className="card-body">
-            Vorgänge, bei denen Geld erwartet wird oder nur ein Teil angekommen ist. Wähle einen
-            aus, um die passenden Kontobewegungen zu sehen.
-          </p>
+          <p className="card-body">Offene und teilweise eingegangene Erstattungen.</p>
         </div>
         <div className="explorer-total">
           <span className="explorer-total__value">
@@ -94,75 +92,74 @@ export function BankReconciliationPanel({
         </div>
       </div>
 
-      {error && (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
-      )}
-
-      <div className="txn-table-wrapper">
-        <table className="txn-table">
-          <thead>
-            <tr>
-              <th className="txn-th">Vorgang</th>
-              <th className="txn-th">Person</th>
-              <th className="txn-th">Rechnung</th>
-              <th className="txn-th">Erwartet</th>
-              <th className="txn-th">Erhalten</th>
-              <th className="txn-th">Offen</th>
-              <th className="txn-th">Aktion</th>
-            </tr>
-          </thead>
-          <tbody>
-            {cases.map((item) => {
-              const isSelected = item.id === selectedCaseId;
-              return (
-                <tr
-                  key={item.id}
-                  className={isSelected ? "txn-tr txn-tr--selected" : "txn-tr"}
-                  aria-selected={isSelected}
-                >
-                  <td className="txn-td">{item.provider_name}</td>
-                  <td className="txn-td">{item.person_name}</td>
-                  <td className="txn-td">{item.invoice_date}</td>
-                  <td className="txn-td">{formatMinorUnitsAsEuro(item.expected_minor)}</td>
-                  <td className="txn-td">
-                    {formatMinorUnitsAsEuro(item.reimbursed_minor)}
-                    {Boolean(item.unverified_reimbursed_minor) && (
-                      <p>
-                        Altwert {formatMinorUnitsAsEuro(item.unverified_reimbursed_minor ?? 0)} ohne
-                        Banknachweis – bitte abgleichen.
-                      </p>
-                    )}
-                  </td>
-                  <td className="txn-td">{formatMinorUnitsAsEuro(item.outstanding_minor)}</td>
-                  <td className="txn-td">
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => onSelectCase(isSelected ? null : item.id)}
-                    >
-                      {isSelected ? "Schließen" : "Zahlungen zuordnen"}
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <ul className="reimbursement-bank-list" aria-label="Offene Erstattungen">
+        {cases.map((item) => {
+          const isSelected = item.id === selectedCaseId;
+          return (
+            <li key={item.id} className="reimbursement-bank-entry">
+              <div className="reimbursement-bank-entry__heading">
+                <strong>{item.provider_name}</strong>
+                <span>
+                  {item.person_name} · Rechnung vom {item.invoice_date}
+                </span>
+              </div>
+              <dl className="reimbursement-bank-entry__amounts">
+                <div>
+                  <dt>Erwartet</dt>
+                  <dd>{formatMinorUnitsAsEuro(item.expected_minor)}</dd>
+                </div>
+                <div>
+                  <dt>Erhalten</dt>
+                  <dd>{formatMinorUnitsAsEuro(item.reimbursed_minor)}</dd>
+                </div>
+                <div>
+                  <dt>Offen</dt>
+                  <dd>{formatMinorUnitsAsEuro(item.outstanding_minor)}</dd>
+                </div>
+              </dl>
+              {Boolean(item.unverified_reimbursed_minor) && (
+                <p className="reimbursement-bank-entry__evidence">
+                  Altwert {formatMinorUnitsAsEuro(item.unverified_reimbursed_minor ?? 0)} ohne
+                  Banknachweis.
+                </p>
+              )}
+              <button
+                type="button"
+                className="btn-secondary"
+                aria-expanded={isSelected}
+                onClick={() => onSelectCase(isSelected ? null : item.id)}
+              >
+                {isSelected ? "Zuordnung schließen" : "Zahlungen zuordnen"}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
 
       {selected && (
-        <CaseReconciler
+        <DetailPanel
           key={selected.id}
-          item={selected}
-          candidates={candidates}
-          allocations={allocations}
-          loading={loadingDetail}
-          busy={busy}
-          onAllocate={onAllocate}
-          onRemoveAllocation={onRemoveAllocation}
-        />
+          title={selected.provider_name}
+          subtitle={`Zahlungen zuordnen · ${selected.person_name}`}
+          size="wide"
+          className="reimbursement-bank-panel"
+          onClose={() => onSelectCase(null)}
+        >
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+          <CaseReconciler
+            item={selected}
+            candidates={candidates}
+            allocations={allocations}
+            loading={loadingDetail}
+            busy={busy}
+            onAllocate={onAllocate}
+            onRemoveAllocation={onRemoveAllocation}
+          />
+        </DetailPanel>
       )}
     </section>
   );
@@ -188,49 +185,40 @@ function CaseReconciler({
   onRemoveAllocation,
 }: CaseReconcilerProps) {
   return (
-    <div className="reimbursement-foundation-panel" style={{ marginTop: "var(--space-4)" }}>
-      <h3 className="card-heading">
-        {item.provider_name} · noch offen {formatMinorUnitsAsEuro(item.outstanding_minor)}
-      </h3>
+    <div className="reimbursement-bank-detail">
+      <h3 className="card-heading">Offen: {formatMinorUnitsAsEuro(item.outstanding_minor)}</h3>
 
       {allocations.length > 0 && (
         <>
           <p className="card-body">Bereits zugeordnet</p>
-          <div className="txn-table-wrapper">
-            <table className="txn-table">
-              <thead>
-                <tr>
-                  <th className="txn-th">Datum</th>
-                  <th className="txn-th">Zahlungseingang</th>
-                  <th className="txn-th">Buchung gesamt</th>
-                  <th className="txn-th">Diesem Vorgang</th>
-                  <th className="txn-th">Aktion</th>
-                </tr>
-              </thead>
-              <tbody>
-                {allocations.map((allocation) => (
-                  <tr key={allocation.id} className="txn-tr">
-                    <td className="txn-td">{allocation.booked_date}</td>
-                    <td className="txn-td">{allocation.payee_label || "—"}</td>
-                    <td className="txn-td">
-                      {formatMinorUnitsAsEuro(Math.abs(allocation.transaction_amount_minor))}
-                    </td>
-                    <td className="txn-td">{formatMinorUnitsAsEuro(allocation.amount_minor)}</td>
-                    <td className="txn-td">
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        disabled={busy}
-                        onClick={() => onRemoveAllocation(item.id, allocation.id)}
-                      >
-                        Zuordnung entfernen
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="reimbursement-bank-list" aria-label="Bereits zugeordnet">
+            {allocations.map((allocation) => (
+              <li key={allocation.id} className="reimbursement-bank-entry">
+                <div className="reimbursement-bank-entry__heading">
+                  <strong>{allocation.payee_label || "—"}</strong>
+                  <span>{allocation.booked_date}</span>
+                </div>
+                <dl className="reimbursement-bank-entry__amounts">
+                  <div>
+                    <dt>Buchung gesamt</dt>
+                    <dd>{formatMinorUnitsAsEuro(Math.abs(allocation.transaction_amount_minor))}</dd>
+                  </div>
+                  <div>
+                    <dt>Diesem Vorgang</dt>
+                    <dd>{formatMinorUnitsAsEuro(allocation.amount_minor)}</dd>
+                  </div>
+                </dl>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={busy}
+                  onClick={() => onRemoveAllocation(item.id, allocation.id)}
+                >
+                  Zuordnung entfernen
+                </button>
+              </li>
+            ))}
+          </ul>
         </>
       )}
 
@@ -240,41 +228,27 @@ function CaseReconciler({
         <p className="food-fill-note">Kontobewegungen werden gesucht …</p>
       ) : candidates.length === 0 ? (
         <p className="food-fill-note">
-          Keine offene Eingangsbuchung gefunden, die zu diesem Vorgang passen könnte. Kommt die
-          Zahlung erst noch, erscheint sie nach dem nächsten Kontoimport hier.
+          Keine passende Eingangsbuchung. Nach dem nächsten Kontoimport erneut prüfen.
         </p>
       ) : (
-        <div className="txn-table-wrapper">
-          <table className="txn-table">
-            <thead>
-              <tr>
-                <th className="txn-th">Datum</th>
-                <th className="txn-th">Zahlungseingang</th>
-                <th className="txn-th">Noch frei</th>
-                <th className="txn-th">Warum vorgeschlagen</th>
-                <th className="txn-th">Zuordnen</th>
-              </tr>
-            </thead>
-            <tbody>
-              {candidates.map((candidate) => (
-                <CandidateRow
-                  key={candidate.transaction_id}
-                  caseId={item.id}
-                  outstandingMinor={item.outstanding_minor}
-                  candidate={candidate}
-                  busy={busy}
-                  onAllocate={onAllocate}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ul className="reimbursement-bank-list" aria-label="Passende Kontobewegungen">
+          {candidates.map((candidate) => (
+            <CandidateEntry
+              key={candidate.transaction_id}
+              caseId={item.id}
+              outstandingMinor={item.outstanding_minor}
+              candidate={candidate}
+              busy={busy}
+              onAllocate={onAllocate}
+            />
+          ))}
+        </ul>
       )}
     </div>
   );
 }
 
-interface CandidateRowProps {
+interface CandidateEntryProps {
   caseId: string;
   outstandingMinor: number;
   candidate: ReimbursementTransactionCandidate;
@@ -282,13 +256,13 @@ interface CandidateRowProps {
   onAllocate: (caseId: string, transactionId: string, amountMinor: number) => void;
 }
 
-function CandidateRow({
+function CandidateEntry({
   caseId,
   outstandingMinor,
   candidate,
   busy,
   onAllocate,
-}: CandidateRowProps) {
+}: CandidateEntryProps) {
   // Vorbelegt mit dem, was beide Seiten hergeben: mehr als offen ist waere
   // eine Ueberzahlung, mehr als frei ist weist die Datenbank ohnehin ab. Der
   // haeufige Fall ist damit ein Klick, der seltene eine Korrektur.
@@ -309,11 +283,18 @@ function CandidateRow({
   const invalid = parsed === null || parsed <= 0 || parsed > candidate.remaining_minor;
 
   return (
-    <tr className="txn-tr">
-      <td className="txn-td">{candidate.booked_date}</td>
-      <td className="txn-td">{candidate.payee_label || candidate.note || "—"}</td>
-      <td className="txn-td">{formatMinorUnitsAsEuro(candidate.remaining_minor)}</td>
-      <td className="txn-td">
+    <li className="reimbursement-bank-entry">
+      <div className="reimbursement-bank-entry__heading">
+        <strong>{candidate.payee_label || candidate.note || "—"}</strong>
+        <span>{candidate.booked_date}</span>
+      </div>
+      <dl className="reimbursement-bank-entry__amounts">
+        <div>
+          <dt>Noch frei</dt>
+          <dd>{formatMinorUnitsAsEuro(candidate.remaining_minor)}</dd>
+        </div>
+      </dl>
+      <div className="reimbursement-bank-entry__evidence">
         {candidate.evidence.length > 0 ? (
           <ul className="food-proposal__reasons">
             {candidate.evidence.map((reason) => (
@@ -323,21 +304,20 @@ function CandidateRow({
         ) : (
           <span className="txn-muted">Betrag und Zeitraum passen ungefähr</span>
         )}
-      </td>
-      <td className="txn-td">
-        <div className="food-proposal__actions">
-          <label className="visually-hidden" htmlFor={`alloc-${candidate.transaction_id}`}>
-            Betrag für {candidate.payee_label ?? "Buchung"}
+      </div>
+      <div>
+        <div className="reimbursement-bank-entry__actions">
+          <label className="form-field">
+            <span className="form-label">Betrag</span>
+            <input
+              className="form-input"
+              aria-label={`Betrag für ${candidate.payee_label ?? "Buchung"}`}
+              inputMode="decimal"
+              value={amountInput}
+              disabled={busy}
+              onChange={(event) => setAmountInput(event.target.value)}
+            />
           </label>
-          <input
-            id={`alloc-${candidate.transaction_id}`}
-            className="form-input"
-            inputMode="decimal"
-            size={8}
-            value={amountInput}
-            disabled={busy}
-            onChange={(event) => setAmountInput(event.target.value)}
-          />
           <button
             type="button"
             className="btn-primary"
@@ -353,8 +333,8 @@ function CandidateRow({
             {formatMinorUnitsAsEuro(candidate.remaining_minor)} nicht überschreiten.
           </p>
         )}
-      </td>
-    </tr>
+      </div>
+    </li>
   );
 }
 

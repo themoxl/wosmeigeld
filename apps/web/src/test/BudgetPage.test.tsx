@@ -429,10 +429,11 @@ const mockReserveOverview = {
 };
 
 const skippedPotIds = new Set<string>();
+const budgetFixturePath = "/budget?year=2026&month=8";
 
 function renderBudgetPage(
   summaryOverrides: Record<string, unknown> = {},
-  initialEntry = "/budget",
+  initialEntry = budgetFixturePath,
 ) {
   const summary = { ...mockBudgetSummary, ...summaryOverrides };
   vi.stubGlobal(
@@ -547,23 +548,32 @@ describe("BudgetPage", () => {
     const user = userEvent.setup();
     renderBudgetPage();
 
-    const toggle = await screen.findByRole("checkbox", {
+    const forecast = await screen.findByRole("region", {
+      name: "Vorausschau aus Verträgen und Rücklagen",
+    });
+    const calculation = within(forecast).getByRole("button", { name: "Berechnung" });
+    expect(forecast).toHaveTextContent("2.000,00 €");
+    expect(screen.queryByRole("dialog", { name: "Vorausschau" })).not.toBeInTheDocument();
+
+    await user.click(calculation);
+    const panel = screen.getByRole("dialog", { name: "Vorausschau" });
+    const toggle = within(panel).getByRole("checkbox", {
       name: "Rücklagen in den Monatsplan einrechnen",
     });
     expect(toggle).not.toBeChecked();
-    expect(
-      screen.queryByRole("heading", { name: /wirklich frei bleibt/i }),
-    ).not.toBeInTheDocument();
 
     await user.click(toggle);
-    expect(await screen.findByText("Wirklich frei nach Rücklagen")).toBeInTheDocument();
-    expect(screen.getByText("Empfohlene Rücklagen")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("heading", { name: /wirklich frei bleibt/i }),
-    ).not.toBeInTheDocument();
-    const reservesLink = screen.getByRole("link", { name: "Rücklagen öffnen" });
+    expect(within(panel).getByText("Wirklich frei nach Rücklagen")).toBeInTheDocument();
+    expect(within(panel).getByText("Empfohlene Rücklagen")).toBeInTheDocument();
+    const reservesLink = within(panel).getByRole("link", { name: "Rücklagen öffnen" });
     expect(reservesLink).toHaveAttribute("href", "/budget?tab=reserves&year=2026&month=8");
     expect(window.localStorage.getItem("finanzplaner:budget:include-goal-reserves")).toBe("true");
+    expect(forecast).toHaveTextContent("Frei nach Rücklagen");
+    expect(forecast).toHaveTextContent("1.050,00 €");
+
+    await user.keyboard("{Escape}");
+    expect(panel).not.toBeInTheDocument();
+    expect(calculation).toHaveFocus();
   });
 
   it("öffnet den Rücklagen-Tab direkt und bestätigt eine Teilzahlung", async () => {
@@ -699,7 +709,7 @@ describe("BudgetPage", () => {
     );
   });
 
-  it("rendert die Budget-Seite mit Wasserfall, 50/30/20 und Kategorietabelle", async () => {
+  it("zeigt Monatswerte und Kategorieplan vor der 50/30/20-Auswertung", async () => {
     renderBudgetPage();
 
     await waitFor(() => {
@@ -711,9 +721,18 @@ describe("BudgetPage", () => {
       expect(screen.getByText("2.500,00 €")).toBeInTheDocument();
     });
 
-    // Reihenfolge des roten Fadens: Wasserfall, dann 50/30/20, dann Kategorien.
-    expect(screen.getByTestId("budget-flow")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /50\/30\/20/ })).toBeInTheDocument();
+    const categories = screen.getByRole("region", { name: "Budget nach Kategorie" });
+    const distribution = screen.getByRole("heading", { name: /50\/30\/20/ });
+    expect(
+      categories.compareDocumentPosition(distribution) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const columns = within(categories).getAllByRole("columnheader");
+    expect(columns.slice(0, 3).map((column) => column.textContent)).toEqual([
+      "Kategorie",
+      "Plan (€)",
+      "Ist",
+    ]);
+    expect(within(categories).getByRole("textbox", { name: "Planbetrag für Miete" })).toBeVisible();
     expect(screen.getByText("Fixkosten")).toBeInTheDocument();
     expect(screen.getByText("Miete")).toBeInTheDocument();
   });
@@ -754,11 +773,9 @@ describe("BudgetPage", () => {
   });
 
   it("zeigt Fixkostenquote und Vertragszahlen benannt in der Fixkostenzeile", async () => {
+    const user = userEvent.setup();
     renderBudgetPage();
-
-    await waitFor(() => {
-      expect(screen.getByText("Fixkostenquote")).toBeInTheDocument();
-    });
+    await user.click(await screen.findByRole("button", { name: "Berechnung" }));
 
     expect(screen.getByTestId("budget-fixed-costs-ratio")).toHaveTextContent("58.3 %");
     // 50 bis 70 Prozent ist die mittlere Stufe der Ampel.
@@ -783,6 +800,7 @@ describe("BudgetPage", () => {
   it("führt den Wasserfall ohne Rücklagen nur bis Stufe 2", async () => {
     const user = userEvent.setup();
     renderBudgetPage();
+    await user.click(await screen.findByRole("button", { name: "Berechnung" }));
 
     // Stufe 1 nennt neben der Erwartung auch Plan, Ist und Rest der Einnahmen.
     const income = await screen.findByTestId("budget-flow-stage-income");
@@ -850,6 +868,7 @@ describe("BudgetPage", () => {
   });
 
   it("malt eine Quote ohne Einnahmenbasis nicht grün", async () => {
+    const user = userEvent.setup();
     // Das Backend liefert 0 %, wenn es weder gebuchte Einnahmen noch einen
     // Einnahmevertrag gibt. Gruen waere hier die gefaehrlichste Antwort: sie
     // behauptet Entwarnung, wo schlicht nichts bekannt ist.
@@ -861,9 +880,7 @@ describe("BudgetPage", () => {
       available_after_fixed_minor: -175000,
     });
 
-    await waitFor(() => {
-      expect(screen.getByText("Fixkostenquote")).toBeInTheDocument();
-    });
+    await user.click(await screen.findByRole("button", { name: "Berechnung" }));
 
     expect(screen.getByTestId("budget-fixed-costs-ratio")).toHaveTextContent("—");
     expect(screen.getByText("Ohne Einnahmen")).toBeInTheDocument();
@@ -922,7 +939,7 @@ describe("BudgetPage", () => {
     expect(screen.getAllByText("800,00 €").length).toBeGreaterThanOrEqual(2);
   });
 
-  it("öffnet beim Klick auf die Vormonat-Zelle den Buchungs-Drilldown für den Vormonat", async () => {
+  it("öffnet den Vormonat-Drilldown und schließt ihn beim Wechsel zu den Rücklagen", async () => {
     const user = userEvent.setup();
     renderBudgetPage();
 
@@ -947,6 +964,27 @@ describe("BudgetPage", () => {
     expect(
       screen.queryByRole("button", { name: /Buchungen des Vormonats zu Hausratversicherung/ }),
     ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Rücklagen" }));
+    const pot = await screen.findByTestId("reserve-pot-contract");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.click(within(pot).getByRole("button", { name: "Einzahlung" }));
+    const deposit = screen.getByRole("dialog", { name: /Einzahlung/ });
+    expect(screen.getAllByRole("dialog")).toEqual([deposit]);
+    expect(deposit).toHaveClass("detail-panel");
+    expect(screen.getByRole("button", { name: "Betrag zuordnen" })).toBeDisabled();
+    await user.clear(within(deposit).getByLabelText("Betrag"));
+    await user.type(within(deposit).getByLabelText("Betrag"), "37,50");
+    await user.click(screen.getByRole("button", { name: "Nächster Monat" }));
+    expect(
+      await screen.findByRole("heading", { name: "Rücklagen für September 2026" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalledWith(
+      expect.stringContaining("/v1/reserves/deposits"),
+      expect.anything(),
+    );
   });
 
   it("erklärt die Erwartet-Spalte per Hover mit Vertragsname, Betrag und Fälligkeit", async () => {
@@ -1034,7 +1072,7 @@ describe("BudgetPage", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={[budgetFixturePath]}>
           <AuthProvider>
             <HouseholdProvider>
               <BudgetPage />

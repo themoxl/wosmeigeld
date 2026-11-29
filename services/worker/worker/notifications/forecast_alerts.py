@@ -1,5 +1,4 @@
-"""Push-Benachrichtigungen zur Liquiditaetsvorschau (Stufe 5d des
-docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Regel aus Abschnitt 9).
+"""Push-Benachrichtigungen zur Liquiditaetsvorschau.
 
 Aufbau bewusst wie `contract_alerts.py`: ein Lauf, eine Auswahl, ein Versand,
 eine Markierung. Fuenf Typen, weil alle fuenf aus DEMSELBEN Rechenlauf fallen -
@@ -35,14 +34,14 @@ Vier Regeln, die aus dieser einen Regel folgen und ohne die sie nicht traegt:
    Vorrangkette (Minus > Puffer > Monat) kaeme eine einzige Verschlechterung
    als Dreiertraube auf dem Sperrbildschirm an.
 4. **Bei Datenqualitaet 'insufficient' schweigt die Kontolage** - und wird
-   auch nicht gemerkt. Leitsatz 6: eine Prognose auf veralteten Daten ist eine
-   Luege. Abschnitt 9 formuliert den Ausloeser genau so - "die Daten sind zu
-   alt, um noch zu warnen": statt vor einem gerechneten Engpass wird vor der
+   auch nicht gemerkt. Grundsatz: eine Prognose auf veralteten Daten ist eine
+   Luege. Der Ausloeser lautet deshalb genau so - "die Daten sind zu alt, um
+   noch zu warnen": statt vor einem gerechneten Engpass wird vor der
    Grundlage gewarnt. Wuerde der unbelastbar gerechnete Engpass trotzdem
    abgelegt, gaelte er nach dem Auffrischen der Daten als "schon gemeldet" -
    der erste belastbare Engpass fiele dann aus.
 
-Architekturregel (Architekturplan Abschnitt 13): KEINE Betraege, Prozentsaetze
+Architekturregel: KEINE Betraege, Prozentsaetze
 oder Fristdaten im Push-Text. Der Text nennt die Lage, nicht die Zahl. `data`
 traegt nur `type` und - wo vorhanden - `forecast_on`; die Zahlen stehen in der
 Vorschau, auf die die Nachricht routet (/mehr/vorschau).
@@ -381,7 +380,7 @@ def _is_enabled(kind: str, switches: dict[str, bool]) -> bool:
     'month_critical' haengt an notify_below_buffer: der Ausloeser IST das
     Unterschreiten des Puffers, nur monatsweise statt taggenau - zwei Schalter
     fuer dieselbe Frage waeren zwei Wahrheiten. 'data_stale' hat keinen eigenen
-    Schalter (der Plan sieht drei vor) und schweigt erst, wenn der Nutzer alle
+    Schalter (es gibt genau drei) und schweigt erst, wenn der Nutzer alle
     Vorschau-Benachrichtigungen abgeschaltet hat: es ist die Meldung, dass die
     uebrigen gerade nicht kommen koennen.
     """
@@ -521,8 +520,8 @@ def build_push_messages(
 
     `data` traegt nur `type` und - wo es einen gibt - `forecast_on`. Ein Datum
     als ISO-String ist zulaessig und routet die App auf den richtigen Tag; ein
-    Betrag, ein Prozentsatz oder ein Fehlbetrag waeren es nicht (Architekturplan
-    Abschnitt 13). Alle fuenf Typen fuehren in der App auf /mehr/vorschau.
+    Betrag, ein Prozentsatz oder ein Fehlbetrag waeren es nicht
+    (Architekturregel). Alle fuenf Typen fuehren in der App auf /mehr/vorschau.
     """
     messages: list[PushMessage] = []
     for batch in batches:

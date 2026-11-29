@@ -1,6 +1,6 @@
 """Excel-/CSV-Kostenplanimport: Preview/Apply mit Fingerprint, Idempotenz,
 explizite Zeilenzuordnung (kein stilles Ueberschreiben) und Sicherheits-
-limits (Plan Abschnitt 10, P4)."""
+limits."""
 
 import io
 import json
@@ -299,7 +299,7 @@ def test_macro_enabled_extension_is_rejected(household_headers: dict[str, str]) 
 def test_update_resolution_rejects_target_from_different_scenario(
     household_headers: dict[str, str],
 ) -> None:
-    """Adversarielle Review (P4): target_item_id kommt vom Aufrufer und darf
+    """Adversarielle Review: target_item_id kommt vom Aufrufer und darf
     keine Position aus einem ANDEREN Projekt/Szenario desselben Haushalts
     treffen, nur weil require_cost_item allein die Haushaltsgrenze prueft."""
     other_project = _create_project(household_headers)
@@ -338,7 +338,7 @@ def test_update_resolution_rejects_target_from_different_scenario(
 
 
 def test_idempotency_key_is_scoped_per_scenario(household_headers: dict[str, str]) -> None:
-    """Adversarielle Review (P4): dieselbe request_id fuer ein ANDERES
+    """Adversarielle Review: dieselbe request_id fuer ein ANDERES
     Szenario desselben Projekts darf nicht das zwischengespeicherte Ergebnis
     des ersten Szenarios zurueckliefern, ohne je gegen das zweite zu laufen."""
     project = _create_project(household_headers)
@@ -380,7 +380,7 @@ def test_idempotency_key_is_scoped_per_scenario(household_headers: dict[str, str
 def _minimal_xlsx_with_relationship(rel_type: str, target: str, target_mode: str | None) -> bytes:
     """Baut ein minimal gueltiges XLSX mit einer zusaetzlichen Beziehung in
     xl/_rels/workbook.xml.rels - fuer den Regressionstest der
-    beziehungsbasierten Erkennung (Plan 10.2/adversarielle Review): ein
+    beziehungsbasierten Erkennung (adversarielle Review): ein
     VBA-Projekt oder externes Objekt muss ueber die Type-/TargetMode-
     Attribute erkannt werden, nicht nur ueber den festen Pfad
     xl/vbaproject.bin - Excel adressiert Teile ueber Beziehungen, nicht ueber
@@ -437,7 +437,7 @@ def _minimal_xlsx_with_relationship(rel_type: str, target: str, target_mode: str
 
 
 def test_relocated_vba_relationship_is_rejected(household_headers: dict[str, str]) -> None:
-    """Adversarielle Review (P4): ein VBA-Projekt unter einem anderen Pfad
+    """Adversarielle Review: ein VBA-Projekt unter einem anderen Pfad
     als xl/vbaproject.bin (per Relationship-Indirektion, wie es echte
     Makro-Scanner umgeht) muss trotzdem erkannt werden."""
     project = _create_project(household_headers)
@@ -458,7 +458,7 @@ def test_relocated_vba_relationship_is_rejected(household_headers: dict[str, str
 
 
 def test_external_ole_relationship_is_rejected(household_headers: dict[str, str]) -> None:
-    """Adversarielle Review (P4): ein verknuepftes (statt eingebettetes)
+    """Adversarielle Review: ein verknuepftes (statt eingebettetes)
     OLE-Objekt mit TargetMode=External ausserhalb von xl/embeddings/ muss
     ebenfalls erkannt werden."""
     project = _create_project(household_headers)

@@ -245,7 +245,7 @@ class ReviewItemContractAmountChangeCheck(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Vertragsvorschlaege (Erkennung v2, docs/VERTRAEGE-FIXKOSTEN-PLAN.md Abs. 6)
+# Vertragsvorschlaege (Erkennung v2)
 # ---------------------------------------------------------------------------
 
 
@@ -374,21 +374,21 @@ class ReviewItemContractDuplicate(BaseModel):
     newer: ReviewContractDuplicatePartner
     gap_days: int
     amount_delta_minor: int
-    # Schluesselbewusste Bewertung (Plan Abschnitt 19.8): 'strong', wenn beide
+    # Schluesselbewusste Bewertung: 'strong', wenn beide
     # Vertraege denselben Vertragsschluessel tragen, 'review' bei fehlendem
     # Schluessel und nur indizieller Uebereinstimmung. Ein Paar mit zwei
     # VERSCHIEDENEN Schluesseln erscheint gar nicht erst (contract_key_source
     # in rules_service.get_contract_duplicate_suggestions).
     evidence_strength: Literal["strong", "review"] = "review"
-    # Stabile Gruende statt einer unkalibrierten Prozentzahl (Plan: "liefert
-    # der Endpunkt stabile reason_codes"), z. B. same_contract_key,
+    # Stabile Gruende statt einer unkalibrierten Prozentzahl (der Endpunkt
+    # liefert stabile reason_codes), z. B. same_contract_key,
     # same_payee, non_overlapping_periods, same_frequency, matching_due_day,
     # amount_transition.
     reason_codes: list[str] = []
 
 
 class ContractDuplicateSuggestionsResponse(BaseModel):
-    """Antwort von GET /v1/contracts/duplicate-suggestions (Abschnitt 19.10).
+    """Antwort von GET /v1/contracts/duplicate-suggestions.
 
     `total` und `truncated` stehen bewusst neben `items`: das interne Limit
     darf auf der Vertraege-Seite nicht als exakte Gesamtzahl erscheinen."""
@@ -516,7 +516,7 @@ class AcceptContractAmountChange(BaseModel):
     ausdruecklich NICHT uebernommen - sie stehen bereits in der Datenbank, und
     ein Client, der sie mitschicken darf, koennte sie auch aendern.
 
-    `action` traegt bewusst nur EINEN Wert, obwohl der Plan zwei vorsieht.
+    `action` traegt bewusst nur EINEN Wert, obwohl fachlich zwei denkbar sind.
     'wrong_amount' - die zuletzt geoeffnete Preisstufe zuruecknehmen - fehlt
     hier absichtlich und nicht aus Versehen:
 
@@ -530,7 +530,8 @@ class AcceptContractAmountChange(BaseModel):
       mehr rekonstruierbar, nur noch geraten.
 
     Ein Rueckweg ohne Journal waere ein zweiter, unbelegter Schreibpfad auf
-    zahlenwirksame Felder - genau das, was Abschnitt 19.7 verhindern soll. Ein
+    zahlenwirksame Felder - genau das, was die reversible Zusammenfuehrung
+    verhindern soll. Ein
     Client, der 'wrong_amount' sendet, bekommt deshalb 422 statt eines stillen
     Nichtstuns. Bis dahin bleibt der bestehende Weg: Betrag am Vertrag
     korrigieren (PATCH /v1/contracts/{id}).

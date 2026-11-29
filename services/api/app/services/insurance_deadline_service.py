@@ -1,4 +1,4 @@
-"""Fristenrechnung fuer Versicherungspolicen (docs/VERSICHERUNGEN-PLAN.md, P1/P2).
+"""Fristenrechnung fuer Versicherungspolicen.
 
 Reine Rechnung ohne Datenbankzugriff, damit dieselbe Antwort in der Liste, auf
 der Detailseite und spaeter im naechtlichen Lauf herauskommt - dasselbe Muster
@@ -40,7 +40,7 @@ Wer stattdessen die Wiederkehr selbst als Ablauf nimmt, erklaert einen Zugang am
 schaedliche Fehlerrichtung, und sie faellt nur an kurzen Monaten und an
 Wochenendfaellen ueberhaupt auf.
 
-**Neu in P2 - das Fristenregister.** Jede Verschiebung nennt ihren Grund
+**Das Fristenregister.** Jede Verschiebung nennt ihren Grund
 (``InsuranceDeadline.shifts``). Ohne das steht in der Oberflaeche ein Datum, das
 zwei Tage vor dem rechtlichen Fristende liegt, und niemand kann sagen warum;
 mit dem Register steht dort "Fronleichnam, in Bayern gesetzlicher Feiertag".
@@ -192,10 +192,10 @@ class NoticeTerms:
     Bewusst ein eigener, flacher Typ und keine Zeile aus der Datenbank: die
     Vorschaltung in ``contract_service`` muss eine REINE Funktion bleiben, sonst
     gaebe es zwei Rechenwege fuer denselben Vertrag und damit zwei
-    Kuendigungstermine auf zwei Seiten derselben Anwendung (Plan 8.1).
+    Kuendigungstermine auf zwei Seiten derselben Anwendung.
 
-    Gegenueber der Skizze in Plan 8.1 traegt der Typ drei zusaetzliche Felder,
-    und jedes hat einen Grund:
+    Drei Felder sind ueber das Noetigste hinaus dabei, und jedes hat einen
+    Grund:
 
     * ``starts_on``          - ohne Beginn ist ``min_term_months`` unbrauchbar,
       und die Mindestbindung ist genau das, was den Mehrjahresvertrag von einem
@@ -204,7 +204,7 @@ class NoticeTerms:
       durchgereicht statt in ``resolve_notice_terms`` zu verschwinden, damit die
       Vorschaltung selbst noch einmal auf ``certainty == 'confirmed'`` pruefen
       kann. Ein von Hand gebautes ``NoticeTerms`` mit einem angenommenen Datum
-      kann so keinen Countdown ausloesen (Leitsatz 1).
+      kann so keinen Countdown ausloesen.
     """
 
     anchor: NoticeAnchor
@@ -339,10 +339,10 @@ def min_term_end_on(term_start: date | None, min_term_months: int | None) -> dat
     Steht hier und nicht bei den Aufrufern, weil die Bindung von zwei Seiten
     gelesen wird (Vertragsansicht und Versicherungsansicht). Zwei Kopien dieser
     drei Zeilen waeren zwei Kuendigungstermine fuer dieselbe Police - genau der
-    Widerspruch, den die Regel "ein Fristenrechner" (Plan 8.1) verhindert.
+    Widerspruch, den die Regel "ein Fristenrechner" verhindert.
 
     Ohne Beginn gibt es keine Bindung: eine Monatszahl ohne Anfang ist keine
-    Angabe, aus der man ein Datum ableiten darf (Leitsatz 2).
+    Angabe, aus der man ein Datum ableiten darf.
     """
     if term_start is None or min_term_months is None:
         return None
@@ -382,8 +382,8 @@ def _notice_deadline(period_starts_on: date, months: int) -> date:
     Gerechnet wird vom BEGINN der naechsten Periode zurueck und dann ein Tag
     abgezogen - nicht vom Periodenende aus. Der Unterschied ist keine
     Spitzfindigkeit, sondern schlaegt bei kurzen Monaten durch: eine
-    Hauptfaelligkeit am 01.03. ergibt so den 31.01. (Plan 13.1,
-    Saisonkennzeichen), waehrend die Rechnung ab dem Periodenende (28.02.) den
+    Hauptfaelligkeit am 01.03. ergibt so den 31.01. (Saisonkennzeichen),
+    waehrend die Rechnung ab dem Periodenende (28.02.) den
     28.01. lieferte und dem Nutzer drei Tage seiner Frist naehme. Umgekehrt
     stimmen beide Wege beim Kalenderjahr ueberein (01.01. -> 30.11.), weshalb
     der Fehler nur an den kurzen Monaten sichtbar wird.
@@ -419,7 +419,7 @@ def compute_insurance_deadline(
     Feiertagskalender; ``min_term_ends_on`` ist der letzte Tag einer
     Mindestbindung, vor dem keine Kuendigung wirksam werden kann (Paragraph 11
     Abs. 4 VVG beim Mehrjahresvertrag, Paragraph 175 Abs. 4 SGB V bei der GKV).
-    Beide sind optional; ohne sie rechnet die Funktion wie vor P2.
+    Beide sind optional; ohne sie rechnet die Funktion ohne diese Grenzen.
     """
     not_computable = InsuranceDeadline(
         anchor=anchor,
@@ -450,8 +450,8 @@ def compute_insurance_deadline(
     # Gerechnet wird ueber den BEGINN der naechsten Periode, nicht ueber ihr
     # Ende. Beide liegen einen Tag auseinander, und dieser eine Tag entscheidet
     # ueber ein weiteres Vertragsjahr: die laufende Periode endet am Tag VOR
-    # der naechsten Wiederkehr (Plan 12.2 - "term_end rechnet ab der
-    # Hauptfaelligkeit, also ab dem Beginn des Versicherungsjahres").
+    # der naechsten Wiederkehr (term_end rechnet ab der Hauptfaelligkeit,
+    # also ab dem Beginn des Versicherungsjahres).
     if anchor in ("term_end", "main_due", "period_end"):
         if main_due_on is None:
             return replace(not_computable, reason="Hauptfaelligkeit fehlt.")
@@ -527,7 +527,7 @@ def compute_insurance_deadline(
     ):
         # Der Deckel hat gegriffen. Lieber schweigen als einen Termin nennen,
         # der die Mindestbindung verletzt oder in der Vergangenheit liegt - das
-        # waere genau der erfundene Termin, den Leitsatz 2 verbietet.
+        # waere genau der erfundene Termin, den es nie geben darf.
         return replace(not_computable, reason="Frist liegt ausserhalb des Rechenbereichs.")
 
     if ends_on is not None and ends_on < term_ends_on:
@@ -617,15 +617,15 @@ def resolve_notice_terms(policy_row: Mapping[str, Any]) -> NoticeTerms | None:
 
     Reine Funktion ueber einer bereits geladenen Zeile - kein Nachladen, keine
     Session. Der Aufrufer laedt die Policen eines Haushalts in EINER Abfrage
-    (Plan 8.1) und ruft diese Funktion je Zeile.
+    und ruft diese Funktion je Zeile.
 
     ``None`` heisst: ``compute_term_deadline`` rechnet buchstaeblich wie vorher.
     Das ist der Regelfall und der Grund, warum die Vorschaltung den Bestand
     nicht anfasst.
 
-    Die Bestaetigungspruefung ist gegenueber der Skizze in Plan 8.1 an einer
-    Stelle praeziser: ``main_due_source`` wird nur dort verlangt, wo der Anker
-    die Hauptfaelligkeit ueberhaupt benutzt. Woertlich genommen ("None bei
+    Die Bestaetigungspruefung ist an einer Stelle bewusst praezise:
+    ``main_due_source`` wird nur dort verlangt, wo der Anker die
+    Hauptfaelligkeit ueberhaupt benutzt. Mit einer pauschalen Regel ("None bei
     main_due_source <> 'user_confirmed'") koennte eine Mopedpolice niemals
     gewinnen - sie hat gar keine Hauptfaelligkeit, ihr Versicherungsjahr steht
     in Paragraph 26 FZV, und ``main_due_source`` steht dort per CHECK auf
@@ -638,7 +638,7 @@ def resolve_notice_terms(policy_row: Mapping[str, Any]) -> NoticeTerms | None:
 
     kind_raw = policy_row.get("deadline_kind")
     if kind_raw not in _DEADLINE_KINDS:
-        # Der Fristtyp ist Pflicht und hat bewusst keinen Default (Plan 4.7a).
+        # Der Fristtyp ist Pflicht und hat bewusst keinen Default.
         # Fehlt er, wird nicht geraten, sondern der Bestandsweg genommen.
         return None
     deadline_kind = cast(DeadlineKind, kind_raw)

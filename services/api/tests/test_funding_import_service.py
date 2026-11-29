@@ -1,4 +1,4 @@
-"""Importpipeline-Referenzfaelle (Plan 15.3, Teilmenge): sichere XML-
+"""Importpipeline-Referenzfaelle: sichere XML-
 Normalisierung, transaktionale Veroeffentlichung und Idempotenz. Der Adapter
 selbst ist ohne verifizierten Live-Feed getestet (siehe Moduldokstring in
 `funding_import_service.py`); diese Tests decken `parse()` und die

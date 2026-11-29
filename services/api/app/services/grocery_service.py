@@ -1,4 +1,4 @@
-"""Service-Logik fuer Essensplan, Einkaufsliste und Wochenbudget (Phase 8)."""
+"""Service-Logik fuer Essensplan, Einkaufsliste und Wochenbudget."""
 
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
@@ -32,7 +32,7 @@ async def fetch_shopping_list_totals(
 ) -> tuple[int, int, list[LinkedTransaction]]:
     """Plan- (aus shopping_items) und Istkosten (aus verknuepften, nicht
     archivierten Transaktionen) fuer eine Einkaufsliste - getrennt berechnet,
-    keine Verrechnung untereinander (Abschnitt 6.8)."""
+    keine Verrechnung untereinander."""
     planned_row = (
         await session.execute(
             text(

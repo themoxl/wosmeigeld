@@ -1,5 +1,5 @@
-// Geldwerte sind IMMER Ganzzahlen in Cent (Minor Units), niemals Float
-// (siehe FINANZ_APP_ARCHITEKTURPLAN.md Abschnitt 2). Bei der Texteingabe
+// Geldwerte sind IMMER Ganzzahlen in Cent (Minor Units), niemals Float.
+// Bei der Texteingabe
 // eines Betrags (z. B. "12,34") wird deshalb der String zerlegt und in
 // Ganzzahl-Arithmetik umgerechnet, NICHT `parseFloat(...) * 100`
 // (Rundungsfehler, z. B. parseFloat("1.15") * 100 === 114.99999999999999).
@@ -59,7 +59,7 @@ export function parseAmountToMinorUnits(raw: string): number {
 
 // Waehrungszeichen statt Waehrungscode in der Anzeige: "12,34 €" liest sich
 // auf einem Handydisplay schneller als "12,34 EUR" und ist genau die
-// Darstellung aus docs/mobile_redesign_showcase.html. Waehrungen ohne
+// Darstellung des Handy-Designsystems. Waehrungen ohne
 // gebraeuchliches Zeichen behalten ihren Code (z. B. "10,00 CHF").
 const CURRENCY_SYMBOLS: Record<string, string> = {
   EUR: "€",

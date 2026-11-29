@@ -7,8 +7,7 @@ import { Badge, Card, CardLabel, Money } from "./ui";
 import { InlineQueryState } from "./InlineQueryState";
 
 // "Warum ist diese Buchung hier?" auch unterwegs - die Frage stellt sich am
-// Handy genauso wie am Schreibtisch (docs/ANALYSE-EXPLORER-PLAN.md,
-// Baustein G).
+// Handy genauso wie am Schreibtisch.
 
 /**
  * Farbton je Herkunft. Der Ton ist nur eine Lesehilfe - die Herkunft steht in

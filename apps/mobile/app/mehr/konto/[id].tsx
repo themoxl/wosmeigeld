@@ -16,7 +16,7 @@ import { space, typeScale, useTheme } from "../../../src/theme";
 import { getAccountTypeLabel } from "../../../src/utils/accountType";
 import { formatDueDate } from "../../../src/utils/dates";
 
-// Konto bearbeiten (Auftrag Punkt 3): Name/Institut und Schliessen ueber
+// Konto bearbeiten: Name/Institut und Schliessen ueber
 // PATCH /v1/accounts/{id}. Es gibt keinen eigenen GET /v1/accounts/{id}
 // -Endpunkt - die Ausgangsdaten kommen bewusst aus der bereits geladenen
 // Kontenliste (GET /v1/accounts via useAccounts(), react-query-gecacht),

@@ -28,10 +28,11 @@ import type {
   FundingImportRequest,
   FundingProgramTermsUpdate,
 } from "../lib/types";
+import { getFundingProgramVersion, listFundingProgramVersions } from "../lib/fundingVersionApi";
 
 /**
- * Datenzugriff fuer den dynamischen Foerderkatalog (Plan 6/7.5, P3) inklusive
- * Foerderregister und Paket-/Dateiimport (docs/FOERDERKATALOG-IMPORT-PLAN.md).
+ * Datenzugriff fuer den dynamischen Foerderkatalog inklusive
+ * Foerderregister und Paket-/Dateiimport.
  *
  * Der Katalog ist haushaltsbezogen: kuratierte Programme sind fuer jeden
  * sichtbar, importierte gehoeren dem jeweiligen Haushalt. Deshalb traegt jeder
@@ -78,7 +79,8 @@ export function useSaveEligibilityProfile() {
   >({
     mutationFn: ({ projectId, input }) =>
       saveEligibilityProfile(token, householdId, projectId, input),
-    onSuccess: (_, { projectId }) => {
+    onSuccess: (profile, { projectId }) => {
+      queryClient.setQueryData(eligibilityProfileQueryKey(householdId, projectId), profile);
       void queryClient.invalidateQueries({
         queryKey: eligibilityProfileQueryKey(householdId, projectId),
       });
@@ -101,7 +103,8 @@ export function useRunFundingCheck() {
   return useMutation<FundingCheckRunResponse, Error, { projectId: string; scenarioId: string }>({
     mutationFn: ({ projectId, scenarioId }) =>
       runFundingCheck(token, householdId, projectId, scenarioId),
-    onSuccess: (_, { scenarioId }) => {
+    onSuccess: (result, { scenarioId }) => {
+      queryClient.setQueryData(fundingMatchesQueryKey(householdId, scenarioId), result);
       void queryClient.invalidateQueries({
         queryKey: fundingMatchesQueryKey(householdId, scenarioId),
       });
@@ -183,6 +186,24 @@ export function useFundingProgram(programId: string | null) {
   });
 }
 
+export function useFundingProgramVersions(programId: string | null) {
+  const { token, householdId, enabled } = useFundingContext();
+  return useQuery({
+    queryKey: ["funding-program", householdId, programId ?? "", "versions"],
+    queryFn: () => listFundingProgramVersions(token, householdId, programId as string),
+    enabled: enabled && Boolean(programId),
+  });
+}
+
+export function useFundingProgramVersion(programId: string, versionId: string | null) {
+  const { token, householdId, enabled } = useFundingContext();
+  return useQuery({
+    queryKey: ["funding-program", householdId, programId, "version", versionId],
+    queryFn: () => getFundingProgramVersion(token, householdId, programId, versionId as string),
+    enabled: enabled && Boolean(programId && versionId),
+  });
+}
+
 export function useFundingPackages() {
   const { token, householdId, enabled } = useFundingContext();
   return useQuery({
@@ -224,6 +245,10 @@ function useInvalidateFundingCatalog() {
   const queryClient = useQueryClient();
   return () => {
     void queryClient.invalidateQueries({ queryKey: ["funding-programs", householdId] });
+    void queryClient.invalidateQueries({ queryKey: ["funding-program", householdId] });
+    void queryClient.invalidateQueries({
+      queryKey: ["document-link-targets", householdId, "funding_program_version"],
+    });
     void queryClient.invalidateQueries({ queryKey: fundingPackagesQueryKey(householdId) });
     void queryClient.invalidateQueries({ queryKey: fundingCatalogStatusQueryKey(householdId) });
   };
@@ -286,8 +311,16 @@ export function useAdoptFundingMatch() {
   >({
     mutationFn: ({ projectId, matchId, input }) =>
       adoptFundingMatch(token, householdId, projectId, matchId, input),
-    onSuccess: () => {
+    onSuccess: (_, { projectId, input }) => {
       void queryClient.invalidateQueries({ queryKey: ["financing-sources", householdId] });
+      void queryClient.invalidateQueries({
+        queryKey: ["financial-summary", householdId, input.scenario_id],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["project-timeline", householdId, input.scenario_id],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["debt-plans", householdId] });
+      void queryClient.invalidateQueries({ queryKey: ["project", householdId, projectId] });
     },
   });
 }

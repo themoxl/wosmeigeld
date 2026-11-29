@@ -5,8 +5,7 @@ import { elevation, radii, space, typeScale, useTheme } from "../theme";
 import { Card } from "./ui";
 
 /**
- * Globaler Status des KI-Laufs (siehe docs/KI-FINANZASSISTENT-PLAN.md,
- * Ausbaustufe 0). Der Lauf laeuft im Worker weiter, waehrend die App im
+ * Globaler Status des KI-Laufs. Der Lauf laeuft im Worker weiter, waehrend die App im
  * Hintergrund ist oder der Nutzer in einem anderen Tab arbeitet - deshalb
  * haengt der Hinweis am Wurzel-Layout und nicht am Review-Screen. Ein Tipp
  * fuehrt dorthin, wo die Ergebnisse landen.

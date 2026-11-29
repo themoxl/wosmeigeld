@@ -1,6 +1,5 @@
 /**
- * Gesellschaftswechsel mit Historienmitnahme
- * (docs/VERSICHERUNGEN-PLAN.md, 4.15 Punkt 1; P3).
+ * Gesellschaftswechsel mit Historienmitnahme.
  *
  * **Warum dieser Dialog mit einer Gegenueberstellung beginnt und nicht mit
  * einem Formular.** Ein Wechsel sieht aus wie "alte Police loeschen, neue
@@ -17,7 +16,7 @@
  */
 
 import { useState, type FormEvent } from "react";
-import { Modal } from "../Modal";
+import { DetailPanel } from "../DetailPanel";
 import { useFormatDate } from "../../hooks/useProfile";
 import type { InsurancePolicy, ReplaceInsurerInput } from "../../lib/insuranceApi";
 
@@ -29,6 +28,7 @@ export interface ReplaceInsurerModalProps {
   error: string | null;
   onSubmit: (input: ReplaceInsurerInput) => void;
   onClose: () => void;
+  embedded?: boolean;
 }
 
 export function ReplaceInsurerModal({
@@ -38,6 +38,7 @@ export function ReplaceInsurerModal({
   error,
   onSubmit,
   onClose,
+  embedded = false,
 }: ReplaceInsurerModalProps) {
   const { formatDate } = useFormatDate();
   const [mode, setMode] = useState<"new" | "existing">("new");
@@ -115,39 +116,30 @@ export function ReplaceInsurerModal({
     });
   };
 
-  return (
-    <Modal
-      title={`Versicherer wechseln · ${policy.line_label}`}
-      size="wide"
-      onClose={onClose}
-      className="insurance-detail-modal"
-    >
-      <form className="insurance-notice-form" onSubmit={handleSubmit}>
-        <p className="insurance-note">
-          Die bisherige Police bei <strong>{policy.insurer_name}</strong> wird nicht gelöscht. Sie
-          geht auf „beendet“ mit dem Grund „Wechsel“ und bleibt mit der neuen verknüpft.
-        </p>
+  const form = (
+    <form className="insurance-notice-form" onSubmit={handleSubmit}>
+      <p className="insurance-note">
+        Die Police bei <strong>{policy.insurer_name}</strong> endet zum gewählten Datum und bleibt
+        mit der Nachfolgepolice verknüpft.
+      </p>
 
+      <details className="insurance-form-details">
+        <summary>Was wird übernommen?</summary>
         <div className="insurance-carry-split">
           <div className="insurance-carry insurance-carry--keep">
-            <h3>Wird mitgenommen</h3>
+            <h3>Wird übernommen</h3>
             <ul>
               <li>
-                <strong>Die Beitragshistorie.</strong> Der Treppenverlauf läuft über beide Policen
-                weiter, mit sichtbarem Wechselpunkt statt eines Abbruchs.
+                <strong>Beitragshistorie</strong> mit Wechselpunkt
               </li>
               <li>
-                <strong>Die Vorversicherungszeit.</strong> Sie verkürzt oder erledigt die Wartezeit
-                der neuen Police – bei Zahnzusatz und Rechtsschutz ist das der eigentliche Wert des
-                Wechsels.
+                <strong>Vorversicherungszeit</strong> für die Wartezeit der Nachfolgepolice
               </li>
               <li>
-                <strong>Die Schadenfreiheitsklasse</strong> und die übrigen Spartenangaben. Der
-                Wechsel setzt sie nicht zurück.
+                <strong>Schadenfreiheitsklasse</strong> und übrige Spartenangaben
               </li>
               <li>
-                <strong>Die Zählung als eine Absicherung.</strong> Während der Überlappung entsteht
-                kein Doppelversicherungsbefund, und der Bedarfsabgleich zählt das Paar einmal.
+                <strong>Eine Absicherung</strong> im Bedarfsabgleich, auch bei Überlappung
               </li>
             </ul>
           </div>
@@ -155,187 +147,193 @@ export function ReplaceInsurerModal({
             <h3>Beginnt neu</h3>
             <ul>
               <li>
-                <strong>Versicherungsschein- und Kundennummer, Tarif.</strong> Sie gehören der neuen
-                Gesellschaft.
+                <strong>Versicherungsschein- und Kundennummer, Tarif</strong>
               </li>
               <li>
-                <strong>Hauptfälligkeit und Kündigungsfrist.</strong> Beide gelten zunächst als
-                angenommen – bis sie an der neuen Police bestätigt sind, gibt es dort keinen
-                Countdown und keine Erinnerung.
+                <strong>Hauptfälligkeit und Kündigungsfrist</strong> zunächst als Annahme. Countdown
+                und Erinnerungen starten nach Bestätigung.
               </li>
               <li>
-                <strong>Die Geldquelle.</strong> Der neue Beitrag hängt an einem neuen Vertrag; die
-                Verknüpfung wird an der neuen Police gesetzt.
+                <strong>Beitragsquelle</strong> an der Nachfolgepolice verknüpfen
               </li>
               <li>
-                <strong>Ein laufendes Sonderkündigungsfenster</strong> der alten Police. Es endet
-                mit ihr – ein Recht gegen eine beendete Police läuft ins Leere.
+                Das <strong>Sonderkündigungsfenster</strong> endet mit der bisherigen Police.
               </li>
             </ul>
           </div>
         </div>
+      </details>
 
+      <div className="insurance-form-grid">
+        <div className="insurance-form-field">
+          <label className="insurance-form-label" htmlFor="replace-ends-on">
+            Bisherige Police endet am
+          </label>
+          <input
+            id="replace-ends-on"
+            type="date"
+            className="form-input"
+            required
+            value={endsOn}
+            onChange={(event) => setEndsOn(event.target.value)}
+          />
+          <p className="insurance-form-help">
+            {policy.deadline.term_ends_on
+              ? `Berechnetes Ende am ${formatDate(policy.deadline.term_ends_on)} (${
+                  policy.deadline.certainty === "confirmed" ? "bestätigt" : "angenommen"
+                }).`
+              : "Datum aus der Kündigungsbestätigung eintragen."}
+          </p>
+        </div>
+        <div className="insurance-form-field">
+          <label className="insurance-form-label" htmlFor="replace-prior-cover">
+            Vorversichert seit
+          </label>
+          <input
+            id="replace-prior-cover"
+            type="date"
+            className="form-input"
+            value={priorCoverSince}
+            onChange={(event) => setPriorCoverSince(event.target.value)}
+          />
+          <p className="insurance-form-help">
+            Für die Wartezeit zählt der früheste Beginn Ihres durchgehenden Schutzes.
+          </p>
+        </div>
+      </div>
+
+      <fieldset className="insurance-mode-choice">
+        <legend className="insurance-form-label">Nachfolgepolice</legend>
+        <label className="insurance-switch">
+          <input
+            type="radio"
+            name="replace-mode"
+            checked={mode === "new"}
+            onChange={() => setMode("new")}
+          />
+          Jetzt anlegen
+        </label>
+        <label className="insurance-switch">
+          <input
+            type="radio"
+            name="replace-mode"
+            checked={mode === "existing"}
+            onChange={() => setMode("existing")}
+            disabled={selectable.length === 0}
+          />
+          {selectable.length === 0
+            ? "Ist bereits erfasst (keine vorhanden)"
+            : "Ist bereits erfasst"}
+        </label>
+      </fieldset>
+
+      {mode === "existing" ? (
+        <div className="insurance-form-field">
+          <label className="insurance-form-label" htmlFor="replace-existing">
+            Bereits erfasste Police
+          </label>
+          <select
+            id="replace-existing"
+            className="form-input"
+            value={existingId}
+            onChange={(event) => setExistingId(event.target.value)}
+          >
+            <option value="">Bitte wählen</option>
+            {selectable.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.insurer_name} · {entry.line_label}
+                {entry.policy_number ? ` · ${entry.policy_number}` : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : (
         <div className="insurance-form-grid">
           <div className="insurance-form-field">
-            <label className="insurance-form-label" htmlFor="replace-ends-on">
-              Bisherige Police endet am
+            <label className="insurance-form-label" htmlFor="replace-insurer">
+              Neue Gesellschaft
             </label>
             <input
-              id="replace-ends-on"
-              type="date"
+              id="replace-insurer"
+              type="text"
               className="form-input"
               required
-              value={endsOn}
-              onChange={(event) => setEndsOn(event.target.value)}
+              value={insurerName}
+              onChange={(event) => setInsurerName(event.target.value)}
             />
-            <p className="insurance-form-help">
-              {policy.deadline.term_ends_on
-                ? `Berechnetes Vertragsende: ${formatDate(policy.deadline.term_ends_on)} (${
-                    policy.deadline.certainty === "confirmed" ? "bestätigt" : "angenommen"
-                  }).`
-                : "Für diese Police ist kein Vertragsende berechenbar – tragen Sie den Tag aus der Kündigungsbestätigung ein."}
-            </p>
           </div>
           <div className="insurance-form-field">
-            <label className="insurance-form-label" htmlFor="replace-prior-cover">
-              Vorversichert seit
+            <label className="insurance-form-label" htmlFor="replace-number">
+              Versicherungsscheinnummer
             </label>
             <input
-              id="replace-prior-cover"
+              id="replace-number"
+              type="text"
+              className="form-input"
+              value={policyNumber}
+              onChange={(event) => setPolicyNumber(event.target.value)}
+            />
+          </div>
+          <div className="insurance-form-field">
+            <label className="insurance-form-label" htmlFor="replace-tariff">
+              Tarif
+            </label>
+            <input
+              id="replace-tariff"
+              type="text"
+              className="form-input"
+              value={tariffName}
+              onChange={(event) => setTariffName(event.target.value)}
+            />
+          </div>
+          <div className="insurance-form-field">
+            <label className="insurance-form-label" htmlFor="replace-starts">
+              Neue Police beginnt am
+            </label>
+            <input
+              id="replace-starts"
               type="date"
               className="form-input"
-              value={priorCoverSince}
-              onChange={(event) => setPriorCoverSince(event.target.value)}
+              value={startsOn}
+              onChange={(event) => setStartsOn(event.target.value)}
             />
-            <p className="insurance-form-help">
-              Vorbelegt mit dem Beginn der bisherigen Police. Reicht Ihr Schutz weiter zurück – über
-              eine noch frühere Gesellschaft –, tragen Sie das frühere Datum ein: die Wartezeit
-              rechnet ab hier.
-            </p>
           </div>
         </div>
+      )}
 
-        <fieldset className="insurance-mode-choice">
-          <legend className="insurance-form-label">Nachfolgepolice</legend>
-          <label className="insurance-switch">
-            <input
-              type="radio"
-              name="replace-mode"
-              checked={mode === "new"}
-              onChange={() => setMode("new")}
-            />
-            Jetzt anlegen
-          </label>
-          <label className="insurance-switch">
-            <input
-              type="radio"
-              name="replace-mode"
-              checked={mode === "existing"}
-              onChange={() => setMode("existing")}
-              disabled={selectable.length === 0}
-            />
-            {selectable.length === 0
-              ? "Ist bereits erfasst (keine vorhanden)"
-              : "Ist bereits erfasst"}
-          </label>
-        </fieldset>
+      {problems.length > 0 && (
+        <ul className="insurance-error" role="alert">
+          {problems.map((problem) => (
+            <li key={problem}>{problem}</li>
+          ))}
+        </ul>
+      )}
+      {error && (
+        <p className="insurance-error" role="alert">
+          {error}
+        </p>
+      )}
 
-        {mode === "existing" ? (
-          <div className="insurance-form-field">
-            <label className="insurance-form-label" htmlFor="replace-existing">
-              Bereits erfasste Police
-            </label>
-            <select
-              id="replace-existing"
-              className="form-input"
-              value={existingId}
-              onChange={(event) => setExistingId(event.target.value)}
-            >
-              <option value="">Bitte wählen</option>
-              {selectable.map((entry) => (
-                <option key={entry.id} value={entry.id}>
-                  {entry.insurer_name} · {entry.line_label}
-                  {entry.policy_number ? ` · ${entry.policy_number}` : ""}
-                </option>
-              ))}
-            </select>
-          </div>
-        ) : (
-          <div className="insurance-form-grid">
-            <div className="insurance-form-field">
-              <label className="insurance-form-label" htmlFor="replace-insurer">
-                Neue Gesellschaft
-              </label>
-              <input
-                id="replace-insurer"
-                type="text"
-                className="form-input"
-                required
-                value={insurerName}
-                onChange={(event) => setInsurerName(event.target.value)}
-              />
-            </div>
-            <div className="insurance-form-field">
-              <label className="insurance-form-label" htmlFor="replace-number">
-                Versicherungsscheinnummer
-              </label>
-              <input
-                id="replace-number"
-                type="text"
-                className="form-input"
-                value={policyNumber}
-                onChange={(event) => setPolicyNumber(event.target.value)}
-              />
-            </div>
-            <div className="insurance-form-field">
-              <label className="insurance-form-label" htmlFor="replace-tariff">
-                Tarif
-              </label>
-              <input
-                id="replace-tariff"
-                type="text"
-                className="form-input"
-                value={tariffName}
-                onChange={(event) => setTariffName(event.target.value)}
-              />
-            </div>
-            <div className="insurance-form-field">
-              <label className="insurance-form-label" htmlFor="replace-starts">
-                Neue Police beginnt am
-              </label>
-              <input
-                id="replace-starts"
-                type="date"
-                className="form-input"
-                value={startsOn}
-                onChange={(event) => setStartsOn(event.target.value)}
-              />
-            </div>
-          </div>
-        )}
+      <div className="insurance-action-row">
+        <button type="submit" className="btn-primary" disabled={busy}>
+          {busy ? "Wird gewechselt …" : "Wechsel eintragen"}
+        </button>
+        <button type="button" className="insurance-quiet-action" onClick={onClose} disabled={busy}>
+          Abbrechen
+        </button>
+      </div>
+    </form>
+  );
+  if (embedded) return form;
 
-        {problems.length > 0 && (
-          <ul className="insurance-error" role="alert">
-            {problems.map((problem) => (
-              <li key={problem}>{problem}</li>
-            ))}
-          </ul>
-        )}
-        {error && (
-          <p className="insurance-error" role="alert">
-            {error}
-          </p>
-        )}
-
-        <div className="insurance-action-row">
-          <button type="submit" className="btn-primary" disabled={busy}>
-            {busy ? "Wird gewechselt …" : "Wechsel eintragen"}
-          </button>
-          <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>
-            Abbrechen
-          </button>
-        </div>
-      </form>
-    </Modal>
+  return (
+    <DetailPanel
+      title={`Versicherer wechseln · ${policy.line_label}`}
+      size="wide"
+      onClose={onClose}
+      className="insurance-side-panel"
+    >
+      {form}
+    </DetailPanel>
   );
 }

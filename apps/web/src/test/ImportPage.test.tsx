@@ -187,6 +187,7 @@ interface MockedResponse {
 
 interface RenderOptions {
   runs?: Record<string, unknown>[];
+  runsResponse?: Promise<MockedResponse>;
   rowsByRun?: Record<string, Record<string, unknown>[]>;
   rows?: Record<string, unknown>[];
   profiles?: Record<string, unknown>[];
@@ -405,11 +406,14 @@ function renderImportPage(options: RenderOptions = {}) {
       });
     }
     if (url.includes("/v1/imports")) {
-      return Promise.resolve({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve(options.runs ?? [run]),
-      });
+      return (
+        options.runsResponse ??
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve(options.runs ?? [run]),
+        })
+      );
     }
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
   });
@@ -452,6 +456,29 @@ function lastCallWithMethod(
     }
   }
   return null;
+}
+
+async function openHistory() {
+  const history = await waitFor(() => {
+    const nav = within(screen.getByRole("navigation", { name: "Importbereich" }));
+    const button = nav.getByRole("button", { name: /^Historie/ });
+    expect(button).toHaveTextContent(/[1-9]\d*/);
+    return button;
+  });
+  fireEvent.click(history);
+}
+
+async function openUpload() {
+  fireEvent.click(await screen.findByRole("button", { name: "Neuer Import" }));
+}
+
+async function showHistoryRun() {
+  await openHistory();
+  fireEvent.click(await screen.findByRole("button", { name: "Anzeigen" }));
+}
+
+async function confirmCommit() {
+  fireEvent.click(await screen.findByRole("button", { name: "Jetzt verbindlich übernehmen" }));
 }
 
 describe("ImportPage", () => {
@@ -532,6 +559,46 @@ describe("ImportPage", () => {
     fireEvent.click(screen.getByText("Zuordnung speichern oder laden"));
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Erkannte Zuordnung" } });
     expect(screen.getByRole("button", { name: "Zuordnung speichern" })).toBeEnabled();
+  });
+
+  it("ordnet die sichtbaren Dateispalten direkt zu und sendet erst beim Anwenden die Zuordnung", async () => {
+    const { fetchMock } = renderImportPage({ run: sampleRun, rows: sampleRows });
+    await screen.findByText("REWE Markt");
+    fireEvent.click(screen.getByRole("button", { name: "Spalten zuordnen" }));
+    const source = within(
+      screen.getByRole("region", { name: "Dateivorschau mit Spaltenzuordnung" }),
+    );
+    expect(source.getByRole("columnheader", { name: /Alternative/ })).toBeInTheDocument();
+    expect(source.getByText("Anderer Empfänger")).toBeInTheDocument();
+    const preview = within(screen.getByLabelText("Live-Vorschau"));
+
+    fireEvent.change(source.getByLabelText("Spalte Alternative zuordnen"), {
+      target: { value: "payee" },
+    });
+    fireEvent.change(source.getByLabelText("Spalte Verwendungszweck zuordnen"), {
+      target: { value: "remove:purpose" },
+    });
+    expect(screen.getByLabelText("Empfänger")).toHaveValue("Alternative");
+    expect(screen.getByLabelText("Verwendungszweck")).toHaveValue("");
+    expect(preview.getByText("Anderer Empfänger")).toBeInTheDocument();
+    expect(preview.queryByText("Einkauf")).not.toBeInTheDocument();
+
+    fireEvent.change(source.getByLabelText("Spalte Ungültig zuordnen"), {
+      target: { value: "booked_date" },
+    });
+    expect(preview.getByText("Datum prüfen")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Zuordnung anwenden" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "1 Buchungen übernehmen" })).toBeDisabled();
+    expect(lastCallWithMethod(fetchMock, "POST")).toBeNull();
+
+    fireEvent.change(source.getByLabelText("Spalte Buchungstag zuordnen"), {
+      target: { value: "booked_date" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Zuordnung anwenden" }));
+    await waitFor(() => expect(lastCallWithMethod(fetchMock, "POST")?.url).toContain("/reparse"));
+    expect(JSON.parse(String(lastCallWithMethod(fetchMock, "POST")?.init.body))).toEqual({
+      column_mapping: { booked_date: "Buchungstag", amount: "Betrag", payee: "Alternative" },
+    });
   });
 
   it("sperrt die Übernahme eines geänderten Entwurfs bis zum Anwenden oder Verwerfen", async () => {
@@ -624,15 +691,29 @@ describe("ImportPage", () => {
       queryClient.setQueryData(["imports", "household-1"], [secondRun, sampleRun]),
     );
     expect(screen.getByLabelText("Empfänger")).toHaveValue("Alternative");
+    await openHistory();
     fireEvent.click(
       within(screen.getByText("anderes-konto.csv").closest("tr")!).getByRole("button", {
         name: "Anzeigen",
       }),
     );
     await screen.findByText("Anderes Konto");
-    expect(screen.getByLabelText("Zeile 1 auswählen")).not.toBeChecked();
+    expect(screen.getByLabelText("Zeile 1 auswählen")).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Spalten zuordnen" }));
     expect(screen.getByLabelText("Empfänger")).toHaveValue("Name Zahlungsbeteiligter");
+  });
+
+  it("behält den Zuordnungsentwurf beim Wechsel zwischen den Bereichen desselben Imports", async () => {
+    const { fetchMock } = renderImportPage({ run: sampleRun, rows: sampleRows });
+    await screen.findByText("REWE Markt");
+    fireEvent.click(screen.getByRole("button", { name: "Spalten zuordnen" }));
+    fireEvent.change(screen.getByLabelText("Empfänger"), { target: { value: "Alternative" } });
+    await openHistory();
+    expect(screen.queryByLabelText("Live-Vorschau")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Aktueller Import" }));
+    expect(screen.getByLabelText("Empfänger")).toHaveValue("Alternative");
+    expect(screen.getByRole("button", { name: "1 Buchungen übernehmen" })).toBeDisabled();
+    expect(lastCallWithMethod(fetchMock, "POST")).toBeNull();
   });
 
   it("pollt committing bis zum Abschluss", async () => {
@@ -695,8 +776,11 @@ describe("ImportPage", () => {
       timeout: 3500,
     });
     expect(screen.queryByText("REWE Markt")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Zeile 1 auswählen")).not.toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: "1 Buchungen übernehmen" }));
+    expect(screen.getByLabelText("Zeile 1 auswählen")).toBeChecked();
+    const commitButton = screen.getByRole("button", { name: "1 Buchungen übernehmen" });
+    await waitFor(() => expect(commitButton).toBeEnabled());
+    fireEvent.click(commitButton);
+    await confirmCommit();
     await waitFor(() => expect(lastCallWithMethod(fetchMock, "POST")?.url).toContain("/commit"));
     expect(lastCallWithMethod(fetchMock, "POST")?.init.body).toBe("{}");
     expect(
@@ -709,6 +793,7 @@ describe("ImportPage", () => {
   it("löscht eine gespeicherte Zuordnung und kehrt zur automatischen Erkennung zurück", async () => {
     const { fetchMock } = renderImportPage({ profiles: [savedProfile] });
     await screen.findByText("REWE Markt");
+    await openUpload();
     fireEvent.click(screen.getByText(/Gespeicherte Zuordnungen/));
     const select = screen.getByLabelText("Zuordnung für diese Datei");
     expect(select).toHaveValue("");
@@ -722,7 +807,8 @@ describe("ImportPage", () => {
     expect(select).toHaveValue("");
     expect(screen.getByText(/Bereits importierte Buchungen bleiben erhalten/)).toBeInTheDocument();
     expect(lastCallWithMethod(fetchMock, "DELETE")?.url).toContain("/mapping-profiles/profile-1");
-    expect(screen.getByText("REWE Markt")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Aktueller Import" }));
+    expect(await screen.findByText("REWE Markt")).toBeInTheDocument();
   });
 
   it("behält eine Zuordnung sichtbar, wenn das Löschen fehlschlägt", async () => {
@@ -736,6 +822,7 @@ describe("ImportPage", () => {
       },
     });
     await screen.findByText("REWE Markt");
+    await openUpload();
     fireEvent.click(screen.getByText(/Gespeicherte Zuordnungen/));
     fireEvent.click(screen.getByRole("button", { name: "Zuordnung MLP nur löschen" }));
     fireEvent.click(screen.getByRole("button", { name: "Löschen bestätigen" }));
@@ -753,6 +840,7 @@ describe("ImportPage", () => {
       }),
     });
     await screen.findByText("REWE Markt");
+    await openUpload();
     fireEvent.change(screen.getByLabelText("Zielkonto"), { target: { value: "account-1" } });
     const file = new File(["Datum;Betrag\n01.09.2026;12,00"], "September.csv", {
       type: "text/csv",
@@ -775,6 +863,8 @@ describe("ImportPage", () => {
         json: () => Promise.resolve({ ...mockImportRun, filename: file.name }),
       }),
     );
+    await screen.findByText("REWE Markt");
+    await openUpload();
     await waitFor(() => expect(screen.getByLabelText("Datei auswählen")).not.toBe(initialInput));
     expect(screen.getByLabelText("Datei auswählen")).toHaveValue("");
     expect(screen.getByLabelText("Zuordnung für diese Datei")).toHaveValue("");
@@ -786,27 +876,102 @@ describe("ImportPage", () => {
     ).toHaveLength(1);
   });
 
+  it("führt beim ersten generischen Upload direkt zu den erkannten Dateispalten", async () => {
+    const { queryClient, fetchMock } = renderImportPage({
+      run: sampleRun,
+      rows: sampleRows,
+      runsResponse: Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) }),
+    });
+    await screen.findByRole("option", { name: /Girokonto/ });
+    fireEvent.change(screen.getByLabelText("Zielkonto"), { target: { value: "account-1" } });
+    fireEvent.change(screen.getByLabelText("Datei auswählen"), {
+      target: {
+        files: [new File(["Datum;Betrag\n28.07.2026;-15,50"], "giro.csv", { type: "text/csv" })],
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Datei analysieren" }));
+    const source = within(
+      await screen.findByRole("region", { name: "Dateivorschau mit Spaltenzuordnung" }),
+    );
+    expect(source.getByLabelText("Spalte Buchungstag zuordnen")).toBeInTheDocument();
+    const preview = within(screen.getByLabelText("Live-Vorschau"));
+    await waitFor(() => expect(preview.getByText("REWE Markt")).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "1 Buchungen übernehmen" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Spaltenzuordnung schließen" }));
+    await screen.findByText("REWE Markt");
+    await act(async () => await queryClient.invalidateQueries({ queryKey: ["import-run"] }));
+    expect(screen.queryByLabelText("Live-Vorschau")).not.toBeInTheDocument();
+    expect(lastCallWithMethod(fetchMock, "POST")?.url).toContain("/upload");
+  });
+
   it("zeigt abgeschlossene Imports mit aktuellen Zeilenstatus und ohne Übernahme-Aktion", async () => {
     renderImportPage({
       run: { ...mockCommittedRun, committed_count: 3, new_count: 99 },
       rows: mockImportRows.map((row) => ({ ...row, status: "committed" })),
     });
+    await showHistoryRun();
     expect(await screen.findByText("3 Buchungen übernommen")).toBeInTheDocument();
     await screen.findByText("REWE Markt");
-    expect(screen.getByRole("button", { name: /^Neu/ })).toHaveTextContent("0");
+    expect(
+      within(screen.getByLabelText("Buchungen filtern")).getByRole("button", { name: /^Neu/ }),
+    ).toHaveTextContent("0");
     expect(screen.queryByRole("button", { name: /Buchungen übernehmen/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/neue Buchungen bereit/)).not.toBeInTheDocument();
+  });
+
+  it("startet nach einem abgeschlossenen Import im Upload und trennt Historie von der Prüfung", async () => {
+    renderImportPage({
+      run: mockCommittedRun,
+      rows: mockImportRows.map((row) => ({ ...row, status: "committed" })),
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Historie/ })).toHaveTextContent("1"),
+    );
+    expect(screen.getByRole("button", { name: "Neuer Import" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await screen.findByRole("button", { name: "Datei analysieren" });
+    expect(await screen.findByLabelText("Datei auswählen")).toBeInTheDocument();
+    expect(screen.queryByText("REWE Markt")).not.toBeInTheDocument();
+    await showHistoryRun();
+    expect(await screen.findByText("REWE Markt")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Datei auswählen")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Buchungen übernehmen/ })).not.toBeInTheDocument();
+  });
+
+  it("behält die früh gewählte Historie auch beim Einlaufen der Importliste bei", async () => {
+    let resolveRuns!: (response: MockedResponse) => void;
+    renderImportPage({
+      runsResponse: new Promise((resolve) => {
+        resolveRuns = resolve;
+      }),
+    });
+    // Wait until the household workspace has mounted, but not the import list.
+    await screen.findByRole("option", { name: /Girokonto/ });
+    fireEvent.click(screen.getByRole("button", { name: /^Historie/ }));
+    await act(async () =>
+      resolveRuns({ ok: true, status: 200, json: () => Promise.resolve([mockImportRun]) }),
+    );
+    expect(await screen.findByRole("button", { name: "Anzeigen" })).toBeInTheDocument();
+    expect(screen.queryByText("REWE Markt")).not.toBeInTheDocument();
   });
 
   it("übernimmt explizite Dubletten und macht leere Auswahl nicht wieder zu Alle", async () => {
     const { fetchMock } = renderImportPage();
     await screen.findByText("REWE Markt");
+    expect(screen.getByLabelText("Zeile 1 auswählen")).toBeChecked();
+    expect(screen.getByLabelText("Zeile 3 auswählen")).toBeChecked();
+    expect(screen.getByLabelText("Zeile 2 auswählen")).not.toBeChecked();
+    fireEvent.click(screen.getByLabelText("Zeile 1 auswählen"));
+    fireEvent.click(screen.getByLabelText("Zeile 3 auswählen"));
     fireEvent.click(screen.getByLabelText("Zeile 2 auswählen"));
-    expect(screen.getByText(/Ausgewählte Dubletten/)).toBeInTheDocument();
+    expect(screen.getByText(/ausgewählte Dubletten/i)).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("Zeile 2 auswählen"));
     expect(screen.getByRole("button", { name: "0 Buchungen übernehmen" })).toBeDisabled();
     fireEvent.click(screen.getByLabelText("Zeile 2 auswählen"));
     fireEvent.click(screen.getByRole("button", { name: "1 Buchungen übernehmen" }));
+    await confirmCommit();
     await waitFor(() =>
       expect(lastCallWithMethod(fetchMock, "POST")?.init.body).toBe(
         JSON.stringify({ row_ids: ["row-2"] }),
@@ -833,7 +998,9 @@ describe("ImportPage", () => {
       expect(screen.getByText("REWE Markt")).toBeInTheDocument();
     });
 
-    const onlyNewBtn = screen.getByRole("button", { name: /^Neu/ });
+    const onlyNewBtn = within(screen.getByLabelText("Buchungen filtern")).getByRole("button", {
+      name: /^Neu/,
+    });
     fireEvent.click(onlyNewBtn);
 
     expect(screen.getByText("REWE Markt")).toBeInTheDocument();
@@ -847,8 +1014,37 @@ describe("ImportPage", () => {
     expect(screen.queryByText("REWE Markt")).not.toBeInTheDocument();
   });
 
+  it("behält die Auswahl beim Filtern bei und übernimmt nach Rückfrage genau diese Zeilen", async () => {
+    const { fetchMock } = renderImportPage();
+    await screen.findByText("REWE Markt");
+    fireEvent.click(
+      within(screen.getByLabelText("Buchungen filtern")).getByRole("button", { name: /^Neu/ }),
+    );
+    fireEvent.click(screen.getByLabelText("Zeile 1 auswählen"));
+    fireEvent.click(screen.getByRole("button", { name: /^Dubletten/ }));
+    fireEvent.click(screen.getByLabelText("Zeile 2 auswählen"));
+    fireEvent.click(screen.getByRole("button", { name: /^Alle/ }));
+    expect(screen.getByLabelText("Zeile 1 auswählen")).not.toBeChecked();
+    expect(screen.getByLabelText("Zeile 2 auswählen")).toBeChecked();
+    expect(screen.getByLabelText("Zeile 3 auswählen")).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "2 Buchungen übernehmen" }));
+    expect(lastCallWithMethod(fetchMock, "POST")).toBeNull();
+    const confirmation = within(screen.getByRole("dialog"));
+    expect(confirmation.getByText(/Girokonto/)).toBeInTheDocument();
+    fireEvent.click(confirmation.getByRole("button", { name: "Abbrechen" }));
+    expect(lastCallWithMethod(fetchMock, "POST")).toBeNull();
+    expect(screen.getByLabelText("Zeile 2 auswählen")).toBeChecked();
+    expect(screen.getByLabelText("Zeile 3 auswählen")).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "2 Buchungen übernehmen" }));
+    await confirmCommit();
+    await waitFor(() => expect(lastCallWithMethod(fetchMock, "POST")?.url).toContain("/commit"));
+    expect(JSON.parse(String(lastCallWithMethod(fetchMock, "POST")?.init.body))).toEqual({
+      row_ids: ["row-2", "row-3"],
+    });
+  });
+
   it("führt die Commit-Aktion aus und zeigt die Bestätigung an", async () => {
-    renderImportPage();
+    const { fetchMock } = renderImportPage();
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /2 Buchungen übernehmen/ })).toBeInTheDocument();
@@ -856,6 +1052,8 @@ describe("ImportPage", () => {
 
     const commitBtn = screen.getByRole("button", { name: /2 Buchungen übernehmen/ });
     fireEvent.click(commitBtn);
+    expect(lastCallWithMethod(fetchMock, "POST")).toBeNull();
+    await confirmCommit();
 
     await waitFor(() => {
       expect(screen.getByText(/2 Buchungen erfolgreich ins Konto übernommen/)).toBeInTheDocument();
@@ -882,6 +1080,7 @@ describe("ImportPage", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: /2 Buchungen übernehmen/ }));
+    await confirmCommit();
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent(serverDetail);
@@ -942,6 +1141,7 @@ describe("ImportPage", () => {
 
   it("zeigt keine Kontoauswahl, wenn der Lauf bereits übernommen wurde", async () => {
     renderImportPage({ run: { ...mockImportRun, account_id: null, status: "completed" } });
+    await showHistoryRun();
 
     await waitFor(() => {
       expect(
@@ -992,6 +1192,7 @@ describe("ImportPage", () => {
   it("entfernt einen Importlauf erst nach Rückfrage und ruft dabei DELETE auf", async () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     const { fetchMock } = renderImportPage();
+    await openHistory();
 
     const deleteBtn = await screen.findByRole("button", { name: "Entfernen" });
     fireEvent.click(deleteBtn);
@@ -1015,6 +1216,7 @@ describe("ImportPage", () => {
   it("entfernt nichts, wenn die Rückfrage abgebrochen wird", async () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
     const { fetchMock } = renderImportPage();
+    await openHistory();
 
     fireEvent.click(await screen.findByRole("button", { name: "Entfernen" }));
 
@@ -1025,6 +1227,7 @@ describe("ImportPage", () => {
 
   it("bietet bei einem bereits übernommenen Lauf das Entfernen der Buchungen statt des Laufs an", async () => {
     renderImportPage({ run: mockCommittedRun });
+    await openHistory();
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Anzeigen" })).toBeInTheDocument();
@@ -1045,6 +1248,7 @@ describe("ImportPage", () => {
     renderImportPage({
       run: { ...mockImportRun, status: "ready", committed_count: 5, active_transaction_count: 5 },
     });
+    await openHistory();
 
     expect(await screen.findByRole("button", { name: "Buchungen entfernen" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Entfernen" })).not.toBeInTheDocument();
@@ -1055,6 +1259,7 @@ describe("ImportPage", () => {
     // steht), zu entfernen gibt es aber auch nichts mehr. Ein Knopf waere hier
     // eine Sackgasse.
     renderImportPage({ run: { ...mockCommittedRun, active_transaction_count: 0 } });
+    await openHistory();
 
     expect(await screen.findByText(/Als Nachweis gespeichert/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Buchungen entfernen" })).not.toBeInTheDocument();
@@ -1063,6 +1268,7 @@ describe("ImportPage", () => {
 
   it("zeigt vor dem Entfernen, was betroffen ist und was stehen bleibt", async () => {
     renderImportPage({ run: mockCommittedRun });
+    await openHistory();
 
     fireEvent.click(await screen.findByRole("button", { name: "Buchungen entfernen" }));
 
@@ -1077,6 +1283,7 @@ describe("ImportPage", () => {
 
   it("entfernt die Buchungen und meldet, was stehen blieb", async () => {
     const { fetchMock } = renderImportPage({ run: mockCommittedRun });
+    await openHistory();
 
     fireEvent.click(await screen.findByRole("button", { name: "Buchungen entfernen" }));
     fireEvent.click(await screen.findByRole("button", { name: "4 Buchungen entfernen" }));
@@ -1093,6 +1300,7 @@ describe("ImportPage", () => {
 
   it("nimmt mit gesetztem Haken auch die verknüpften Buchungen mit", async () => {
     const { fetchMock } = renderImportPage({ run: mockCommittedRun });
+    await openHistory();
 
     fireEvent.click(await screen.findByRole("button", { name: "Buchungen entfernen" }));
     await screen.findByText("4 von 5 Buchungen");
@@ -1137,6 +1345,7 @@ describe("ImportPage", () => {
           }),
       },
     });
+    await openHistory();
 
     fireEvent.click(await screen.findByRole("button", { name: "Buchungen entfernen" }));
     await screen.findByText("4 von 5 Buchungen");
@@ -1172,6 +1381,7 @@ describe("ImportPage", () => {
           }),
       },
     });
+    await openHistory();
 
     fireEvent.click(await screen.findByRole("button", { name: "Buchungen entfernen" }));
     await screen.findByText("4 von 4 Buchungen");
@@ -1198,6 +1408,7 @@ describe("ImportPage", () => {
           }),
       },
     });
+    await openHistory();
 
     fireEvent.click(await screen.findByRole("button", { name: "Buchungen entfernen" }));
 
@@ -1219,6 +1430,7 @@ describe("ImportPage", () => {
         json: () => Promise.resolve({ detail: serverDetail }),
       },
     });
+    await openHistory();
 
     fireEvent.click(await screen.findByRole("button", { name: "Entfernen" }));
 
@@ -1239,6 +1451,7 @@ describe("ImportPage", () => {
     await waitFor(() => {
       expect(screen.getByText("REWE Markt")).toBeInTheDocument();
     });
+    await openUpload();
 
     const uploadButton = screen.getByRole("button", { name: /Datei analysieren/ });
     expect(uploadButton).toBeEnabled();
@@ -1311,9 +1524,7 @@ describe("ImportPage", () => {
     });
     expect(await screen.findByLabelText(/Datum \(erforderlich\)/)).toBeInTheDocument();
     expect(screen.getByLabelText("Live-Vorschau")).toBeInTheDocument();
-    expect(screen.getByText("Hilfe bei der Zuordnung").closest("details")).not.toHaveAttribute(
-      "open",
-    );
+    expect(screen.getByRole("button", { name: /KI-Spaltenvorschlag/ })).toBeEnabled();
   });
 
   it("zeigt die Originalspalten der Datei auf Wunsch an", async () => {
@@ -1347,8 +1558,7 @@ describe("ImportPage", () => {
     const dateSelect = screen.getByLabelText(/Datum \(erforderlich\)/);
     expect(dateSelect).toHaveValue("");
 
-    fireEvent.click(screen.getByText("Hilfe bei der Zuordnung"));
-    fireEvent.click(screen.getByRole("button", { name: /Spaltenvorschlag von der lokalen KI/ }));
+    fireEvent.click(screen.getByRole("button", { name: /KI-Spaltenvorschlag/ }));
 
     await waitFor(() => {
       expect(screen.getByText(/google\/gemma-4-26b-a4b-qat/)).toBeInTheDocument();
@@ -1386,8 +1596,7 @@ describe("ImportPage", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: /Spalten zuordnen/ }));
-    fireEvent.click(screen.getByText("Hilfe bei der Zuordnung"));
-    fireEvent.click(screen.getByRole("button", { name: /Spaltenvorschlag von der lokalen KI/ }));
+    fireEvent.click(screen.getByRole("button", { name: /KI-Spaltenvorschlag/ }));
 
     await waitFor(() => {
       expect(screen.getByText(/Kein KI-Vorschlag verfügbar/)).toHaveTextContent(
@@ -1425,8 +1634,7 @@ describe("ImportPage", () => {
       expect(screen.getByText("REWE Markt")).toBeInTheDocument();
     });
     fireEvent.click(screen.getByRole("button", { name: /Spalten zuordnen/ }));
-    fireEvent.click(screen.getByText("Hilfe bei der Zuordnung"));
-    fireEvent.click(screen.getByRole("button", { name: /Spaltenvorschlag von der lokalen KI/ }));
+    fireEvent.click(screen.getByRole("button", { name: /KI-Spaltenvorschlag/ }));
 
     const notice = await screen.findByText(/Kein KI-Vorschlag verfügbar/);
     expect(notice).toHaveTextContent("Das Antwortbudget war aufgebraucht");

@@ -25,8 +25,8 @@ const PADDING_BOTTOM = 12;
 const VIEW_WIDTH = 350;
 
 /**
- * Verlaufskurve der Liquiditaetsvorschau (Showcase: Flaeche mit Verlauf,
- * gestrichelte Pufferlinie, markierte Wendepunkte).
+ * Verlaufskurve der Liquiditaetsvorschau: Flaeche mit Verlauf,
+ * gestrichelte Pufferlinie, markierte Wendepunkte.
  *
  * Bewusst ohne Achsenbeschriftung: auf Handybreite kostet eine Achse mehr
  * Platz als sie erklaert. Die beiden Zahlen, auf die es ankommt - Tiefstand

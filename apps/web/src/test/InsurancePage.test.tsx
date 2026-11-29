@@ -1,8 +1,12 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import { InsurancePage, type InsurancePageProps } from "../pages/InsurancePage";
+import {
+  InsurancePage,
+  type InsurancePageProps,
+  type NeedsRegisterData,
+} from "../pages/InsurancePage";
 import type {
   BackfillPreview,
   InsurancePolicy,
@@ -206,8 +210,117 @@ function renderSeite(overrides: Partial<InsurancePageProps> = {}) {
   return props;
 }
 
-describe("InsurancePage – Jetzt wichtig", () => {
-  it("nennt je Aufgabe Sachverhalt, Police und Grund", () => {
+function bedarfsdaten(): NeedsRegisterData {
+  return {
+    profile: {
+      housing_form: null,
+      living_area_sqm: null,
+      elemental_zone: null,
+      has_oil_tank: null,
+      liquid_reserve_minor: null,
+      pets: null,
+      travel_frequency: null,
+      vehicle_count: null,
+      side_business: null,
+      volunteering: null,
+      last_checked_on: null,
+      version: 1,
+      persons: [],
+    },
+    completeness: { missing: [{ field: "housing_form", blocks_rule_keys: ["R10"] }] },
+    check: {
+      findings: [
+        {
+          rule_key: "R10",
+          risk_field: "property",
+          line_key: "building",
+          line_label: "Wohngebäude",
+          outcome: "unclear",
+          priority: null,
+          headline: "Wohnform ungeklärt",
+          rationale: "Die Wohnform fehlt.",
+          triggered_by: { housing_form: null },
+          matched_policy_ids: [],
+          source_url: null,
+          source_checked_on: null,
+        },
+      ],
+      disclaimer: "Nur erfasste Daten werden ausgewertet.",
+      checked_on: "2026-11-29",
+    },
+    duplicates: [],
+    loading: false,
+    error: null,
+    unavailable: false,
+    saving: false,
+    saveError: null,
+    savingPersonId: null,
+    personSaveError: null,
+    decisionBusyRuleKey: null,
+    decisionError: null,
+    duplicatesLoading: false,
+    duplicatesError: null,
+    duplicatesUnavailable: false,
+    onSaveProfile: vi.fn(),
+    onSavePerson: vi.fn(),
+    onDecide: vi.fn(),
+    onClearDecision: vi.fn(),
+  };
+}
+
+describe("InsurancePage – Bedarfscheck als Arbeitsfläche", () => {
+  it("hält die Angaben und Thea in der Werkzeugleiste direkt erreichbar", async () => {
+    const user = userEvent.setup();
+    const onAskThea = vi.fn();
+    renderSeite({ needs: bedarfsdaten(), onAskThea });
+    await user.click(screen.getByRole("tab", { name: "Bedarfscheck" }));
+    const tools = screen.getByRole("group", { name: "Bedarfscheck-Aktionen" });
+    expect(within(tools).getByText("1 offene Angabe")).toBeVisible();
+    await user.click(within(tools).getByRole("button", { name: /Angaben ergänzen/ }));
+    const editor = screen.getByRole("dialog", { name: "Haushaltsangaben" });
+    expect(editor).toBeVisible();
+    await user.click(within(editor).getByRole("button", { name: "Schließen" }));
+    await user.click(within(tools).getByRole("button", { name: "Mit Thea verstehen" }));
+    expect(onAskThea).toHaveBeenCalledTimes(1);
+  });
+
+  it("zeigt zuerst die Ergebnisse und öffnet die Angaben gezielt in einer Seitenleiste", async () => {
+    const user = userEvent.setup();
+    renderSeite({ needs: bedarfsdaten() });
+    await user.click(screen.getByRole("tab", { name: "Bedarfscheck" }));
+    expect(screen.getByText("Wohnform ungeklärt")).toBeVisible();
+    expect(screen.queryByLabelText("Wie wohnen Sie?")).not.toBeInTheDocument();
+    await user.click(screen.getByText("Wohnform ungeklärt"));
+    await user.click(screen.getByRole("button", { name: "Angaben öffnen" }));
+    const editor = screen.getByRole("dialog", { name: "Haushaltsangaben" });
+    await waitFor(() => expect(within(editor).getByLabelText("Wie wohnen Sie?")).toHaveFocus());
+    await user.click(within(editor).getByRole("button", { name: "Schließen" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText("Wohnform ungeklärt")).toBeVisible();
+  });
+
+  it("bietet einen optionalen Thea-Einstieg als bewusst ausgelösten Entwurf", async () => {
+    const onAskThea = vi.fn();
+    renderSeite({ needs: bedarfsdaten(), onAskThea });
+    await userEvent.click(screen.getByRole("tab", { name: "Bedarfscheck" }));
+    expect(onAskThea).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: /Mit Thea verstehen/ }));
+    expect(onAskThea).toHaveBeenCalledWith(expect.stringContaining("regelbasierten Bedarfscheck"));
+  });
+});
+
+async function openTasks() {
+  await userEvent.click(screen.getByRole("tab", { name: "Fristen & Aufgaben" }));
+  return screen.getByRole("tabpanel", { name: "Fristen & Aufgaben" });
+}
+
+async function openImport() {
+  await userEvent.click(screen.getByRole("button", { name: "Vertragsvorschau" }));
+  return screen.getByRole("dialog", { name: "Bestand übernehmen" });
+}
+
+describe("InsurancePage – Aufgaben", () => {
+  it("nennt je Aufgabe Sachverhalt, Police und Grund", async () => {
     renderSeite({
       policies: [police()],
       tasks: [
@@ -224,20 +337,26 @@ describe("InsurancePage – Jetzt wichtig", () => {
       ],
     });
 
-    expect(screen.getByRole("heading", { name: "Jetzt wichtig" })).toBeInTheDocument();
-    expect(screen.getByText("2 Sachen gehen ohne dich nicht weiter")).toBeInTheDocument();
+    await openTasks();
+    expect(screen.getByRole("heading", { name: "Aufgaben" })).toBeInTheDocument();
+    expect(screen.getByText("2 offen")).toBeInTheDocument();
     expect(screen.getByText("Kündigungsfrist läuft ab")).toBeInTheDocument();
     expect(screen.getByText("Hausrat · Allianz")).toBeInTheDocument();
-    expect(
-      screen.getByText("Nach dem Fristende verlängert sich der Vertrag um ein weiteres Jahr."),
-    ).toBeInTheDocument();
+    const fristgrund = screen.getByText(
+      "Nach dem Fristende verlängert sich der Vertrag um ein weiteres Jahr.",
+    );
+    expect(fristgrund).not.toBeVisible();
+    await userEvent.click(within(fristgrund.closest("li")!).getByText("Grund"));
+    expect(fristgrund).toBeVisible();
     expect(screen.getByText("Sparte noch offen")).toBeInTheDocument();
-    expect(
-      screen.getByText("Ohne Sparte gibt es keinen Zwecktext und keine Fristvorbelegung."),
-    ).toBeInTheDocument();
+    const spartengrund = screen.getByText(
+      "Ohne Sparte gibt es keinen Zwecktext und keine Fristvorbelegung.",
+    );
+    await userEvent.click(within(spartengrund.closest("li")!).getByText("Grund"));
+    expect(spartengrund).toBeVisible();
   });
 
-  it("gibt nur der bestaetigten Frist einen Countdown, der angenommenen das Wort", () => {
+  it("gibt nur der bestaetigten Frist einen Countdown, der angenommenen das Wort", async () => {
     renderSeite({
       policies: [police()],
       tasks: [
@@ -256,9 +375,12 @@ describe("InsurancePage – Jetzt wichtig", () => {
       ],
     });
 
-    const eintraege = within(screen.getByRole("list")).getAllByRole("listitem");
+    const panel = await openTasks();
+    const aufgaben = within(panel).getByRole("region", { name: "Aufgaben" });
+    const eintraege = within(aufgaben).getAllByRole("listitem");
     const dringend = eintraege[0] as HTMLElement;
     const unbestaetigt = eintraege[1] as HTMLElement;
+    expect(within(dringend).getByText("Empfohlen bis 30.09.2026")).toBeInTheDocument();
     expect(within(dringend).getByText("noch 12 Tage")).toBeInTheDocument();
     expect(within(unbestaetigt).getByText("angenommen")).toBeInTheDocument();
     expect(within(unbestaetigt).queryByText(/noch \d+ Tage/)).not.toBeInTheDocument();
@@ -278,17 +400,19 @@ describe("InsurancePage – Jetzt wichtig", () => {
       ],
     });
 
+    await openTasks();
     await userEvent.click(screen.getByRole("button", { name: "Datum stimmt" }));
     expect(props.onConfirmMainDue).toHaveBeenCalledWith("p-angenommen");
   });
 
-  it("bietet 'Datum stimmt' nur bei einer angenommenen Hauptfaelligkeit an", () => {
+  it("bietet 'Datum stimmt' nur bei einer angenommenen Hauptfaelligkeit an", async () => {
     renderSeite({ policies: [police()], tasks: [aufgabe()] });
+    await openTasks();
     expect(screen.queryByRole("button", { name: "Datum stimmt" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Frist ansehen" })).toBeInTheDocument();
   });
 
-  it("laesst ohne Schreibrecht keine Schaltflaeche stehen, die nichts tut", () => {
+  it("laesst ohne Schreibrecht keine Schaltflaeche stehen, die nichts tut", async () => {
     renderSeite({
       canEdit: false,
       policies: [police()],
@@ -298,25 +422,23 @@ describe("InsurancePage – Jetzt wichtig", () => {
     expect(screen.queryByRole("button", { name: "Datum stimmt" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /übernehmen/ })).not.toBeInTheDocument();
     // Die Aufgabe selbst bleibt sichtbar - lesen darf man sie.
-    expect(screen.getByRole("heading", { name: "Jetzt wichtig" })).toBeInTheDocument();
+    await openTasks();
+    expect(screen.getByRole("heading", { name: "Aufgaben" })).toBeInTheDocument();
   });
 
-  it("verschwindet ohne Aufgaben ganz und ueberlaesst der Liste die Aussage", () => {
-    // Plan 2.2 legt fest: leer heisst, der Block verschwindet - ein
-    // "alles in Ordnung"-Kasten wuerde eine Prueftiefe behaupten, die es nicht
-    // gibt. Die Aussage "hier ist nichts offen" faellt deshalb je Police in der
-    // Liste, nicht als Sammelentwarnung im Kopf der Seite.
+  it("lässt Aufgaben ohne Einträge aus", () => {
     renderSeite({ policies: [police({ next_task: null })], tasks: [] });
 
-    expect(screen.queryByRole("heading", { name: "Jetzt wichtig" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Aufgaben" })).not.toBeInTheDocument();
     expect(screen.queryByText(/alles in Ordnung/i)).not.toBeInTheDocument();
-    expect(screen.getByText("nichts offen")).toBeInTheDocument();
+    const policeRow = screen.getByRole("button", { name: "Hausrat bei Allianz öffnen" });
+    expect(within(policeRow).queryByText("Aufgabe")).not.toBeInTheDocument();
   });
 
   it("sagt ohne jede Police, was hier entstehen wird", () => {
     renderSeite({ policies: [], tasks: [] });
     expect(screen.getByText("Noch keine Police erfasst")).toBeInTheDocument();
-    expect(screen.getByText(/Sobald ein Versicherungsvertrag übernommen ist/)).toBeInTheDocument();
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
   });
 
   it("laesst auch ohne Schreibrecht den Weg zur Police offen", async () => {
@@ -339,11 +461,12 @@ describe("InsurancePage – Jetzt wichtig", () => {
     expect(
       screen.queryByRole("button", { name: "Hauptfälligkeit erfassen" }),
     ).not.toBeInTheDocument();
+    await openTasks();
     await userEvent.click(screen.getByRole("button", { name: "Police öffnen" }));
     expect(props.onSelectPolicy).toHaveBeenCalledWith("p-hausrat");
   });
 
-  it("behauptet eine Annahme nur dort, wo sie belegt ist", () => {
+  it("behauptet eine Annahme nur dort, wo sie belegt ist", async () => {
     renderSeite({
       policies: [police()],
       tasks: [
@@ -358,7 +481,9 @@ describe("InsurancePage – Jetzt wichtig", () => {
       ],
     });
 
-    const eintrag = within(screen.getByRole("list")).getAllByRole("listitem")[0] as HTMLElement;
+    const panel = await openTasks();
+    const aufgaben = within(panel).getByRole("region", { name: "Aufgaben" });
+    const eintrag = within(aufgaben).getAllByRole("listitem")[0] as HTMLElement;
     expect(within(eintrag).getByText("01.11.2026")).toBeInTheDocument();
     // Ueber die Sicherheit dieses Datums ist nichts bekannt: weder ein
     // Countdown noch das Wort "angenommen" waeren hier belegt. Frueher bekam
@@ -376,19 +501,21 @@ describe("InsurancePage – Bestand übernehmen", () => {
       backfillPreview: vorschau(),
     });
 
-    const block = screen.getByRole("region", { name: "Vorschau" });
+    const dialog = await openImport();
+    const block = within(dialog).getByRole("region", { name: "Vorschau" });
     expect(within(block).getByText("Kfz HUK")).toBeInTheDocument();
     expect(within(block).getByText("HUK-COBURG")).toBeInTheDocument();
     expect(within(block).getByText("Kfz-Haftpflicht")).toBeInTheDocument();
-    expect(
-      within(block).getByText("Kategorie „Versicherung“ und der Zahlungsempfänger deuten auf Kfz."),
-    ).toBeInTheDocument();
+    const grund = within(block).getByText(
+      "Kategorie „Versicherung“ und der Zahlungsempfänger deuten auf Kfz.",
+    );
+    expect(grund).not.toBeVisible();
+    await userEvent.click(within(grund.closest("li")!).getByText("Grund"));
+    expect(grund).toBeVisible();
     // Wo der Vorschlag nicht traegt, steht das da - kein geratener Eintrag.
-    expect(
-      within(block).getByText("Sparte noch offen – wird nach der Übernahme zugeordnet"),
-    ).toBeInTheDocument();
+    expect(within(block).getByText("Sparte offen")).toBeInTheDocument();
     // Der Beitrag wandert nicht mit; die Uebernahme bewegt kein Geld.
-    expect(within(block).getAllByText(/bleibt am Vertrag/).length).toBe(2);
+    expect(within(dialog).getByText(/Beiträge bleiben am Vertrag/)).toBeVisible();
 
     // Bis hierher ist nichts angelegt worden.
     expect(props.onRunBackfill).not.toHaveBeenCalled();
@@ -397,7 +524,7 @@ describe("InsurancePage – Bestand übernehmen", () => {
     expect(props.onRunBackfill).toHaveBeenCalledTimes(1);
   });
 
-  it("misst den Fortschritt an einsatzbereiten Policen, nicht an angelegten", () => {
+  it("misst den Fortschritt an einsatzbereiten Policen, nicht an angelegten", async () => {
     renderSeite({
       // Einsatzbereit ist nur die erste: bei der zweiten ist die Sparte offen.
       policies: [
@@ -408,19 +535,22 @@ describe("InsurancePage – Bestand übernehmen", () => {
       backfillPreview: vorschau(),
     });
 
+    const dialog = await openImport();
     // 2 Policen + 2 Verträge in der Vorschau = 4, davon 1 einsatzbereit.
+    await userEvent.click(within(dialog).getByText("1 von 4 Policen einsatzbereit"));
     expect(screen.getByRole("img", { name: "1 von 4 Policen einsatzbereit" })).toBeInTheDocument();
     expect(screen.getByText("2 Verträge noch ohne Police")).toBeInTheDocument();
     expect(screen.getByText("3 Verträge haben bereits eine Police")).toBeInTheDocument();
     expect(screen.getByText("1 ohne Sparte")).toBeInTheDocument();
   });
 
-  it("zaehlt einen bereits verknuepften Vertrag im Singular", () => {
+  it("zaehlt einen bereits verknuepften Vertrag im Singular", async () => {
     renderSeite({
       policies: [police()],
       summary: zusammenfassung(),
       backfillPreview: vorschau({ already_linked_count: 1 }),
     });
+    await openImport();
     expect(screen.getByText("1 Vertrag hat bereits eine Police")).toBeInTheDocument();
   });
 
@@ -430,11 +560,19 @@ describe("InsurancePage – Bestand übernehmen", () => {
       summary: zusammenfassung(),
       backfillPreview: { items: [], already_linked_count: 3 },
     });
-    expect(screen.queryByRole("heading", { name: "Bestand übernehmen" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Vertragsvorschau" })).not.toBeInTheDocument();
   });
 });
 
 describe("InsurancePage – Kennzahlenleiste", () => {
+  it("zeigt den Monatsdurchschnitt und führt vom bestätigten Handlungsdatum direkt zur Frist", async () => {
+    renderSeite({ policies: [police()], summary: zusammenfassung() });
+    const metrics = screen.getByRole("group", { name: "Versicherungen auf einen Blick" });
+    expect(within(metrics).getByText("12,40 €", { exact: true })).toBeVisible();
+    await userEvent.click(within(metrics).getByRole("button", { name: /Nächstes Handlungsdatum/ }));
+    expect(screen.getByRole("dialog", { name: "Frist" })).toBeVisible();
+  });
+
   it("traegt fremd gezahlte Beitraege ausdruecklich ausserhalb der Fixkosten aus", () => {
     renderSeite({
       policies: [police()],
@@ -455,20 +593,19 @@ describe("InsurancePage – Policendetail", () => {
     const ueberschriften = within(dialog).getAllByRole("heading");
 
     // [0] ist der Titel des Dialogs selbst - der erste Abschnitt danach ist
-    // der Ernstfall, nicht die Erklaerung der Sparte (Plan 2.3).
+    // der Ernstfall, nicht die Erklaerung der Sparte.
     expect(ueberschriften[0]).toHaveTextContent("Hausrat · Allianz");
     expect(ueberschriften[1]).toHaveTextContent("Im Ernstfall");
-    expect(ueberschriften[2]).toHaveTextContent("Wofür ist diese Art von Versicherung da?");
+    expect(ueberschriften[2]).toHaveTextContent("Sparte");
   });
 
-  it("nennt im Ernstfall Versicherer, Policennummer und Schadenhotline", () => {
+  it("zeigt den Versicherer im Aktenkopf und die Kontaktdaten im Ernstfall", () => {
     renderSeite(geoeffnet);
     const ernstfall = screen
       .getByRole("heading", { name: "Im Ernstfall" })
       .closest("section") as HTMLElement;
 
-    expect(within(ernstfall).getByText("Versicherer")).toBeInTheDocument();
-    expect(within(ernstfall).getByText("Allianz")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Hausrat · Allianz" })).toBeInTheDocument();
     expect(within(ernstfall).getByText("Policennummer")).toBeInTheDocument();
     expect(within(ernstfall).getByText("HR-4711")).toBeInTheDocument();
     expect(within(ernstfall).getByText("Schaden melden")).toBeInTheDocument();
@@ -509,9 +646,7 @@ describe("InsurancePage – Policendetail", () => {
 
     expect(within(ernstfall).getByText(/^angenommen \(Katalog\)/)).toBeInTheDocument();
     expect(within(ernstfall).queryByText(/noch \d+ Tage/)).not.toBeInTheDocument();
-    expect(
-      within(ernstfall).getByText("kein Countdown, solange das Datum angenommen ist"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Fristdaten und Quellen")).toBeInTheDocument();
   });
 
   it("belegt die Frist mit ihrer Herleitung statt mit einem nackten Datum", () => {
@@ -540,14 +675,9 @@ describe("InsurancePage – Policendetail", () => {
   it("fuehrt den Beitrag zum Vertrag, statt ihn an der Police zu behaupten", () => {
     renderSeite(geoeffnet);
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText(/Der Beitrag lebt im Vertrag/)).toHaveTextContent(
-      "„Hausrat Allianz“",
-    );
-    expect(within(dialog).getByText("zählt in die Fixkosten")).toBeInTheDocument();
-    expect(within(dialog).getByRole("link", { name: /Zum Vertrag/ })).toHaveAttribute(
-      "href",
-      "/fixkosten?contract_id=contract-1",
-    );
+    expect(
+      within(dialog).getByRole("link", { name: /Zum Vertrag · Hausrat Allianz/ }),
+    ).toHaveAttribute("href", "/fixkosten?contract_id=contract-1");
   });
 
   it("haelt einen fremd gezahlten Beitrag aus den Fixkosten heraus", () => {
@@ -572,13 +702,13 @@ describe("InsurancePage – Policendetail", () => {
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("zahlt der Arbeitgeber")).toBeInTheDocument();
     expect(
-      within(dialog).getByText(/zählt ausdrücklich nicht in die Fixkosten des Haushalts/),
+      within(dialog).getByText(/zählt nicht in die Fixkosten des Haushalts/i),
     ).toBeInTheDocument();
     expect(within(dialog).queryByText("zählt in die Fixkosten")).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("link", { name: /Zum Vertrag/ })).not.toBeInTheDocument();
   });
 
-  it("sagt beim dritten Geldfall, wohin ein selbst gezahlter Beitrag gehoert", () => {
+  it("sagt bei einem fehlenden Beitrag, wo er erfasst wird", async () => {
     renderSeite({
       selectedPolicyId: "p-hausrat",
       policies: [
@@ -595,9 +725,10 @@ describe("InsurancePage – Policendetail", () => {
         }),
       ],
     });
-    expect(
-      within(screen.getByRole("dialog")).getByText(/Kein Beitrag hinterlegt/),
-    ).toHaveTextContent("Ein selbst gezahlter Beitrag gehört an einen Vertrag");
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText("Kein Beitrag hinterlegt.")).toBeVisible();
+    await userEvent.click(dialog.getByText("Erfassung im Vertrag"));
+    expect(dialog.getByText(/selbst gezahlte Beiträge.*Vertrag/i)).toBeVisible();
   });
 
   it("oeffnet die Police aus der Liste heraus", async () => {
@@ -631,5 +762,64 @@ describe("InsurancePage – Policendetail", () => {
       actionError: "Die Bestätigung ist fehlgeschlagen.",
     });
     expect(screen.getAllByText("Die Bestätigung ist fehlgeschlagen.")).toHaveLength(1);
+  });
+});
+
+describe("InsurancePage – Register und Leisten", () => {
+  it("filtert den Policenbestand nach Versicherungsbereich", async () => {
+    renderSeite({
+      policies: [
+        police(),
+        police({ id: "p-kfz", label: "Kfz", line_label: "Kfz", risk_field: "mobility" }),
+      ],
+    });
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: "Versicherungsbereich" }),
+      "mobility",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Hausrat bei Allianz öffnen" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Kfz bei Allianz öffnen" })).toBeVisible();
+  });
+
+  it("führt von einem offenen Hinweis zur Frist, ohne zuerst die Police zu öffnen", async () => {
+    const props = renderSeite({ policies: [police()], tasks: [aufgabe()] });
+    await userEvent.click(screen.getByRole("button", { name: /1 offene Aufgabe/ }));
+    expect(screen.getByRole("tab", { name: "Fristen & Aufgaben" })).toHaveFocus();
+
+    await userEvent.click(screen.getByRole("button", { name: "Frist ansehen" }));
+    const dialog = screen.getByRole("dialog", { name: "Frist" });
+    expect(props.onSelectPolicy).not.toHaveBeenCalled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Police öffnen" }));
+    expect(props.onSelectPolicy).toHaveBeenCalledWith("p-hausrat");
+  });
+
+  it("behält die Suche beim Wechsel des Registers per Tastatur", async () => {
+    renderSeite({ policies: [police()] });
+    const search = screen.getByRole("searchbox", { name: "Policen durchsuchen" });
+    await userEvent.type(search, "HR-4711");
+
+    const tab = screen.getByRole("tab", { name: "Policen" });
+    tab.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "Fristen & Aufgaben" })).toHaveFocus();
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(search).toHaveValue("HR-4711");
+  });
+
+  it("zeigt auch beim Wechsel von den Erinnerungen zur Aufnahme nur eine Leiste", async () => {
+    renderSeite({
+      policies: [police()],
+      onSaveSettings: vi.fn(),
+      renderCreatePolicy: (close) => <button onClick={close}>Abbrechen</button>,
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Erinnerungen" }));
+    expect(screen.getByRole("dialog", { name: "Erinnerungen" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Police hinzufügen" }));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(screen.getByRole("dialog", { name: "Police hinzufügen" })).toBeVisible();
   });
 });

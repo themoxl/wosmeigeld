@@ -1,4 +1,4 @@
-"""Uebersichtskarte und Vorhaben-Berichtsregister (Plan 11.7/P5).
+"""Uebersichtskarte und Vorhaben-Berichtsregister.
 
 Beide Endpunkte sind reine Aggregationen ueber bereits getestete
 Rechenfunktionen (calculate_scenario/calculate_financial_summary/

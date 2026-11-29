@@ -1,6 +1,6 @@
 """Nachtraegliche Empfaengerverknuepfung fuer den Buchungsbestand.
 
-docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Abschnitt 19.2. Import und Handanlage
+Import und Handanlage
 verknuepfen Buchungen inzwischen selbst mit `payees`; der bereits vorhandene
 Bestand blieb dabei liegen. Dieses Skript traegt die Verknuepfung nach - die
 Fachlogik steckt vollstaendig in `app.services.payee_link_service`, hier steht

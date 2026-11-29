@@ -9,7 +9,7 @@ import { useSystemHealth } from "../../src/hooks/useSystemHealth";
 import { space, typeScale, useTheme } from "../../src/theme";
 import { sortServices } from "../../src/theme/serviceStatus";
 
-/** Systemstatus, aus dem Home-Screen ausgelagert (Auftrag Punkt 1): ein
+/** Systemstatus, aus dem Home-Screen ausgelagert: ein
  * Betriebs-/Debug-Widget gehoert nicht auf das Haupt-Dashboard. */
 export default function StatusScreen() {
   const theme = useTheme();

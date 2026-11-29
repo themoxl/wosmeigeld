@@ -1,4 +1,4 @@
-"""Beteiligte, Objekte und Deckungsbausteine (docs/VERSICHERUNGEN-PLAN.md, P4).
+"""Beteiligte, Objekte und Deckungsbausteine.
 
 Der Dienst haengt an vier Regeln, die fast jede Besonderheit dieser Datei
 erklaeren:
@@ -71,7 +71,7 @@ INSURANCE_OBJECT_ALREADY_LINKED: Final = "insurance_object_already_linked"
 INSURANCE_OBJECT_LINK_NOT_FOUND: Final = "insurance_object_link_not_found"
 INSURANCE_OBJECT_IN_USE: Final = "insurance_object_in_use"
 INSURANCE_REGISTRATION_OUT_OF_ORDER: Final = "insurance_registration_out_of_order"
-# Aus dem Fehlerkatalog des Plans (Abschnitt 5): genau eine Buendelebene.
+# Genau eine Buendelebene.
 INSURANCE_POLICY_NESTING_TOO_DEEP: Final = "insurance_policy_nesting_too_deep"
 INSURANCE_POLICY_SELF_REFERENCE: Final = "insurance_policy_self_reference"
 
@@ -889,7 +889,7 @@ async def detach_object(
 
 
 # ---------------------------------------------------------------------------
-# Buendel (Plan 3.9)
+# Buendel
 # ---------------------------------------------------------------------------
 
 

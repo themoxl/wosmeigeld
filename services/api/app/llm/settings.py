@@ -128,7 +128,7 @@ class LLMSettings:
     start_chars_per_token: float | None = None
     start_estimate_error: float | None = None
     context_line_enabled: bool | None = None
-    # --- Anbieter (Etappe 3, app/llm/providers.py) ------------------------
+    # --- Anbieter (app/llm/providers.py) ----------------------------------
     provider: str = providers.LOCAL
     # Entschluesselter Schluessel des Anbieters (Anthropic: Pflicht; lokal/
     # OpenAI-kompatibel: nur wenn fuer die eingetragene Adresse hinterlegt).

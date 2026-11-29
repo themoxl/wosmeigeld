@@ -1,4 +1,4 @@
-"""Referenzfaelle der Fristenrechnung (docs/VERSICHERUNGEN-PLAN.md, P1).
+"""Referenzfaelle der Fristenrechnung.
 
 Tagesgenau und ohne Datenbank: der Rechenkern ist eine reine Funktion, und
 genau deshalb laesst er sich gegen Gesetzestext pruefen statt gegen ein
@@ -73,7 +73,7 @@ def test_kfz_stichtag_entsteht_aus_der_hauptfaelligkeit_und_ist_nicht_gesetzt() 
     Paragraph 11 Abs. 3 VVG gibt einen Monat vor; faellt die Hauptfaelligkeit
     auf den 01.01., ergibt sich daraus der 30.11. - nicht umgekehrt.
 
-    Plan 13.1, RF-KFZ-FRIST-1: "2026-11-30, certainty = confirmed, Vertragsende
+    RF-KFZ-FRIST-1: "2026-11-30, certainty = confirmed, Vertragsende
     2026-12-31". Die Periode endet am 31.12., nicht am 01.01. - der 01.01. ist
     der Beginn der naechsten.
     """
@@ -103,13 +103,13 @@ def test_abweichendes_versicherungsjahr_ergibt_einen_anderen_termin() -> None:
 
 
 def test_saisonkennzeichen_ergibt_den_31_01_und_nicht_den_28_01() -> None:
-    """Plan 13.1, RF-KFZ-FRIST-5: `main_due_on` 2027-03-01 -> 2027-01-31.
+    """RF-KFZ-FRIST-5: `main_due_on` 2027-03-01 -> 2027-01-31.
 
     Der Fall, an dem sich die beiden denkbaren Rechenwege trennen. Zaehlt man
     vom Periodenende (28.02.) einen Monat zurueck, kommt der 28.01. heraus und
     der Nutzer verliert drei Tage seiner Frist; zaehlt man vom Periodenbeginn
-    (01.03.) zurueck und geht einen Tag davor, kommt der 31.01. heraus. Der
-    Plan nennt den 31.01., und nur der kurze Februar macht den Unterschied
+    (01.03.) zurueck und geht einen Tag davor, kommt der 31.01. heraus. Richtig
+    ist der 31.01., und nur der kurze Februar macht den Unterschied
     ueberhaupt sichtbar - beim Kalenderjahr stimmen beide Wege ueberein.
     """
     ergebnis = compute_insurance_deadline(
@@ -125,7 +125,7 @@ def test_saisonkennzeichen_ergibt_den_31_01_und_nicht_den_28_01() -> None:
 
 
 def test_fristende_am_sonntag_bleibt_der_sonntag_der_zugang_rutscht_auf_freitag() -> None:
-    """Plan 13.1, RF-KFZ-FRIST-6: Fristende So 2025-11-30, Zugang Fr 2025-11-28.
+    """RF-KFZ-FRIST-6: Fristende So 2025-11-30, Zugang Fr 2025-11-28.
 
     Die Gegenprobe zu Paragraph 193 BGB bei `term_end`. Sie lief bis zur
     Korrektur der Periodengrenze ins Leere: das Fristende landete auf Montag,
@@ -147,7 +147,7 @@ def test_fristende_am_sonntag_bleibt_der_sonntag_der_zugang_rutscht_auf_freitag(
 
 
 def test_moped_rechnet_vom_ende_des_versicherungsjahres_nach_paragraph_26_fzv() -> None:
-    """Plan 13.1, `fixed_date`: Versicherungsjahr 01.03.-28.02., Frist 1 Monat.
+    """`fixed_date`: Versicherungsjahr 01.03.-28.02., Frist 1 Monat.
 
     Der einzige echte `fixed_date`-Fall des Katalogs. Anders als bei
     `main_due_on` bezeichnet der gespeicherte Stichtag hier das ENDE der
@@ -246,8 +246,8 @@ def test_paragraph_168_kennt_keine_vorgelagerte_frist() -> None:
     Es gibt keine Frist, die verstreichen kann - die Erklaerung muss nur bis
     zum Periodenende zugehen.
 
-    Die Periode beginnt am 01.12. und endet am 30.11. des Folgejahres. Plan
-    13.1 fuehrt denselben Fall fuer das Kalenderjahr: Kuendigung am 15.03.2026
+    Die Periode beginnt am 01.12. und endet am 30.11. des Folgejahres.
+    Derselbe Fall fuer das Kalenderjahr: Kuendigung am 15.03.2026
     wirkt zum 31.12.2026 - zum Schluss der laufenden Periode, nicht zu ihrem
     Beginn.
     """

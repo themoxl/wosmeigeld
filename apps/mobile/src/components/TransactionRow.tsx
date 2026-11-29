@@ -23,7 +23,7 @@ export function transactionTitle(transaction: Transaction, accountName: string):
 }
 
 /**
- * Buchungszeile des Showcase (Abschnitt 7): Haendlerkachel, Titel mit
+ * Buchungszeile: Haendlerkachel, Titel mit
  * Markern, "Heute · Supermarkt" darunter, rechts der Betrag.
  *
  * Die Kachelfarbe kommt aus dem Namen des Zahlungsempfaengers (toneForLabel in

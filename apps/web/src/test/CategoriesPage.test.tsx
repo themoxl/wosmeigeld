@@ -360,7 +360,7 @@ describe("CategoriesPage", () => {
       screen.getByRole("menuitem", { name: "In andere Gruppe verschieben" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Archivieren" })).toBeInTheDocument();
-    // Owner-only laut Plan.
+    // Zusammenfuehren ist owner-only.
     expect(screen.getByRole("menuitem", { name: "Zusammenführen" })).toBeInTheDocument();
   });
 

@@ -41,17 +41,17 @@ logger = logging.getLogger(__name__)
 
 @dramatiq.actor(max_retries=3)
 def ping(message: str = "pong") -> None:
-    """Referenzactor fuer den Phase-0-Stack."""
+    """Referenzactor fuer den Grund-Stack (Broker, Worker, Logging)."""
     logger.info("ping actor called: %s", message)
 
 
-@dramatiq.actor(max_retries=0, time_limit=5 * 60 * 1000)
+@dramatiq.actor(queue_name="finance", max_retries=0, time_limit=5 * 60 * 1000)
 def process_import(import_run_id: str, filename: str, file_content_b64: str) -> None:
     """Verarbeitet einen Importlauf: Format erkennen, parsen,
-    Dublettenerkennung, Staging-Zeilen schreiben (Architekturplan Abschnitt
-    7.3). Kein automatischer Retry - ein fehlgeschlagener Import bekommt
-    einen Fehlerstatus, den der Nutzer sieht, statt stillschweigend erneut
-    (evtl. mit denselben Fehlern) zu laufen."""
+    Dublettenerkennung, Staging-Zeilen schreiben. Kein automatischer Retry -
+    ein fehlgeschlagener Import bekommt einen Fehlerstatus, den der Nutzer
+    sieht, statt stillschweigend erneut (evtl. mit denselben Fehlern) zu
+    laufen."""
     token = job_id_var.set(import_run_id)
     try:
         with job_span("process_import", import_run_id=import_run_id, filename=filename):
@@ -60,7 +60,10 @@ def process_import(import_run_id: str, filename: str, file_content_b64: str) -> 
         job_id_var.reset(token)
 
 
-@dramatiq.actor(max_retries=0, time_limit=5 * 60 * 1000, periodic=cron("*/5 * * * *"))
+@dramatiq.actor(
+    queue_name="maintenance", max_retries=0, time_limit=5 * 60 * 1000,
+    periodic=cron("*/5 * * * *"),
+)
 def recover_stale_import_runs() -> None:
     """Alle 5 Minuten: Importlaeufe ohne Lebenszeichen beenden.
 
@@ -79,7 +82,7 @@ def recover_stale_import_runs() -> None:
         logger.warning("Importlaeufe ohne Lebenszeichen beendet: %s", len(failed))
 
 
-@dramatiq.actor(max_retries=0, time_limit=6 * 60 * 60 * 1000)
+@dramatiq.actor(queue_name="finance", max_retries=0, time_limit=6 * 60 * 60 * 1000)
 def process_classification_batch(run_id: str) -> None:
     """Verarbeitet einen Batch-Klassifikationslauf (siehe worker/ai/processor.py).
     max_retries=0: dieselbe Begruendung wie process_import - ein fehlgeschlagener
@@ -92,26 +95,62 @@ def process_classification_batch(run_id: str) -> None:
     asyncio.run(process_classification_run(run_id))
 
 
-@dramatiq.actor(max_retries=0, time_limit=6 * 60 * 60 * 1000)
+@dramatiq.actor(
+    queue_name="finance", actor_name="drain_background_ai_task_queue",
+    max_retries=0, time_limit=6 * 60 * 60 * 1000,
+)
 def drain_ai_task_queue(household_id: str) -> None:
-    """Verarbeitet die persistente KI-Queue eines Haushalts in DB-Reihenfolge."""
+    """Verarbeitet die KI-Hintergrundauftraege eines Haushalts in DB-Reihenfolge."""
     token = job_id_var.set(f"ai-queue:{household_id}")
     try:
         with job_span("drain_ai_task_queue", household_id=household_id):
-            asyncio.run(drain_queue(household_id))
+            asyncio.run(drain_queue(household_id, lane="background"))
     finally:
         job_id_var.reset(token)
 
 
-@dramatiq.actor(max_retries=0, time_limit=5 * 60 * 1000, periodic=cron("* * * * *"))
+@dramatiq.actor(queue_name="interactive", max_retries=0, time_limit=6 * 60 * 60 * 1000)
+def drain_interactive_ai_task_queue(household_id: str) -> None:
+    """Verarbeitet Thea-Anfragen unabhaengig von KI-Hintergrundauftraegen."""
+    token = job_id_var.set(f"ai-interactive-queue:{household_id}")
+    try:
+        with job_span("drain_interactive_ai_task_queue", household_id=household_id):
+            asyncio.run(drain_queue(household_id, lane="interactive"))
+    finally:
+        job_id_var.reset(token)
+
+
+def _wake_ai_queues(household_id: str) -> None:
+    drain_interactive_ai_task_queue.send(household_id)
+    drain_ai_task_queue.send(household_id)
+
+
+@dramatiq.actor(
+    queue_name="default", actor_name="drain_ai_task_queue", max_retries=3,
+    time_limit=5 * 60 * 1000,
+)
+def drain_legacy_ai_task_queue(household_id: str) -> None:
+    """Kompatibilitaet fuer vor der Queue-Aufteilung eingereihte Nachrichten.
+
+    Der alte Actor-Name konnte sowohl einen Thea- als auch einen
+    Hintergrundauftrag meinen. Die persistente Datenbank entscheidet weiterhin,
+    welche Auftraege wirklich zu bearbeiten sind; wir wecken beide Queues.
+    """
+    _wake_ai_queues(household_id)
+
+
+@dramatiq.actor(
+    queue_name="maintenance", max_retries=0, time_limit=5 * 60 * 1000,
+    periodic=cron("* * * * *"),
+)
 def recover_ai_task_queues() -> None:
     """Weckt verlorene Queues und beendet Tasks mit veraltetem Heartbeat."""
-    household_ids = asyncio.run(recover_queues())
-    for household_id in household_ids:
-        drain_ai_task_queue.send(str(household_id))
+    for household_id, lane in asyncio.run(recover_queues()):
+        actor = drain_interactive_ai_task_queue if lane == "interactive" else drain_ai_task_queue
+        actor.send(str(household_id))
 
 
-@dramatiq.actor(max_retries=0, time_limit=2 * 60 * 60 * 1000)
+@dramatiq.actor(queue_name="documents", max_retries=0, time_limit=2 * 60 * 60 * 1000)
 def process_household_document(document_id: str) -> None:
     """Liest ein Haushaltsdokument (Textebene, OCR, ggf. Bildlesung), erkennt
     den Typ und liest bei Vertrag, Preisanpassung und Police die Vertragsfelder
@@ -131,7 +170,10 @@ def process_household_document(document_id: str) -> None:
         job_id_var.reset(token)
 
 
-@dramatiq.actor(max_retries=0, time_limit=5 * 60 * 1000, periodic=cron("*/5 * * * *"))
+@dramatiq.actor(
+    queue_name="maintenance", max_retries=0, time_limit=5 * 60 * 1000,
+    periodic=cron("*/5 * * * *"),
+)
 def recover_household_documents() -> None:
     """Alle 5 Minuten: haengende Dokumentverarbeitungen beenden, Dokumente mit
     verlorener Nachricht (Redis beim Hochladen nicht erreichbar) neu einreihen
@@ -143,10 +185,10 @@ def recover_household_documents() -> None:
         process_household_document.send(str(document_id))
 
 
-@dramatiq.actor(max_retries=1, time_limit=10 * 60 * 1000)
+@dramatiq.actor(queue_name="finance", max_retries=1, time_limit=10 * 60 * 1000)
 def reconcile_contracts(household_id: str) -> None:
-    """Gleicht die Vertraege eines Haushalts gegen seine Buchungen ab (Phase 2
-    des Vertragsplans, siehe worker/contracts/reconcile.py). Eingereiht nach
+    """Gleicht die Vertraege eines Haushalts gegen seine Buchungen ab (siehe
+    worker/contracts/reconcile.py). Eingereiht nach
     jedem Import-Commit: frisch uebernommene Buchungen sind der einzige Anlass,
     zu dem sich das Ergebnis ausserhalb des naechtlichen Laufs aendern kann.
 
@@ -159,7 +201,10 @@ def reconcile_contracts(household_id: str) -> None:
     asyncio.run(run_reconcile(household_id))
 
 
-@dramatiq.actor(max_retries=1, time_limit=30 * 60 * 1000, periodic=cron("0 3 * * *"))
+@dramatiq.actor(
+    queue_name="maintenance", max_retries=1, time_limit=30 * 60 * 1000,
+    periodic=cron("0 3 * * *"),
+)
 def reconcile_all_contracts() -> None:
     """Taeglich 03:00: Vertragsabgleich ueber alle Haushalte.
 
@@ -171,10 +216,13 @@ def reconcile_all_contracts() -> None:
     asyncio.run(run_reconcile_all())
 
 
-@dramatiq.actor(max_retries=1, time_limit=30 * 60 * 1000, periodic=cron("30 3 * * *"))
+@dramatiq.actor(
+    queue_name="maintenance", max_retries=1, time_limit=30 * 60 * 1000,
+    periodic=cron("30 3 * * *"),
+)
 def scan_insurance_policies() -> None:
     """Taeglich 03:30: naechtlicher Versicherungslauf ueber alle Haushalte mit
-    Policen (P2, siehe worker/insurance/scan.py und Plan Abschnitt 8.2).
+    Policen (siehe worker/insurance/scan.py).
 
     03:30 hat zwei Nachbarn und einen eigenen Grund:
     - reconcile_all_contracts (03:00) muss davor liegen: der Lauf repariert
@@ -185,8 +233,8 @@ def scan_insurance_policies() -> None:
       allem die umgehaengten contract_id-Werte, die darueber entscheiden,
       welcher der beiden Fristen-Pushes zustaendig ist.
 
-    **Warum ein eigener Actor und kein dritter Schritt in reconcile_contracts,
-    wie Plan 8.2 ihn vorsieht:** der Vertragsabgleich laeuft ueber
+    **Warum ein eigener Actor und kein dritter Schritt in
+    reconcile_contracts:** der Vertragsabgleich laeuft ueber
     `list_reconcilable_households`, also ueber Haushalte mit mindestens einem
     laufenden Vertrag. Eine Police, deren Beitrag der Arbeitgeber zahlt oder
     die beitragsfrei ist, hat per Definition keinen Vertrag; ein Haushalt mit
@@ -203,19 +251,25 @@ def scan_insurance_policies() -> None:
     asyncio.run(run_insurance_scan_all())
 
 
-@dramatiq.actor(max_retries=1, time_limit=2 * 60 * 1000, periodic=cron("0 8 * * *"))
+@dramatiq.actor(
+    queue_name="maintenance", max_retries=1, time_limit=2 * 60 * 1000,
+    periodic=cron("0 8 * * *"),
+)
 def notify_due_recurring() -> None:
     """Taeglich 08:00: Push-Benachrichtigung fuer in Kuerze faellige Fixkosten
-    (Phase 9, Architekturplan Abschnitt 13). Geplant durch den separaten
+    (ohne Betraege im Text). Geplant durch den separaten
     `periodiq`-Scheduler-Prozess (siehe docker-compose.yml), ausgefuehrt vom
-    normalen Worker-Prozess wie jeder andere Actor."""
+    Wartungs-Worker."""
     asyncio.run(check_due_recurring())
 
 
-@dramatiq.actor(max_retries=0, time_limit=5 * 60 * 1000, periodic=cron("30 8 * * *"))
+@dramatiq.actor(
+    queue_name="maintenance", max_retries=0, time_limit=5 * 60 * 1000,
+    periodic=cron("30 8 * * *"),
+)
 def notify_contract_alerts() -> None:
     """Taeglich 08:30: Push-Benachrichtigungen zu Preisaenderung, ausgebliebener
-    Zahlung und ablaufender Kuendigungsfrist (Phase 4, siehe
+    Zahlung und ablaufender Kuendigungsfrist (siehe
     worker/notifications/contract_alerts.py). Ein Actor fuer alle drei Arten -
     es ist eine einzige Abfrage, drei Actors waeren nur dreimal so viele
     Fehlerquellen.
@@ -237,11 +291,14 @@ def notify_contract_alerts() -> None:
     asyncio.run(check_contract_alerts())
 
 
-@dramatiq.actor(max_retries=0, time_limit=5 * 60 * 1000, periodic=cron("45 8 * * *"))
+@dramatiq.actor(
+    queue_name="maintenance", max_retries=0, time_limit=5 * 60 * 1000,
+    periodic=cron("45 8 * * *"),
+)
 def notify_insurance_alerts() -> None:
     """Taeglich 08:45: Push zu ordentlichen Kuendigungsfristen von Policen ohne
-    Vertrag und Rueckfragen zu angenommenen Ankerdaten (P2, siehe
-    worker/notifications/insurance_alerts.py und Plan Abschnitt 8.3).
+    Vertrag und Rueckfragen zu angenommenen Ankerdaten (siehe
+    worker/notifications/insurance_alerts.py).
 
     08:45, weil 08:00 notify_due_recurring und 08:30 notify_contract_alerts
     belegt sind; die Staffelung verhindert eine Nachrichtentraube auf dem
@@ -258,7 +315,10 @@ def notify_insurance_alerts() -> None:
     asyncio.run(check_insurance_alerts())
 
 
-@dramatiq.actor(max_retries=0, time_limit=30 * 60 * 1000, periodic=cron("0 13 * * *"))
+@dramatiq.actor(
+    queue_name="maintenance", max_retries=0, time_limit=30 * 60 * 1000,
+    periodic=cron("0 13 * * *"),
+)
 def notify_forecast_alerts() -> None:
     """Taeglich 13:00: Push-Benachrichtigungen zur Liquiditaetsvorschau (Stufe
     5d, siehe worker/notifications/forecast_alerts.py). Ein Actor fuer alle

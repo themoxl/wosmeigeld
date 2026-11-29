@@ -19,8 +19,8 @@ type PlanningMode = "target_date" | "monthly_amount";
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-// Formular zum Anlegen eines Sparziels oder Wunsches (Phase 7, Architekturplan
-// Abschnitt 11.2). Von app/(tabs)/ziele.tsx aus erreichbar.
+// Formular zum Anlegen eines Sparziels oder Wunsches. Von app/(tabs)/ziele.tsx
+// aus erreichbar.
 export default function NeuesZielScreen() {
   const theme = useTheme();
   const router = useRouter();

@@ -108,8 +108,8 @@ def test_groups_partition_the_tool_set() -> None:
     assert sorted(grouped) == sorted(spec.name for spec in domain_tools())
     assert len(grouped) == len(set(grouped))
     assert [group.name for group in groups] == [
-        "auswertung", "finanzen", "vertraege", "erstattungen", "versicherungen", "fristen",
-        "dokumente", "vorschlaege",
+        "auswertung", "finanzen", "vertraege", "erstattungen", "versicherungen", "vorhaben",
+        "lebensmittel", "fristen", "dokumente", "hilfe", "vorschlaege",
     ]
     by_name = {spec.name: group.name for group in groups for spec in group.specs}
     assert by_name["query_analytics"] == "auswertung"
@@ -121,11 +121,26 @@ def test_groups_partition_the_tool_set() -> None:
         "contracts", "contract", "contract_summary", "goals", "net_worth", "forecast",
         "reserves",
     ]
-    assert {by_name[name] for name in ("reimbursements_overview", "reimbursement_cases",
-                                       "reimbursement_case")} == {"erstattungen"}
+    assert {by_name[name] for name in (
+        "reimbursements_overview", "reimbursement_cases", "reimbursement_case",
+        "reimbursement_folders", "reimbursement_folder_documents",
+    )} == {"erstattungen"}
     assert {by_name[name] for name in ("insurance_policies", "insurance_policy",
                                        "insurance_claims")} == {"versicherungen"}
+    assert {
+        by_name[name]
+        for name in (
+            "projects", "project", "funding_programs", "funding_program_versions", "funding_check"
+        )
+    } == {"vorhaben"}
+    assert {
+        by_name[name]
+        for name in ("grocery_dishes", "grocery_dish", "grocery_menu_cost", "grocery_week_plan")
+    } == {"lebensmittel"}
     assert by_name["deadlines"] == by_name["review_inbox"] == "fristen"
+    assert [name for name, group in by_name.items() if group == "hilfe"] == [
+        "app_guide", "import_status", "processing_status",
+    ]
     assert by_name["suggest_action"] == "vorschlaege"
     assert [group.name for group in groups if group.field_catalog] == ["auswertung"]
 

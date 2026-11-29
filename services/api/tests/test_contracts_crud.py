@@ -637,8 +637,7 @@ async def test_future_contract_is_excluded_from_summary_until_it_starts(
     household_headers: dict[str, str],
 ) -> None:
     """Ein Vertrag mit `starts_on` in der Zukunft ist angelegt, aber
-    verursacht noch keine Kosten (docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt
-    7 "Verträge, Datenkorrektur").
+    verursacht noch keine Kosten.
 
     Er bleibt ueber `GET /v1/contracts` sichtbar - dort steht `starts_on`, aus
     dem sich "Beginnt am ..." ableiten laesst -, zaehlt aber nicht in

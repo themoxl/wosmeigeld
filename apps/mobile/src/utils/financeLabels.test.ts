@@ -19,7 +19,7 @@ import {
   SPENDING_MIX_LABEL,
 } from "./financeLabels";
 
-// docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt 2: die fuenf Budgetbegriffe
+// Die fuenf Budgetbegriffe
 // duerfen nicht synonym verwendet werden - dieser Test haelt die verbindliche
 // Schreibweise fest, damit ein versehentliches Umbenennen auffaellt.
 describe("verbindliche Budgetbegriffe", () => {

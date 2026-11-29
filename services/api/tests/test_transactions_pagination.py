@@ -1,9 +1,8 @@
-"""GET /v1/transactions/page (docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt 5
-"Daten/API"): additiver, cursorbasierter Paging-Endpunkt fuer die neue
-mobile Buchungsliste. GET /v1/transactions bleibt unveraendert - siehe
-test_transactions_phase2.py fuer dessen bestehende Suchtests.
+"""GET /v1/transactions/page: additiver, cursorbasierter Paging-Endpunkt fuer
+die neue mobile Buchungsliste. GET /v1/transactions bleibt unveraendert - siehe
+test_transactions.py fuer dessen bestehende Suchtests.
 
-Deckt laut Aufgabenstellung ab: Suche, kombinierte Filter, Split-Kategorie,
+Deckt ab: Suche, kombinierte Filter, Split-Kategorie,
 "Ohne Kategorie", jede Sortierung, Cursor ohne Duplikate/Luecken durch alle
 Seiten, Haushaltsisolierung.
 """

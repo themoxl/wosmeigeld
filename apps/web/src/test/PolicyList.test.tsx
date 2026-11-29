@@ -108,7 +108,7 @@ function police(overrides: Partial<InsurancePolicy> = {}): InsurancePolicy {
  *  einzige Angabe, die Sparte und Versicherer zusammen fuehrt. */
 function zeile(lineLabel: string, insurer: string): HTMLElement {
   const button = screen.getByRole("button", { name: `${lineLabel} bei ${insurer} öffnen` });
-  return button.closest("tr") as HTMLElement;
+  return button;
 }
 
 function renderListe(policies: InsurancePolicy[], onSelectPolicy = vi.fn()) {
@@ -145,16 +145,14 @@ describe("PolicyList", () => {
     const bestaetigt = zeile("Hausrat", "Allianz");
     expect(within(bestaetigt).getByText("30.09.2026")).toBeInTheDocument();
     expect(within(bestaetigt).getByText("bestätigt (manuell)")).toBeInTheDocument();
-    expect(within(bestaetigt).getByText("noch 47 Tage")).toBeInTheDocument();
+    const countdown = within(bestaetigt).getByText("noch 47 Tage");
+    expect(countdown.parentElement).toHaveTextContent("Empfohlen bis 20.09.2026 · noch 47 Tage");
     expect(within(bestaetigt).queryByText(/angenommen/)).not.toBeInTheDocument();
 
     const angenommen = zeile("Kfz-Haftpflicht", "HUK");
     expect(within(angenommen).getByText("30.09.2026")).toBeInTheDocument();
     expect(within(angenommen).getByText(/^angenommen \(Katalog\)/)).toBeInTheDocument();
     expect(within(angenommen).queryByText(/noch \d+ Tage/)).not.toBeInTheDocument();
-    expect(
-      within(angenommen).getByText("kein Countdown, solange das Datum angenommen ist"),
-    ).toBeInTheDocument();
   });
 
   it("nennt bei der angenommenen Frist auch, was zu bestaetigen waere", () => {
@@ -246,29 +244,28 @@ describe("PolicyList", () => {
     expect(within(zelle).queryByText(/noch \d+ Tage/)).not.toBeInTheDocument();
   });
 
-  it("stellt zu jeder Police den Zweck ihrer Sparte", () => {
+  it("zeigt Namen und Sparte ohne generische Katalogbeschreibungen", () => {
     renderListe([
       police(),
       police({
         id: "p-bu",
         line_key: "berufsunfaehigkeit",
         line_label: "Berufsunfähigkeit",
+        label: "BU Familie",
         line_purpose_short:
           "Zahlt eine Rente, wenn der eigene Beruf nicht mehr ausgeübt werden kann.",
         insurer_name: "Alte Leipziger",
       }),
     ]);
 
+    const bu = zeile("BU Familie", "Alte Leipziger");
+    expect(within(bu).getByText("Berufsunfähigkeit")).toBeInTheDocument();
+    expect(within(bu).getByText("Alte Leipziger")).toBeInTheDocument();
     expect(
-      within(zeile("Hausrat", "Allianz")).getByText(
-        "Ersetzt die Einrichtung nach Feuer, Leitungswasser oder Einbruch.",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      within(zeile("Berufsunfähigkeit", "Alte Leipziger")).getByText(
+      within(bu).queryByText(
         "Zahlt eine Rente, wenn der eigene Beruf nicht mehr ausgeübt werden kann.",
       ),
-    ).toBeInTheDocument();
+    ).not.toBeInTheDocument();
   });
 
   it("zeigt zu jedem Beitrag, woher er kommt – und dass ein fremder nicht in die Fixkosten zaehlt", () => {
@@ -330,7 +327,7 @@ describe("PolicyList", () => {
     expect(within(ohne).getByText("kein Beitrag hinterlegt")).toBeInTheDocument();
   });
 
-  it("nennt die naechste Aufgabe der Police, sonst ausdruecklich nichts Offenes", () => {
+  it("zeigt die nächste Aufgabe nur, wenn eine vorliegt", () => {
     renderListe([
       police({ next_task: "Hauptfälligkeit bestätigen" }),
       police({
@@ -345,7 +342,20 @@ describe("PolicyList", () => {
     expect(
       within(zeile("Hausrat", "Allianz")).getByText("Hauptfälligkeit bestätigen"),
     ).toBeInTheDocument();
-    expect(within(zeile("Rechtsschutz", "ARAG")).getByText("nichts offen")).toBeInTheDocument();
+    expect(within(zeile("Rechtsschutz", "ARAG")).queryByText("Aufgabe")).not.toBeInTheDocument();
+  });
+
+  it("nennt denselben Terminmangel nur in der Aufgabe", () => {
+    renderListe([
+      police({
+        next_task: "Hauptfälligkeit fehlt",
+        deadline: frist({ certainty: "not_computable", reason: "Hauptfälligkeit fehlt." }),
+      }),
+    ]);
+
+    const eintrag = within(zeile("Hausrat", "Allianz"));
+    expect(eintrag.getByText("nicht berechenbar")).toBeInTheDocument();
+    expect(eintrag.getAllByText(/Hauptfälligkeit fehlt/)).toHaveLength(1);
   });
 
   it("weist einen Status abseits von aktiv an der Sparte aus", () => {
@@ -356,8 +366,7 @@ describe("PolicyList", () => {
   it("sagt ohne Bestand, was hier stehen wird, statt nur leer zu sein", () => {
     renderListe([]);
     expect(screen.getByText("Noch keine Police erfasst")).toBeInTheDocument();
-    expect(screen.getByText(/Sobald ein Versicherungsvertrag übernommen ist/)).toBeInTheDocument();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 
   it("blendet mit Suche und Statusfilter nichts stillschweigend aus", async () => {
@@ -373,7 +382,7 @@ describe("PolicyList", () => {
     ]);
     // Voreinstellung ist "alle": eine gerade uebernommene, gekuendigte oder
     // beendete Police darf beim ersten Besuch nicht unsichtbar sein.
-    expect(screen.getByText("2 von 2")).toBeInTheDocument();
+    expect(screen.getByText("2 Policen")).toBeInTheDocument();
 
     await userEvent.type(screen.getByRole("searchbox"), "HUK");
     expect(screen.getByText("1 von 2")).toBeInTheDocument();
@@ -382,8 +391,9 @@ describe("PolicyList", () => {
     ).not.toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByLabelText("Status"), "active");
-    expect(screen.getByText("Kein Treffer")).toBeInTheDocument();
-    expect(screen.getByText(/2 Policen sind erfasst/)).toBeInTheDocument();
+    expect(screen.getByText("Keine passenden Policen")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Filter zurücksetzen" }));
+    expect(screen.getByText("2 Policen")).toBeInTheDocument();
   });
 
   it("oeffnet die angeklickte Police", async () => {

@@ -1,5 +1,4 @@
-# Haertung fuer das Betriebsprofil "Produktiv/SaaS" (Architekturplan
-# Abschnitt 4), zusaetzlich zur Basis in infra/caddy/Caddyfile. Wird ueber
+# Haertung fuer das Betriebsprofil "Produktiv/SaaS", zusaetzlich zur Basis in infra/caddy/Caddyfile. Wird ueber
 # docker-compose.prod.yml eingebunden statt der Basisdatei - die Basisdatei
 # bleibt fuer "Privat/Home-Server" unveraendert (dort ist z.B. ACME_EMAIL
 # nicht gesetzt, und "email {$ACME_EMAIL}" ohne Wert ist ein harter

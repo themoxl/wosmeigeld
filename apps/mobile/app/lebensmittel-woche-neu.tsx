@@ -26,9 +26,8 @@ function mondayOfCurrentWeek(): string {
   return dateToIso(monday);
 }
 
-// Formular zum Anlegen einer Essensplan-Woche (Phase 8, Architekturplan
-// Abschnitt 6.8). Von app/mehr/essensplan.tsx und app/mehr/einkaufsliste.tsx
-// aus erreichbar.
+// Formular zum Anlegen einer Essensplan-Woche. Von app/mehr/essensplan.tsx
+// und app/mehr/einkaufsliste.tsx aus erreichbar.
 export default function NeueLebensmittelWocheScreen() {
   const theme = useTheme();
   const router = useRouter();

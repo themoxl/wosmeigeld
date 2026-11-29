@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Modal } from "../Modal";
+import { DetailPanel } from "../DetailPanel";
 import { SavingsPlanningEquation } from "../SavingsPlanningEquation";
 import {
   apiErrorDetail,
@@ -252,6 +253,8 @@ export function ReservesLedger({
     skipMutation.isPending ||
     undoSkipMutation.isPending ||
     reallocateMutation.isPending;
+  const actionsDisabled =
+    pending || suggestionPending || Boolean(moneyDialog || distribution || bulkDraft);
   const mutationError =
     depositMutation.error ??
     withdrawMutation.error ??
@@ -262,7 +265,7 @@ export function ReservesLedger({
     (sum, value) => sum + (parseAmountToMinorUnits(value) ?? 0),
     0,
   );
-  const isLargeDistribution = distributionTotal !== null && largeAmount.length > 0;
+  const isLargeDistribution = distributionTotal !== null;
   const distributionIsValid = isLargeDistribution
     ? distributionAssigned === distributionTotal
     : distributionAssigned > 0 && distributionAssigned <= (groups.free?.balance_minor ?? 0);
@@ -357,7 +360,7 @@ export function ReservesLedger({
         ]),
       );
       next[groups.free.id] = (preview.free_remainder_minor / 100).toFixed(2).replace(".", ",");
-      setDistribution(next);
+      setDistribution((current) => (current === distribution ? next : current));
     } catch (previewError) {
       setLocalError(errorMessage(previewError));
     } finally {
@@ -449,7 +452,7 @@ export function ReservesLedger({
         <button
           type="button"
           className="btn-primary"
-          disabled={pending || data.open_minor <= 0}
+          disabled={actionsDisabled || data.open_minor <= 0}
           onClick={openBulkConfirmation}
         >
           Alle offenen Sollwerte einzahlen
@@ -492,7 +495,7 @@ export function ReservesLedger({
               <ReserveRow
                 key={pot.id}
                 pot={pot}
-                disabled={pending}
+                disabled={actionsDisabled}
                 onDeposit={() =>
                   setMoneyDialog({
                     kind: "deposit",
@@ -528,6 +531,7 @@ export function ReservesLedger({
             <button
               type="button"
               className="btn-secondary"
+              disabled={actionsDisabled}
               onClick={() => setMoneyDialog({ kind: "deposit", pot: groups.free!, amount: "" })}
             >
               Einzahlung erfassen
@@ -535,7 +539,7 @@ export function ReservesLedger({
             <button
               type="button"
               className="btn-secondary"
-              disabled={groups.free.balance_minor <= 0}
+              disabled={actionsDisabled || groups.free.balance_minor <= 0}
               onClick={() => {
                 setDistributionTotal(null);
                 setDistribution({});
@@ -547,7 +551,7 @@ export function ReservesLedger({
             <button
               type="button"
               className="btn-ghost"
-              disabled={groups.free.balance_minor <= 0}
+              disabled={actionsDisabled || groups.free.balance_minor <= 0}
               onClick={() => setMoneyDialog({ kind: "withdraw", pot: groups.free!, amount: "" })}
             >
               Entnahme
@@ -570,12 +574,18 @@ export function ReservesLedger({
           <input
             id="reserve-large-amount"
             className="field-input"
+            disabled={actionsDisabled}
             inputMode="decimal"
             placeholder="20.000,00"
             value={largeAmount}
             onChange={(event) => setLargeAmount(event.target.value)}
           />
-          <button type="button" className="btn-primary" onClick={openLargeAmountDialog}>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={actionsDisabled}
+            onClick={openLargeAmountDialog}
+          >
             Betrag zuordnen
           </button>
         </div>
@@ -658,7 +668,7 @@ export function ReservesLedger({
       )}
 
       {moneyDialog && (
-        <Modal
+        <DetailPanel
           title={
             moneyDialog.kind === "deposit"
               ? `Einzahlung · ${moneyDialog.pot.name}`
@@ -667,16 +677,13 @@ export function ReservesLedger({
           onClose={() => setMoneyDialog(null)}
         >
           <div className="reserve-dialog-form">
-            <p>
-              {moneyDialog.kind === "deposit"
-                ? "Nur der bestätigte Betrag erhöht den echten Topfstand."
-                : `Verfügbar: ${formatMinorUnitsAsEuro(moneyDialog.pot.balance_minor)}`}
-            </p>
+            {moneyDialog.kind === "withdraw" && (
+              <p>Verfügbar {formatMinorUnitsAsEuro(moneyDialog.pot.balance_minor)}</p>
+            )}
             <label className="field-label" htmlFor="reserve-dialog-amount">
               Betrag
             </label>
             <input
-              autoFocus
               id="reserve-dialog-amount"
               className="field-input"
               inputMode="decimal"
@@ -697,11 +704,11 @@ export function ReservesLedger({
               </button>
             </div>
           </div>
-        </Modal>
+        </DetailPanel>
       )}
 
       {distribution !== null && groups.free && (
-        <Modal
+        <DetailPanel
           title={isLargeDistribution ? "Betrag explizit verteilen" : "Freie Rücklage verteilen"}
           onClose={() => {
             setDistribution(null);
@@ -712,8 +719,8 @@ export function ReservesLedger({
           <div className="reserve-dialog-form">
             <p>
               {isLargeDistribution && distributionTotal
-                ? `Gesamtbetrag: ${formatMinorUnitsAsEuro(distributionTotal)}. Der Betrag bleibt zun\u00e4chst vollst\u00e4ndig als freier Rest sichtbar. Ordne ihn selbst zu oder fordere ausdr\u00fccklich einen Vorschlag an.`
-                : `Frei verfügbar: ${formatMinorUnitsAsEuro(groups.free.balance_minor)}. Trage ein, wie viel davon du welchem Zweck zuordnest.`}
+                ? `Gesamtbetrag ${formatMinorUnitsAsEuro(distributionTotal)}`
+                : `Frei verfügbar ${formatMinorUnitsAsEuro(groups.free.balance_minor)}`}
             </p>
             {isLargeDistribution && (
               <div className="reserve-suggestion-action">
@@ -782,7 +789,7 @@ export function ReservesLedger({
               </button>
             </div>
           </div>
-        </Modal>
+        </DetailPanel>
       )}
     </div>
   );

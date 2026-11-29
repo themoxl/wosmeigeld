@@ -35,8 +35,11 @@ from app.assistant.tools import (
     deadlines,
     documents,
     finance,
+    grocery,
+    guide,
     inbox,
     insurance,
+    projects,
     proposals,
     reimbursements,
 )
@@ -91,10 +94,20 @@ def tool_groups() -> list[ToolGroup]:
         ),
         ToolGroup(
             "erstattungen",
-            "Erstattungsfälle, Kette Rechnung/Bescheid/Bank vom Code abgeglichen",
+            "Erstattungsfälle, private Belegordner, Kette Rechnung/Bescheid/Bank abgeglichen",
             reimbursements.TOOLS,
         ),
         ToolGroup("versicherungen", "Policen und Schadenfälle", insurance.TOOLS),
+        ToolGroup(
+            "vorhaben",
+            "Vorhaben, Kostenplan, Finanzierungsstand und gespeicherter Förderkatalog/-check",
+            projects.TOOLS,
+        ),
+        ToolGroup(
+            "lebensmittel",
+            "Gerichte, Zutaten, Kosten, Menü-Budgetrechnung und gespeicherter Essensplan",
+            grocery.TOOLS,
+        ),
         ToolGroup(
             "fristen",
             "Fristen (auch angenommene) und offene Prüfungen - die nur hier (Review-Inbox)",
@@ -102,9 +115,15 @@ def tool_groups() -> list[ToolGroup]:
         ),
         ToolGroup(
             "dokumente",
-            "Haushaltsdokumente suchen und seitenweise lesen, Vertragsprüfung "
+            "Haushaltsdokumente und Wissensordner suchen, Seiten lesen, Vertragsprüfung "
             "Dokument/Vertrag/Bank",
             documents.TOOLS,
+        ),
+        ToolGroup(
+            "hilfe",
+            "Bedienung der App: wo man etwas hochlädt oder einstellt, Formate, Abläufe; Stand "
+            "der Importe und der Dokumentverarbeitung",
+            guide.TOOLS,
         ),
         ToolGroup("vorschlaege", "Änderungsvorschläge als Karte (suggest_action)", proposals.TOOLS),
     ]
@@ -116,9 +135,12 @@ def domain_tools() -> list[ToolSpec]:
         *finance.TOOLS,
         *reimbursements.TOOLS,
         *insurance.TOOLS,
+        *projects.TOOLS,
+        *grocery.TOOLS,
         *deadlines.TOOLS,
         *inbox.TOOLS,
         *documents.TOOLS,
+        *guide.TOOLS,
         *proposals.TOOLS,
     ]
 

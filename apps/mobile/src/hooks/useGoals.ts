@@ -24,8 +24,7 @@ export function useSavingsGoals() {
   });
 }
 
-/** Splits ohne Sparziel-Zuordnung, rueckwirkende Zuordnung (Architekturplan
- * 6.7, Option (c)). */
+/** Splits ohne Sparziel-Zuordnung, fuer die rueckwirkende Zuordnung. */
 export function useUnassignedGoalSplits(accountId?: string) {
   const { accessToken } = useAuth();
   const { selectedHouseholdId } = useHousehold();

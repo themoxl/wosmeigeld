@@ -1,4 +1,4 @@
-"""Feiertagskalender und Fristenregister (docs/VERSICHERUNGEN-PLAN.md, P2).
+"""Feiertagskalender und Fristenregister.
 
 Reine Rechnung, keine Datenbank - derselbe Grund wie in
 `test_insurance_deadlines.py`: ein Kalender laesst sich gegen Gesetzestext
@@ -326,7 +326,7 @@ def test_ein_unbekanntes_landeskuerzel_faellt_auf_den_bundeskalender_zurueck() -
 
 # Die Faelle aus `test_insurance_deadlines.py`, wortgleich uebernommen, mit
 # ihrem dort festgeschriebenen Ergebnis. Sie stehen hier ein zweites Mal, weil
-# P2 die Rechnung um zwei Parameter erweitert hat: waere einer von ihnen
+# der Feiertagskalender die Rechnung um zwei Parameter erweitert hat: waere einer von ihnen
 # unbeabsichtigt wirksam, verschoebe sich der Bestand lautlos.
 _REFERENZFAELLE: dict[str, tuple[dict[str, Any], date, date]] = {
     # BGH III ZR 172/04: Sonntag bleibt Sonntag, der Zugang rutscht auf Freitag.
@@ -343,7 +343,7 @@ _REFERENZFAELLE: dict[str, tuple[dict[str, Any], date, date]] = {
         date(2029, 9, 30),
         date(2029, 9, 28),
     ),
-    # Plan 13.1, RF-KFZ-FRIST-1: der 30.11. ist ein Rechenergebnis.
+    # RF-KFZ-FRIST-1: der 30.11. ist ein Rechenergebnis.
     "kfz_kalenderjahr": (
         {
             "anchor": "term_end",
@@ -356,7 +356,7 @@ _REFERENZFAELLE: dict[str, tuple[dict[str, Any], date, date]] = {
         date(2026, 11, 30),
         date(2026, 11, 30),
     ),
-    # Plan 13.1, RF-KFZ-FRIST-5: Saisonkennzeichen, der 31.01. statt des 28.01.
+    # RF-KFZ-FRIST-5: Saisonkennzeichen, der 31.01. statt des 28.01.
     "saisonkennzeichen": (
         {
             "anchor": "term_end",
@@ -399,7 +399,7 @@ _REFERENZFAELLE: dict[str, tuple[dict[str, Any], date, date]] = {
 
 
 def test_die_referenzfaelle_liefern_unveraendert_ihr_altes_ergebnis() -> None:
-    """Pflichtfall 5, erste Haelfte: ohne Empfaengerland aendert P2 nichts."""
+    """Pflichtfall 5, erste Haelfte: ohne Empfaengerland aendert der Kalender nichts."""
     for name, (eingabe, fristende, zugang) in _REFERENZFAELLE.items():
         ergebnis = compute_insurance_deadline(**eingabe)
         assert ergebnis.deadline_legal_on == fristende, name

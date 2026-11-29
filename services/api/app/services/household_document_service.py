@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.schemas.household_document import (
     CONTRACT_FIELD_KEYS,
+    DOCUMENT_TAG_LIMIT,
     FIELD_DOC_TYPES,
     HouseholdDocument,
     HouseholdDocumentDetail,
@@ -33,9 +34,14 @@ from app.schemas.household_document import (
     HouseholdDocumentExtractionConfirm,
     HouseholdDocumentLink,
     HouseholdDocumentLinkCreate,
+    HouseholdDocumentReviewItem,
+    HouseholdDocumentReviewRequest,
+    HouseholdDocumentReviewResult,
     HouseholdDocumentUpdate,
     HouseholdDocumentUpload,
+    normalize_document_tags,
 )
+from app.services import household_document_collection_service as collections
 from app.services import household_document_queries as queries
 from app.services.household_document_security import PDF_MIME, validate_household_document
 from app.services.household_document_storage import HouseholdDocumentStorage, storage_key_for
@@ -50,6 +56,8 @@ ENTITY_TABLES: dict[str, str] = {
     "asset": "assets_and_debts",
     "project": "major_projects",
     "debt": "debt_plans",
+    "dish": "dishes",
+    "funding_program_version": "funding_program_versions",
 }
 # Seitenbild fuer die Anzeige: gross genug zum Lesen, klein genug fuer das Netz.
 _PAGE_IMAGE_EDGE = 2000
@@ -70,6 +78,33 @@ def _http(code: int, detail: str) -> HTTPException:
     return HTTPException(status_code=code, detail=detail)
 
 
+async def _lock_document(session: AsyncSession, household_id: UUID, document_id: UUID) -> None:
+    """Gleiche Sperr-Reihenfolge wie review_documents bei Aenderungen an Links/Feldern."""
+    found = (
+        await session.execute(
+            text(
+                "select id from household_documents "
+                "where household_id = :household_id and id = :id for update"
+            ),
+            {"household_id": str(household_id), "id": str(document_id)},
+        )
+    ).first()
+    if found is None:
+        raise queries.not_found()
+
+
+async def _touch_document(session: AsyncSession, household_id: UUID, document_id: UUID) -> None:
+    # Auch bestaetigte Felder und Verknuepfungen sind Teil der Grundlage fuer
+    # Ablagevorschlaege. Ihre Aenderung macht einen aelteren Entwurf ungueltig.
+    await session.execute(
+        text(
+            "update household_documents set updated_at = now() "
+            "where household_id = :household_id and id = :id"
+        ),
+        {"household_id": str(household_id), "id": str(document_id)},
+    )
+
+
 async def require_entity(
     session: AsyncSession, household_id: UUID, entity_type: str, entity_id: UUID
 ) -> None:
@@ -78,13 +113,20 @@ async def require_entity(
     table = ENTITY_TABLES.get(entity_type)
     if table is None:
         raise _http(status.HTTP_422_UNPROCESSABLE_ENTITY, "household_document_entity_type_invalid")
-    found = (
-        await session.execute(
-            text(f"select 1 from {table} where id = :id and household_id = :household_id"),
-            {"id": str(entity_id), "household_id": str(household_id)},
-        )
-    ).first()
-    if found is None:
+    if entity_type == "funding_program_version":
+        # Eine Katalogversion kann global (NULL) oder haushaltseigen sein.
+        # Version UND uebergeordnetes Programm muessen unter RLS sichtbar
+        # sein und demselben Geltungsbereich angehoeren.
+        funding = await queries.funding_version_link_target(session, household_id, entity_id)
+        found = funding is not None
+    else:
+        found = (
+            await session.execute(
+                text(f"select 1 from {table} where id = :id and household_id = :household_id"),
+                {"id": str(entity_id), "household_id": str(household_id)},
+            )
+        ).first() is not None
+    if not found:
         raise _http(status.HTTP_404_NOT_FOUND, "household_document_link_target_not_found")
 
 
@@ -241,6 +283,9 @@ async def update_document(
     if "notes" in provided:
         assignments.append("notes = :notes")
         params["notes"] = (payload.notes or "").strip() or None
+    if "tags" in provided:
+        assignments.append("tags = cast(:tags as text[])")
+        params["tags"] = payload.tags
     if "supersedes_id" in provided:
         if payload.supersedes_id is not None:
             await _require_superseded(session, household_id, payload.supersedes_id, document_id)
@@ -255,6 +300,114 @@ async def update_document(
             params,
         )
     return await queries.get_document_detail(session, household_id, document_id)
+
+
+async def review_documents(
+    session: AsyncSession,
+    household_id: UUID,
+    user_id: UUID,
+    payload: HouseholdDocumentReviewRequest,
+) -> HouseholdDocumentReviewResult:
+    """Ablage/Eingang atomar fuer bis zu 100 Dokumente. Keine KI und kein
+    erneutes Lesen; vorgeschlagene Angaben nur bei expliziter Auswahl.
+
+    Alle Zeilen werden vor der Validierung in stabiler Reihenfolge gesperrt:
+    weder ein parallel startender Worker noch ein anderer Editor kann zwischen
+    der Statuspruefung und dem Speichern die Grundlage aendern.
+    """
+    # Wie set_membership zuerst die Sammlungen sperren, dann die Dokumente.
+    # Mehrere Akten stets in derselben Reihenfolge sperren (kein Lock-Inversionsproblem).
+    collection_ids = sorted(set(payload.changes.collection_ids)) if payload.changes else []
+    for collection_id in collection_ids:
+        collection = await collections.require_collection(
+            session, household_id, collection_id, lock=True
+        )
+        if collection.kind != "manual":
+            raise _http(422, "household_document_collection_smart_membership")
+    ids = list(dict.fromkeys(payload.document_ids))
+    params: dict[str, Any] = {
+        "household_id": str(household_id),
+        "ids": [str(item) for item in ids],
+    }
+    rows = (
+        await session.execute(
+            text(
+                "select id, status, filed_at, updated_at, title, tags from household_documents "
+                "where household_id = :household_id and id = any(cast(:ids as uuid[])) "
+                "order by id for update"
+            ),
+            params,
+        )
+    ).all()
+    if len(rows) != len(ids):
+        raise queries.not_found()
+    if payload.state == "filed" and any(
+        row.filed_at is None and row.status not in ("ready", "failed") for row in rows
+    ):
+        raise _http(status.HTTP_409_CONFLICT, "household_document_not_finished")
+
+    assignments: list[str] = []
+    if payload.changes is not None:
+        changes = payload.changes
+        row = rows[0]
+        if (
+            row.status != "ready"
+            or row.filed_at is not None
+            or row.updated_at != changes.expected_updated_at
+        ):
+            raise _http(status.HTTP_409_CONFLICT, "household_document_review_conflict")
+        if changes.title is not None:
+            if not changes.title.strip():
+                raise _http(
+                    status.HTTP_422_UNPROCESSABLE_ENTITY, "household_document_title_required"
+                )
+            assignments.append("title = :title")
+            params["title"] = changes.title.strip()
+        if changes.add_tags:
+            merged = normalize_document_tags([*row.tags, *changes.add_tags])
+            if len(merged) > DOCUMENT_TAG_LIMIT:
+                raise _http(status.HTTP_422_UNPROCESSABLE_ENTITY, "household_document_tags_full")
+            assignments.append("tags = cast(:tags as text[])")
+            params["tags"] = merged
+        if changes.link is not None:
+            await require_entity(
+                session, household_id, changes.link.entity_type, changes.link.entity_id
+            )
+            await _insert_link(session, household_id, user_id, ids[0], changes.link)
+        for collection_id in collection_ids:
+            await collections.set_membership(
+                session, household_id, collection_id, ids[0], member=True
+            )
+
+    if payload.state == "filed":
+        assignments.append("filed_at = now()")
+        transition = "filed_at is null"
+    else:
+        assignments.append("filed_at = null")
+        transition = "filed_at is not null"
+    updated = (
+        await session.execute(
+            text(
+                f"update household_documents set {', '.join(assignments)} "
+                "where household_id = :household_id and id = any(cast(:ids as uuid[])) "
+                f"and {transition} returning id, filed_at, updated_at, title, tags"
+            ),
+            params,
+        )
+    ).all()
+    # Wiederholte Aufrufe sind idempotent - unveraenderte Zeilen behalten den
+    # urspruenglichen Ablagezeitpunkt und den vorherigen updated_at-Wert.
+    by_id = {
+        UUID(str(row.id)): HouseholdDocumentReviewItem(
+            id=row.id,
+            filed_at=row.filed_at,
+            updated_at=row.updated_at,
+            title=row.title,
+            tags=row.tags,
+        )
+        for row in [*rows, *updated]
+    }
+    return HouseholdDocumentReviewResult(items=[by_id[item] for item in ids])
 
 
 async def delete_document(
@@ -297,13 +450,13 @@ async def get_authorized_content(
     return AuthorizedContent(document=document, content=content)
 
 
-def _image_page(content: bytes) -> bytes:
+def _image_page(content: bytes, max_edge: int = _PAGE_IMAGE_EDGE) -> bytes:
     with Image.open(io.BytesIO(content)) as original:
         # Erst verkleinern, dann drehen/umwandeln: JPEG dekodiert per draft()
         # gleich in reduzierter Groesse - ein 80-MP-Foto braeuchte sonst rund
         # 0,5 GB je Aufruf. Die EXIF-Drehung bleibt erhalten.
-        original.draft("RGB", (_PAGE_IMAGE_EDGE, _PAGE_IMAGE_EDGE))
-        original.thumbnail((_PAGE_IMAGE_EDGE, _PAGE_IMAGE_EDGE))
+        original.draft("RGB", (max_edge, max_edge))
+        original.thumbnail((max_edge, max_edge))
         image = ImageOps.exif_transpose(original).convert("RGB")
     stream = io.BytesIO()
     image.save(stream, format="PNG")
@@ -311,7 +464,12 @@ def _image_page(content: bytes) -> bytes:
 
 
 async def render_page(
-    session: AsyncSession, household_id: UUID, document_id: UUID, page_number: int
+    session: AsyncSession,
+    household_id: UUID,
+    document_id: UUID,
+    page_number: int,
+    *,
+    max_edge: int = _PAGE_IMAGE_EDGE,
 ) -> bytes:
     """Seite als PNG: PDF-Seiten wie bei den Gesundheitsbelegen gerendert,
     Bilder als begrenztes PNG (EXIF-Drehung angewendet)."""
@@ -322,9 +480,11 @@ async def render_page(
     if result.document.mime_type == PDF_MIME:
         from worker.health_documents.reading import render_image
 
-        png: bytes = await asyncio.to_thread(render_image, result.content, page_number)
+        png: bytes = await asyncio.to_thread(
+            render_image, result.content, page_number, max_edge=max_edge
+        )
         return png
-    return await asyncio.to_thread(_image_page, result.content)
+    return await asyncio.to_thread(_image_page, result.content, max_edge)
 
 
 async def create_link(
@@ -334,9 +494,12 @@ async def create_link(
     document_id: UUID,
     payload: HouseholdDocumentLinkCreate,
 ) -> tuple[HouseholdDocumentLink, bool]:
-    await queries.get_document(session, household_id, document_id)
+    """Verknuepfung in der Transaktion des Aufrufers (kein Commit)."""
+    await _lock_document(session, household_id, document_id)
     await require_entity(session, household_id, payload.entity_type, payload.entity_id)
     link_id, created = await _insert_link(session, household_id, user_id, document_id, payload)
+    if created:
+        await _touch_document(session, household_id, document_id)
     links = await queries.list_links(session, household_id, document_id)
     return next(link for link in links if link.id == link_id), created
 
@@ -344,6 +507,7 @@ async def create_link(
 async def delete_link(
     session: AsyncSession, household_id: UUID, document_id: UUID, link_id: UUID
 ) -> None:
+    await _lock_document(session, household_id, document_id)
     deleted = (
         await session.execute(
             text(
@@ -359,6 +523,7 @@ async def delete_link(
     ).first()
     if deleted is None:
         raise _http(status.HTTP_404_NOT_FOUND, "household_document_link_not_found")
+    await _touch_document(session, household_id, document_id)
 
 
 async def reprocess_document(
@@ -373,7 +538,7 @@ async def reprocess_document(
     reset = (
         await session.execute(
             text(
-                "update household_documents set status = 'pending', error = null "
+                "update household_documents set status = 'pending', error = null, filed_at = null "
                 "where id = :id and household_id = :household_id "
                 "and status <> 'processing' returning id"
             ),
@@ -419,6 +584,7 @@ async def confirm_extraction(
     Werte sucht der Code die Fundstelle neu in den gespeicherten Woertern -
     ohne erneutes Lesen und ohne Modell.
     """
+    await _lock_document(session, household_id, document_id)
     document = await queries.get_document(session, household_id, document_id)
     if document.status != "ready":
         raise _http(status.HTTP_409_CONFLICT, "household_document_not_ready")
@@ -477,4 +643,6 @@ async def confirm_extraction(
                 "household_id": str(household_id),
             },
         )
+    else:
+        await _touch_document(session, household_id, document_id)
     return await queries.latest_extraction(session, household_id, document_id)

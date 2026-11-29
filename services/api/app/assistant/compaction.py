@@ -1,5 +1,4 @@
-"""Verdichtung des Verlaufs in drei Stufen (Port von sia_public ai.js,
-stufe1/fasseZusammen/stufe2/passtNicht).
+"""Verdichtung des Verlaufs in drei Stufen.
 
 Stufe 1  Aeltere Werkzeugergebnisse werden zu Platzhaltern, das aelteste
          zuerst ("[Verdichtet · Ergebnis W3 · N Zeichen ... reopen_result]").

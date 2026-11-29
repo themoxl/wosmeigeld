@@ -1,9 +1,7 @@
-"""Belege je Preisstufe, freie Buchungen, Nachtragen und Neuberechnung.
+"""Belege je Preisstufe, freie Buchungen, Nachtragen und Neuberechnung
+(Fehlzuordnung ohne Merge, Gegenpruefung durch das Sprachmodell).
 
-docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Abschnitt 19.7 ("Fehlzuordnung ohne Merge")
-und 19.11 (Sprachmodell).
-
-Der Referenzfall ist der Festnetzvertrag aus 19.1:
+Der Referenzfall ist ein Festnetzvertrag:
 
 * vier zugeordnete Buchungen in vier aufeinanderfolgenden Monaten, die erste
   davon 39,25 EUR (anteiliger erster Monat), die drei folgenden 39,95 EUR,
@@ -351,7 +349,7 @@ def test_the_ladder_follows_the_actual_bookings() -> None:
 
 def test_a_manual_stage_is_a_floor_for_the_derivation() -> None:
     """Ab der manuellen Zeile schreibt die Ableitung nichts mehr; die letzte
-    hergeleitete Stufe endet am Vortag (Leitsatz 5)."""
+    hergeleitete Stufe endet am Vortag (Hand schlaegt Automatik)."""
     plans = contract_service.plan_amount_stages(
         [_tx(JAN, -4995), _tx(FEB, -4995), _tx(APR, -3925), _tx(MAY, -3995)],
         manual_from=APR,
@@ -485,7 +483,7 @@ async def test_assigned_bookings_never_show_up_as_free() -> None:
 
 async def test_a_detached_booking_stays_out_of_the_free_list() -> None:
     """Ausdruecklich geloest ist nicht dasselbe wie frei: der Override ist
-    bindend, bis der Nutzer ihn selbst aendert (Leitsatz 5)."""
+    bindend, bis der Nutzer ihn selbst aendert."""
     musterfunk = await _seed_musterfunk()
     detached = musterfunk.free[0]
     response = client.post(
@@ -637,7 +635,7 @@ async def test_the_preview_names_the_current_owner_and_unknown_ids() -> None:
 
 
 async def test_the_musterfunk_case_produces_the_correct_price_ladder() -> None:
-    """Die Abnahme aus Abschnitt 19.1.
+    """Die Abnahme am Musterfunk-Fall.
 
     `valid_to` der ersten Stufe ist der Vortag der zweiten und nicht der Tag der
     letzten 49,95-EUR-Buchung: der Verlauf bleibt lueckenlos, welche Buchungen
@@ -711,7 +709,7 @@ async def test_a_manual_stage_survives_the_recalculation() -> None:
     Danach traegt er eine weitere alte Buchung nach, die Treppe muss also
     tatsaechlich neu geschrieben werden. Die Neuberechnung ergaenzt die
     Vergangenheit unterhalb der manuellen Zeile und laesst diese unangetastet
-    (Leitsatz 5).
+    (Hand schlaegt Automatik).
     """
     musterfunk = await _seed_musterfunk()
     for transaction_id in musterfunk.free[1:]:

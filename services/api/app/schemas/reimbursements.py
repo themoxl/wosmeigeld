@@ -424,7 +424,7 @@ class TransactionCandidate(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Erstattungsfaehigkeit am Buchungsstrom (docs/ERSTATTUNGSFAEHIGKEIT-PLAN.md)
+# Erstattungsfaehigkeit am Buchungsstrom
 # ---------------------------------------------------------------------------
 
 MarkState = Literal["expected", "excluded"]

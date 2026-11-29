@@ -4,11 +4,11 @@ import { useNotificationResponseRouter } from "../useNotificationResponseRouter"
 
 // Ein angetippter Push, der auf keinen Zweig trifft, ist eine tote
 // Benachrichtigung: der Worker versendet sie, der Nutzer tippt sie an, und
-// nichts geschieht. Genau das war mit dem P3-Typ
+// nichts geschieht. Genau das war mit dem Typ
 // `insurance_special_termination` der Fall - er stand in
 // services/worker/worker/notifications/insurance_alerts.py, aber in keiner
 // Typliste hier. Dieser Test haelt alle vier Versicherungstypen fest - der
-// vierte, `insurance_claim_followup`, kam mit P5 dazu.
+// vierte, `insurance_claim_followup`, kam spaeter dazu.
 //
 // Die Namen tragen das Praefix `mock`, weil jest.mock() seine Fabrik vor die
 // Modulinitialisierung hebt und nur so benannte Variablen darin zulaesst.
@@ -77,7 +77,7 @@ describe("useNotificationResponseRouter – Versicherungen", () => {
   });
 
   it("meldet unerwartete Datenfelder, statt sie stillschweigend anzunehmen", () => {
-    // Plan 7.1: was im Datenteil liegt, ist der Vorrat, aus dem eine kuenftige
+    // Was im Datenteil liegt, ist der Vorrat, aus dem eine kuenftige
     // lokale Benachrichtigung ihren Text anreichern koennte - und der stuende
     // dann auf dem Sperrbildschirm. Geloggt werden nur die FELDNAMEN.
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});

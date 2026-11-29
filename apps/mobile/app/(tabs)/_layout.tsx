@@ -4,12 +4,11 @@ import { Platform, StyleSheet, type ColorValue } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { space, typeScale, useTheme } from "../../src/theme";
 
-// Bottom Tabs nach docs/mobile_redesign_showcase.html:
+// Bottom Tabs des Handy-Designsystems:
 // Heute | Berichte | Budget | Vertraege | Mehr.
 //
 // Gegenueber der vorherigen Fassung nimmt "Berichte" den Platz von
-// "Buchungen" ein. Begruendung aus dem Showcase (Abschnitt "UX-Entscheidungen"):
-// die Buchungsliste ist im Alltag passiv und repetitiv - man schaut sie
+// "Buchungen" ein. Begruendung: die Buchungsliste ist im Alltag passiv und repetitiv - man schaut sie
 // hoechstens an, wenn etwas unklar ist. Berichte beantworten dagegen die
 // Frage, wegen der man die App ueberhaupt oeffnet ("wohin fliesst mein
 // Geld?"). Die Buchungsliste bleibt vollstaendig erreichbar: ueber den
@@ -21,7 +20,7 @@ import { space, typeScale, useTheme } from "../../src/theme";
 //
 // Ohne native Kopfzeile: jeder Bildschirm bringt seine eigene, mitscrollende
 // Ueberschrift (ScreenHeader) mit. Das spart auf einem 6-Zoll-Display die
-// dauerhaft belegte Titelleiste und ist die Gestaltung des Showcase.
+// dauerhaft belegte Titelleiste.
 type TabIconName = React.ComponentProps<typeof Ionicons>["name"];
 
 function TabIcon({

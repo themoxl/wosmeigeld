@@ -1,4 +1,4 @@
-"""Fixkostenziel und Senkungsszenarien (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, I7/I8).
+"""Fixkostenziel und Senkungsszenarien.
 
 Die Fixkostenquote beantwortet "wie stehe ich da". Dieses Modul beantwortet die
 beiden Fragen dahinter: "wo will ich hin" (Ziel) und "was bringt es, wenn ich X
@@ -50,7 +50,7 @@ SCENARIO_REDUCE_NOT_LOWER: Final = "contract_scenario_reduce_not_lower"
 SCENARIO_DUPLICATE_CONTRACT: Final = "contract_scenario_duplicate_contract"
 
 # Vorgabe, solange niemand ein Ziel gesetzt hat. Sie entspricht der unteren
-# Schwelle der Fixkostenampel (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, I7) - ein
+# Schwelle der Fixkostenampel - ein
 # anderer Wert haette zwei verschiedene "gut" nebeneinander gestellt.
 _DEFAULT_TARGET_RATIO: Final = 50.0
 
@@ -377,7 +377,7 @@ async def _assert_items_plannable(
     """Prueft jede Position, bevor irgendetwas geschrieben wird.
 
     Vier Ablehnungsgruende, alle mit demselben Motiv: eine Ersparnis, die es in
-    der Wirklichkeit nicht geben kann, darf im Plan nicht auftauchen. Ein
+    der Wirklichkeit nicht geben kann, darf im Szenario nicht auftauchen. Ein
     Einnahmevertrag "spart" nichts, ein beendeter Vertrag kostet nichts mehr,
     und eine "Senkung" auf einen hoeheren Betrag ist keine.
     """

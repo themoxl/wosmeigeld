@@ -1,6 +1,6 @@
 """Bestandsfaelle der alten Erkennung, auf die Erkennung v2 uebersetzt.
 
-Diese Datei prueft weiterhin genau die vier Zusicherungen, die sie seit Phase 4
+Diese Datei prueft weiterhin genau die vier Zusicherungen, die sie seit jeher
 festhaelt - nur gegen die neuen Namen: `rules_service._cluster_recurring_transactions`
 ist durch `contract_detection_service.cluster_candidates` abgeloest,
 `_RecurringTransaction` durch `DetectionTx` und `routes.review._next_due_date`
@@ -9,7 +9,7 @@ durch `contract_service.next_due_date` (das im Gegensatz zum Vorgaenger auch
 
 Eine Zusicherung hat sich dabei bewusst geaendert und ist deshalb doppelt
 festgehalten: der Bestandsfall benutzte "PayPal Europe" als Empfaenger. PayPal
-ist ein Zahlungsdienstleister und kein Vertragspartner (Plan, Abschnitt 6.5) -
+ist ein Zahlungsdienstleister und kein Vertragspartner -
 ohne Vertragsschluessel entsteht dort kein Vorschlag mehr. Die eigentliche
 Aussage des Falls ("zwei Betragsniveaus desselben Empfaengers sind zwei
 Vertraege") gilt unveraendert und wird an einem benannten Vertragspartner

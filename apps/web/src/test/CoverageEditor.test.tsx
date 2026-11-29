@@ -16,7 +16,7 @@ import type {
 } from "../lib/insuranceApi";
 
 /**
- * Register "Deckung" (Plan 2.3 Punkt 2, 4.6; P4).
+ * Register "Deckung".
  *
  * Geprueft wird die Aussage, die dieses Register kippt: solange kein Baustein
  * erfasst ist, spricht das Register "Zweck" ueber die SPARTE, danach ueber
@@ -356,10 +356,9 @@ describe("CoverageEditor – was das Register „Zweck“ danach sagt", () => {
     zeigeEditor();
 
     await screen.findByText("Fahrraddiebstahl");
-    expect(screen.getByText(/Katalogaussage der Sparte/)).toBeInTheDocument();
     const hinweis = screen.getByRole("note");
-    expect(hinweis).toHaveTextContent(/typischerweise/);
-    expect(hinweis).toHaveTextContent(/Sobald mindestens ein Baustein erfasst ist/);
+    expect(hinweis).toHaveTextContent(/übliche Deckung laut Katalog/);
+    expect(hinweis).toHaveTextContent(/Sobald ein Baustein erfasst ist/);
     expect(screen.getByText("kein Baustein erfasst")).toBeInTheDocument();
   });
 
@@ -375,8 +374,8 @@ describe("CoverageEditor – was das Register „Zweck“ danach sagt", () => {
     await userEvent.click(screen.getByRole("button", { name: "Bausteine speichern" }));
 
     expect(await screen.findByText(/1 Baustein erfasst/)).toBeInTheDocument();
-    expect(screen.getByText(/spricht über diese Police/)).toBeInTheDocument();
-    expect(screen.queryByText(/Katalogaussage der Sparte/)).not.toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("„Zweck“ zeigt die Angaben dieser Police.");
+    expect(screen.queryByText(/übliche Deckung laut Katalog/)).not.toBeInTheDocument();
   });
 
   it("laedt den Zwecktext nach dem Speichern neu, damit die Überschrift nachzieht", async () => {
@@ -404,7 +403,7 @@ describe("CoverageEditor – was das Register „Zweck“ danach sagt", () => {
     await screen.findByText("Elementarschäden");
     await userEvent.selectOptions(within(zeile("Elementarschäden")).getByRole("combobox"), "unset");
 
-    expect(screen.getByText(/zeigt danach wieder die Aussage des Katalogs/)).toBeInTheDocument();
+    expect(screen.getByText(/zeigt danach wieder die Angaben des Katalogs/)).toBeInTheDocument();
   });
 });
 
@@ -512,7 +511,7 @@ describe("CoverageEditor – ohne Katalog", () => {
     dienstStarten();
     zeigeEditor(police({ line_key: "unknown", line_label: "Sparte unbekannt" }));
 
-    expect(await screen.findByText(/führt der Katalog keine Bausteine/)).toBeInTheDocument();
+    expect(await screen.findByText(/Keine Bausteine im Katalog/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Bausteine speichern" })).not.toBeInTheDocument();
   });
 });
@@ -582,8 +581,6 @@ describe("PolicyDetail – die Überschrift des Zweck-Registers", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Deckung" }));
 
     expect(await screen.findByText("Fahrraddiebstahl")).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: "Was ist an dieser Police vereinbart?" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Versicherte Bausteine" })).toBeInTheDocument();
   });
 });

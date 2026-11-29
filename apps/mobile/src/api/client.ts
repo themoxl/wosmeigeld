@@ -54,8 +54,7 @@ import type {
   ContractSummary,
   ContractUpcoming,
   ContractUpdate,
-  // Vorhaben & Grossinvestitionen (docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md,
-  // Abschnitt 9, P5).
+  // Vorhaben & Grossinvestitionen.
   CostActual,
   CostActualCreateInput,
   CostItem,
@@ -141,7 +140,7 @@ import type {
 
 // Authentifizierter Fetch-Helfer, analog zu fetchSystemHealth() in
 // health.ts, aber mit Authorization- und optionalem X-Household-Id-Header
-// (siehe Auftrag: alle /v1/*-Endpunkte ausser /health und
+// (alle /v1/*-Endpunkte ausser /health und
 // /v1/system/health verlangen Authorization: Bearer <token>;
 // /v1/accounts, /v1/categories, /v1/transactions zusaetzlich
 // X-Household-Id).
@@ -155,7 +154,7 @@ export class ApiError extends Error {
    */
   readonly detail: string | null;
   /**
-   * Phase 9 (Offline-Write-Queue): bei 409 liefert die API den vollstaendigen
+   * Offline-Write-Queue: bei 409 liefert die API den vollstaendigen
    * Serverstand der Buchung mit (siehe TransactionConflict in ./types). Der
    * Queue-Processor reicht ihn in die Konfliktansicht durch, statt den
    * Konflikt stillschweigend zu verwerfen.
@@ -207,8 +206,7 @@ const FORBIDDEN_MESSAGES: Record<string, string> = {
 };
 
 /**
- * Stabile Fehlerkennungen der Kategorienverwaltung
- * (docs/KATEGORISIERUNGSPLAN.md, "API-Vertrag") auf verstaendliche Texte
+ * Stabile Fehlerkennungen der Kategorienverwaltung auf verstaendliche Texte
  * abgebildet. Wie bei FORBIDDEN_MESSAGES gilt: geprueft wird auf die
  * Kennung, angezeigt wird der Text.
  */
@@ -301,7 +299,7 @@ async function authorizedFetch<T>(path: string, options: AuthorizedRequestOption
       throw new ApiError(detail || "Kein Haushalt ausgewählt.", 400, options);
     }
     if (response.status === 403) {
-      // Der Server unterscheidet seit Phase 9 drei Ablehnungsgruende - die
+      // Der Server unterscheidet drei Ablehnungsgruende - die
       // beiden fachlichen bekommen einen sprechenden Text, alles andere
       // bleibt der generische Berechtigungshinweis.
       throw new ApiError(
@@ -454,7 +452,7 @@ export function listCategories(
   return authorizedFetch<CategoryGroup[]>("/v1/categories", { accessToken, householdId, signal });
 }
 
-// --- Kategorienverwaltung (docs/KATEGORISIERUNGSPLAN.md) --------------------
+// --- Kategorienverwaltung -------------------------------------------------
 //
 // Zwei Leseendpunkte mit unterschiedlichem Zweck:
 //   GET /v1/categories          - aktiver Picker-Baum (listCategories oben)
@@ -810,8 +808,8 @@ export function listTransactions(
   });
 }
 
-// Additiver, cursorbasierter Paging-Endpunkt fuer die neue Buchungsliste
-// (docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt 5). listTransactions() oben
+// Additiver, cursorbasierter Paging-Endpunkt fuer die neue Buchungsliste.
+// listTransactions() oben
 // bleibt fuer Bestandsclients (z. B. Detailseite, Einkaufsliste) unveraendert
 // bestehen - dieser Endpunkt darf sein Filterverhalten eigenstaendig
 // weiterentwickeln.
@@ -924,10 +922,9 @@ export function deleteTransaction(
   });
 }
 
-// Zentrale Buchungsinvariante (Architekturplan Abschnitt 9): der Server
+// Zentrale Buchungsinvariante: der Server
 // lehnt mit 422 ab, wenn sum(splits.amount_minor) !== amount_minor ist.
-// Wird sowohl fuer Betrags- als auch fuer Kategorieaenderungen verwendet
-// (siehe Backend-Kontrakt im Auftrag).
+// Wird sowohl fuer Betrags- als auch fuer Kategorieaenderungen verwendet.
 export function putTransactionSplits(
   accessToken: string,
   householdId: string,
@@ -1163,7 +1160,7 @@ export function commitImportRun(
   });
 }
 
-// Phase 4: Review-Inbox API
+// Review-Inbox API
 export function getReviewInbox(
   accessToken: string,
   householdId: string,
@@ -1178,15 +1175,21 @@ export function getReviewInbox(
 
 export function scanBookedDuplicates(accessToken: string, householdId: string) {
   return authorizedFetch<import("./types").BookedDuplicateScanResult>(
-    "/v1/review/duplicates/scan", { accessToken, householdId },
+    "/v1/review/duplicates/scan",
+    { accessToken, householdId },
   );
 }
 
 export function resolveBookedDuplicate(
-  accessToken: string, householdId: string, input: import("./types").ResolveBookedDuplicateInput,
+  accessToken: string,
+  householdId: string,
+  input: import("./types").ResolveBookedDuplicateInput,
 ) {
   return authorizedFetch<void>("/v1/review/duplicates/resolve", {
-    accessToken, householdId, method: "POST", body: input,
+    accessToken,
+    householdId,
+    method: "POST",
+    body: input,
   });
 }
 
@@ -1257,7 +1260,7 @@ export function correctReviewItem(
   });
 }
 
-// Phase 4: Regelengine API
+// Regelengine API
 export function listRules(
   accessToken: string,
   householdId: string,
@@ -1284,7 +1287,7 @@ export function createRule(
 }
 
 /**
- * Personen des Haushalts (Liquiditaetsplan Stufe 6). Nur lesend - die
+ * Personen des Haushalts. Nur lesend - die
  * Verwaltung gehoert ins Web.
  *
  * `include_inactive` ist standardmaessig an: ein Vertrag behaelt beim
@@ -1434,7 +1437,7 @@ export function deleteContract(
   });
 }
 
-// Phase 5: Budgetkern API
+// Budgetkern API
 export function getBudgetSummary(
   accessToken: string,
   householdId: string,
@@ -1557,7 +1560,7 @@ export function previewReserveDistribution(
   });
 }
 
-// Phase 5: Overview Report API
+// Overview Report API
 export function getOverviewReport(
   accessToken: string,
   householdId: string,
@@ -1655,8 +1658,8 @@ export function getProjectReportsOverview(
   });
 }
 
-// Liquiditaetsvorschau (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Stufe 5).
-// Mobile ist ausdruecklich NUR LESEND (Plan Abschnitt 9): /forecast/settings
+// Liquiditaetsvorschau.
+// Mobile ist ausdruecklich NUR LESEND: /forecast/settings
 // und /forecast/simulate bleiben der Web-App vorbehalten und werden hier
 // bewusst nicht angebunden.
 
@@ -1707,7 +1710,7 @@ export function getForecastUpcoming(
   });
 }
 
-// Phase 6: LM Studio / Lokale KI API
+// LM Studio / Lokale KI API
 export function getAIHealth(
   accessToken: string,
   householdId?: string,
@@ -1775,8 +1778,7 @@ export function getClassificationRun(
 
 /**
  * Juengster KI-Lauf des Haushalts. Der Zustand des Laufs liegt bewusst
- * vollstaendig auf dem Server (siehe docs/KI-FINANZASSISTENT-PLAN.md,
- * Ausbaustufe 0) - nur so findet die App ihn nach einem Neustart oder auf
+ * vollstaendig auf dem Server - nur so findet die App ihn nach einem Neustart oder auf
  * einem zweiten Geraet wieder.
  */
 export async function getLatestClassificationRun(
@@ -1804,7 +1806,7 @@ export function cancelClassificationRun(
   });
 }
 
-// Phase 7: Sparziele, Wunschliste, Vermoegen/Schulden, Nettovermoegen
+// Sparziele, Wunschliste, Vermoegen/Schulden, Nettovermoegen
 export function listSavingsGoals(
   accessToken: string,
   householdId: string,
@@ -1958,7 +1960,7 @@ export function getNetWorthReport(
   });
 }
 
-// Phase 8: Lebensmittelplanung (Essensplan, Einkaufsliste, Wochenbudget)
+// Lebensmittelplanung (Essensplan, Einkaufsliste, Wochenbudget)
 export function listMealWeeks(
   accessToken: string,
   householdId: string,
@@ -2149,7 +2151,7 @@ export function unlinkPurchase(
   });
 }
 
-// Phase 9: Push-Benachrichtigungen (Geraeteregistrierung). Nutzer-skopiert,
+// Push-Benachrichtigungen (Geraeteregistrierung). Nutzer-skopiert,
 // deshalb ohne householdId - siehe services/api/app/api/v1/routes/devices.py.
 export function registerPushToken(
   accessToken: string,
@@ -2173,12 +2175,11 @@ export function unregisterPushToken(accessToken: string, expoToken: string): Pro
 }
 
 // ---------------------------------------------------------------------------
-// Vorhaben & Grossinvestitionen (docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md,
-// Abschnitt 9, P5). Bewusst nur die Endpunkte fuer Liste, Detail
+// Vorhaben & Grossinvestitionen. Bewusst nur die Endpunkte fuer Liste, Detail
 // (Uebersicht/Kosten/Finanzierung/Foerderung) und die zwei erlaubten
 // Schnellaktionen - dieselben Server-Antworten wie in
-// apps/web/src/lib/api.ts, keine lokal nachgerechneten Kennzahlen (P5-Abnahme:
-// "Web und Mobile zeigen identische Serverkennzahlen"). Finanzierungsquellen-
+// apps/web/src/lib/api.ts, keine lokal nachgerechneten Kennzahlen (Web
+// und Mobile zeigen identische Serverkennzahlen). Finanzierungsquellen-
 // Bearbeitung, Darlehensplaene, Foerderprofil und Szenario-Klon/-Auswahl
 // bleiben Web-only.
 // ---------------------------------------------------------------------------
@@ -2253,7 +2254,7 @@ export function listProjectScenarios(
 }
 
 /**
- * Liveberechnung (POST, aber ohne DB-Aenderung - siehe Plan 7.4). Liefert
+ * Liveberechnung (POST, aber ohne DB-Aenderung). Liefert
  * dieselben Kennzahlen wie web's useScenarioCalculation(), niemals lokal
  * nachgerechnet.
  */
@@ -2328,7 +2329,7 @@ export function getFundingMatches(
 }
 
 /**
- * Programmdetail mit Versionen/Quellen/Frische (Plan 7.5) - "Foerderquelle
+ * Programmdetail mit Versionen/Quellen/Frische - "Foerderquelle
  * oeffnen und Datenstand sehen". Unabhaengig vom zuletzt gelaufenen
  * Fördercheck, deshalb ein eigener Aufruf statt eine Ableitung aus FundingMatch.
  */

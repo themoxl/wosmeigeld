@@ -1,8 +1,15 @@
-.reimbursement-page {
+.reimbursement-page,
+.reimbursement-case-panel,
+.reimbursement-document-panel {
   --reimbursement-processing: color-mix(in srgb, var(--color-info) 78%, var(--color-text-primary));
   --reimbursement-processing-muted: color-mix(in srgb, var(--color-info) 11%, var(--color-surface));
+}
+
+.reimbursement-page {
   max-width: 1580px;
+  min-width: 0;
   margin: 0 auto;
+  container: reimbursement-main / inline-size;
   color: var(--color-text-primary);
 }
 
@@ -44,18 +51,48 @@
   letter-spacing: 0.12em;
 }
 
-/* Liste links, Arbeitsspalte rechts. Die Spalten scrollen getrennt, damit
-   das Original beim Blaettern durch die Liste stehen bleibt. */
 .reimbursement-documents-workspace {
   display: grid;
   gap: var(--space-4);
 }
 
-/* Die Liste braucht nur Dateiname und Status; das Original braucht Flaeche.
-   Deshalb bekommt die rechte Spalte den groesseren Anteil. */
-.reimbursement-documents-workspace--split {
-  grid-template-columns: minmax(0, 24rem) minmax(0, 1fr);
-  align-items: start;
+.reimbursement-folders {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.reimbursement-folder-bar,
+.reimbursement-folder-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.reimbursement-folder-bar label,
+.reimbursement-folder-edit label {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1 1 12rem;
+}
+
+.reimbursement-folder-bar label span,
+.reimbursement-folder-edit label span,
+.reimbursement-folder-edit small {
+  color: var(--color-text-secondary);
+}
+
+.reimbursement-folder-edit {
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.reimbursement-folder-edit small {
+  flex-basis: 100%;
 }
 
 .reimbursement-documents-panel {
@@ -66,13 +103,6 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-surface);
-}
-
-.reimbursement-documents-workspace--split .reimbursement-documents-panel {
-  position: sticky;
-  top: var(--space-3);
-  max-height: calc(100vh - 3rem);
-  overflow-y: auto;
 }
 
 .reimbursement-documents-heading,
@@ -190,75 +220,21 @@
   background: var(--color-background);
 }
 
-/* Arbeitsspalte: oben was gelesen wurde, darunter das Original. Beide Teile
-   scrollen fuer sich, damit die Felder beim Blaettern im PDF sichtbar
-   bleiben. */
 .reimbursement-inspector {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-  grid-template-rows: auto auto minmax(0, 1fr) minmax(0, 0.8fr);
-  grid-template-areas: "header header" "actions actions" "fields preview" "cases preview";
-  height: calc(100vh - 3rem);
-  min-width: 0;
-  position: sticky;
-  top: var(--space-3);
-  overflow: hidden;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-}
-
-.reimbursement-inspector-header {
-  grid-area: header;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
   gap: var(--space-3);
-  padding: var(--space-4) var(--space-4) var(--space-3);
-  border-bottom: 1px solid var(--color-border);
-}
-
-.reimbursement-inspector-title {
   min-width: 0;
-}
-
-.reimbursement-inspector-title h3 {
-  overflow: hidden;
-  margin: 2px 0 0;
-  font-size: 14px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.reimbursement-inspector-eyebrow {
-  color: var(--color-text-secondary);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.reimbursement-inspector-close {
-  flex: 0 0 auto;
-  padding: 0 6px;
-  border: none;
-  color: var(--color-text-secondary);
-  background: none;
-  font-size: 20px;
-  line-height: 1;
-  cursor: pointer;
 }
 
 .reimbursement-inspector-actions {
-  grid-area: actions;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
+  padding-bottom: var(--space-3);
   border-bottom: 1px solid var(--color-border);
-  background: var(--color-background);
 }
 
 .reimbursement-inspector-actions .btn-secondary {
@@ -298,16 +274,9 @@
 }
 
 .reimbursement-inspector-fields {
-  grid-area: fields;
-  min-height: 0;
-  max-height: none;
-  padding: var(--space-3) var(--space-4);
-  overflow-y: auto;
-  border-bottom: 1px solid var(--color-border);
+  min-width: 0;
 }
 
-/* Drei Spalten: die acht Felder passen so in zwei kompakte Reihen und lassen
-   dem Original darunter den Rest der Hoehe. */
 .reimbursement-inspector-form {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -343,6 +312,7 @@
 
 .reimbursement-inspector-field {
   display: grid;
+  min-width: 0;
   gap: 6px;
   color: var(--color-text-secondary);
   font-size: 11px;
@@ -397,10 +367,11 @@
 }
 
 .reimbursement-inspector-preview {
-  grid-area: preview;
-  overflow: auto;
   display: grid;
-  min-height: 0;
+  gap: var(--space-2);
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
   background: var(--color-background);
 }
 
@@ -466,7 +437,7 @@
   min-width: 12rem;
 }
 
-@media (max-width: 850px) {
+@container reimbursement-main (max-width: 46rem) {
   .reimbursement-onboarding {
     grid-template-columns: 1fr;
     align-items: stretch;
@@ -482,53 +453,29 @@
     align-self: flex-start;
   }
 
-  .reimbursement-inspector-form,
   .reimbursement-person-form {
     grid-template-columns: 1fr;
-  }
-
-  .reimbursement-person-form {
     align-items: stretch;
   }
 }
 
-/* Unter dieser Breite bringt die zweite Spalte nichts mehr: die Arbeitsspalte
-   rueckt unter die Liste und behaelt dort ihre volle Hoehe. */
-@media (max-width: 1180px) {
-  .reimbursement-documents-workspace--split {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .reimbursement-documents-workspace--split .reimbursement-documents-panel {
-    max-height: none;
-    overflow-y: visible;
-  }
-
-  .reimbursement-inspector {
-    position: static;
-    height: auto;
-    grid-template-rows: auto auto auto auto minmax(30rem, auto);
-  }
-
-  .reimbursement-inspector-fields {
-    max-height: none;
-  }
-}
-
-.reimbursement-page-header {
+.page-header.reimbursement-page-header {
+  display: flex;
   align-items: flex-start;
-  gap: var(--space-6);
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6);
   padding-bottom: var(--space-4);
   border-bottom: 1px solid var(--color-border);
 }
 
 .reimbursement-heading-copy {
+  flex: 1 1 auto;
+  min-width: 0;
   max-width: 720px;
 }
 
 .reimbursement-eyebrow,
-.reimbursement-verdict-kicker,
-.reimbursement-dialog-eyebrow,
 .reimbursement-next-panel > span {
   color: var(--color-text-secondary);
   font-family: var(--font-mono);
@@ -553,10 +500,12 @@
 
 .reimbursement-header-actions {
   display: flex;
-  min-width: 390px;
+  min-width: 0;
+  max-width: 100%;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--space-3);
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
 }
 
 .reimbursement-file-input {
@@ -581,6 +530,8 @@
   align-self: flex-start;
   gap: var(--space-2);
   min-height: 36px;
+  max-width: 100%;
+  white-space: normal;
 }
 
 .reimbursement-upload-button > span {
@@ -591,11 +542,15 @@
 
 .reimbursement-scope-controls {
   display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
 }
 
 .reimbursement-scope-controls label {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: var(--space-2);
   padding-left: var(--space-2);
@@ -609,6 +564,8 @@
 }
 
 .reimbursement-scope-controls select {
+  min-width: 0;
+  max-width: 100%;
   min-height: 36px;
 }
 
@@ -653,7 +610,6 @@
 .reimbursement-main-tab:focus-visible,
 .reimbursement-case-link:focus-visible,
 .reimbursement-inline-open:focus-visible,
-.reimbursement-dialog-close:focus-visible,
 .reimbursement-search-field:focus-within,
 .reimbursement-open-button:focus-visible,
 .reimbursement-mobile-open:focus-visible {
@@ -715,7 +671,7 @@
 
 .reimbursement-verdict-amount {
   display: flex;
-  min-width: 190px;
+  min-width: 0;
   flex-direction: column;
   align-items: flex-end;
   padding-left: var(--space-5);
@@ -732,6 +688,7 @@
   font-family: var(--font-mono);
   font-size: 22px;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .reimbursement-verdict--settled .reimbursement-verdict-amount strong {
@@ -740,7 +697,7 @@
 
 .reimbursement-metrics {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.75rem), 1fr));
   gap: var(--space-2);
   margin-bottom: var(--space-6);
 }
@@ -777,11 +734,10 @@
 }
 
 .reimbursement-metric-value {
-  overflow: hidden;
-  font-size: clamp(17px, 1.5vw, 22px);
+  font-size: clamp(17px, 2.9cqi, 22px);
   font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .reimbursement-section {
@@ -1264,67 +1220,6 @@
   margin: 3px 0 0;
 }
 
-.reimbursement-dialog-overlay {
-  position: fixed;
-  z-index: 100;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: var(--space-4);
-  background: var(--color-overlay);
-}
-
-.reimbursement-dialog-panel {
-  width: min(980px, 100%);
-  max-height: calc(100vh - 2 * var(--space-4));
-  overflow-y: auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  box-shadow: 0 18px 60px rgb(0 0 0 / 28%);
-  animation: reimbursement-dialog-in 150ms ease-out;
-}
-
-.reimbursement-dialog-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-5);
-  border-bottom: 1px solid var(--color-border);
-}
-
-.reimbursement-dialog-header h2 {
-  margin: 3px 0 1px;
-  font-family: var(--font-heading);
-  font-size: 23px;
-}
-
-.reimbursement-dialog-header p {
-  margin: 0;
-  color: var(--color-text-secondary);
-  font-size: 12px;
-}
-
-.reimbursement-dialog-close {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 auto;
-  place-items: center;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 21px;
-  cursor: pointer;
-}
-
-.reimbursement-dialog-close:hover {
-  border-color: var(--color-warning);
-  color: var(--color-warning);
-}
-
 .reimbursement-dialog-statusline {
   display: flex;
   align-items: center;
@@ -1543,31 +1438,10 @@
   }
 }
 
-@keyframes reimbursement-dialog-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@media (max-width: 1180px) {
-  .reimbursement-metrics {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 840px) {
-  .reimbursement-page-header {
-    flex-direction: column;
-  }
-
+@container reimbursement-main (max-width: 51rem) {
   .reimbursement-header-actions {
+    flex: 1 1 100%;
     width: 100%;
-    min-width: 0;
     justify-content: flex-start;
   }
 
@@ -1577,9 +1451,10 @@
 
   .reimbursement-verdict-amount {
     grid-column: 2;
-    min-width: 0;
-    align-items: flex-start;
-    padding: var(--space-3) 0 0;
+    flex-flow: row wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-2) 0 0;
     border-top: 1px solid var(--color-border);
     border-left: 0;
   }
@@ -1597,7 +1472,9 @@
     grid-column: 3;
     grid-row: 1 / span 2;
   }
+}
 
+@container reimbursement-detail (max-width: 34rem) {
   .reimbursement-detail-finances {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1630,49 +1507,14 @@
   }
 }
 
-@media (max-width: 720px) {
-  .reimbursement-page-header {
-    gap: var(--space-4);
-  }
-
-  .reimbursement-header-actions,
-  .reimbursement-scope-controls {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .reimbursement-upload-button {
-    width: 100%;
-    justify-content: center;
-  }
-
-  .reimbursement-scope-controls label {
-    width: 100%;
-    justify-content: space-between;
-    padding: 0;
-    border-left: 0;
-  }
-
-  .reimbursement-scope-controls select {
-    min-width: 170px;
-  }
-
+@container reimbursement-main (max-width: 45rem) {
   .reimbursement-verdict {
-    grid-template-columns: 1fr;
     padding: var(--space-4);
   }
 
   .reimbursement-verdict-mark {
     width: 34px;
     height: 34px;
-  }
-
-  .reimbursement-verdict-amount {
-    grid-column: 1;
-  }
-
-  .reimbursement-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .reimbursement-action-row {
@@ -1789,12 +1631,11 @@
 
   .reimbursement-mobile-money dd {
     margin: 3px 0 0;
-    overflow: hidden;
     font-family: var(--font-mono);
     font-size: 11px;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
 
   .reimbursement-mobile-next {
@@ -1818,22 +1659,48 @@
   .reimbursement-foundation-panel > .btn-secondary {
     width: 100%;
   }
+}
 
-  .reimbursement-dialog-overlay {
+@container reimbursement-main (max-width: 31rem) {
+  .reimbursement-header-actions,
+  .reimbursement-scope-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-items: end;
+  }
+
+  .reimbursement-scope-controls {
+    grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr) auto;
+  }
+
+  .reimbursement-scope-controls label {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
     padding: 0;
-  }
-
-  .reimbursement-dialog-panel {
-    width: 100%;
-    max-height: 94vh;
-    border-right: 0;
-    border-bottom: 0;
     border-left: 0;
-    border-radius: var(--radius-md) var(--radius-md) 0 0;
   }
 
-  .reimbursement-dialog-header,
+  .reimbursement-scope-controls select {
+    width: 100%;
+  }
+
+  .reimbursement-upload-button {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .reimbursement-upload-status {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .reimbursement-verdict {
+    gap: var(--space-2) var(--space-3);
+  }
+}
+
+@container reimbursement-detail (max-width: 29rem) {
   .reimbursement-detail-section,
   .reimbursement-next-panel {
     padding: var(--space-4);
@@ -1887,16 +1754,7 @@
   }
 }
 
-@media (max-width: 420px) {
-  .reimbursement-metrics {
-    grid-template-columns: 1fr;
-  }
-
-  .reimbursement-upload-status {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
+@container reimbursement-detail (max-width: 23rem) {
   .reimbursement-detail-finances {
     grid-template-columns: 1fr;
   }
@@ -1914,7 +1772,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .reimbursement-action-row,
-  .reimbursement-dialog-panel,
   .reimbursement-loading-line {
     transition: none;
     animation: none;
@@ -1934,14 +1791,12 @@
 }
 
 .reimbursement-inspector-cases {
-  grid-area: cases;
-  min-height: 0;
-  overflow: auto;
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-border);
+  min-width: 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
 }
 
-.reimbursement-inspector-cases h4 {
+.reimbursement-inspector-cases h3 {
   margin: 0 0 var(--space-2);
   color: var(--color-text-secondary);
   font-size: 11px;
@@ -2072,23 +1927,6 @@
 .reimbursement-inspector-frame[hidden] {
   display: none;
 }
-@media (max-width: 1100px) {
-  .reimbursement-documents-workspace--split {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .reimbursement-inspector {
-    height: auto;
-    position: static;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto;
-    grid-template-areas: "header" "actions" "fields" "cases" "preview";
-    overflow: visible;
-  }
-  .reimbursement-inspector-preview {
-    min-height: 28rem;
-  }
-}
-
 @media (max-width: 600px) {
   .reimbursement-statement-header,
   .reimbursement-statement-item {
@@ -2418,6 +2256,19 @@
   font-size: 11px;
 }
 
+.reimbursement-chain-source > .reimbursement-location-link {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  padding-inline: var(--space-1);
+}
+
+@media (pointer: coarse) {
+  .reimbursement-chain-source > .reimbursement-location-link {
+    min-height: 44px;
+  }
+}
+
 .reimbursement-chain-empty,
 .reimbursement-chain-decision {
   display: grid;
@@ -2619,5 +2470,165 @@
 
   .reimbursement-chain-total:nth-last-child(-n + 2) {
     border-bottom: 0;
+  }
+}
+
+.reimbursement-case-panel .detail-panel__body,
+.reimbursement-document-panel .detail-panel__body {
+  container: reimbursement-detail / inline-size;
+}
+
+.reimbursement-case-detail:not([hidden]) {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.reimbursement-bank-detail {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-3);
+}
+
+.reimbursement-bank-detail :is(h3, p) {
+  margin: 0;
+}
+
+.reimbursement-bank-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reimbursement-bank-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.reimbursement-bank-entry__heading {
+  display: grid;
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.reimbursement-bank-entry__heading span,
+.reimbursement-bank-entry__amounts dt,
+.reimbursement-bank-entry__evidence {
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+}
+
+.reimbursement-bank-entry__amounts {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-4);
+  row-gap: var(--space-2);
+  margin: 0;
+}
+
+.reimbursement-bank-entry__amounts dd {
+  margin: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.reimbursement-bank-entry__evidence {
+  flex: 1 1 100%;
+  overflow-wrap: anywhere;
+}
+
+.reimbursement-bank-entry__evidence ul {
+  margin: 0;
+}
+
+.reimbursement-bank-entry__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.reimbursement-bank-entry__actions .form-field {
+  margin: 0;
+}
+
+.reimbursement-bank-entry__actions .form-input {
+  width: 8rem;
+  max-width: 100%;
+}
+
+.reimbursement-bank-entry button {
+  white-space: nowrap;
+}
+
+@container reimbursement-main (max-width: 34rem) {
+  .reimbursement-bank-entry button {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 40rem) {
+  .reimbursement-bank-entry__actions :is(button, input),
+  .reimbursement-bank-detail .reimbursement-bank-entry button {
+    min-height: 44px;
+  }
+}
+
+.reimbursement-document-panel .detail-panel__subtitle {
+  overflow-wrap: anywhere;
+}
+
+.reimbursement-case-panel .reimbursement-dialog-statusline {
+  flex-flow: row wrap;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.reimbursement-case-panel .reimbursement-case-views {
+  padding: 0;
+}
+
+.reimbursement-case-panel .reimbursement-detail-section {
+  padding-inline: 0;
+}
+
+.reimbursement-case-panel .reimbursement-detail-grid > * {
+  min-width: 0;
+}
+
+.reimbursement-case-panel .reimbursement-chain-flow,
+.reimbursement-case-panel .reimbursement-detail-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.reimbursement-case-panel .reimbursement-chain-flow > .reimbursement-chain-connector {
+  justify-self: center;
+  transform: rotate(90deg);
+}
+
+@container reimbursement-detail (max-width: 28rem) {
+  .reimbursement-case-panel .reimbursement-chain-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .reimbursement-case-panel .reimbursement-chain-pair > .reimbursement-chain-connector {
+    justify-self: center;
+    transform: rotate(90deg);
+  }
+
+  .reimbursement-inspector-form,
+  .reimbursement-statement-header,
+  .reimbursement-statement-item {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

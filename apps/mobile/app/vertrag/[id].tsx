@@ -50,7 +50,7 @@ function countdownLabel(daysLeft: number): string {
 }
 
 /**
- * Kuendigungsfrist als Countdown (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, I4).
+ * Kuendigungsfrist als Countdown.
  *
  * Die Kante ist `deadline_on`, nicht `term_ends_on`: wer bis zum Laufzeitende
  * wartet, hat die Frist bereits verpasst. Bei `open_ended` gibt es nichts zu

@@ -1,5 +1,5 @@
-# Optionale Ueberlagerung fuer den OTel-Collector (Architekturplan
-# Abschnitt 16), analog zu docker-compose.dev.yml/.prod.yml:
+# Optionale Ueberlagerung fuer den OTel-Collector, analog zu
+# docker-compose.dev.yml/.prod.yml:
 #
 #   docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up
 #

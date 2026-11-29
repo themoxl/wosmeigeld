@@ -30,8 +30,7 @@ import VersicherungenScreen from "../../../app/mehr/versicherungen";
 import VersicherungDetailScreen from "../../../app/versicherung/[id]";
 import VersicherungNeuScreen from "../../../app/versicherung/neu";
 
-// Component-Tests fuer die lesende Fassung des Versicherungsmoduls auf Mobile
-// (docs/VERSICHERUNGEN-PLAN.md, Abschnitt 7, Phase P2b).
+// Component-Tests fuer die lesende Fassung des Versicherungsmoduls auf Mobile.
 //
 // Geprueft wird, was diesen Bildschirmen ihre Berechtigung gibt, und nicht,
 // dass sie rendern: die Liste muss den Bestand ordnen und je Zeile sagen,
@@ -551,8 +550,8 @@ describe("VersicherungenScreen (Liste)", () => {
 
   it("behauptet offline NICHT, es sei nichts erfasst - die App kennt den Bestand dann nur nicht", () => {
     // Der Regelfall dieses Moduls ohne Netz: die Abfrage pausiert
-    // (networkMode "online"), und zwischengespeichert wird bewusst nichts
-    // (Plan 7.1). isLoading und isError sind dabei beide false, `data` ist
+    // (networkMode "online"), und zwischengespeichert wird bewusst nichts.
+    // isLoading und isError sind dabei beide false, `data` ist
     // undefined - genau der Zustand, in dem ein Leerzustand mit "Noch keine
     // Versicherung erfasst" einem Haushalt mit zwoelf Policen widerspricht.
     mockUseConnectivity.mockReturnValue(false);

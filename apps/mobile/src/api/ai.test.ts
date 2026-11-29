@@ -101,7 +101,7 @@ describe("AI API client", () => {
     );
   });
 
-  // Ausbaustufe 0 des KI-Plans: der laufende Lauf wird vom Server geholt,
+  // Der laufende Lauf wird vom Server geholt,
   // nicht in der App gemerkt - sonst ist er nach einem App-Neustart weg.
   it("liest den juengsten Lauf des Haushalts", async () => {
     const run = makeRun();

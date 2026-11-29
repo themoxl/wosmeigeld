@@ -1,10 +1,10 @@
-"""Spartenkatalog und Bausteinkatalog (docs/VERSICHERUNGEN-PLAN.md, Phase P1).
+"""Spartenkatalog und Bausteinkatalog.
 
 Der Katalog ist Migrationsgut, kein Haushaltsdatum - und er traegt den Text,
 der die Ausgangsfrage des Moduls beantwortet ("was ist das ueberhaupt fuer eine
 Versicherung"). Redaktionelle Zusagen sind hier deshalb Testgegenstand wie jede
 Rechenregel: ein Zwecktext, der wertet oder den Leser anspricht, ist ein Fehler
-im Sinne des Plans, auch wenn er syntaktisch tadellos ist.
+im Sinne des Moduls, auch wenn er syntaktisch tadellos ist.
 
 Die Schreibregel steht in 0001_schema.sql direkt ueber dem Seed:
   1. Der Text beschreibt die SPARTE, nie die Police des Nutzers.
@@ -29,7 +29,7 @@ client = TestClient(app)
 
 BASIS = "/v1/insurance"
 
-# Welle K (15 Zeilen) plus Welle 2 aus P4 (18 Zeilen). Die Zahl steht hier fest
+# Welle K (15 Zeilen) plus Welle 2 (18 Zeilen). Die Zahl steht hier fest
 # verdrahtet, weil eine still wachsende Katalogtabelle die redaktionellen Tests
 # weiter unten unbemerkt um ganze Zeilen herumfuehren wuerde.
 ERWARTETE_SPARTEN = 33

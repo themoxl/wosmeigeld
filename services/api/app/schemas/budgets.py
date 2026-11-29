@@ -217,7 +217,7 @@ class BudgetSummary(BaseModel):
     variable_planned_excluded_goal_savings_minor: int
     total_calculational_reserves_minor: int
     planning_truly_free_minor: int
-    # --- Fixkosten aus Vertraegen (Phase 4) --------------------------------
+    # --- Fixkosten aus Vertraegen ------------------------------------------
     # Die folgenden Felder stehen BEWUSST neben der Plan/Ist-Rechnung und nicht
     # in ihr. Alles oberhalb zaehlt GEBUCHTES Geld, ein Vertrag ist dagegen eine
     # Erwartung. Eine bereits abgebuchte Vertragsrate steckt laengst in

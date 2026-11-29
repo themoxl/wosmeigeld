@@ -1,6 +1,5 @@
 /**
- * Datenschicht des Versicherungsmoduls auf Mobile
- * (docs/VERSICHERUNGEN-PLAN.md, Abschnitt 7 und Phase P2b).
+ * Datenschicht des Versicherungsmoduls auf Mobile.
  *
  * WARUM HIER NUR FUENF ENDPUNKTE STEHEN
  *
@@ -60,11 +59,10 @@ import type {
 /**
  * Eigener Fetch-Helfer statt `authorizedFetch` aus ./client.
  *
- * Der dortige Helfer ist modulprivat und ./client.ts gehoert nicht zu diesem
- * Arbeitspaket. Uebernommen sind deshalb sein Verhalten und seine Meldungen
+ * Der dortige Helfer ist modulprivat. Uebernommen sind deshalb sein Verhalten und seine Meldungen
  * (Bearer-Token, `X-Household-Id`, dieselbe Unerreichbarkeitsmeldung, dieselbe
  * ApiError-Klasse), NICHT sein Umfang: `If-Match` und die Konfliktbehandlung
- * fehlen hier, weil P2b keinen PATCH kennt. Ein Aufrufer kann `apiErrorDetail()`
+ * fehlen hier, weil das Modul auf Mobile keinen PATCH kennt. Ein Aufrufer kann `apiErrorDetail()`
  * aus ./client also unveraendert benutzen.
  */
 type InsuranceRequestOptions = {
@@ -209,8 +207,7 @@ export function listInsurancePolicies(
  * Unterschied zum Web-Endpunkt ist bewusst in Kauf genommen: `purpose` liefert
  * zusaetzlich `coverage_source` ('catalog' | 'policy'), also die Unterscheidung
  * zwischen Katalogaussage und den fuer DIESE Police erfassten Bausteinen. Die
- * Bausteine entstehen erst in P4 und gibt es auf Mobile ohnehin nicht - bis
- * dahin waere `coverage_source` immer 'catalog', und ein zweiter Aufruf brachte
+ * Bausteine gibt es auf Mobile nicht - ein zweiter Aufruf brachte hier also
  * nur den Vorbehaltssatz mit (siehe POLICY_PURPOSE_CAVEAT unten).
  */
 export function getInsurancePolicy(
@@ -259,7 +256,7 @@ export function getInsuranceSummary(
 }
 
 /**
- * Die einzige schreibende Aktion in P2b.
+ * Die einzige schreibende Aktion des Versicherungsmoduls auf Mobile.
  *
  * Nimmt bewusst den vollen Vertragstyp entgegen und nicht die App-Form: dieses
  * Modul ist Transport, das Zusammensetzen des Koerpers steht in
@@ -305,7 +302,7 @@ export type PolicyPremiumDraft =
     }
   | { kind: "none" };
 
-/** Die vier Felder aus Plan Abschnitt 7 - mehr nimmt die App nicht entgegen. */
+/** Die vier Felder der einfachen Police - mehr nimmt die App nicht entgegen. */
 export interface SimplePolicyDraft {
   lineKey: string;
   insurerName: string;
@@ -444,7 +441,7 @@ export const DEADLINE_KIND_LABEL: Record<DeadlineKind, string> = {
   zahlungsfrist: "Zahlungsfrist",
 };
 
-/** Herkunft eines Datums, wortgleich zu Plan 2.4 und zum Web. */
+/** Herkunft eines Datums, wortgleich zum Web. */
 export const DATE_SOURCE_LABEL: Record<DateSource, string> = {
   user_confirmed: "bestätigt (manuell)",
   catalog_suggested: "angenommen (Katalog)",
@@ -496,8 +493,7 @@ export function nextDeadlineDate(deadline: PolicyDeadline): string | null {
 /**
  * Ob neben dem Datum ein Countdown stehen darf.
  *
- * Plan Abschnitt 7: "ein angenommenes Datum bekommt auch hier keinen
- * Countdown". Die Regel steht hier und nicht in der Fristenkarte, damit Liste
+ * Ein angenommenes Datum bekommt auch hier keinen Countdown. Die Regel steht hier und nicht in der Fristenkarte, damit Liste
  * und Detail sie nicht getrennt voneinander auslegen koennen - eine Tageszahl
  * unter einem geratenen Datum ist eine erfundene Genauigkeit.
  */

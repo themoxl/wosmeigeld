@@ -58,6 +58,7 @@ _HIDDEN_TABLES: Final = frozenset(
         # Es aus dem Explorer heraus loeschbar zu machen hiesse, die
         # Nachvollziehbarkeit des Loeschens selbst loeschbar zu machen.
         "audit_log",
+        "household_document_history",
         # Verschluesselte API-Schluessel der KI-Anbieter (app/llm/keys.py).
         # Nichts zum Anschauen oder Bearbeiten - und ohne Eintrag im Katalog
         # wandern sie auch nicht in Sicherungen; nach einer Wiederherstellung
@@ -557,6 +558,7 @@ PURGE_KEEP: Final = frozenset(
         "categories",
         "category_groups",
         "audit_log",
+        "household_document_history",
         "ai_task_events",
         "contract_merge_changes",
     }

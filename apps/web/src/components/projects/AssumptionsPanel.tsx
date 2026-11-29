@@ -19,7 +19,8 @@ import {
 } from "../../hooks/useProjects";
 import { formatMinorUnitsAsEuro, parseAmountToMinorUnits } from "../../lib/money";
 import type { CashflowAssumptions, RecurringImpactType } from "../../lib/types";
-import { Modal } from "../Modal";
+import { DetailPanel } from "../DetailPanel";
+import { useProjectWorkPanel } from "./projectWorkPanel";
 import { CashflowTimelinePanel } from "./CashflowTimelinePanel";
 import { useDebtSchedule } from "../../hooks/useDebtPlans";
 import type { FinancingSource } from "../../lib/types";
@@ -50,8 +51,8 @@ export function AssumptionsPanel({ projectId, scenarioId }: AssumptionsPanelProp
     enabled: Boolean(accessToken && selectedHouseholdId),
   });
 
-  const [isImpactOpen, setIsImpactOpen] = useState(false);
-  const [isGoalAssumptionOpen, setIsGoalAssumptionOpen] = useState(false);
+  const impactPanel = useProjectWorkPanel();
+  const goalPanel = useProjectWorkPanel();
   const deleteImpact = useDeleteRecurringImpact();
   const deleteGoalAssumption = useDeleteGoalAssumption();
   const goalNames = new Map((goalsQuery.data ?? []).map((g) => [g.id, g.name]));
@@ -145,7 +146,14 @@ export function AssumptionsPanel({ projectId, scenarioId }: AssumptionsPanelProp
       <div className="card" style={{ marginTop: "var(--space-4)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h2 className="card-heading">Folgekosten und -einnahmen</h2>
-          <button type="button" className="btn-secondary" onClick={() => setIsImpactOpen(true)}>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => {
+              goalPanel.close();
+              impactPanel.open();
+            }}
+          >
             + Folgekosten
           </button>
         </div>
@@ -202,7 +210,10 @@ export function AssumptionsPanel({ projectId, scenarioId }: AssumptionsPanelProp
           <button
             type="button"
             className="btn-secondary"
-            onClick={() => setIsGoalAssumptionOpen(true)}
+            onClick={() => {
+              impactPanel.close();
+              goalPanel.open();
+            }}
           >
             + Sparziel verknüpfen
           </button>
@@ -277,20 +288,20 @@ export function AssumptionsPanel({ projectId, scenarioId }: AssumptionsPanelProp
         )}
       </div>
 
-      {isImpactOpen && (
+      {impactPanel.isOpen && (
         <RecurringImpactDialog
           projectId={projectId}
           scenarioId={scenarioId}
-          onClose={() => setIsImpactOpen(false)}
+          onClose={impactPanel.close}
         />
       )}
 
-      {isGoalAssumptionOpen && (
+      {goalPanel.isOpen && (
         <GoalAssumptionDialog
           projectId={projectId}
           scenarioId={scenarioId}
           goals={goalsQuery.data ?? []}
-          onClose={() => setIsGoalAssumptionOpen(false)}
+          onClose={goalPanel.close}
         />
       )}
     </div>
@@ -566,7 +577,7 @@ function RecurringImpactDialog({
   };
 
   return (
-    <Modal title="Neue Folgekosten" onClose={onClose}>
+    <DetailPanel title="Neue Folgekosten" className="project-work-panel" onClose={onClose}>
       <form
         onSubmit={handleSubmit}
         style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}
@@ -633,7 +644,7 @@ function RecurringImpactDialog({
           Speichern
         </button>
       </form>
-    </Modal>
+    </DetailPanel>
   );
 }
 
@@ -676,7 +687,7 @@ function GoalAssumptionDialog({
   };
 
   return (
-    <Modal title="Sparziel verknüpfen" onClose={onClose}>
+    <DetailPanel title="Sparziel verknüpfen" className="project-work-panel" onClose={onClose}>
       <form
         onSubmit={handleSubmit}
         style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}
@@ -753,6 +764,6 @@ function GoalAssumptionDialog({
           Speichern
         </button>
       </form>
-    </Modal>
+    </DetailPanel>
   );
 }

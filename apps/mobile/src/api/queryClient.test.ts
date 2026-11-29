@@ -4,9 +4,8 @@ import { persistOptions } from "./queryClient";
 
 // Der persistente Lesecache ist eine Allowlist (PERSISTED_QUERY_KEYS). Diese
 // Tests halten die beiden Enden fest: was aufgenommen wurde, bleibt drin -
-// und die Liquiditaetsvorschau bleibt draussen
-// (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Abschnitt 9: "eine offline
-// zwischengespeicherte Prognose ist per Definition veraltet").
+// und die Liquiditaetsvorschau bleibt draussen: eine offline
+// zwischengespeicherte Prognose ist per Definition veraltet.
 
 const shouldDehydrateQuery = persistOptions.dehydrateOptions?.shouldDehydrateQuery;
 
@@ -44,6 +43,19 @@ describe("persistOptions.shouldDehydrateQuery", () => {
     expect(
       shouldDehydrateQuery!(successQuery(["transactions", "household-1"], [{ id: "t" }])),
     ).toBe(true);
+  });
+
+  it("persistiert keine DMS-Listen, Akten, Dokumentdetails und OCR-Seitentexte", () => {
+    for (const key of ["collections", "list", "detail", "page-text"]) {
+      expect(
+        shouldDehydrateQuery!(
+          successQuery(
+            ["household-documents", "user", "household", key],
+            [{ text: "privater Text" }],
+          ),
+        ),
+      ).toBe(false);
+    }
   });
 
   it("schreibt nichts, was noch nicht erfolgreich geladen ist", () => {

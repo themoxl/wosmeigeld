@@ -13,12 +13,12 @@ import { darkTheme, lightTheme, type MobileThemeTokens } from "./palette";
 import { applyGlobalFont } from "./globalFont";
 import { useAppFonts } from "./useAppFonts";
 
-// Handy-Designsystem, aufgebaut nach docs/mobile_redesign_showcase.html.
+// Handy-Designsystem.
 // Die Farbwerte stehen in palette.ts, Masse in layout.ts, Schriften in
 // fonts.ts. Hier wird nur entschieden, WELCHES der beiden Themes gilt.
 //
 // Gegenueber der frueheren Fassung kommt eine ausdrueckliche Wahl dazu: der
-// Showcase hat einen Umschalter in der Kopfzeile, und der dunkle Entwurf ist
+// Designentwurf hat einen Umschalter in der Kopfzeile, und der dunkle Entwurf ist
 // die eigentliche Gestaltungsabsicht. "System" bleibt die Vorgabe, aber wer
 // sein Telefon hell betreibt und die App trotzdem dunkel will, kann das jetzt
 // festlegen (Einstellungen -> Erscheinungsbild).

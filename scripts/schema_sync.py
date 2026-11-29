@@ -54,43 +54,56 @@ Kopie des Iststands ein (der Unterschied zeigt also den Stand danach) und beim
 Anwenden in DERSELBEN Transaktion vor dem Unterschied. Scheitert etwas, bleibt
 die Datenbank unveraendert.
 
+NUR ERWEITERN (fuer den Update-Dienst)
+--------------------------------------
+Mit --nur-erweitern laeuft nur, was keine Daten anfassen kann: neue Tabellen,
+Spalten, Indizes, Funktionen, Zugriffsregeln. Sobald der Unterschied (vor den
+Vorstufen betrachtet) etwas loeschen, umbenennen oder einen Spaltentyp aendern
+wuerde, endet der Lauf mit Exitcode 3 und aendert nichts - dann muss ein Mensch
+entscheiden. Genau so ruft infra/update/ den Abgleich bei automatischen Updates
+auf.
+
 AUFRUF
 ------
-    python scripts/schema_sync.py --target nas
-    python scripts/schema_sync.py --target nas --apply
     python scripts/schema_sync.py --target local
+    python scripts/schema_sync.py --db-container <name> --apply
+    python scripts/schema_sync.py --db-container <name> --apply --nur-erweitern \
+        --backup-dir /pfad/zu/sicherungen --netz <docker-netz>
 
-Ohne --apply wird nichts geaendert.
+--target local meint die Datenbank von `supabase start`. --db-container nennt
+einen beliebigen Postgres-Container auf demselben Docker-Host (z. B. den einer
+selbst betriebenen Installation). --netz laesst die Wegwerf-Datenbanken in
+einem eigenen Docker-Netz laufen statt auf Ports des Hosts - noetig, wenn der
+Abgleich selbst in einem Container laeuft.
+
+Ohne --apply wird nichts geaendert. Exitcodes: 0 = auf Stand bzw. angewendet,
+1 = Fehler, 3 = braucht eine Entscheidung (nichts geaendert).
 """
 
 from __future__ import annotations
 
 import argparse
-import base64
 import os
 import re
 import shutil
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-SCHEMA = REPO / "supabase" / "migrations" / "0001_schema.sql"
+SCHEMA = Path(
+    os.environ.get("SCHEMA_SYNC_SCHEMA", REPO / "supabase" / "migrations" / "0001_schema.sql")
+)
 TOOL_VENV = REPO / "scripts" / ".venv-schema"
-# Dasselbe Abbild wie im Stack (infra/nas/docker-compose.nas.yml): ein anderer
-# Postgres-Hauptstand haette andere Vorgabewerte und produzierte Unterschiede,
-# die es in Wahrheit nicht gibt.
-PG_IMAGE = "supabase/postgres:15.8.1.085"
+# Dasselbe Abbild wie die Datenbank einer selbst betriebenen Installation: ein
+# anderer Postgres-Hauptstand haette andere Vorgabewerte und produzierte
+# Unterschiede, die es in Wahrheit nicht gibt.
+PG_IMAGE = os.environ.get("SCHEMA_SYNC_PG_IMAGE", "supabase/postgres:15.8.1.085")
 REF_CONTAINER = "finanzplaner-schema-soll"
 IST_CONTAINER = "finanzplaner-schema-ist"
 _ARBEIT = Path(os.environ.get("TEMP", "/tmp")) / "finanzplaner-schema-sync"
-# Wo der Stack auf dem Zielgeraet liegt und wo dort die Docker-Engine steht,
-# steht NICHT hier, sondern in infra/nas/nas.conf - derselben Quelle, aus der
-# auch infra/nas/lib/Nas.psm1 liest. Ein Pfad im Quelltext waere eine zweite
-# Wahrheit neben der Konfiguration und beschriebe nebenbei die Ablagestruktur
-# eines fremden Geraets. Vorlage: infra/nas/nas.conf.example.
-NAS_CONF = REPO / "infra" / "nas" / "nas.conf"
+# Datenbankcontainer von `supabase start` (Projekt-ID aus supabase/config.toml).
+LOKALER_CONTAINER = "supabase_db_Finanzplaner"
 REF_PORT = 55440
 IST_PORT = 55441
 
@@ -104,11 +117,23 @@ GEFAEHRLICH = (
     re.compile(r"\bdrop\s+schema\b", re.I),
 )
 
+# Zusaetzlich verboten bei --nur-erweitern: alles, was bestehende Daten
+# umbaut oder alten Code aussperrt (ein Rueckweg auf die vorige Version muss
+# mit dem neuen Schema weiterlaufen koennen).
+UMBAU = (
+    re.compile(r"\balter\s+column\s+\S+\s+(set\s+data\s+)?type\b", re.I),
+    re.compile(r"\brename\b", re.I),
+    re.compile(r"^\s*drop\s+(sequence|type)\b", re.I | re.M),
+    re.compile(r"^\s*(delete\s+from|update)\s", re.I | re.M),
+)
+
+EXIT_ENTSCHEIDUNG = 3
+
 
 def lauf(cmd: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
     # encoding/errors ausdruecklich: unter Windows liest subprocess sonst mit
-    # cp1252 und bricht an jedem Umlaut ab, den psql oder plink ausgeben.
-    return subprocess.run(  # type: ignore[arg-type]
+    # cp1252 und bricht an jedem Umlaut ab, den psql ausgibt.
+    return subprocess.run(  # type: ignore[call-overload]
         cmd, capture_output=True, encoding="utf-8", errors="replace", **kw
     )
 
@@ -120,60 +145,48 @@ def docker(*args: str, check: bool = True) -> str:
     return ergebnis.stdout
 
 
-_NAS_CONF_CACHE: dict[str, str] | None = None
+class Ziel:
+    """Die Zieldatenbank: ein Postgres-Container auf diesem Docker-Host."""
 
+    def __init__(self, container: str, name: str) -> None:
+        self.container = container
+        self.name = name
 
-def _nas_conf(schluessel: str) -> str:
-    """Einen Wert aus infra/nas/nas.conf holen (Umgebungsvariable geht vor).
+    def abzug(self, nach: Path) -> None:
+        ergebnis = lauf([
+            "docker", "exec", self.container,
+            "pg_dump", "-U", "postgres", "-d", "postgres",
+            "--schema-only", "--schema=public",
+        ])
+        if ergebnis.returncode != 0:
+            raise SystemExit(f"Abzug von {self.name} fehlgeschlagen:\n{ergebnis.stderr[-2000:]}")
+        nach.write_text(ergebnis.stdout, encoding="utf-8")
 
-    Nur der Zweig `--target nas` braucht das; `--target local` kommt ohne die
-    Datei aus. Fehlt sie oder der Eintrag, bricht der Lauf mit einem Hinweis ab,
-    statt auf einen im Quelltext hinterlegten Pfad zurueckzufallen - ein solcher
-    Rueckfall waere genau die zweite Wahrheit, die es hier nicht geben soll.
-    """
-    global _NAS_CONF_CACHE
-
-    wert = os.environ.get(schluessel, "").strip()
-    if wert:
-        return wert.rstrip("/")
-
-    if _NAS_CONF_CACHE is None:
-        if not NAS_CONF.exists():
-            raise SystemExit(
-                f"{NAS_CONF} fehlt. Fuer '--target nas' werden die Ablagepfade des "
-                "Zielgeraets daraus gelesen - Vorlage: infra/nas/nas.conf.example. "
-                f"Alternativ {schluessel} als Umgebungsvariable setzen."
-            )
-        conf: dict[str, str] = {}
-        for zeile in NAS_CONF.read_text(encoding="utf-8").splitlines():
-            zeile = zeile.strip()
-            if not zeile or zeile.startswith("#") or "=" not in zeile:
-                continue
-            name, _, inhalt = zeile.partition("=")
-            conf[name.strip()] = inhalt.strip()
-        _NAS_CONF_CACHE = conf
-
-    wert = _NAS_CONF_CACHE.get(schluessel, "").strip()
-    if not wert:
-        raise SystemExit(
-            f"{schluessel} fehlt oder ist leer in {NAS_CONF} "
-            "(siehe infra/nas/nas.conf.example)."
+    def anwenden(self, sql: str) -> None:
+        ergebnis = subprocess.run(
+            ["docker", "exec", "-i", self.container, "psql", "-U", "postgres",
+             "-d", "postgres", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-q"],
+            capture_output=True, encoding="utf-8", errors="replace", input=sql,
         )
-    return wert.rstrip("/")
+        if ergebnis.returncode != 0:
+            raise SystemExit(f"Anwenden fehlgeschlagen:\n{ergebnis.stderr[-2000:]}")
 
+    def sichern(self, verzeichnis: Path) -> Path:
+        """Vollstaendiger Abzug des Schemas public (Struktur und Daten).
 
-def _docker_pfad() -> str:
-    """PATH-Voranstellung fuer Docker-Aufrufe auf der NAS.
-
-    Die Engine liegt dort nicht in der Standardumgebung einer
-    nicht-interaktiven Sitzung; wo sie liegt, sagt NAS_DOCKER_BIN.
-    """
-    return f"export PATH=$PATH:{_nas_conf('NAS_DOCKER_BIN')}; "
-
-
-def _stack_verzeichnis() -> str:
-    """Ablageort des Stacks auf der NAS (NAS_STACK_DIR aus nas.conf)."""
-    return _nas_conf("NAS_STACK_DIR")
+        Eingespielt wird er bei Bedarf mit
+        `pg_restore --clean --if-exists --single-transaction` (infra/update tut
+        das beim Rueckweg automatisch).
+        """
+        stempel = time.strftime("%Y%m%d-%H%M%S")
+        verzeichnis.mkdir(parents=True, exist_ok=True)
+        ziel = verzeichnis / f"vor-schema-{stempel}.dump"
+        drinnen = f"/tmp/vor-schema-{stempel}.dump"
+        docker("exec", self.container, "pg_dump", "-U", "postgres", "-d", "postgres",
+               "--schema=public", "-Fc", "-f", drinnen)
+        docker("cp", f"{self.container}:{drinnen}", str(ziel))
+        docker("exec", self.container, "rm", "-f", drinnen, check=False)
+        return ziel
 
 
 # ---------------------------------------------------------------------------
@@ -181,26 +194,43 @@ def _stack_verzeichnis() -> str:
 # ---------------------------------------------------------------------------
 
 
+_NETZ: str | None = None
+
+
+def _verbindung(name: str, port: int) -> str:
+    """Adresse einer Wegwerf-Datenbank fuer migra."""
+    if _NETZ:
+        return f"postgresql+psycopg2://postgres:postgres@{name}:5432/postgres"
+    return f"postgresql+psycopg2://postgres:postgres@127.0.0.1:{port}/postgres"
+
+
 def _starte_wegwerf(name: str, port: int) -> None:
     docker("rm", "-f", name, check=False)
+    erreichbar = ["--network", _NETZ] if _NETZ else ["-p", f"{port}:5432"]
     docker(
         "run", "-d", "--name", name, "-e", "POSTGRES_PASSWORD=postgres",
-        "-p", f"{port}:5432", PG_IMAGE,
+        *erreichbar, PG_IMAGE,
     )
     # Bewusst eine echte Abfrage statt pg_isready: das Supabase-Abbild faehrt
     # den Server waehrend der Einrichtung zwischendurch herunter und wieder
     # hoch. pg_isready meldet dazwischen "bereit", und der naechste Befehl
-    # findet dann keinen Socket mehr. Erst wenn zweimal hintereinander eine
-    # Abfrage durchgeht, steht der Server wirklich.
-    treffer = 0
-    for _ in range(90):
-        if _psql(name, "-t", "-c", "select 1").returncode == 0:
-            treffer += 1
-            if treffer >= 2:
+    # findet dann keinen Socket mehr. Zwei erfolgreiche Abfragen hintereinander
+    # reichten nicht immer - der Neustart kam gelegentlich erst danach. Deshalb:
+    # der Server gilt erst als bereit, wenn seine Startzeit ueber mehrere
+    # Abfragen hinweg gleich bleibt, er also nicht gerade neu gestartet wurde.
+    startzeit = ""
+    gleich = 0
+    for _ in range(120):
+        abfrage = _psql(name, "-t", "-A", "-c", "select pg_postmaster_start_time()")
+        if abfrage.returncode == 0 and abfrage.stdout.strip():
+            jetzt = abfrage.stdout.strip()
+            gleich = gleich + 1 if jetzt == startzeit else 1
+            startzeit = jetzt
+            if gleich >= 4:
                 break
         else:
-            treffer = 0
-        time.sleep(1)
+            gleich = 0
+        time.sleep(1.5)
     else:
         raise SystemExit(f"Wegwerf-Datenbank {name} wurde nicht bereit.")
 
@@ -251,7 +281,7 @@ def _lade_datei(container: str, datei: Path, stop_bei_fehler: bool) -> None:
         # enthaelt, die es in der Wegwerf-Datenbank schon gibt. Jeder ANDERE
         # Fehler heisst aber: die Kopie ist unvollstaendig, und der Vergleich
         # meldete Unterschiede, die es nicht gibt (so geschehen mit den
-        # Trigramm-Indizes - der Abgleich wollte sie auf der NAS ein zweites
+        # Trigramm-Indizes - der Abgleich wollte sie auf dem Ziel ein zweites
         # Mal anlegen und scheiterte). Deshalb laut statt still.
         fehler = [
             zeile
@@ -266,7 +296,14 @@ def _lade_datei(container: str, datei: Path, stop_bei_fehler: bool) -> None:
 
 
 # Fehler beim Laden eines Abzugs, die nichts ueber den Iststand aussagen.
-_ERWARTETE_LADEFEHLER = (re.compile(r'schema "public" already exists'),)
+_ERWARTETE_LADEFEHLER = (
+    re.compile(r'schema "public" already exists'),
+    # Neuere Supabase-Staende legen Vorgaberechte fuer ihre Verwaltungsrolle
+    # an ("alter default privileges for role supabase_admin ..."). Die
+    # Wegwerf-Datenbank darf das als "postgres" nicht nachstellen; fuer den
+    # Vergleich der Tabellen, Spalten und Regeln spielen sie keine Rolle.
+    re.compile(r'must be member of role "supabase_admin"'),
+)
 
 
 def _erweiterungen_fuer_abzug(container: str) -> None:
@@ -301,125 +338,6 @@ def _tabellenzahl(container: str) -> int:
         "select count(*) from information_schema.tables where table_schema='public'",
     )
     return int(ergebnis.stdout.strip() or 0)
-
-
-# ---------------------------------------------------------------------------
-# Ziel: lokal oder NAS
-# ---------------------------------------------------------------------------
-
-
-def _nas_befehl(befehl: str) -> str:
-    """Fuehrt einen Shell-Befehl auf der NAS aus.
-
-    Ueber dieselbe Hilfsbibliothek wie deploy.ps1, damit es genau einen Weg
-    dorthin gibt. Der Befehl geht ueber eine Skriptdatei und nicht als Argument:
-    er muss durch PowerShell, plink und die Shell der NAS, und jede Ebene hat
-    ihre eigenen Sonderzeichen.
-    """
-    skript = _ARBEIT / "nas-befehl.ps1"
-    skript.parent.mkdir(parents=True, exist_ok=True)
-    modul = REPO / "infra" / "nas" / "lib" / "Nas.psm1"
-    kodiert = base64.b64encode(befehl.encode("utf-8")).decode("ascii")
-    zeilen = [
-        "$ErrorActionPreference = 'Stop'",
-        f"Import-Module '{modul}' -Force",
-        "$nas = Get-NasConfig",
-        f"$befehl = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{kodiert}'))",
-        "Invoke-NasCommand -Nas $nas -Command $befehl",
-        # Rueckgabewert des Fernbefehls durchreichen. Ohne das endete das
-        # Skript immer mit 0: ein gescheitertes psql auf der NAS galt als
-        # Erfolg, seine Meldung verschwand, und erst die Gegenpruefung merkte,
-        # dass nichts angewendet war.
-        "exit $LASTEXITCODE",
-        "",
-    ]
-    skript.write_text("\n".join(zeilen), encoding="utf-8")
-    ergebnis = lauf(
-        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(skript)]
-    )
-    if ergebnis.returncode != 0:
-        raise SystemExit(
-            "NAS-Befehl fehlgeschlagen:\n"
-            + (ergebnis.stderr or "")[-2000:]
-            + "\n"
-            + (ergebnis.stdout or "")[-1000:]
-        )
-    return ergebnis.stdout or ""
-
-
-def _nas_psql(sql: str) -> str:
-    """Schickt SQL an die NAS-Datenbank.
-
-    Ueber eine uebertragene DATEI und nicht ueber die Kommandozeile: der
-    Strukturunterschied ist gut tausend Zeilen lang, und Windows bricht den
-    Aufruf ab ("Der Dateiname oder die Erweiterung ist zu lang"), lange bevor
-    plink ihn ueberhaupt sieht.
-    """
-    stack = _stack_verzeichnis()
-    ortsdatei = _ARBEIT / "anwenden.sql"
-    ortsdatei.write_text(sql, encoding="utf-8")
-    _nas_kopiere(ortsdatei, f"{stack}/anwenden.sql")
-    return _nas_befehl(
-        _docker_pfad()
-        + f"docker cp {stack}/anwenden.sql "
-        "finanzplaner-db:/tmp/anwenden.sql && "
-        "docker exec finanzplaner-db psql -U postgres -d postgres "
-        "-v ON_ERROR_STOP=1 --single-transaction -f /tmp/anwenden.sql && "
-        f"rm -f {stack}/anwenden.sql"
-    )
-
-
-def _nas_kopiere(lokal: Path, entfernt: str) -> None:
-    """Uebertraegt eine Datei auf die NAS - ueber dieselbe Hilfsbibliothek wie
-    deploy.ps1, samt Pruefsumme."""
-    skript = _ARBEIT / "nas-kopie.ps1"
-    skript.parent.mkdir(parents=True, exist_ok=True)
-    modul = REPO / "infra" / "nas" / "lib" / "Nas.psm1"
-    zeilen = [
-        "$ErrorActionPreference = 'Stop'",
-        f"Import-Module '{modul}' -Force",
-        "$nas = Get-NasConfig",
-        f"Copy-ToNas -Nas $nas -Local '{lokal}' -Remote '{entfernt}'",
-        "",
-    ]
-    skript.write_text("\n".join(zeilen), encoding="utf-8")
-    ergebnis = lauf(
-        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(skript)]
-    )
-    if ergebnis.returncode != 0:
-        raise SystemExit(
-            "Uebertragung auf die NAS fehlgeschlagen:\n" + (ergebnis.stderr or "")[-2000:]
-        )
-
-
-def hole_ist_schema(ziel: str, nach: Path) -> None:
-    if ziel == "local":
-        ergebnis = lauf([
-            "docker", "exec", "supabase_db_Finanzplaner",
-            "pg_dump", "-U", "postgres", "-d", "postgres",
-            "--schema-only", "--schema=public",
-        ])
-        if ergebnis.returncode != 0:
-            raise SystemExit(f"Abzug der lokalen Datenbank fehlgeschlagen:\n{ergebnis.stderr}")
-        nach.write_text(ergebnis.stdout, encoding="utf-8")
-        return
-
-    stack = _stack_verzeichnis()
-    _nas_befehl(
-        _docker_pfad()
-        + "docker exec finanzplaner-db pg_dump -U postgres -d postgres "
-        "--schema-only --schema=public -f /tmp/ist.sql && "
-        f"docker cp finanzplaner-db:/tmp/ist.sql {stack}/ist-schema.sql"
-    )
-    skript = (
-        "Import-Module '"
-        + str(REPO / "infra" / "nas" / "lib" / "Nas.psm1")
-        + "' -Force; $nas = Get-NasConfig; "
-        + f"Copy-FromNas -Nas $nas -Remote '{stack}/ist-schema.sql' -Local '{nach}'"
-    )
-    ergebnis = lauf(["powershell.exe", "-NoProfile", "-Command", skript])
-    if not nach.exists():
-        raise SystemExit(f"Schema-Abzug konnte nicht geholt werden:\n{ergebnis.stderr}")
 
 
 # ---------------------------------------------------------------------------
@@ -512,25 +430,104 @@ def _pruefe_stammdaten_wiederholbar(anweisungen: list[str]) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _migra() -> str:
+    for kandidat in (TOOL_VENV / "Scripts" / "migra.exe", TOOL_VENV / "bin" / "migra"):
+        if kandidat.exists():
+            return str(kandidat)
+    gefunden = shutil.which("migra")
+    if gefunden:
+        return gefunden
+    raise SystemExit(
+        "Das Vergleichswerkzeug fehlt. Einmalig anlegen:\n"
+        f"  python -m venv {TOOL_VENV}\n"
+        f"  {TOOL_VENV / 'Scripts' / 'python.exe'} -m pip install "
+        'migra psycopg2-binary "setuptools<81"'
+    )
+
+
+def _vergleiche(migra: str) -> str:
+    ergebnis = lauf([
+        migra, "--unsafe", "--schema", "public",
+        _verbindung(IST_CONTAINER, IST_PORT),
+        _verbindung(REF_CONTAINER, REF_PORT),
+    ])
+    # migra: 0 = kein Unterschied, 2 = Unterschied gefunden, sonst Fehler.
+    if ergebnis.returncode not in (0, 2):
+        raise SystemExit(f"Vergleich fehlgeschlagen:\n{ergebnis.stderr[-2000:]}")
+    return ergebnis.stdout
+
+
+def _lade_iststand(ziel: Ziel, ist_datei: Path) -> None:
+    ziel.abzug(ist_datei)
+    docker("rm", "-f", IST_CONTAINER, check=False)
+    _starte_wegwerf(IST_CONTAINER, IST_PORT)
+    # Der Abzug bringt die Erweiterungen nicht mit, seine Indizes brauchen
+    # sie aber (gin_trgm_ops). Ohne diesen Schritt fehlten sie im Iststand
+    # und der Vergleich meldete Unterschiede, die es nicht gibt.
+    _erweiterungen_fuer_abzug(IST_CONTAINER)
+    _lade_datei(IST_CONTAINER, ist_datei, stop_bei_fehler=False)
+
+
+def _bereite_netz_vor(netz: str) -> None:
+    """Eigenes Docker-Netz fuer die Wegwerf-Datenbanken.
+
+    Laeuft der Abgleich selbst in einem Container, erreicht er Ports des Hosts
+    nicht ueber 127.0.0.1. Im gemeinsamen Netz spricht er die Wegwerf-
+    Datenbanken ueber ihren Namen an; der eigene Container wird dafuer
+    angeschlossen (ein Fehler "schon angeschlossen" ist harmlos).
+    """
+    docker("network", "create", netz, check=False)
+    if Path("/.dockerenv").exists():
+        selbst = os.environ.get("HOSTNAME", "")
+        if selbst:
+            docker("network", "connect", netz, selbst, check=False)
+
+
+def _lokaler_container() -> str:
+    """Name des Datenbankcontainers von `supabase start`.
+
+    Je nach CLI-Stand uebernimmt er die Schreibweise der Projekt-ID oder
+    schreibt sie klein - deshalb ohne Ruecksicht auf Gross-/Kleinschreibung.
+    """
+    namen = docker("ps", "--format", "{{.Names}}", check=False).split()
+    for name in namen:
+        if name.lower() == LOKALER_CONTAINER.lower():
+            return name
+    return LOKALER_CONTAINER
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", choices=("nas", "local"), default="nas")
+    global _NETZ
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ort = parser.add_mutually_exclusive_group()
+    ort.add_argument("--target", choices=("local",), help="Datenbank von `supabase start`")
+    ort.add_argument("--db-container", help="Name des Postgres-Containers der Zieldatenbank")
     parser.add_argument("--apply", action="store_true", help="Aenderungen wirklich schreiben")
+    parser.add_argument(
+        "--nur-erweitern", action="store_true",
+        help="nur rein hinzufuegende Aenderungen zulassen, sonst Exitcode 3",
+    )
+    parser.add_argument(
+        "--backup-dir", type=Path,
+        help="vor dem Anwenden das Schema public (mit Daten) hierhin sichern",
+    )
+    parser.add_argument("--netz", help="Docker-Netz fuer die Wegwerf-Datenbanken")
     parser.add_argument(
         "--keep-containers", action="store_true", help="Wegwerf-Datenbanken stehen lassen"
     )
     args = parser.parse_args()
 
-    migra = TOOL_VENV / "Scripts" / "migra.exe"
-    if not migra.exists():
-        migra = TOOL_VENV / "bin" / "migra"
-    if not migra.exists():
-        raise SystemExit(
-            "Das Vergleichswerkzeug fehlt. Einmalig anlegen:\n"
-            f"  python -m venv {TOOL_VENV}\n"
-            f"  {TOOL_VENV / 'Scripts' / 'python.exe'} -m pip install "
-            'migra psycopg2-binary "setuptools<81"'
-        )
+    if args.db_container:
+        ziel = Ziel(args.db_container, args.db_container)
+    else:
+        ziel = Ziel(_lokaler_container(), "lokal")
+    if args.netz:
+        _NETZ = args.netz
+        _bereite_netz_vor(args.netz)
+
+    migra = _migra()
 
     schema_text = SCHEMA.read_text(encoding="utf-8")
     stammdaten = top_level_inserts(schema_text)
@@ -559,14 +556,24 @@ def main() -> int:
         _lade_datei(REF_CONTAINER, SCHEMA, stop_bei_fehler=True)
         soll_tabellen = _tabellenzahl(REF_CONTAINER)
 
-        print(f"Iststand von '{args.target}' holen ...")
-        hole_ist_schema(args.target, ist_datei)
-        _starte_wegwerf(IST_CONTAINER, IST_PORT)
-        # Der Abzug bringt die Erweiterungen nicht mit, seine Indizes brauchen
-        # sie aber (gin_trgm_ops). Ohne diesen Schritt fehlten sie im Iststand
-        # und der Vergleich meldete Unterschiede, die es nicht gibt.
-        _erweiterungen_fuer_abzug(IST_CONTAINER)
-        _lade_datei(IST_CONTAINER, ist_datei, stop_bei_fehler=False)
+        print(f"Iststand von '{ziel.name}' holen ...")
+        _lade_iststand(ziel, ist_datei)
+
+        if args.nur_erweitern:
+            # Der Unterschied OHNE Vorstufen zeigt, was sich wirklich aendert.
+            # Braeuchte es eine Vorstufe (Umbenennung, Umbau), steht genau das
+            # hier als drop/rename/type - und das soll ein Mensch sehen.
+            roh = _vergleiche(migra)
+            umbau = [m.pattern for m in (*GEFAEHRLICH, *UMBAU) if m.search(roh)]
+            if umbau:
+                delta_datei.write_text(roh, encoding="utf-8")
+                print(
+                    "\nENTSCHEIDUNG NOETIG: Das neue Schema aendert bestehende Daten "
+                    "oder Strukturen:\n  " + "\n  ".join(umbau)
+                    + f"\n\nUnterschied: {delta_datei}. Es wurde nichts geaendert."
+                )
+                return EXIT_ENTSCHEIDUNG
+
         if vorab_sql:
             # Der Vergleich soll den Stand NACH den Vorstufen sehen - genau den
             # bekommt die Zieldatenbank beim Anwenden in derselben Transaktion.
@@ -583,15 +590,7 @@ def main() -> int:
         print(f"  Soll {soll_tabellen} Tabellen, Ist {ist_tabellen} Tabellen.")
 
         print("Vergleichen ...")
-        ergebnis = lauf([
-            str(migra), "--unsafe", "--schema", "public",
-            f"postgresql://postgres:postgres@127.0.0.1:{IST_PORT}/postgres",
-            f"postgresql://postgres:postgres@127.0.0.1:{REF_PORT}/postgres",
-        ])
-        # migra: 0 = kein Unterschied, 2 = Unterschied gefunden, sonst Fehler.
-        if ergebnis.returncode not in (0, 2):
-            raise SystemExit(f"Vergleich fehlgeschlagen:\n{ergebnis.stderr[-2000:]}")
-        delta = ergebnis.stdout
+        delta = _vergleiche(migra)
         delta_datei.write_text(delta, encoding="utf-8")
 
         if not delta.strip():
@@ -604,46 +603,40 @@ def main() -> int:
 
         gefunden = [m.pattern for m in GEFAEHRLICH if m.search(delta)]
         if gefunden:
-            raise SystemExit(
+            print(
                 "\nABBRUCH: Der Unterschied enthaelt Anweisungen, die Daten "
                 "vernichten koennen:\n  " + "\n  ".join(gefunden) + "\n\n"
                 f"Bitte {delta_datei} von Hand pruefen. Ein Schemaabgleich soll "
                 "ein Schema angleichen, nicht nebenbei Daten loeschen."
             )
+            return EXIT_ENTSCHEIDUNG
 
         if not args.apply:
             print("\nProbelauf - es wurde nichts geaendert. Mit --apply ausfuehren.")
             return 0
 
-        print("\nSichern ...")
-        _sichern(args.target)
+        if args.backup_dir and (delta.strip() or vorab_sql):
+            print("\nSichern ...")
+            print(f"  {ziel.sichern(args.backup_dir)}")
 
         if delta.strip() or vorab_sql:
             # Vorstufen und Unterschied in EINER Transaktion: eine umbenannte
             # Spalte ohne den Rest des Schemas waere ein Zwischenstand, mit dem
             # weder der alte noch der neue Code laeuft.
             print("Struktur angleichen ...")
-            _anwenden(args.target, vorab_sql + "\n\n" + delta)
+            ziel.anwenden(vorab_sql + "\n\n" + delta)
 
         print(f"Stammdaten nachziehen ({len(stammdaten)} Anweisungen) ...")
-        _anwenden(args.target, ";\n".join(a.rstrip(";\n") for a in stammdaten) + ";")
+        ziel.anwenden(";\n".join(a.rstrip(";\n") for a in stammdaten) + ";")
 
         print("Gegenpruefen ...")
-        hole_ist_schema(args.target, ist_datei)
-        docker("rm", "-f", IST_CONTAINER, check=False)
-        _starte_wegwerf(IST_CONTAINER, IST_PORT)
-        _erweiterungen_fuer_abzug(IST_CONTAINER)
-        _lade_datei(IST_CONTAINER, ist_datei, stop_bei_fehler=False)
-        nachher = lauf([
-            str(migra), "--unsafe", "--schema", "public",
-            f"postgresql://postgres:postgres@127.0.0.1:{IST_PORT}/postgres",
-            f"postgresql://postgres:postgres@127.0.0.1:{REF_PORT}/postgres",
-        ])
-        if nachher.stdout.strip():
+        _lade_iststand(ziel, ist_datei)
+        nachher = _vergleiche(migra)
+        if nachher.strip():
             print("\nWARNUNG: Es bleibt ein Unterschied:")
-            print(nachher.stdout[:2000])
+            print(nachher[:2000])
             return 1
-        print(f"\nFertig. {args.target} ist auf dem Stand von {SCHEMA.name}.")
+        print(f"\nFertig. {ziel.name} ist auf dem Stand von {SCHEMA.name}.")
         return 0
     finally:
         if not args.keep_containers:
@@ -667,36 +660,7 @@ def _zeige_zusammenfassung(delta: str) -> None:
         print("  Neue Spalten: " + ", ".join(f"{t}.{s}" for t, s in neue_spalten))
 
 
-def _sichern(ziel: str) -> None:
-    stempel = time.strftime("%Y%m%d-%H%M%S")
-    if ziel == "local":
-        print("  (lokal wird nicht gesichert - die Datenbank ist wegwerfbar)")
-        return
-    stack = _stack_verzeichnis()
-    _nas_befehl(
-        _docker_pfad()
-        + f"mkdir -p {stack}/backups; "
-        f"docker exec finanzplaner-db pg_dump -U postgres -d postgres -Fc -f /tmp/{stempel}.dump && "
-        f"docker cp finanzplaner-db:/tmp/{stempel}.dump "
-        f"{stack}/backups/vor-schema-{stempel}.dump"
-    )
-    print(f"  backups/vor-schema-{stempel}.dump")
-
-
-def _anwenden(ziel: str, sql: str) -> None:
-    if ziel == "local":
-        ergebnis = subprocess.run(
-            ["docker", "exec", "-i", "supabase_db_Finanzplaner", "psql", "-U", "postgres",
-             "-d", "postgres", "-v", "ON_ERROR_STOP=1", "--single-transaction"],
-            text=True, capture_output=True, input=sql,
-        )
-        if ergebnis.returncode != 0:
-            raise SystemExit(f"Anwenden fehlgeschlagen:\n{ergebnis.stderr[-2000:]}")
-        return
-    _nas_psql(sql)
-
-
 if __name__ == "__main__":
-    if sys.platform == "win32" and not shutil.which("docker"):
+    if not shutil.which("docker"):
         raise SystemExit("docker wurde nicht gefunden.")
     raise SystemExit(main())

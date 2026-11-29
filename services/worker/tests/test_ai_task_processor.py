@@ -2,13 +2,20 @@
 
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
 from app.services import category_suggestion_service
 from app.services.ai_answers import AIStepError
 
-from worker.ai.task_processor import _claim_next, _run_category, _run_health_document_extraction
+from worker.ai.task_processor import (
+    AILane,
+    _claim_next,
+    _run_category,
+    _run_health_document_extraction,
+    recover_stale_tasks,
+)
 
 
 class _Result:
@@ -17,6 +24,9 @@ class _Result:
 
     def first(self) -> Any:
         return self.rows[0] if self.rows else None
+
+    def all(self) -> list[Any]:
+        return self.rows
 
 
 class _Session:
@@ -51,16 +61,26 @@ class _Session:
         self.rollbacks += 1
 
 
-async def test_claim_uses_database_fifo_and_skip_locked() -> None:
+@pytest.mark.parametrize(
+    ("lane", "predicate"),
+    [
+        ("background", "task_type <> 'assistant_chat'"),
+        ("interactive", "task_type = 'assistant_chat'"),
+    ],
+)
+async def test_claim_uses_database_fifo_and_skip_locked(lane: AILane, predicate: str) -> None:
     household_id = uuid4()
     session = _Session()
 
-    state, task = await _claim_next(session, household_id)  # type: ignore[arg-type]
+    state, task = await _claim_next(session, household_id, lane=lane)  # type: ignore[arg-type]
 
     assert state == "claimed"
     assert task is not None and UUID(str(task.id)) == session.task.id
     claim_sql = next(sql for sql in session.statements if "for update skip locked" in sql)
     assert "order by queue_order asc" in claim_sql
+    assert predicate in claim_sql
+    running_sql = next(sql for sql in session.statements if "select id from ai_tasks" in sql)
+    assert predicate in running_sql
     assert session.commits == 1
 
 
@@ -82,6 +102,32 @@ async def test_empty_queue_is_not_turned_into_a_running_task() -> None:
     assert state == "empty"
     assert task is None
     assert not any("update ai_tasks set status = 'running'" in sql for sql in session.statements)
+
+
+async def test_recovery_selects_idle_lanes_not_idle_households(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from worker.ai import task_processor
+
+    household = uuid4()
+
+    class RecoverySession(_Session):
+        async def execute(self, statement: Any, params: dict[str, Any] | None = None) -> _Result:
+            sql = str(getattr(statement, "text", statement))
+            self.statements.append(sql)
+            if "select distinct q.household_id" in sql:
+                return _Result([SimpleNamespace(household_id=household, interactive=True)])
+            return _Result([])
+
+    session = RecoverySession()
+    monkeypatch.setattr(task_processor, "_tidy_assistant", AsyncMock())
+
+    assert await recover_stale_tasks(session) == [(household, "interactive")]  # type: ignore[arg-type]
+    recovery_sql = next(
+        sql for sql in session.statements if "select distinct q.household_id" in sql
+    )
+    assert "(r.task_type = 'assistant_chat') = (q.task_type = 'assistant_chat')" in recovery_sql
+    assert "not q.cancel_requested" in recovery_sql
 
 
 class _ScalarResult(_Result):

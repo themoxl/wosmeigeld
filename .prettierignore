@@ -10,6 +10,6 @@ apps/mobile/android
 # `git worktree list`) - eigene Checkouts mit eigenem Formatierungsstand,
 # nicht Teil dieses Arbeitsbaums.
 .claude/worktrees
-# Kopien aus sia_public/designkasten: tragen in Zeile 1 eine Pruefsumme ueber
+# Designkasten-Dateien: tragen in Zeile 1 eine Pruefsumme ueber
 # ihren Inhalt (src/test/designs.test.ts) und werden nie hier formatiert.
 apps/web/public/designkasten

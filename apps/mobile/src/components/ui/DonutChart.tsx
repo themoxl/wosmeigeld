@@ -29,8 +29,7 @@ type Props = {
 
 // Der Kreis wird ueber stroke-dasharray auf einer Gesamtlaenge von 100
 // gezeichnet: Radius 100 / (2*PI) ergibt exakt Umfang 100, dann entspricht
-// jeder Anteil in Prozent direkt seiner Strichlaenge. Genau dieser Kniff
-// steckt auch im Showcase (r="15.91549430918954").
+// jeder Anteil in Prozent direkt seiner Strichlaenge (r = 15.91549430918954).
 const CIRCUMFERENCE = 100;
 const RADIUS_FOR_UNIT_CIRCUMFERENCE = CIRCUMFERENCE / (2 * Math.PI);
 

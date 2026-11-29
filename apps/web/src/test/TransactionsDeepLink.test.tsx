@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -132,6 +132,8 @@ function renderAt(path: string) {
       if (pathname.includes("/v1/categories")) return json([]);
       if (pathname.includes("/v1/goals")) return json([]);
       if (pathname.includes("/v1/reimbursements/marks")) return json([]);
+      if (pathname.endsWith("/v1/documents"))
+        return json({ items: [], total: 0, limit: 50, offset: 0 });
       if (pathname.endsWith("/v1/transactions")) return json(transactions);
       const detail = pathname.match(/\/v1\/transactions\/([^/]+)$/);
       if (detail) {
@@ -166,15 +168,31 @@ describe("Buchungen: Deep-Link", () => {
     vi.unstubAllGlobals();
   });
 
+  it("laedt direkt an der Buchung nur ihre Dokumente", async () => {
+    renderAt("/buchungen?transaction_id=tx-alt");
+    const dialog = await screen.findByRole("dialog", { name: "Buchung bearbeiten" });
+    expect(within(dialog).getByRole("heading", { name: "Dokumente" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        vi.mocked(fetch).mock.calls.some(([url]) => {
+          const parsed = new URL(String(url), "http://localhost");
+          return (
+            parsed.pathname.endsWith("/v1/documents") &&
+            parsed.searchParams.get("entity_type") === "transaction" &&
+            parsed.searchParams.get("entity_id") === "tx-alt"
+          );
+        }),
+      ).toBe(true),
+    );
+  });
+
   it("öffnet die Buchung, markiert ihre Zeile und räumt den Parameter beim Schließen auf", async () => {
     const user = userEvent.setup();
     renderAt("/buchungen?transaction_id=tx-2");
 
     const dialog = await screen.findByRole("dialog", { name: "Buchung bearbeiten" });
     expect(within(dialog).getByDisplayValue("Südwind Tankstelle")).toBeInTheDocument();
-    const row = (await screen.findByText("Südwind Tankstelle", { selector: "td *, td" })).closest(
-      "tr",
-    );
+    const row = await screen.findByRole("row", { name: /Südwind Tankstelle/ });
     expect(row).toHaveClass("txn-tr--linked");
     expect(row).toHaveAttribute("aria-current", "true");
 

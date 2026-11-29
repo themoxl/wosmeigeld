@@ -8,7 +8,7 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
 from app.core.config import Settings
 
-# Optionales Live-Tracing (Architekturplan Abschnitt 16). Bewusst kein
+# Optionales Live-Tracing (Observability). Bewusst kein
 # no-op-vs-Sammler-Zwiespalt: ohne OTEL_EXPORTER_OTLP_ENDPOINT passiert hier
 # schlicht nichts - kein TracerProvider, kein Overhead, keine neue
 # Infrastruktur fuer Privat/Home-Server-Betrieb. Ist der Endpunkt gesetzt

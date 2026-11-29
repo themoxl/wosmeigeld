@@ -2,8 +2,8 @@
 
 Bewusst getrennt von `reimbursement_service.py`: dort geht es um Vorgaenge unter
 der engeren Gesundheits-RLS, hier um eine Annotation am Buchungsstrom unter
-normaler Haushalts-RLS. Die beiden Ebenen zu vermischen war der Fehler, den
-docs/ERSTATTUNGSFAEHIGKEIT-PLAN.md, Abschnitt 3 und 4, ausdruecklich vermeidet.
+normaler Haushalts-RLS. Die beiden Ebenen zu vermischen ist der Fehler, den
+diese Trennung ausdruecklich vermeidet.
 """
 
 from typing import Literal

@@ -138,8 +138,8 @@ async def rename_current_household(
     `owner` moeglich - das prueft schon require_household_owner(). Die
     Auswertung des UPDATE-Ergebnisses bleibt als zweite Schicht bestehen:
     RLS-Policy `households_owner_update` (supabase/migrations/0001_schema.sql)
-    laesst das UPDATE sonst still 0 Zeilen betreffen (Abschnitt 5, Punkt 5:
-    API prueft zusaetzlich)."""
+    laesst das UPDATE sonst still 0 Zeilen betreffen (die API
+    prueft zusaetzlich)."""
     session, household_id = ctx
     updated = (
         await session.execute(

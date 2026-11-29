@@ -66,7 +66,7 @@ def household_headers() -> dict[str, str]:
 
 def _resolved(model_name: str | None, cap: int | None = None) -> SimpleNamespace:
     return SimpleNamespace(
-        # Seit der Anbieterwahl (Etappe 3) fragt die Route zuerst den Anbieter;
+        # Seit der Anbieterwahl fragt die Route zuerst den Anbieter;
         # ohne das Feld scheiterte jeder Test hier mit AttributeError.
         provider="local",
         model_name=model_name,

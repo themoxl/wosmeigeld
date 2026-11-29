@@ -1,7 +1,6 @@
 """Vorhaben-API: Projekte, Szenarien, Kostenabschnitte/-positionen, Finanzierung,
 Darlehensverknuepfung, Annahmen, Berechnung, Abschluss, Foerderung und
-Ist-Kosten-Zuordnung (Plan 7.1-7.5, 7.2 Ist-Zuordnung). Import/Export
-(Plan 10) lebt in einem eigenen Router, siehe routes/project_import.py.
+Ist-Kosten-Zuordnung. Import/Export lebt in einem eigenen Router, siehe routes/project_import.py.
 """
 
 from datetime import date
@@ -551,7 +550,7 @@ async def bulk_assign_actuals(
 
 
 # ---------------------------------------------------------------------------
-# Finanzierung und Darlehen (Plan 7.3)
+# Finanzierung und Darlehen
 # ---------------------------------------------------------------------------
 
 
@@ -678,7 +677,7 @@ async def get_equity_availability(project_id: UUID, ctx: HouseholdSession) -> Eq
 
 
 # ---------------------------------------------------------------------------
-# Annahmen, Berechnung und Abschluss (Plan 7.4)
+# Annahmen, Berechnung und Abschluss
 # ---------------------------------------------------------------------------
 
 
@@ -841,7 +840,7 @@ async def apply_completion(
 
 
 # ---------------------------------------------------------------------------
-# Foerderung (Plan 7.5)
+# Foerderung
 # ---------------------------------------------------------------------------
 
 

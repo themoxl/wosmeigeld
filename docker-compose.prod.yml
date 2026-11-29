@@ -1,6 +1,5 @@
-# Haertungs-Ueberlagerung fuer das Betriebsprofil "Produktiv/SaaS"
-# (Architekturplan Abschnitt 4), analog zu docker-compose.dev.yml fuer die
-# Entwicklung:
+# Haertungs-Ueberlagerung fuer das Betriebsprofil "Produktiv/SaaS", analog
+# zu docker-compose.dev.yml fuer die Entwicklung:
 #
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 #

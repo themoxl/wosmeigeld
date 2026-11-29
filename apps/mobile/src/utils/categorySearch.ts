@@ -1,8 +1,6 @@
 import type { Category, CategoryGroup } from "../api/categoryTypes";
 
-// Reine Suchlogik der gemeinsamen Kategorieauswahl
-// (docs/KATEGORISIERUNGSPLAN.md, "Eine gemeinsame, durchsuchbare
-// Kategorieauswahl"). Bewusst ohne React/React-Native-Import: apps/mobile hat
+// Reine Suchlogik der gemeinsamen, durchsuchbaren Kategorieauswahl. Bewusst ohne React/React-Native-Import: apps/mobile hat
 // jest-expo, aber KEINE React-Native-Testing-Library - testbar ist deshalb nur
 // pure Logik, und genau die liegt hier statt in der Sheet-Komponente.
 
@@ -55,8 +53,7 @@ const COMBINING_MARKS = new RegExp("[\\u0300-\\u036f]", "g");
 
 /**
  * Normalisiert einen Suchtext so, dass `ä/ae`, `ö/oe`, `ü/ue` und `ß/ss`
- * gleichwertig behandelt werden (Plan: "Suchtexte behandeln zusaetzlich
- * ä/ae, ö/oe, ü/ue und ß/ss gleichwertig").
+ * gleichwertig behandelt werden.
  *
  * Reihenfolge ist wichtig: erst die deutschen Sonderzeichen ausschreiben,
  * DANN die uebrigen Akzente per Unicode-Zerlegung entfernen. Andersherum
@@ -78,7 +75,7 @@ export function normalizeSearchText(value: string): string {
     .trim();
 }
 
-/** `Gruppe · Kategorie`, der im Plan verbindliche Anzeigepfad. */
+/** `Gruppe · Kategorie`, der verbindliche Anzeigepfad. */
 export function formatCategoryPath(groupName: string, categoryName: string): string {
   return `${groupName}${PATH_SEPARATOR}${categoryName}`;
 }
@@ -164,7 +161,7 @@ export interface PickerModel {
 }
 
 /**
- * Baut die Abschnitte der Auswahl in der vom Plan vorgegebenen Reihenfolge:
+ * Baut die Abschnitte der Auswahl in fester Reihenfolge:
  *
  *   1. `Ohne Kategorie`   (als eigener Abschnitt "none", ohne Eintraege - die
  *                          Sheet-Komponente rendert dafuer eine feste Zeile)
@@ -172,7 +169,7 @@ export interface PickerModel {
  *   3. zuletzt verwendete Kategorien
  *   4. alle aktiven Kategorien, gruppiert und sortiert
  *
- * Archivierte Kategorien erscheinen NUR als aktuelle Zuordnung (Abschnitt 2),
+ * Archivierte Kategorien erscheinen NUR als aktuelle Zuordnung (Punkt 2),
  * nie in "zuletzt verwendet" oder in den Gruppen - sie sind nicht neu
  * waehlbar. Leere Gruppen erscheinen im Picker nicht.
  */

@@ -1,5 +1,4 @@
-// Aufbereitung der Berichte fuer das Telefon (docs/ANALYSE-EXPLORER-PLAN.md,
-// Baustein E).
+// Aufbereitung der Berichte fuer das Telefon.
 //
 // Die Zahlen kommen fertig aggregiert vom Server; hier wird ausschliesslich
 // umgeformt, sortiert und beschriftet - nie neu gerechnet. Einzige Ausnahme

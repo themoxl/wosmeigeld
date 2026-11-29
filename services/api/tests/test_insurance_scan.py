@@ -1,4 +1,4 @@
-"""Naechtlicher Versicherungslauf und Fristen-Push (Plan 8.2/8.3, P2).
+"""Naechtlicher Versicherungslauf und Fristen-Push.
 
 Gegen ein echtes lokales Supabase, weil beide Laeufe fast nur aus SQL bestehen:
 ein Nachtlauf, der mit nachgebauten Zeilen geprueft wird, prueft die Nachbauten.
@@ -6,7 +6,7 @@ ein Nachtlauf, der mit nachgebauten Zeilen geprueft wird, prueft die Nachbauten.
 **Der Lauf liegt in `services/worker`, dieser Test in `services/api`.** Das ist
 kein Versehen: der Fristenrechner steht in `services/api`, und der Worker holt
 ihn sich ueber denselben `sys.path`-Spiegel, den `worker/contracts/reconcile.py`
-seit Phase 2 benutzt (`services/worker/worker/insurance/__init__.py`). Wer den
+benutzt (`services/worker/worker/insurance/__init__.py`). Wer den
 Push in der Worker-Suite pruefte, muesste diesen Spiegel dort ein zweites Mal
 aufbauen - und die Policen selbst muessten per rohem SQL entstehen statt ueber
 die Endpunkte, die sie im Betrieb anlegen.
@@ -276,7 +276,7 @@ def _befunde(ergebnis: InsuranceScanResult, kind: str) -> list[InsuranceFinding]
 async def test_eine_angenommene_hauptfaelligkeit_erzeugt_eine_rueckfrage_und_keine_frist(
     haushalt: Haushalt, captured_pushes: list[PushMessage]
 ) -> None:
-    """Pflichtfall 6 und die Kernzusage von P2 (Plan, Leitsatz 1).
+    """Pflichtfall 6 und die Kernzusage des Fristen-Pushs.
 
     Ein Datum mit `main_due_source = 'catalog_suggested'` ist der uebliche
     Termin der Sparte, nicht der Termin dieser Police. Ein Countdown darauf
@@ -442,7 +442,7 @@ async def test_der_push_text_nennt_weder_betrag_noch_person_noch_versicherungsar
 ) -> None:
     """Pflichtfall 8, geprueft am tatsaechlich erzeugten Text.
 
-    Strenger als bei Vertraegen (Plan 7.1): "Berufsunfaehigkeit" auf einem
+    Strenger als bei Vertraegen: "Berufsunfaehigkeit" auf einem
     Sperrbildschirm ist eine Gesundheitsangabe, die jeder im Raum mitliest -
     deshalb faellt hier ausser Betrag und Person auch die Versicherungsart weg.
 
@@ -578,7 +578,7 @@ async def test_der_lauf_veraendert_die_version_der_police_nicht(
 async def test_statusdivergenz_wird_gemeldet_und_nicht_still_korrigiert(
     haushalt: Haushalt,
 ) -> None:
-    """Pflichtfall 11 (Plan 4.16 Punkt 3).
+    """Pflichtfall 11.
 
     Police beitragsfrei gestellt, Vertrag weiter aktiv: der Beitrag zaehlt
     weiter in die Fixkosten. Welche der beiden Angaben stimmt, weiss nur der
@@ -613,8 +613,8 @@ async def test_statusdivergenz_wird_gemeldet_und_nicht_still_korrigiert(
     assert befund.what == "Vertrag pruefen"
     assert befund.why
     # Der Befund traegt keine Bezeichnung - er landet im Protokoll, und
-    # "Berufsunfaehigkeit" darin waere dieselbe Angabe, die Plan 7.1 vom
-    # Sperrbildschirm fernhaelt.
+    # "Berufsunfaehigkeit" darin waere dieselbe Angabe, die auch vom
+    # Sperrbildschirm ferngehalten wird.
     assert "Nordwacht" not in f"{befund.what} {befund.why}"
     assert _befunde(ergebnis, "status_divergence_contract_ended") == []
     assert ergebnis.repaired_count == 0

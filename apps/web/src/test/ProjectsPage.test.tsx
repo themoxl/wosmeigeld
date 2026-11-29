@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -126,8 +126,9 @@ afterEach(() => {
 describe("ProjectsPage", () => {
   it("zeigt bestehende Vorhaben in der Liste", async () => {
     renderProjectsPage();
-    await screen.findByText("Hausbau Musterstrasse");
-    expect(screen.getByText("Hausbau")).toBeInTheDocument();
+    const project = await screen.findByRole("link", { name: "Hausbau Musterstrasse" });
+    expect(project).toHaveAttribute("href", "/vorhaben/project-1");
+    expect(within(project).getByText("Hausbau")).toBeInTheDocument();
   });
 
   it("legt ueber den Wizard ein neues Vorhaben mit Vorlage an", async () => {
@@ -155,8 +156,18 @@ describe("ProjectsPage", () => {
   it("Viewer sieht die Liste, aber keinen Anlegen-Button-Erfolg ohne Schreibrecht", async () => {
     renderProjectsPage("viewer");
     await screen.findByText("Hausbau Musterstrasse");
-    // Der Button ist sichtbar (Lesezugriff reicht fuers Oeffnen des Dialogs);
-    // die serverseitige Rollenpruefung greift beim eigentlichen Anlegen.
-    expect(screen.getByRole("button", { name: "+ Vorhaben" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ Vorhaben" })).toBeDisabled();
+  });
+
+  it("wählt nach Änderung der Vorhabenart die passende Vorlage und filtert die Liste", async () => {
+    renderProjectsPage();
+    await screen.findByRole("link", { name: "Hausbau Musterstrasse" });
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Vorhabenart" }), "solar");
+    expect(screen.queryByRole("link", { name: "Hausbau Musterstrasse" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Filter zurücksetzen" }));
+    expect(screen.getByRole("link", { name: "Hausbau Musterstrasse" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "+ Vorhaben" }));
+    await userEvent.selectOptions(screen.getByLabelText("Art"), "renovation");
+    expect(screen.getByLabelText("Vorlage")).toHaveValue("renovation_de");
   });
 });

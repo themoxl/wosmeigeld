@@ -1,7 +1,6 @@
 """Vertragsobjekt: Vertraege, Abonnements und wiederkehrende Zahlungen.
 
-Loest die getrennten Modelle `RecurringRule` und `Subscription` ab
-(docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Phase 1).
+Loest die getrennten Modelle `RecurringRule` und `Subscription` ab.
 
 Zwei Festlegungen praegen diese Modelle:
 
@@ -12,7 +11,7 @@ Zwei Festlegungen praegen diese Modelle:
   kostet bis dahin Geld) von `ended` (beendet). Ohne diese Trennung verschwindet
   ein zum Jahresende gekuendigter Vertrag zu frueh aus dem Budget.
 
-Phase 4 ergaenzt den Kuendigungstermin (`ContractTermDeadline`). Er haengt am
+Dazu kommt der Kuendigungstermin (`ContractTermDeadline`). Er haengt am
 `Contract` und nicht nur an der Zusammenfassung, weil er ausschliesslich aus den
 Feldern desselben Datensatzes entsteht - ohne Join, ohne Aggregat. Die
 Detailseite braucht den Countdown, und ein zweiter Endpunkt fuer eine reine
@@ -47,7 +46,7 @@ ContractDueRule = Literal["day_of_month", "month_end", "nth_business_day"]
 ContractKeySource = Literal["mandate", "purpose_pattern", "manual"]
 ContractSource = Literal["detected", "manual", "confirmed"]
 
-# Einnahmeart (Liquiditaetsplan, Stufe 6). Bewusst getrennt von
+# Einnahmeart. Bewusst getrennt von
 # `contract_type`: der Vertragstyp beschreibt, WAS der Vertrag ist, die
 # Einnahmeart, WOHER das Geld kommt. Ein Vertrag vom Typ `income` kann eine
 # Rente, eine Miete oder ein Gehalt sein - und nur beim Gehalt haengt die
@@ -113,7 +112,7 @@ class ContractCreate(BaseModel):
     amount_minor: int = Field(gt=0)
     frequency: ContractFrequency = "monthly"
 
-    # Stufe 6: Einnahmen nach Person und Art. Beide Felder bleiben optional -
+    # Einnahmen nach Person und Art. Beide Felder bleiben optional -
     # eine Einnahme ohne Zuordnung ist eine gueltige Einnahme, nur eben eine
     # ungruppierte. Die Art ist an `direction = 'income'` gebunden (CHECK
     # contracts_income_kind_direction_chk), die Person nicht: eine gemeinsam
@@ -548,7 +547,7 @@ class ContractSummary(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Einnahmen nach Person und Art (Liquiditaetsplan, Stufe 6)
+# Einnahmen nach Person und Art
 # ---------------------------------------------------------------------------
 
 
@@ -597,7 +596,7 @@ class ContractIncomeSummary(BaseModel):
 
     Alle Betraege sind je Vertrag ueber `contract_service.monthly_minor`
     normiert und erst danach summiert - niemals aus einer Tagesreihe
-    zurueckgerechnet (Plan 5.2). Sonst weichen diese Zahlen von Budget,
+    zurueckgerechnet. Sonst weichen diese Zahlen von Budget,
     Berichten und Vorschau um Rundungscent ab.
     """
 
@@ -641,14 +640,14 @@ class ContractMergeResult(BaseModel):
     merged_count: int
     moved_occurrences: int
     moved_history_entries: int
-    # Kennung der Operation fuer die sofortige "Rueckgaengig"-Aktion
-    # (Abschnitt 19.7). None nur fuer den idempotenten Wiederholungsfall, in
+    # Kennung der Operation fuer die sofortige "Rueckgaengig"-Aktion.
+    # None nur fuer den idempotenten Wiederholungsfall, in
     # dem gar nichts geschrieben wurde.
     merge_id: UUID | None = None
 
 
 # ---------------------------------------------------------------------------
-# Reversible Zusammenfuehrung: Undo (Abschnitt 19.7)
+# Reversible Zusammenfuehrung: Undo
 # ---------------------------------------------------------------------------
 
 
@@ -658,7 +657,7 @@ class ContractMergeUndoPreview(BaseModel):
     `can_undo=false` bedeutet: seit dem Merge ist etwas hinzugekommen, das ein
     stiller Rollback verschlucken wuerde (neue Buchungszuordnung, weitere
     Aenderung am Zielvertrag). Der Nutzer sieht dann die Gruende statt eines
-    Teil-Rollbacks (Plan Abschnitt 19.7)."""
+    Teil-Rollbacks."""
 
     merge_id: UUID
     target_id: UUID
@@ -685,7 +684,7 @@ class ContractMergeUndoResult(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Manuelle Buchungszuordnung ohne Merge (Abschnitt 19.7)
+# Manuelle Buchungszuordnung ohne Merge
 # ---------------------------------------------------------------------------
 
 
@@ -959,14 +958,13 @@ class ContractCostTargetView(ContractCostTargetInput):
 
 
 # ---------------------------------------------------------------------------
-# Gegenpruefung durch das Sprachmodell (Abschnitt 19.11, P5.3)
+# Gegenpruefung durch das Sprachmodell
 # ---------------------------------------------------------------------------
 #
 # Die deutschen Feldnamen (`gehoert_zusammen`, `begruendung`, `geprueft`) sind
-# Absicht und keine Stilabweichung: sie stehen so im Plan und benennen eine
-# Aussage, die woertlich in der Oberflaeche erscheint. Ein englisches
-# `belongs_together` waere hier eine zusaetzliche Uebersetzungsschicht zwischen
-# Plan, API und Anzeige.
+# Absicht und keine Stilabweichung: sie benennen eine Aussage, die woertlich
+# in der Oberflaeche erscheint. Ein englisches `belongs_together` waere hier
+# eine zusaetzliche Uebersetzungsschicht zwischen Fachbegriff, API und Anzeige.
 
 
 class ContractAICrosscheckRequest(BaseModel):
@@ -998,7 +996,7 @@ class ContractAICrosscheckItem(BaseModel):
     """Ein Paar, zu dem das Modell eine verwertbare Aussage geliefert hat.
 
     `gehoert_zusammen` ist ein Vorschlag, kein Ergebnis: der Endpunkt schreibt
-    nichts und fuehrt nichts zusammen (Leitsatz 8). Es gibt bewusst KEIN
+    nichts und fuehrt nichts zusammen. Es gibt bewusst KEIN
     Konfidenz- oder Prozentfeld - eine unkalibrierte Zahl waere hier erfundene
     Praezision, und genau deshalb kennt schon das Antwortschema des Modells
     keins.
@@ -1014,7 +1012,7 @@ class ContractAICrosscheckItem(BaseModel):
 
 
 ContractAICrosscheckSkipReason = Literal[
-    # Zwei vorhandene, verschiedene Vertragsschluessel (Leitsatz 4). Solche
+    # Zwei vorhandene, verschiedene Vertragsschluessel. Solche
     # Paare werden gar nicht erst gefragt.
     "different_contract_key",
     # Der Nutzer hat das Paar bereits verneint (contract_events kind='dismissed').
@@ -1062,10 +1060,10 @@ class ContractAICrosscheckResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Belege je Preisstufe, freie Buchungen, Neuberechnung (Abschnitt 19.7)
+# Belege je Preisstufe, freie Buchungen, Neuberechnung
 # ---------------------------------------------------------------------------
 #
-# Ausgangslage ist der Festnetzvertrag aus 19.1. Sein Betragsverlauf besteht aus
+# Ausgangslage ist ein typischer Festnetzvertrag aus Altdaten. Sein Betragsverlauf besteht aus
 # zwei Zeilen, die beide am Tag der Datenuebernahme beginnen, keine Quellbuchung
 # nennen und deshalb gar nichts belegen - waehrend drei Buchungen derselben
 # Mandatsreferenz voellig unzugeordnet danebenliegen. Der Nutzer soll beides
@@ -1200,8 +1198,8 @@ class ContractAssignmentSource(BaseModel):
 class ContractAssignmentPreview(BaseModel):
     """Antwort von POST /v1/contracts/{id}/assignment-preview.
 
-    Deckt die woertliche Forderung aus 19.7 ab - "Quelle, Ziel, betroffene
-    Buchungen und die Auswirkung auf Zeitraeume/Preisverlauf" - und zwar fuer
+    Zeigt Quelle, Ziel, betroffene Buchungen und die Auswirkung auf
+    Zeitraeume/Preisverlauf - und zwar fuer
     mehrere Buchungen zugleich: die drei fehlenden Buchungen sind ein
     Vorgang, nicht drei.
 
@@ -1249,7 +1247,7 @@ class ContractAmountRecalculationResult(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Sprachmodell: freie Buchungen zu EINEM Vertrag (Abschnitt 19.11)
+# Sprachmodell: freie Buchungen zu EINEM Vertrag
 # ---------------------------------------------------------------------------
 #
 # Zweiter Modus derselben Disziplin wie die Paar-Gegenpruefung: harte
@@ -1272,7 +1270,7 @@ class ContractAITransactionCheckRequest(BaseModel):
 
 class ContractAITransactionItem(BaseModel):
     """Eine beurteilte Buchung. Vorschlag, kein Ergebnis: der Endpunkt ordnet
-    nichts zu (Leitsatz 8). Kein Konfidenz- oder Prozentfeld."""
+    nichts zu. Kein Konfidenz- oder Prozentfeld."""
 
     transaction_id: UUID
     booked_date: date
@@ -1285,7 +1283,7 @@ class ContractAITransactionItem(BaseModel):
 
 ContractAITransactionSkipReason = Literal[
     # Ausdruecklich angefragt, aber nicht in der deterministischen Vorauswahl:
-    # bereits einem Vertrag zugeordnet, vom Nutzer geloest (Leitsatz 5), nicht
+    # bereits einem Vertrag zugeordnet, vom Nutzer geloest, nicht
     # auffindbar oder ausserhalb von Zeitraum, Betragsband und Anbieterwort.
     "not_free",
     # Gefragt, aber ohne verwertbare Antwort - gilt als NICHT beurteilt und

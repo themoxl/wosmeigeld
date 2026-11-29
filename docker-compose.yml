@@ -1,5 +1,5 @@
 # Basis-Topologie fuer die Betriebsprofile "Privat/Home-Server" und
-# "Produktiv/SaaS" (Architekturplan Abschnitt 4). Fuer lokale Entwicklung
+# "Produktiv/SaaS" (siehe docs/BETRIEB.md). Fuer lokale Entwicklung
 # siehe docker-compose.dev.yml (Ueberlagerung mit Hot Reload und lokalem
 # Postgres) und README.md ("Schnellstart").
 #
@@ -46,6 +46,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      API_WORKERS: ${API_WORKERS:-1}
       HEALTH_DOCUMENTS_LOCAL_PATH: /health-documents
       HOUSEHOLD_DOCUMENTS_LOCAL_PATH: /household-documents
     volumes:
@@ -65,8 +66,12 @@ services:
       dockerfile: services/worker/Dockerfile
     image: finanzplaner-worker
     restart: unless-stopped
+    # Der Launcher stoppt alle Dramatiq-Pools, bevor der Container beendet ist.
+    init: true
+    stop_grace_period: 20s
     env_file: .env
     environment:
+      WORKER_PROFILE: ${WORKER_PROFILE:-balanced}
       HEALTH_DOCUMENTS_LOCAL_PATH: /health-documents
       HOUSEHOLD_DOCUMENTS_LOCAL_PATH: /household-documents
     volumes:
@@ -77,7 +82,7 @@ services:
         condition: service_healthy
     networks: [finanzplaner]
 
-  # Periodischer Scheduler (Phase 9: "Fixkosten in Kuerze"-Push) - eigener,
+  # Periodischer Scheduler (u. a. der "Fixkosten in Kuerze"-Push) - eigener,
   # leichtgewichtiger Prozess auf demselben Worker-Image statt neuer
   # Infrastruktur, siehe services/worker/worker/actors.py und
   # https://gitlab.com/bersace/periodiq. Nutzt SIGALRM (Unix-only) und laeuft
@@ -112,8 +117,8 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     # Host-Ports als Variablen statt fest 80/443: auf einem NAS gehoeren diese
-    # beiden Ports in aller Regel schon dem Betriebssystem des Geraets (auf der
-    # Ziel-NAS belegen sie dessen Weboberflaeche), und eine Compose-Ueberlagerung
+    # beiden Ports in aller Regel schon dem Betriebssystem des Geraets (meist
+    # dessen Weboberflaeche), und eine Compose-Ueberlagerung
     # kann sie nicht loswerden - Compose HAENGT die Portlisten mehrerer Dateien
     # aneinander, statt die spaetere gewinnen zu lassen. Ohne Variable bliebe nur,
     # die gesamte Caddy-Definition in der Ueberlagerung zu wiederholen. Die
@@ -127,8 +132,8 @@ services:
       # Auch der Konfigurationspfad ist eine Variable (gleicher Grund wie bei
       # den Ports oben): welche Liste beim Zusammenfuehren mehrerer
       # Compose-Dateien gewinnt, haengt bei "volumes" von der Compose-Version
-      # ab. Docker Compose auf der Ziel-NAS ist v2.12 und damit aelter als die
-      # Regel "gleiches Ziel ersetzt". Ueber die Variable ist der Austausch
+      # ab. Aeltere Docker-Compose-Staende (z. B. v2.12, auf NAS-Geraeten
+      # verbreitet) kennen die Regel "gleiches Ziel ersetzt" noch nicht. Ueber die Variable ist der Austausch
       # eindeutig, statt von Versionsverhalten abzuhaengen.
       - ${CADDY_CONFIG:-./infra/caddy/Caddyfile}:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

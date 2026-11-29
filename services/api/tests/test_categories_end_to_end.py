@@ -1,6 +1,6 @@
 """End-to-End-Kette der Kategorienverwaltung.
 
-Deckt Punkt 10 der Verifikationsliste in docs/KATEGORISIERUNGSPLAN.md ab:
+Deckt die ganze Kette ab:
 Kategorie anlegen -> im Picker finden -> Buchung zuweisen -> Regel erstellen ->
 verschieben -> archivieren -> Historie pruefen -> wiederherstellen -> mergen ->
 Summen pruefen.
@@ -128,7 +128,7 @@ def test_category_lifecycle_end_to_end(headers: dict[str, str], account_id: str)
     assert len(groups) == 10
     names = _picker_names(headers)
     assert len(names) == 57
-    # Der konkrete Schmerzpunkt aus dem Plan: OEPNV muss ein eigenes Ziel
+    # Der konkrete Schmerzpunkt: OEPNV muss ein eigenes Ziel
     # haben und nicht in "Freizeit" landen.
     assert "ÖPNV & Bahn" in names
     assert "Freizeit" not in names

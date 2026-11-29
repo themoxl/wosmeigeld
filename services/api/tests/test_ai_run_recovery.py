@@ -1,5 +1,5 @@
-"""KI-Finanzassistent, Ausbaustufe 0: ein laufender KI-Lauf muss Navigation,
-Reload und App-Neustart ueberleben (siehe docs/KI-FINANZASSISTENT-PLAN.md).
+"""KI-Finanzassistent: ein laufender KI-Lauf muss Navigation, Reload und
+App-Neustart ueberleben.
 
 Der fachliche Kern dieser Tests: die Run-ID darf nicht laenger im lokalen
 Client-State leben. Der Server muss den aktiven Lauf jederzeit selbst liefern,
@@ -67,7 +67,7 @@ def _active_runs(headers: dict[str, str]) -> list[dict[str, Any]]:
 def test_active_run_is_recoverable_without_client_state(
     household_headers: dict[str, str],
 ) -> None:
-    """Genau der Fehlerfall aus dem Plan: die Seite wird neu geladen, der Client
+    """Genau der Fehlerfall, um den es geht: die Seite wird neu geladen, der Client
     kennt keine Run-ID mehr - der Server muss sie liefern."""
     started = _start_run(household_headers)
     assert started.status_code == 201

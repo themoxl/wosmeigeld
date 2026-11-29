@@ -1,7 +1,7 @@
 """Sicherung und Wiederherstellung der Entwicklungsdatenbank - der Rueckweg
 vor einem Experiment.
 
-Abgrenzung zu infra/backup/: das dort ist der Produktivapparat aus Phase 10 -
+Abgrenzung zu infra/backup/: das dort ist der Produktivapparat -
 age-verschluesselt, mit Manifest, Aufbewahrungsregel und automatisiertem
 Restoretest, gedacht fuer "der Server ist gestorben". Dieses Skript beantwortet
 eine viel kleinere Frage: "ich will etwas ausprobieren und danach zurueck".

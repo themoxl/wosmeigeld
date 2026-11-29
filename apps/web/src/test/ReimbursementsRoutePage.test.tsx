@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { listReimbursementFolders } from "../lib/reimbursementFoldersApi";
 import type { DocumentExtraction } from "../lib/reimbursementsApi";
 import type {
   ReimbursementCase,
@@ -38,6 +40,11 @@ vi.mock("../auth/AuthProvider", () => ({
 
 vi.mock("../household/HouseholdProvider", () => ({
   useHousehold: () => ({ selectedHouseholdId: "household-1" }),
+}));
+
+vi.mock("../lib/reimbursementFoldersApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/reimbursementFoldersApi")>()),
+  listReimbursementFolders: vi.fn(async () => ({ folders: [], manageable_person_ids: [] })),
 }));
 
 vi.mock("../lib/reimbursementsApi", () => ({
@@ -219,7 +226,7 @@ async function openDocuments(user: ReturnType<typeof userEvent.setup>) {
 async function openInspector(user: ReturnType<typeof userEvent.setup>) {
   await openDocuments(user);
   await user.click(screen.getByRole("button", { name: /anna-rechnung\.pdf/ }));
-  return screen.findByRole("complementary", { name: "Dokument anna-rechnung.pdf" });
+  return screen.findByRole("dialog", { name: "anna-rechnung.pdf" });
 }
 
 describe("ReimbursementsRoutePage", () => {
@@ -229,6 +236,10 @@ describe("ReimbursementsRoutePage", () => {
     apiMocks.listCases.mockResolvedValue(cases);
     apiMocks.getSummary.mockResolvedValue(summary);
     apiMocks.listDocuments.mockResolvedValue(documents);
+    vi.mocked(listReimbursementFolders).mockResolvedValue({
+      folders: [],
+      manageable_person_ids: [],
+    });
     apiMocks.getExtraction.mockResolvedValue(extraction);
     apiMocks.confirmExtraction.mockResolvedValue({ extraction, case: cases[0] });
     apiMocks.getCaseCandidates.mockResolvedValue([
@@ -282,6 +293,45 @@ describe("ReimbursementsRoutePage", () => {
     });
   });
 
+  it("öffnet eine freigegebene private Akte per Deep-Link", async () => {
+    vi.mocked(listReimbursementFolders).mockResolvedValue({
+      folders: [
+        {
+          id: "folder-anna",
+          insured_person_id: "person-anna",
+          name: "Barmenia",
+          kind: "smart",
+          payer_name: "Barmenia",
+          document_ids: ["document-anna"],
+          created_at: "2026-01-01T10:00:00Z",
+          updated_at: "2026-01-01T10:00:00Z",
+        },
+      ],
+      manageable_person_ids: [],
+    });
+    render(
+      <MemoryRouter initialEntries={["/erstattungen?folder_id=folder-anna"]}>
+        <ReimbursementsRoutePage />
+      </MemoryRouter>,
+      { wrapper: TestQueryProvider },
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Privaten Ordner auswählen" })).toHaveValue(
+        "folder-anna",
+      ),
+    );
+    const panel = screen.getByRole("tabpanel", { name: /Dokumente/ });
+    expect(within(panel).getByText("anna-rechnung.pdf")).toBeInTheDocument();
+    expect(within(panel).queryByText("luis-leistung.pdf")).not.toBeInTheDocument();
+    expect(
+      within(panel).queryByRole("button", { name: "Regel bearbeiten" }),
+    ).not.toBeInTheDocument();
+    await userEvent
+      .setup()
+      .selectOptions(screen.getByRole("combobox", { name: "Privaten Ordner auswählen" }), "");
+    expect(within(panel).getByText("luis-leistung.pdf")).toBeInTheDocument();
+  });
+
   it("zeigt die Mehrzahl im echten Routenfluss und verständliche Dokumentstatus", async () => {
     renderRoute();
     const user = userEvent.setup();
@@ -309,12 +359,12 @@ describe("ReimbursementsRoutePage", () => {
     expect(screen.queryByText("luis-leistung.pdf")).not.toBeInTheDocument();
   });
 
-  it("zeigt gelesene Felder, ihre Herkunft und das Original ohne Dialog", async () => {
+  it("zeigt gelesene Felder, ihre Herkunft und das Original in der Detailleiste", async () => {
     renderRoute();
     const user = userEvent.setup();
     const inspector = await openInspector(user);
 
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(inspector).toHaveClass("reimbursement-document-panel");
     expect(within(inspector).getByRole("combobox", { name: /Dokumenttyp/ })).toBeInTheDocument();
     expect(within(inspector).getByRole("textbox", { name: /Anbieter \/ Praxis/ })).toHaveValue(
       "Praxis am Park",
@@ -448,8 +498,8 @@ describe("ReimbursementsRoutePage", () => {
     await openDocuments(user);
     await user.click(screen.getByRole("button", { name: /luis-leistung\.pdf/ }));
 
-    const inspector = await screen.findByRole("complementary", {
-      name: "Dokument luis-leistung.pdf",
+    const inspector = await screen.findByRole("dialog", {
+      name: "luis-leistung.pdf",
     });
     expect(within(inspector).getByRole("alert")).toHaveTextContent(
       "Das Dokument wird gerade ausgewertet.",

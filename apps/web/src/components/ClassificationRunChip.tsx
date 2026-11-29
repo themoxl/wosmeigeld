@@ -5,9 +5,8 @@ import {
 } from "../hooks/useClassificationRun";
 
 /**
- * Globaler Status des laufenden KI-Checks in der Seitenleiste (siehe
- * docs/KI-FINANZASSISTENT-PLAN.md, Ausbaustufe 0). Er ist auf jeder Seite
- * sichtbar, weil der Lauf im Hintergrund weiterlaeuft, waehrend der Nutzer
+ * Globaler Status des laufenden KI-Checks in der Seitenleiste. Er ist auf
+ * jeder Seite sichtbar, weil der Lauf im Hintergrund weiterlaeuft, waehrend der Nutzer
  * navigiert - vorher war das ausserhalb der Review-Seite nicht erkennbar.
  *
  * Bewusst nur waehrend des Laufs: das Ergebnis eines beendeten Laufs steht

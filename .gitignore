@@ -54,7 +54,7 @@ supabase/.temp/
 # Docker
 *.pid
 
-# Backups (Phase 10, siehe infra/backup/README.md)
+# Backups (siehe infra/backup/README.md)
 infra/backup/out/
 # Nur die verschluesselten Sicherungen selbst: backup.sh legt sie ausnahmslos
 # als `<name>.tar.age` ab. Das fruehere `*.age` verschluckte zusaetzlich
@@ -104,9 +104,11 @@ logs/
 /docs/*
 !/docs/THEA.md
 !/docs/KI-BETRIEB.md
+!/docs/DMS.md
 
-# Private Installationskonfiguration und Zugangsdaten.
-/infra/nas/
+# Private Installationskonfiguration und Zugangsdaten. Eigene Compose-
+# Ueberlagerungen und Einstellungen einer Installation gehoeren nach infra/local/.
+/infra/local/
 /*-SECRETS.txt
 *.pem
 *.keystore
@@ -146,3 +148,11 @@ google-play-service-account.json
 # Kontostaenden, Vertraegen und Betraegen - Bilddaten, die keine Textsuche
 # nach Personendaten je finden wuerde.
 /dogfood-output/
+
+# Lokale Entwuerfe und Mockups - gehoeren nicht ins oeffentliche Repo
+/mockups/
+# Eigene Suchbegriffe fuer scripts/repo_hygiene.py (nicht oeffentlich)
+/.repo-hygiene.local
+
+# Stand, Sicherungen und vorige Stack-Dateien des Update-Dienstes (infra/update/)
+/update-daten/

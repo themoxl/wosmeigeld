@@ -23,6 +23,15 @@ export type DocType =
   | "other";
 export type DocTypeSource = "user" | "rule" | "model";
 export type DocumentStatus = "pending" | "processing" | "ready" | "failed";
+export type DocumentSort =
+  | "uploaded_desc"
+  | "uploaded_asc"
+  | "document_date_desc"
+  | "document_date_asc"
+  | "title_asc"
+  | "title_desc";
+export type DocumentLinkState = "linked" | "unlinked";
+export type DocumentReviewState = "inbox" | "filed";
 export type EntityType =
   | "contract"
   | "transaction"
@@ -30,7 +39,9 @@ export type EntityType =
   | "insurance_claim"
   | "asset"
   | "project"
-  | "debt";
+  | "debt"
+  | "dish"
+  | "funding_program_version";
 export type ExtractionStatus = "skipped" | "proposed" | "failed" | "confirmed";
 export type ContractInterval = "monthly" | "quarterly" | "half_yearly" | "yearly";
 
@@ -48,9 +59,11 @@ export interface HouseholdDocument {
   error: string | null;
   document_date: string | null;
   notes: string | null;
+  tags: string[];
   supersedes_id: string | null;
   uploaded_by: string | null;
   processed_at: string | null;
+  filed_at: string | null;
   created_at: string;
   updated_at: string;
   is_superseded: boolean;
@@ -72,6 +85,44 @@ export interface HouseholdDocumentList {
   offset: number;
 }
 
+export interface HouseholdDocumentSummary {
+  total: number;
+  inbox: number;
+  inbox_ready: number;
+  inbox_waiting: number;
+  inbox_failed: number;
+  failed: number;
+}
+
+export type DocumentCollectionKind = "manual" | "smart";
+
+/** Virtuelle Akte; Originaldateien bleiben unabhängig von der Zugehörigkeit. */
+export interface DocumentCollection {
+  id: string;
+  name: string;
+  description: string | null;
+  kind: DocumentCollectionKind;
+  tag: string | null;
+  doc_type: DocType | null;
+  query: string | null;
+  document_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DocumentCollectionUpdate {
+  name?: string;
+  description?: string | null;
+  tag?: string | null;
+  doc_type?: DocType | null;
+  query?: string | null;
+}
+
+export interface DocumentCollectionCreate extends DocumentCollectionUpdate {
+  name: string;
+  kind: DocumentCollectionKind;
+}
+
 export interface HouseholdDocumentRef {
   id: string;
   title: string;
@@ -87,6 +138,8 @@ export interface HouseholdDocumentLink {
   role: string | null;
   /** Anzeigename des Ziels unter den Rechten des Lesenden; null = unsichtbar. */
   entity_label: string | null;
+  /** Für versionierte Förderprogramme: ID des zugehörigen Programms. */
+  entity_parent_id?: string | null;
   created_by: string | null;
   created_at: string;
 }
@@ -119,8 +172,60 @@ export interface HouseholdDocumentUpdate {
   doc_type?: DocType;
   document_date?: string | null;
   notes?: string | null;
+  tags?: string[];
   supersedes_id?: string | null;
 }
+
+export interface DocumentMetadataSuggestion {
+  title: string | null;
+  doc_type: DocType | null;
+  document_date: string | null;
+  tags: string[];
+}
+
+export interface DocumentFilingSuggestions {
+  title: string | null;
+  tags: string[];
+  link: {
+    entity_type: "contract" | "insurance_policy" | "transaction";
+    entity_id: string;
+    entity_label: string;
+    reason: "policy_number" | "provider" | "invoice_match";
+  } | null;
+  collections?: {
+    collection_id: string;
+    collection_name: string;
+    reason: "tag" | "title" | "text" | "rule";
+  }[];
+}
+
+export interface DocumentReviewChanges {
+  expected_updated_at: string;
+  title?: string;
+  add_tags?: string[];
+  link?: { entity_type: EntityType; entity_id: string };
+  collection_ids?: string[];
+}
+
+export interface DocumentReviewInput {
+  document_ids: string[];
+  state: DocumentReviewState;
+  changes?: DocumentReviewChanges;
+}
+
+export interface DocumentReviewResult {
+  items: {
+    id: string;
+    filed_at: string | null;
+    updated_at: string;
+    title: string;
+    tags: string[];
+  }[];
+}
+
+export const DOCUMENT_TAG_LIMIT = 20;
+export const DOCUMENT_TAG_LENGTH = 48;
+export const DOCUMENT_REVIEW_BATCH_LIMIT = 100;
 
 /** Vertragsfelder eines Vertrags, einer Preisanpassung oder einer Police.
  *  Unbekannt ist null; Daten als YYYY-MM-DD, Betrag in Cent. */
@@ -222,7 +327,11 @@ export const DOC_TYPE_SOURCE_LABEL: Record<DocTypeSource, string> = {
 };
 
 /** Nur fuer diese Typen werden Vertragsfelder ausgelesen und bestaetigt. */
-export const FIELD_DOC_TYPES: ReadonlySet<DocType> = new Set(["contract", "price_change", "policy"]);
+export const FIELD_DOC_TYPES: ReadonlySet<DocType> = new Set([
+  "contract",
+  "price_change",
+  "policy",
+]);
 
 export const STATUS_LABEL: Record<DocumentStatus, string> = {
   pending: "Wartet auf Verarbeitung",
@@ -248,6 +357,8 @@ export const ENTITY_TYPES: EntityType[] = [
   "project",
   "asset",
   "debt",
+  "dish",
+  "funding_program_version",
 ];
 
 export const ENTITY_TYPE_LABEL: Record<EntityType, string> = {
@@ -258,6 +369,8 @@ export const ENTITY_TYPE_LABEL: Record<EntityType, string> = {
   asset: "Vermögen / Verbindlichkeit",
   project: "Vorhaben",
   debt: "Kredit",
+  dish: "Gericht / Rezept",
+  funding_program_version: "Förderprogramm-Version",
 };
 
 export const CONTRACT_FIELD_KEYS: ContractFieldKey[] = [
@@ -307,7 +420,11 @@ export const EMPTY_CONTRACT_FIELDS: ContractFields = {
 };
 
 /** Router-Pfad zum verknuepften Objekt (docs/THEA.md 4.1). */
-export function entityPath(entityType: EntityType, entityId: string): string {
+export function entityPath(
+  entityType: EntityType,
+  entityId: string,
+  entityParentId?: string | null,
+): string {
   const id = encodeURIComponent(entityId);
   switch (entityType) {
     case "contract":
@@ -319,11 +436,17 @@ export function entityPath(entityType: EntityType, entityId: string): string {
     case "insurance_claim":
       return `/versicherungen?claim_id=${id}`;
     case "project":
-      return `/vorhaben/${id}`;
+      return `/vorhaben/${id}?tab=dokumente`;
     case "asset":
-      return "/vermoegen";
+      return `/vermoegen?asset_id=${id}`;
     case "debt":
-      return "/schulden";
+      return `/schulden?debt_plan_id=${id}`;
+    case "dish":
+      return `/lebensmittel?dish_id=${id}`;
+    case "funding_program_version":
+      return entityParentId
+        ? `/foerderungen?program_id=${encodeURIComponent(entityParentId)}&version_id=${id}`
+        : "/foerderungen";
   }
 }
 
@@ -374,13 +497,24 @@ const ERROR_MESSAGES: Record<string, string> = {
   household_document_too_large: "Die Datei ist größer als 25 MB.",
   household_document_not_found: "Das Dokument wurde nicht gefunden.",
   household_document_not_ready: "Das Dokument ist noch nicht fertig gelesen.",
+  household_document_no_readable_text: "In diesem Dokument wurde kein Text erkannt.",
   household_document_processing: "Das Dokument wird gerade verarbeitet.",
-  household_document_fields_not_applicable:
-    "Für diesen Dokumenttyp gibt es keine Vertragsfelder.",
+  household_document_fields_not_applicable: "Für diesen Dokumenttyp gibt es keine Vertragsfelder.",
   household_document_link_target_not_found: "Das Ziel der Verknüpfung wurde nicht gefunden.",
   household_document_link_incomplete: "Für den Filter fehlt das verknüpfte Objekt.",
   household_document_extraction_not_found: "Für dieses Dokument liegt noch keine Auslese vor.",
   household_document_page_not_found: "Diese Seite gibt es nicht.",
+  household_document_not_finished: "Mindestens ein Dokument wird noch gelesen. Bitte warte kurz.",
+  household_document_review_conflict:
+    "Das Dokument wurde inzwischen geändert. Bitte prüfe die aktuellen Vorschläge.",
+  household_document_tags_full: "Es sind bereits zu viele Tags vorhanden. Bitte prüfe die Auswahl.",
+  household_document_collection_not_found: "Die Akte wurde nicht gefunden.",
+  household_document_collection_kind_immutable:
+    "Die Art der Akte lässt sich nachträglich nicht ändern.",
+  household_document_collection_invalid_filters:
+    "Eine intelligente Akte benötigt mindestens ein Filterkriterium.",
+  household_document_collection_smart_membership:
+    "Diese Akte wird über Filter automatisch befüllt.",
 };
 
 export function documentErrorMessage(error: unknown): string {
@@ -400,10 +534,26 @@ export function isNotFoundError(error: unknown): boolean {
 // Abfrageschluessel
 // ---------------------------------------------------------------------------
 
-export const documentsQueryKey = (householdId: string) => ["household-documents", householdId] as const;
+export const documentsQueryKey = (householdId: string) =>
+  ["household-documents", householdId] as const;
 
 export const documentListQueryKey = (householdId: string, params: DocumentListParams) =>
   [...documentsQueryKey(householdId), "list", params] as const;
+
+export const documentTagsQueryKey = (householdId: string) =>
+  [...documentsQueryKey(householdId), "tags"] as const;
+
+export const documentCollectionsQueryKey = (householdId: string, documentId?: string) =>
+  [...documentsQueryKey(householdId), "collections", documentId ?? "all"] as const;
+
+export const documentSummaryQueryKey = (householdId: string) =>
+  [...documentsQueryKey(householdId), "summary"] as const;
+
+export const documentFilingSuggestionsQueryKey = (
+  householdId: string,
+  documentId: string,
+  revision: string,
+) => [...documentsQueryKey(householdId), "filing-suggestions", documentId, revision] as const;
 
 export const documentDetailQueryKey = (householdId: string, documentId: string) =>
   [...documentsQueryKey(householdId), "detail", documentId] as const;
@@ -425,8 +575,13 @@ export interface DocumentListParams {
   q?: string;
   docType?: DocType | null;
   status?: DocumentStatus | null;
+  sort?: DocumentSort;
+  tag?: string;
+  linkState?: DocumentLinkState;
+  reviewState?: DocumentReviewState;
   entityType?: EntityType | null;
   entityId?: string | null;
+  collectionId?: string | null;
   limit?: number;
   offset?: number;
 }
@@ -435,11 +590,17 @@ export function listDocuments(
   token: string,
   householdId: string,
   params: DocumentListParams = {},
+  signal?: AbortSignal,
 ): Promise<HouseholdDocumentList> {
   const query = new URLSearchParams();
   if (params.q) query.set("q", params.q);
   if (params.docType) query.set("doc_type", params.docType);
   if (params.status) query.set("status", params.status);
+  if (params.sort) query.set("sort", params.sort);
+  if (params.tag) query.set("tag", params.tag);
+  if (params.linkState) query.set("link_state", params.linkState);
+  if (params.reviewState) query.set("review_state", params.reviewState);
+  if (params.collectionId) query.set("collection_id", params.collectionId);
   if (params.entityType && params.entityId) {
     query.set("entity_type", params.entityType);
     query.set("entity_id", params.entityId);
@@ -450,6 +611,124 @@ export function listDocuments(
   return apiFetch<HouseholdDocumentList>(`/v1/documents${suffix ? `?${suffix}` : ""}`, {
     token,
     householdId,
+    signal,
+  });
+}
+
+export function listDocumentTags(token: string, householdId: string): Promise<string[]> {
+  return apiFetch<string[]>("/v1/documents/tags", { token, householdId });
+}
+
+const COLLECTIONS_PATH = "/v1/documents/collections";
+
+export function listDocumentCollections(
+  token: string,
+  householdId: string,
+  documentId?: string,
+): Promise<DocumentCollection[]> {
+  const suffix = documentId ? `?document_id=${encodeURIComponent(documentId)}` : "";
+  return apiFetch<DocumentCollection[]>(`${COLLECTIONS_PATH}${suffix}`, { token, householdId });
+}
+
+export function createDocumentCollection(
+  token: string,
+  householdId: string,
+  input: DocumentCollectionCreate,
+): Promise<DocumentCollection> {
+  return apiFetch<DocumentCollection>(COLLECTIONS_PATH, {
+    token,
+    householdId,
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+function collectionPath(collectionId: string) {
+  return `${COLLECTIONS_PATH}/${encodeURIComponent(collectionId)}`;
+}
+
+export function updateDocumentCollection(
+  token: string,
+  householdId: string,
+  collectionId: string,
+  input: DocumentCollectionUpdate,
+): Promise<DocumentCollection> {
+  return apiFetch<DocumentCollection>(collectionPath(collectionId), {
+    token,
+    householdId,
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteDocumentCollection(
+  token: string,
+  householdId: string,
+  collectionId: string,
+): Promise<void> {
+  return apiFetch<void>(collectionPath(collectionId), { token, householdId, method: "DELETE" });
+}
+
+export function addDocumentToCollection(
+  token: string,
+  householdId: string,
+  collectionId: string,
+  documentId: string,
+): Promise<void> {
+  return apiFetch<void>(
+    `${collectionPath(collectionId)}/documents/${encodeURIComponent(documentId)}`,
+    {
+      token,
+      householdId,
+      method: "PUT",
+    },
+  );
+}
+
+export function removeDocumentFromCollection(
+  token: string,
+  householdId: string,
+  collectionId: string,
+  documentId: string,
+): Promise<void> {
+  return apiFetch<void>(
+    `${collectionPath(collectionId)}/documents/${encodeURIComponent(documentId)}`,
+    {
+      token,
+      householdId,
+      method: "DELETE",
+    },
+  );
+}
+
+export function getDocumentSummary(
+  token: string,
+  householdId: string,
+): Promise<HouseholdDocumentSummary> {
+  return apiFetch<HouseholdDocumentSummary>("/v1/documents/summary", { token, householdId });
+}
+
+export function getDocumentFilingSuggestions(
+  token: string,
+  householdId: string,
+  documentId: string,
+): Promise<DocumentFilingSuggestions> {
+  return apiFetch<DocumentFilingSuggestions>(
+    `/v1/documents/${encodeURIComponent(documentId)}/filing-suggestions`,
+    { token, householdId },
+  );
+}
+
+export function reviewDocuments(
+  token: string,
+  householdId: string,
+  input: DocumentReviewInput,
+): Promise<DocumentReviewResult> {
+  return apiFetch<DocumentReviewResult>("/v1/documents/review", {
+    token,
+    householdId,
+    method: "POST",
+    body: JSON.stringify(input),
   });
 }
 
@@ -511,6 +790,17 @@ export function updateDocument(
   });
 }
 
+export function suggestDocumentMetadata(
+  token: string,
+  householdId: string,
+  documentId: string,
+): Promise<DocumentMetadataSuggestion> {
+  return apiFetch<DocumentMetadataSuggestion>(
+    `/v1/documents/${encodeURIComponent(documentId)}/metadata/suggest`,
+    { token, householdId, method: "POST" },
+  );
+}
+
 export function deleteDocument(
   token: string,
   householdId: string,
@@ -534,11 +824,18 @@ export function reprocessDocument(
   );
 }
 
-async function fetchBinary(token: string, householdId: string, path: string, failure: string) {
+async function fetchBinary(
+  token: string,
+  householdId: string,
+  path: string,
+  failure: string,
+  signal?: AbortSignal,
+) {
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
       headers: { Authorization: `Bearer ${token}`, "X-Household-Id": householdId },
+      signal,
     });
   } catch {
     throw new ApiError("Die API ist nicht erreichbar. Läuft der Backend-Dienst?", undefined, true);
@@ -572,12 +869,14 @@ export function fetchDocumentPage(
   householdId: string,
   documentId: string,
   page: number,
+  options?: { maxEdge?: number; signal?: AbortSignal },
 ): Promise<Blob> {
   return fetchBinary(
     token,
     householdId,
-    `/v1/documents/${encodeURIComponent(documentId)}/pages/${page}`,
+    `/v1/documents/${encodeURIComponent(documentId)}/pages/${page}${options?.maxEdge ? `?max_edge=${options.maxEdge}` : ""}`,
     "Die Seite konnte nicht geladen werden.",
+    options?.signal,
   );
 }
 
@@ -599,19 +898,16 @@ export function createDocumentLink(
   documentId: string,
   input: { entity_type: EntityType; entity_id: string; role?: string | null },
 ): Promise<HouseholdDocumentLink> {
-  return apiFetch<HouseholdDocumentLink>(
-    `/v1/documents/${encodeURIComponent(documentId)}/links`,
-    {
-      token,
-      householdId,
-      method: "POST",
-      body: JSON.stringify({
-        entity_type: input.entity_type,
-        entity_id: input.entity_id,
-        ...(input.role ? { role: input.role } : {}),
-      }),
-    },
-  );
+  return apiFetch<HouseholdDocumentLink>(`/v1/documents/${encodeURIComponent(documentId)}/links`, {
+    token,
+    householdId,
+    method: "POST",
+    body: JSON.stringify({
+      entity_type: input.entity_type,
+      entity_id: input.entity_id,
+      ...(input.role ? { role: input.role } : {}),
+    }),
+  });
 }
 
 export function deleteDocumentLink(

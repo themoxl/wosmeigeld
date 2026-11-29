@@ -1,7 +1,6 @@
 import { test, expect } from "./fixtures/household-fixture";
 
-// End-to-End aus docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md, Abschnitt 15.6 und
-// P1-Abnahme (Abschnitt 16): Hausbau aus Vorlage anlegen, Kosten aendern, in
+// End-to-End: Hausbau aus Vorlage anlegen, Kosten aendern, in
 // Basis und Kosten-Stress vergleichen, Auswahl mit unvollstaendigem
 // Zahlungsplan blockieren.
 test.describe("Vorhaben", () => {

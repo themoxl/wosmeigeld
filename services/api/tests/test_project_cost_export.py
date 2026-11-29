@@ -1,4 +1,4 @@
-"""XLSX-/CSV-Export eines Vorhaben-Szenarios (Plan Abschnitt 10.3, P4)."""
+"""XLSX-/CSV-Export eines Vorhaben-Szenarios."""
 
 import io
 import uuid
@@ -81,8 +81,8 @@ def test_export_xlsx_has_all_eight_sheets_in_order(household_headers: dict[str, 
     assert data_row[1] == "Rohbau"
     estimate_col = rows[header_row_index].index("Schaetzung")
     # openpyxl liest eine ganzzahlige Zahl als int zurueck, nicht als float -
-    # numerisch ausschlaggebend ist nur, dass es KEIN String ist (Plan 10.3:
-    # "Zahlen ... nicht als lokalisierte Textbetraege").
+    # numerisch ausschlaggebend ist nur, dass es KEIN String ist
+    # ("Zahlen ... nicht als lokalisierte Textbetraege").
     assert data_row[estimate_col] == 12_000
     assert isinstance(data_row[estimate_col], int | float)
 

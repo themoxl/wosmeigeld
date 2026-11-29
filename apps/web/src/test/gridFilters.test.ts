@@ -9,7 +9,7 @@ import {
   valueKeysToCondition,
 } from "../lib/gridFilters";
 
-// Die Spaltenfilter (docs/ANALYSE-EXPLORER-PLAN.md, C.1).
+// Die Spaltenfilter.
 //
 // Der Explorer schickt die hier gebaute Bedingung an den Server, das
 // Buchungsregister wertet sie im Browser aus. Genau deshalb wird beides in

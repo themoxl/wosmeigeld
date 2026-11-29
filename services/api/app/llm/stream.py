@@ -1,6 +1,6 @@
 """Streaming eines Chat-Aufrufs: SSE eines OpenAI-kompatiblen Servers lesen.
 
-Port von sia_public/server/jet_server.py (_stream_ai). Der Gateway
+Der Gateway
 (app/llm/gateway.py) fragt mit `stream: true` und
 `stream_options.include_usage`; dieses Modul setzt die Stuecke wieder zu
 GENAU der Antwortform zusammen, die der blockierende Aufruf liefert

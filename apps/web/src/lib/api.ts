@@ -330,15 +330,16 @@ import type {
   TransactionCategoryUpdateInput,
 } from "./categoryTypes";
 import type { AITask, AITaskCreateInput, AITaskDetail } from "./aiTaskTypes";
+import { runtimeApiBaseUrl } from "./runtimeConfig";
 
-// Abschnitt 10.4 / 16 des Architekturplans: relativer Pfad als Fallback,
+// Relativer Pfad als Fallback,
 // damit die App hinter Caddy im gleichen Origin funktioniert, ohne dass
 // VITE_API_BASE_URL zwingend gesetzt sein muss.
 //
 // Abschliessende Schraegstriche muessen weg: alle Pfade hier beginnen selbst
 // mit "/", und aus dem NAS-Wert "/" wuerde sonst "//v1/..." - der Browser
 // liest das als Protokoll-relative URL und haelt "v1" fuer einen Hostnamen.
-export const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
+export const API_BASE = (runtimeApiBaseUrl() ?? "").replace(/\/+$/, "");
 
 export class ApiError extends Error {
   readonly status?: number;
@@ -390,7 +391,7 @@ const NETWORK_ERROR_MESSAGE = "Die API ist nicht erreichbar. Laeuft der Backend-
 /**
  * Kurztexte fuer die maschinenlesbaren Kennungen, die das Backend im Feld
  * `detail` liefert (Zugriffspruefung: services/api/app/api/deps.py,
- * Kategorienverwaltung: docs/KATEGORISIERUNGSPLAN.md). Die Kennung bleibt im
+ * Kategorienverwaltung). Die Kennung bleibt im
  * Text sichtbar, damit Support-Rueckfragen eindeutig bleiben.
  */
 const KNOWN_ERROR_DETAIL_TEXTS: Record<string, string> = {
@@ -589,13 +590,13 @@ export async function fetchSystemHealth(): Promise<SystemHealth> {
 }
 
 // ---------------------------------------------------------------------------
-// Authentifizierter API-Client (Phase 1: Auth, Haushalt und Datenbank)
+// Authentifizierter API-Client (Auth, Haushalt und Datenbank)
 // ---------------------------------------------------------------------------
 //
 // Alle /v1/*-Endpunkte AUSSER /health und /v1/system/health verlangen den
 // Header `Authorization: Bearer <supabase-access-token>`. /v1/accounts,
 // /v1/categories und /v1/transactions verlangen zusaetzlich
-// `X-Household-Id: <uuid>` (siehe Aufgabenstellung). apiFetch kapselt beides
+// `X-Household-Id: <uuid>`. apiFetch kapselt beides
 // plus einheitliches Fehlerhandling nach dem Muster von fetchSystemHealth.
 
 interface ApiFetchOptions extends Omit<RequestInit, "headers"> {
@@ -847,7 +848,7 @@ export function getTransaction(
 }
 
 // --- Analyse-Abfragevertrag ------------------------------------------------
-// docs/ANALYSE-EXPLORER-PLAN.md, Baustein B. Explorer, Diagramme, Drilldown
+// Explorer, Diagramme, Drilldown
 // und Berichte lesen ausschliesslich ueber diese vier Funktionen.
 
 export function getAnalyticsFields(token: string, householdId: string): Promise<FieldCatalog> {
@@ -1138,7 +1139,7 @@ export function listReconciliations(
 }
 
 // ---------------------------------------------------------------------------
-// Phase 3: Import-API (Upload, ImportLaeufe, Staging-Zeilen, Commit, Mapping)
+// Import-API (Upload, ImportLaeufe, Staging-Zeilen, Commit, Mapping)
 // ---------------------------------------------------------------------------
 
 export function uploadImportFile(
@@ -1415,7 +1416,7 @@ export function updateMappingProfile(
 }
 
 // ---------------------------------------------------------------------------
-// Phase 4: Regelengine, Review-Inbox & Fixkosten
+// Regelengine, Review-Inbox & Fixkosten
 // ---------------------------------------------------------------------------
 
 export function listClassificationRules(
@@ -1906,8 +1907,7 @@ export function applyContractReassign(
 }
 
 /**
- * Schluesselbewusste Duplikatvorschlaege fuer die Vertraege-Seite
- * (Abschnitt 19.10) - dieselbe Erkennung wie in der Review-Inbox, aber als
+ * Schluesselbewusste Duplikatvorschlaege fuer die Vertraege-Seite - dieselbe Erkennung wie in der Review-Inbox, aber als
  * eigene Liste mit `total`/`truncated` statt als Inbox-Eintrag.
  */
 export function getContractDuplicateSuggestions(
@@ -1921,7 +1921,7 @@ export function getContractDuplicateSuggestions(
 }
 
 /**
- * Gegenpruefung durch das lokale Sprachmodell (Plan 19.11).
+ * Gegenpruefung durch das lokale Sprachmodell.
  *
  * Bewusst OHNE Sonderbehandlung eines Fehlerfalls: der Endpunkt antwortet auch
  * dann mit 200, wenn kein Modell erreichbar ist, und legt den Klartext in
@@ -1945,7 +1945,7 @@ export function crosscheckContracts(
 }
 
 // ---------------------------------------------------------------------------
-// Belege je Preisstufe, freie Buchungen, Nachtragen (Plan 19.7/19.11)
+// Belege je Preisstufe, freie Buchungen, Nachtragen
 // ---------------------------------------------------------------------------
 //
 // Der Ablauf ist bewusst dreiteilig: sehen (evidence), suchen
@@ -2326,7 +2326,7 @@ export function getReviewHistoryMatches(
 }
 
 // ---------------------------------------------------------------------------
-// Phase 5: Budgetkern, Jahresmatrix & Dashboard
+// Budgetkern, Jahresmatrix & Dashboard
 // ---------------------------------------------------------------------------
 
 export function getBudgetSummary(
@@ -2501,7 +2501,7 @@ export function getFixedCostsTrend(
 }
 
 // ---------------------------------------------------------------------------
-// Phase 6: Lokale KI / LM Studio Integration API
+// Lokale KI / LM Studio Integration API
 // ---------------------------------------------------------------------------
 
 export function getAIHealth(token: string, householdId: string): Promise<AIHealthResponse> {
@@ -2699,8 +2699,7 @@ export function listClassificationRuns(
 /**
  * Juengster KI-Lauf des Haushalts - unabhaengig davon, ob dieser Browser ihn
  * gestartet hat. Nur dadurch ueberlebt der Laufstatus Seitenwechsel, Reload
- * und einen Wechsel des Geraets (siehe docs/KI-FINANZASSISTENT-PLAN.md,
- * Ausbaustufe 0); vorher lag die Run-ID ausschliesslich im lokalen State der
+ * und einen Wechsel des Geraets; vorher lag die Run-ID ausschliesslich im lokalen State der
  * Review-Seite.
  */
 export async function getLatestClassificationRun(
@@ -2817,7 +2816,7 @@ export function deleteAiTask(token: string, householdId: string, taskId: string)
 }
 
 // ---------------------------------------------------------------------------
-// Phase 7: Sparziele, Wunschliste, Vermögen, Schulden & Nettovermögen
+// Sparziele, Wunschliste, Vermögen, Schulden & Nettovermögen
 // ---------------------------------------------------------------------------
 
 export function listGoals(token: string, householdId: string): Promise<SavingsGoal[]> {
@@ -2981,7 +2980,7 @@ export function getNetWorthReport(
 }
 
 // ---------------------------------------------------------------------------
-// Phase 8: Lebensmittelplanung (Essensplan, Einkaufsliste, Wochenbudget)
+// Lebensmittelplanung (Essensplan, Einkaufsliste, Wochenbudget)
 // ---------------------------------------------------------------------------
 
 export function listMealWeeks(token: string, householdId: string): Promise<MealWeek[]> {
@@ -3701,7 +3700,7 @@ export function unlinkPurchase(
 }
 
 // ---------------------------------------------------------------------------
-// Kategorienverwaltung (docs/KATEGORISIERUNGSPLAN.md)
+// Kategorienverwaltung
 //
 // Alle Endpunkte verlangen X-Household-Id (setzt apiFetch). Einzelaenderungen
 // an Gruppe/Kategorie sind optimistisch versioniert: `If-Match` traegt die
@@ -4061,7 +4060,7 @@ export function applyBulkCategory(
 }
 
 // ---------------------------------------------------------------------------
-// Vorhaben & Grossinvestitionen (P1)
+// Vorhaben & Grossinvestitionen
 // ---------------------------------------------------------------------------
 
 export interface ProjectListParams {
@@ -4452,7 +4451,7 @@ export function convertWishlistItemToProject(
 }
 
 // ---------------------------------------------------------------------------
-// Vorhaben & Grossinvestitionen (P2: Finanzierung, Darlehen, Annahmen, Abschluss)
+// Vorhaben & Grossinvestitionen: Finanzierung, Darlehen, Annahmen, Abschluss
 // ---------------------------------------------------------------------------
 
 export function listFinancingSources(
@@ -4871,7 +4870,7 @@ export function applyProjectCompletion(
 }
 
 // ---------------------------------------------------------------------------
-// Vorhaben & Grossinvestitionen (P3: Dynamischer Foerderkatalog)
+// Vorhaben & Grossinvestitionen: Dynamischer Foerderkatalog
 // ---------------------------------------------------------------------------
 
 export function listFundingPrograms(
@@ -5077,7 +5076,7 @@ export function adoptFundingMatch(
 }
 
 // ---------------------------------------------------------------------------
-// Vorhaben & Grossinvestitionen (P4: Istkosten-Zuordnung, Import/Export)
+// Vorhaben & Grossinvestitionen: Istkosten-Zuordnung, Import/Export
 // ---------------------------------------------------------------------------
 
 export function listActuals(
@@ -5271,7 +5270,7 @@ export async function downloadCostItemsCsv(
 }
 
 // ---------------------------------------------------------------------------
-// Vorhaben & Grossinvestitionen (P5: Uebersicht und Berichte, Plan 11.7)
+// Vorhaben & Grossinvestitionen: Uebersicht und Berichte
 // ---------------------------------------------------------------------------
 
 /**

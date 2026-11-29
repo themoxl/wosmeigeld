@@ -1,4 +1,4 @@
-"""Die Agentenschleife des KI-Felds (Port von sia_public/src/core/ai.js, lauf()).
+"""Die Agentenschleife des KI-Felds.
 
 Ein Lauf endet durch
   answer   das Modell antwortet ohne Werkzeugaufruf,
@@ -12,9 +12,9 @@ oder durch Abbrechen. Eine Rundenzahl gibt es nicht.
 
 Jedes Ende ausser Antwort und Abbruch bekommt die Schlussnachricht "Genug
 erkundet: Es gibt jetzt keine Werkzeuge mehr. ..." und GENAU EINEN Aufruf ohne
-Werkzeuge - ohne diesen Satz rief Qwen in sia weiter Werkzeuge als Text auf.
+Werkzeuge - ohne diesen Satz rief Qwen weiter Werkzeuge als Text auf.
 
-Weiter aus lauf():
+Ausserdem:
 * Pseudo-Werkzeugaufrufe im Text werden ausgefuehrt, XML-Parameter nach dem
   Schema in ihren Typ zurueckgewandelt (app/assistant/text.py).
 * <think> im Inhalt wird entfernt - in der Antwort und live (dort als think).

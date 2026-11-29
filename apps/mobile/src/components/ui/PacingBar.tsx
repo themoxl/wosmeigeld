@@ -6,7 +6,7 @@ type Props = {
   progress: number;
   /**
    * Zweiter Marker 0..1: wo man am heutigen Tag stehen SOLLTE.
-   * Das ist die "Nadel" aus dem Showcase und der eigentliche Erkenntnisgewinn -
+   * Das ist die "Nadel" und der eigentliche Erkenntnisgewinn -
    * ein Balken bei 64% sagt nichts, ohne zu wissen, dass erst Tag 15 von 31 ist.
    */
   pace?: number;

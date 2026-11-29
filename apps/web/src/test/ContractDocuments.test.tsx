@@ -133,7 +133,10 @@ function renderContract() {
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(typeof input === "string" ? input : input.toString(), "http://test.local");
+      const url = new URL(
+        typeof input === "string" ? input : input.toString(),
+        "http://test.local",
+      );
       const method = (init?.method ?? "GET").toUpperCase();
       calls.push({ method, path: url.pathname, search: url.searchParams, body: init?.body });
       const json = (data: unknown, status = 200) =>
@@ -309,7 +312,9 @@ describe("Vertragsdetail: Dokumente", () => {
 
     await user.click(link);
     expect(await screen.findByText("Dokumente-Seite")).toBeInTheDocument();
-    expect(screen.getByTestId("location").textContent).toBe("/dokumente?document_id=doc-mietvertrag");
+    expect(screen.getByTestId("location").textContent).toBe(
+      "/dokumente?document_id=doc-mietvertrag",
+    );
   });
 
   it("lädt eine Datei hoch und verknüpft sie gleich mit dem Vertrag", async () => {
@@ -320,7 +325,9 @@ describe("Vertragsdetail: Dokumente", () => {
     await within(section).findByRole("link", { name: "Mietvertrag 2024" });
 
     await user.upload(
-      within(section).getByLabelText("Dokument auswählen und mit dem Vertrag „Wohnungsmiete“ verknüpfen"),
+      within(section).getByLabelText(
+        "Dokument auswählen und mit dem Vertrag „Wohnungsmiete“ verknüpfen",
+      ),
       new File(["%PDF-1.7"], "uebergabe.pdf", { type: "application/pdf" }),
     );
 
@@ -332,7 +339,9 @@ describe("Vertragsdetail: Dokumente", () => {
     const form = post?.body as FormData;
     expect(form.get("entity_type")).toBe("contract");
     expect(form.get("entity_id")).toBe("contract-miete");
-    expect(await within(section).findByRole("link", { name: "Uebergabeprotokoll" })).toBeInTheDocument();
+    expect(
+      await within(section).findByRole("link", { name: "Uebergabeprotokoll" }),
+    ).toBeInTheDocument();
   });
 
   it("prüft den Vertrag und führt ohne Vertragsdokument zum Hinzufügen", async () => {
@@ -364,7 +373,9 @@ describe("Vertragsdetail: Dokumente", () => {
     const section = within(dialog).getByRole("region", { name: "Dokumente" });
     await within(section).findByRole("link", { name: "Mietvertrag 2024" });
 
-    await user.click(within(section).getByRole("button", { name: "Vorhandenes Dokument verknüpfen" }));
+    await user.click(
+      within(section).getByRole("button", { name: "Vorhandenes Dokument verknüpfen" }),
+    );
     const candidate = await within(section).findByRole("button", {
       name: "„Nachtrag Staffelmiete“ mit dem Vertrag „Wohnungsmiete“ verknüpfen",
     });

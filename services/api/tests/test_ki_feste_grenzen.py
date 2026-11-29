@@ -1,5 +1,4 @@
-"""Schranke "keine festen Grenzen im KI-Code" (Port von
-sia_public/build/ki_feste_grenzen_selftest.js, AST statt Regex).
+"""Schranke "keine festen Grenzen im KI-Code" (AST statt Regex).
 
 Im KI-Code steht keine Zahl, die ein Antwortbudget, eine Zeichen-/Tokenmenge
 fuer das Modell, eine Rundenzahl oder eine Frist festlegt. Jede solche Grenze
@@ -10,7 +9,7 @@ Schranke findet neue feste Zahlen, bevor sie jemand bemerkt:
   * max_tokens / max_output_tokens / max_completion_tokens mit Zahl
   * Modulkonstanten mit TOKENS/CHARS im Namen und einer Zahl
   * len(...) // n bzw. len(...) / n (Zeichen/Token-Faustregel)
-  * reasoning= / "reasoning_effort" mit festem Wert ausserhalb des Kerns (E2)
+  * reasoning= / "reasoning_effort" mit festem Wert ausserhalb des Kerns
   * entfernte Begriffe (escalated_token_budget, _ESTIMATED_PROMPT_TOKENS,
     _TRUNCATION_*, ai_max_tokens, reasoning_budget, max_tokens_override,
     _MAX_ANSWER_TOKENS, ai_request_timeout_seconds)
@@ -21,10 +20,10 @@ Schranke findet neue feste Zahlen, bevor sie jemand bemerkt:
 
 Ausnahmen nur mit Kommentar `# fest: <Grund>` auf derselben Zeile oder auf
 einer reinen Kommentarzeile direkt davor - jeweils fuer die Zeile des Befunds
-oder die erste Zeile seiner Anweisung (E8: Datensparsamkeit, Anzeige,
-Vertragsdefinitionen). Der Test gibt jede Ausnahme mit Grund aus.
+oder die erste Zeile seiner Anweisung (zulaessig etwa fuer Datensparsamkeit,
+Anzeige, Vertragsdefinitionen). Der Test gibt jede Ausnahme mit Grund aus.
 
-Eine Uebergangsliste gibt es nicht mehr (K2 abgeschlossen): jede KI-Datei
+Eine Uebergangsliste gibt es nicht mehr: jede KI-Datei
 wird streng geprueft. Der Pruefbereich nennt die Aufrufstellen ausserhalb von
 app/llm, app/assistant und ai_*.py ausdruecklich - frueher deckte das Muster
 nur ai_*.py ab, und umgestellte Dateien fielen beim Streichen aus der
@@ -80,7 +79,7 @@ _REMOVED_NAMES: Final = frozenset(
         # Umgebungsrueckfall fuer das Zeitbudget je Anfrage: die Vorgabe steht
         # jetzt im Schema (ai_household_settings.request_timeout_seconds).
         "ai_request_timeout_seconds",
-        # Uebergang K2 (geloescht): Kennwert "keine Grenze der Aufrufstelle".
+        # Uebergangskennwert (geloescht): "keine Grenze der Aufrufstelle".
         "LEGACY_UNCAPPED",
     }
 )

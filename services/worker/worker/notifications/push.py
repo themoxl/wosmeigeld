@@ -2,8 +2,7 @@
 
 Der mobile Client spricht Expos Push-API nie direkt an - er registriert nur
 seinen Token bei der BFF-API (POST /v1/devices/push-token). Nur der Worker
-sendet tatsaechlich, analog zu "kein Service-Key im Client"
-(Architekturplan Abschnitt 5).
+sendet tatsaechlich, analog zu "kein Service-Key im Client".
 """
 
 import logging

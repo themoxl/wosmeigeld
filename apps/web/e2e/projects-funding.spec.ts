@@ -1,7 +1,6 @@
 import { test, expect } from "./fixtures/household-fixture";
 
-// Ergaenzt projects.spec.ts um die P3-Abnahme aus
-// docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md Abschnitt 15.6: Foerderprofil
+// Ergaenzt projects.spec.ts um die Foerderung: Foerderprofil
 // pflegen, Foerdercheck laufen lassen, mindestens ein Treffer mit
 // Status-Badge. Der Hausbau-Vorlage-Standardtyp "home_build" plus
 // Standardland "DE" (major_projects.country_code default, 0001_schema.sql)
@@ -17,13 +16,16 @@ test.describe("Vorhaben Foerderung", () => {
     await wizard.getByRole("button", { name: "Anlegen" }).click();
     await expect(page.getByRole("heading", { name: "E2E Foerderung Musterstrasse" })).toBeVisible();
 
-    await page.getByRole("tab", { name: "Förderung" }).click();
+    await page.getByRole("link", { name: "Fördercheck ↗", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Förderprofil" })).toBeVisible();
 
     // --- 1. Foerderprofil pflegen -------------------------------------------
-    await page.getByLabel("Jahreshaushaltseinkommen (€)").fill("80000");
-    await page.getByLabel("Anzahl Kinder im Haushalt").fill("2");
-    await page.getByLabel("Immobilie wird nach Erwerb/Bau selbst genutzt").check();
+    await page.getByRole("button", { name: "Profil ergänzen" }).click();
+    const profile = page.getByRole("dialog", { name: "Förderprofil" });
+    await profile.getByLabel("Jahreshaushaltseinkommen (€)").fill("80000");
+    await profile.getByLabel("Anzahl Kinder im Haushalt").fill("2");
+    await profile.getByLabel("Immobilie wird nach Erwerb/Bau selbst genutzt").selectOption("yes");
+    await profile.getByLabel("Geplantes Antragsdatum").fill("2026-08-10");
 
     await Promise.all([
       page.waitForResponse(
@@ -41,14 +43,18 @@ test.describe("Vorhaben Foerderung", () => {
     ]);
 
     // --- 3. Mindestens ein Treffer mit Status-Badge -------------------------
-    const kfwRow = page.locator("tr.txn-tr").filter({ hasText: "KfW-Wohneigentumsprogramm (124)" });
+    const kfwRow = page
+      .getByRole("list", { name: "Fördercheck Ergebnisse" })
+      .getByRole("listitem")
+      .filter({ hasText: "KfW-Wohneigentumsprogramm (124)" });
     await expect(kfwRow).toBeVisible();
-    await expect(kfwRow.locator(".metric-hint")).toHaveText("KfW");
     await expect(kfwRow.locator("span.status-badge")).toHaveText("Förderfähig");
-    await expect(kfwRow.locator("td.txn-td--amount-wide").nth(1)).toHaveText("100.000,00 €");
+    await expect(kfwRow.getByText("100.000,00 €")).toBeVisible();
 
-    // --- 4. Treffer als Finanzierungsquelle uebernehmen ---------------------
-    await kfwRow.getByRole("button", { name: "Als Quelle übernehmen" }).click();
-    await expect(page.getByText(/Übernommen als Finanzierungsquelle/)).toBeVisible();
+    // Das Ergebnis bleibt ein Prüfstand und erzeugt nicht automatisch eine Quelle.
+    await kfwRow.getByRole("button", { name: /KfW-Wohneigentumsprogramm/ }).click();
+    const detail = page.getByRole("dialog", { name: "KfW-Wohneigentumsprogramm (124)" });
+    await expect(detail.getByText("Geschätzter Rahmen")).toBeVisible();
+    await expect(detail.getByRole("link", { name: "Zur Finanzierung" })).toBeVisible();
   });
 });

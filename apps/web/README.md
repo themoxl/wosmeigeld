@@ -1,8 +1,6 @@
 # Finanzplaner Web
 
 Eigenständige Desktop-Web-App des Finanzplaners (Vite + React + TypeScript).
-Siehe `FINANZ_APP_ARCHITEKTURPLAN.md` Abschnitt 10 für die vollständige
-Spezifikation (Designrichtung, Navigation, Ansichten).
 
 ## Schnellstart
 
@@ -36,7 +34,7 @@ http://localhost:5173/status. Alternativ über Docker Compose vom Repo-Root aus
 src/
   main.tsx            Einstiegspunkt, QueryClient- und Router-Setup
   App.tsx             Routing, Theme-State (hell/dunkel)
-  nav.ts              Sidebar-Navigationseinträge (Abschnitt 10.2)
+  nav.ts              Sidebar-Navigationseinträge
   lib/api.ts           typisierter Fetch fuer GET /v1/system/health
   styles/theme.ts      Design-Tokens -> CSS-Custom-Properties
   styles/global.css    globale Styles, referenziert nur CSS-Variablen

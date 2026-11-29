@@ -1,4 +1,4 @@
-"""Vertragsverwaltung (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Phase 1).
+"""Vertragsverwaltung.
 
 Loest `/v1/recurring` und `/v1/subscriptions` ab. Beide Altpfade bleiben als
 lesende Kompatibilitaetsschicht in `routes/rules.py` bestehen, damit
@@ -357,11 +357,11 @@ async def get_income_summary(
     months: Annotated[int, Query(ge=1, le=60)] = 24,
 ) -> ContractIncomeSummary:
     """Einnahmen je Person und je Art, dazu ihre Entwicklung gegen die
-    Fixkosten (Liquiditaetsplan, Stufe 6).
+    Fixkosten.
 
-    Kein eigener `/v1/income`-Zweig: eine Einnahmequelle IST ein Vertrag (Plan
-    Abschnitt 3). Was fehlte, war eine Sicht - und genau die liefert dieser
-    Endpunkt, ohne eine zweite Verwaltungsstrecke daneben aufzumachen.
+    Kein eigener `/v1/income`-Zweig: eine Einnahmequelle IST ein Vertrag.
+    Was fehlte, war eine Sicht - und genau die liefert dieser Endpunkt, ohne
+    eine zweite Verwaltungsstrecke daneben aufzumachen.
     """
     session, household_id = ctx
     return await contract_service.build_income_summary(
@@ -428,7 +428,7 @@ async def put_cost_target(
 
 
 # ---------------------------------------------------------------------------
-# Fixkostenszenarien - ab Stufe 7 des Liquiditaetsplans der SPEZIALFALL
+# Fixkostenszenarien - seit den Haushaltsszenarien der SPEZIALFALL
 #
 # `household_scenarios` (`/v1/scenarios`) ist seit der Uebernahme das
 # kanonische Szenariosystem des Haushalts: ein `cancel` ist dort ein
@@ -437,7 +437,7 @@ async def put_cost_target(
 # damit - tragen aber `deprecated=True`, damit die Abloesung in der
 # OpenAPI-Beschreibung sichtbar ist. Gleiches Vorbild wie `GET /recurring` und
 # `/subscriptions` in routes/rules.py: nichts loeschen, solange etwas darauf
-# zeigt (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Abschnitt 11).
+# zeigt.
 # ---------------------------------------------------------------------------
 
 
@@ -660,7 +660,7 @@ async def merge_contracts(
 @router.get("/merges/{merge_id}/undo-preview", response_model=ContractMergeUndoPreview)
 async def merge_undo_preview(merge_id: UUID, ctx: HouseholdSession) -> ContractMergeUndoPreview:
     """Meldet, ob seit dem Merge etwas hinzugekommen ist, das ein stiller
-    Rollback verschlucken wuerde (Abschnitt 19.7). Lesend fuer alle
+    Rollback verschlucken wuerde. Lesend fuer alle
     Haushaltsmitglieder, wie der uebrige Beleg-Zugriff auf Vertraege."""
     session, household_id = ctx
     return await contract_service.build_undo_preview(session, household_id, merge_id)
@@ -700,7 +700,7 @@ async def reassign_preview(
     transaction_id: UUID, payload: ContractReassignRequest, ctx: HouseholdSession
 ) -> ContractReassignPreview:
     """Zeigt Quelle, Ziel und Auswirkung, bevor eine Buchung umgehaengt wird
-    (Abschnitt 19.7, "Vorschau zeigt Quelle, Ziel, betroffene Buchungen")."""
+    (Vorschau zeigt Quelle, Ziel, betroffene Buchungen)."""
     session, household_id = ctx
     return await contract_service.build_reassign_preview(
         session, household_id, transaction_id, payload.target_contract_id
@@ -746,7 +746,7 @@ async def duplicate_suggestions(
     ctx: HouseholdSession, limit: int = Query(default=20, ge=1, le=50)
 ) -> ContractDuplicateSuggestionsResponse:
     """Duenner Endpunkt ueber die schluesselbewusste Erkennung aus
-    `rules_service.get_contract_duplicate_suggestions` (Abschnitt 19.10) - die
+    `rules_service.get_contract_duplicate_suggestions` - die
     Karte auf der Vertraege-Seite braucht dieselbe Logik wie die Review-Inbox,
     aber als eigene Liste statt als Inbox-Eintrag."""
     session, household_id = ctx
@@ -766,7 +766,7 @@ async def ai_crosscheck(
     ctx: HouseholdEditorSession,
     payload: ContractAICrosscheckRequest | None = None,
 ) -> ContractAICrosscheckResponse:
-    """Laesst das lokale Sprachmodell Vertragspaare gegenpruefen (Abschnitt 19.11).
+    """Laesst das lokale Sprachmodell Vertragspaare gegenpruefen.
 
     Gedacht fuer die Restmenge, die deterministisch nicht entscheidbar ist: im
     echten Altbestand fehlen `first_seen_date`, `last_seen_date` und
@@ -1247,7 +1247,7 @@ async def list_events(
 
 
 # ---------------------------------------------------------------------------
-# Belege, freie Buchungen und Neuberechnung (Abschnitt 19.7)
+# Belege, freie Buchungen und Neuberechnung
 # ---------------------------------------------------------------------------
 #
 # Vier Endpunkte fuer einen Ablauf: der Nutzer sieht, dass eine Preisstufe
@@ -1264,8 +1264,7 @@ async def amount_history_evidence(
 ) -> ContractAmountEvidenceResponse:
     """Welche Buchungen stehen hinter welcher Preisstufe?
 
-    Lesen ist wie bei den uebrigen Belegen fuer jedes Haushaltsmitglied erlaubt
-    (Abschnitt 19.10).
+    Lesen ist wie bei den uebrigen Belegen fuer jedes Haushaltsmitglied erlaubt.
     """
     session, household_id = ctx
     return await contract_service.build_amount_evidence(session, household_id, contract_id)
@@ -1332,7 +1331,7 @@ async def assignment_preview(
     contract_id: UUID, payload: ContractAssignmentPreviewRequest, ctx: HouseholdSession
 ) -> ContractAssignmentPreview:
     """Vorschau des Zuordnens mehrerer Buchungen: Quelle, Ziel, betroffene
-    Buchungen und die Auswirkung auf Zeitraeume und Preisverlauf (19.7).
+    Buchungen und die Auswirkung auf Zeitraeume und Preisverlauf.
 
     Schreibt nichts. Der bestehende
     `POST /transactions/{id}/reassign/preview` bleibt die Einzelfallvorschau;
@@ -1390,7 +1389,7 @@ async def ai_transaction_check(
     payload: ContractAITransactionCheckRequest | None = None,
 ) -> ContractAITransactionCheckResponse:
     """Laesst das lokale Sprachmodell die restlichen freien Buchungen zu diesem
-    Vertrag beurteilen (Abschnitt 19.11).
+    Vertrag beurteilen.
 
     Das Modell schlaegt vor und begruendet; es ordnet nichts zu, schreibt kein
     Feld und liefert keine Prozentzahl. Zugeordnet wird ausschliesslich ueber

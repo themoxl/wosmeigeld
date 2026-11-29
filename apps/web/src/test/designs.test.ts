@@ -1,5 +1,5 @@
 /// <reference types="node" />
-// Liest Dateien des Web-Pakets (index.html, Designkasten-Kopien) - daher Node-Typen.
+// Liest Dateien des Web-Pakets (index.html, Designkasten-Dateien) - daher Node-Typen.
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -14,8 +14,9 @@ import {
 import { OWN_DESIGN_TOKENS } from "../styles/theme";
 import { resolveCssVars } from "../components/charts/chartTheme";
 
-// Schranke fuer die Designwahl (Designkasten aus sia_public):
-//   1. Die Kopien in public/designkasten/ sind unveraendert (Pruefsumme Zeile 1).
+// Schranke fuer die Designwahl (Designkasten in public/designkasten/):
+//   1. Die Kasten-Dateien sind nicht versehentlich geaendert (Pruefsumme in
+//      Zeile 1; nach einer bewussten Aenderung wird sie neu gesetzt).
 //   2. index.html startet den Kasten mit gueltiger Auswahl, merkt die Wahl und
 //      uebernimmt die alte Hell/Dunkel-Wahl genau einmal.
 //   3. Die eigenen Designs in global.css tragen genau die Design-Tokens.
@@ -53,6 +54,7 @@ const kebab = (key: string) => key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}
 
 const rootBlock = block(globalCss, ":root");
 const darkBlock = block(globalCss, ':root[data-design="klassisch-dunkel"]');
+const householdBookBlock = block(globalCss, ':root[data-design="haushaltsbuch"]');
 const bridge = block(globalCss, ':root[data-design-herkunft="kasten"]');
 const ownWindowRoles = block(globalCss, ':root[data-design-herkunft="eigen"]');
 
@@ -73,8 +75,8 @@ function runIndexStartScript() {
   new Function(scripts[0]?.[1] ?? "")();
 }
 
-describe("Designkasten-Kopien", () => {
-  it.each(KASTEN_FILES)("%s ist nicht von Hand geaendert", (file) => {
+describe("Designkasten-Dateien", () => {
+  it.each(KASTEN_FILES)("%s passt zur Pruefsumme in Zeile 1", (file) => {
     const content = read(`public/designkasten/${file}`);
     const newline = content.indexOf("\n");
     const header = /^\/\* Designkasten-Stand ([0-9a-f]{12}) /.exec(content.slice(0, newline));
@@ -99,21 +101,35 @@ describe("Start in index.html", () => {
     window.localStorage.clear();
   });
 
-  it("startet ohne gemerkte Wahl mit Klassisch (hell)", () => {
+  it("startet ohne gemerkte Wahl mit Haushaltsbuch (hell)", () => {
     runIndexStartScript();
     const root = document.documentElement;
-    expect(root.dataset.design).toBe("klassisch");
+    expect(root.dataset.design).toBe("haushaltsbuch");
     expect(root.dataset.designHerkunft).toBe("eigen");
     expect(root.dataset.theme).toBe("light");
     expect(window.Designkasten?.meldung).toBeNull();
   });
 
-  it("bietet alle Kasten-Designs und beide eigenen an", () => {
+  it("bietet alle Kasten-Designs und die eigenen an", () => {
     runIndexStartScript();
     const ids = window.Designkasten!.designs().map((d) => d.id);
     expect(new Set(ids)).toEqual(
-      new Set(["klassisch", "klassisch-dunkel", ...kastenBlocks.keys()]),
+      new Set([...Object.keys(OWN_DESIGN_TOKENS), ...kastenBlocks.keys()]),
     );
+  });
+
+  it("bindet alle 14 Originalmotive in die Designauswahl ein", () => {
+    runIndexStartScript();
+    const motive = window.Designkasten!.designs().flatMap((d) => (d.motiv ? [d.motiv.datei] : []));
+    expect(motive).toHaveLength(14);
+    expect(motive.sort()).toEqual(
+      readdirSync(path.join(WEB, "public/designkasten/theme-art")).sort(),
+    );
+    expect(window.Designkasten!.design("daemmerung")?.motiv?.datei).toBe("dusk.webp");
+    expect(window.Designkasten!.design("kronendach")).toMatchObject({
+      art: "Hell",
+      gruppe: "Grüntöne",
+    });
   });
 
   it("gilt das gemerkte Design und spiegelt hell/dunkel", () => {
@@ -123,6 +139,12 @@ describe("Start in index.html", () => {
     expect(root.dataset.design).toBe("daemmerung");
     expect(root.dataset.designHerkunft).toBe("kasten");
     expect(root.dataset.theme).toBe("dark");
+  });
+
+  it("behält eine bewusste Wahl von Klassisch", () => {
+    window.localStorage.setItem("finanzplaner:web:design", "klassisch");
+    runIndexStartScript();
+    expect(document.documentElement.dataset.design).toBe("klassisch");
   });
 
   it("uebernimmt die alte Wahl Dunkel einmal und raeumt den alten Schluessel weg", () => {
@@ -180,6 +202,13 @@ describe("Eigene Designs = Design-Tokens", () => {
     );
   });
 
+  it.each(keys)("Haushaltsbuch: %s", (key) => {
+    const name = `--color-${kebab(key)}`;
+    expect(norm(householdBookBlock.get(name) ?? rootBlock.get(name) ?? "")).toBe(
+      norm(OWN_DESIGN_TOKENS.haushaltsbuch[key]),
+    );
+  });
+
   it("traegt die Diagrammpaletten der Tokens", () => {
     chartCategorical.forEach((hex, i) =>
       expect(norm(rootBlock.get(`--color-chart-${i + 1}`) ?? "")).toBe(norm(hex)),
@@ -195,8 +224,6 @@ describe("Eigene Designs = Design-Tokens", () => {
 
 describe("Bruecke fuer Kasten-Designs", () => {
   const roles = new Set(kastenBlocks.values().next().value!.keys());
-  const hexInEveryDesign = (role: string) =>
-    [...kastenBlocks.values()].every((b) => /^#[0-9a-f]{6}$/i.test(b.get(role) ?? ""));
 
   it("kennt mindestens die sechs Kasten-Designs", () => {
     expect([...kastenBlocks.keys()]).toEqual(
@@ -217,12 +244,27 @@ describe("Bruecke fuer Kasten-Designs", () => {
     }
   });
 
-  it("nimmt Diagrammfarben nur aus Rollen, die in jedem Design #rrggbb sind", () => {
-    for (const [name, value] of bridge) {
-      if (!name.startsWith("--color-chart-")) continue;
+  it("setzt alle Rollen und nimmt Diagrammfarben nur aus #rrggbb-Rollen", () => {
+    loadScript("public/designkasten/designs.js");
+    runIndexStartScript();
+    const shared = block(kastenCss, ':root:where([data-design-herkunft="kasten"])');
+    const chartRoles = [...bridge].flatMap(([name, value]) => {
+      if (!name.startsWith("--color-chart-")) return [];
       const role = /^var\((--[\w-]+)\)$/.exec(value)?.[1];
       expect(role, `${name} ist kein einfacher Rollenverweis`).toBeDefined();
-      expect(hexInEveryDesign(role!), `${name}: ${role} ist nicht ueberall #rrggbb`).toBe(true);
+      return [role!];
+    });
+
+    for (const design of window.Designkasten!.designs().filter((d) => d.herkunft === "kasten")) {
+      const art = design.art.toLowerCase();
+      const palette = block(
+        kastenCss,
+        `:root:where([data-design-herkunft="kasten"][data-design-art="${art}"])`,
+      );
+      const designRoles = new Map([...shared, ...palette, ...kastenBlocks.get(design.id)!]);
+      for (const role of roles) expect(designRoles.has(role), `${design.id}: ${role}`).toBe(true);
+      for (const role of chartRoles)
+        expect(designRoles.get(role), `${design.id}: ${role}`).toMatch(/^#[0-9a-f]{6}$/i);
     }
   });
 

@@ -11,7 +11,7 @@ export const queryClient = new QueryClient({
     queries: {
       retry: 1,
       staleTime: 30_000,
-      // Phase 9: Ein persistierter Cache nuetzt nichts, wenn React Query die
+      // Ein persistierter Cache nuetzt nichts, wenn React Query die
       // wiederhergestellten Daten sofort als "zu alt" verwirft. 24h deckt den
       // typischen Offline-Fall ab; frischer wird trotzdem sofort nachgeladen,
       // sobald der onlineManager wieder "online" meldet (siehe
@@ -21,7 +21,7 @@ export const queryClient = new QueryClient({
   },
 });
 
-// --- Persistenter Lesecache (Phase 9) ---------------------------------------
+// --- Persistenter Lesecache ------------------------------------------------
 //
 // Warum AsyncStorage-Persister und nicht expo-sqlite:
 //   * Gebraucht wird genau ein dehydrierter Blob, keine abfragbaren Zeilen.
@@ -34,8 +34,8 @@ export const queryClient = new QueryClient({
 //   * Der AsyncStorage-Persister ist der von TanStack Query mitgelieferte
 //     Weg und wird mit dem Query-Client zusammen versioniert.
 //
-// Wie docs/SICHERHEIT.md ("lokale Cache-Datenbank verschluesseln ODER auf
-// minimierte Daten beschraenken") eingehalten wird: ueber den ZWEITEN Weg,
+// Wie die Sicherheitsvorgabe "lokale Cache-Datenbank verschluesseln ODER auf
+// minimierte Daten beschraenken" eingehalten wird: ueber den ZWEITEN Weg,
 // Datenminimierung. Verschluesselung waere hier keine ehrliche Option -
 // React Native/Hermes hat keine WebCrypto-Symmetrieprimitive, expo-crypto
 // kann nur Hash und Zufall, und expo-secure-store ist fuer Blobs dieser
@@ -59,8 +59,7 @@ const STORAGE_KEY = "finanzplaner:mobile:query-cache:v1";
 /**
  * Query-Familien (queryKey[0]), die den App-Neustart ueberleben duerfen.
  *
- * "forecast" gehoert hier ausdruecklich NICHT hinein
- * (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Abschnitt 9): eine offline
+ * "forecast" gehoert hier ausdruecklich NICHT hinein: eine offline
  * zwischengespeicherte Prognose ist per Definition veraltet - sie wurde gegen
  * einen Kontostand von gestern gerechnet und wuerde einen laengst
  * eingetretenen Engpass als Zukunft anzeigen. Reiner Arbeitsspeicher-Cache
@@ -137,20 +136,23 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   // hochzaehlen - ein alter Cache wird dann verworfen statt falsch gelesen.
   //
   // "categories" ist eine der drei persistierten Familien und hat mit der
-  // Kategorienverwaltung (docs/KATEGORISIERUNGSPLAN.md) neue Felder bekommen
+  // Kategorienverwaltung neue Felder bekommen
   // (icon, color, is_budgeted, sort_order, synonyms, description,
-  // semantic_key, version). Ein Cache aus phase9-v1 enthaelt sie nicht -
+  // semantic_key, version). Ein Cache mit dem
+  // frueheren Buster-Wert enthaelt sie nicht -
   // deshalb wird er hier verworfen. Der Lesecode bleibt trotzdem defensiv
   // (`category.synonyms ?? []`): der Buster schuetzt nur vor dem eigenen
   // alten Cache, nicht vor einem aelteren Server.
   //
-  // phase11: die neue paginierte Buchungsliste (useTransactionsPage,
-  // docs/MOBILE-APP-REDESIGN-PLAN.md Abschnitt 5) haengt an derselben
+  // Die paginierte Buchungsliste (useTransactionsPage)
+  // haengt an derselben
   // Query-Key-Familie "transactions" wie useTransactions() - siehe
   // shouldDehydrateQuery unten fuer den Grund und die Abgrenzung. Ein
   // Array- gegen ein Infinite-Query-Objekt auszutauschen ist eine
   // inkompatible Formaenderung derselben Familie, deshalb wird auch dafuer
   // hochgezaehlt.
+  // Der Wert selbst bleibt unveraendert: ein neuer Name verwuerfe ohne Not
+  // den Offline-Cache aller installierten Apps.
   buster: "phase11-transactions-page-v1",
   dehydrateOptions: {
     shouldDehydrateQuery: (query: Query) => {
@@ -175,8 +177,7 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
 
 /**
  * Beim Abmelden aufzurufen: sonst blieben die Fachdaten des vorherigen
- * Nutzers auf dem Geraet liegen (Mandantentrennung, Architekturplan
- * Abschnitt 5).
+ * Nutzers auf dem Geraet liegen (Mandantentrennung).
  */
 export async function clearPersistedQueryCache(): Promise<void> {
   await queryPersister.removeClient();

@@ -23,6 +23,20 @@ const CONTRACT = "8f0c0000-0000-4000-8000-000000000002";
 const CATEGORY = "c4a70000-0000-4000-8000-000000000003";
 const CASE = "ca5e0000-0000-4000-8000-000000000004";
 const DOC = "d0c00000-0000-4000-8000-000000000005";
+const COLLECTION = "c0130000-0000-4000-8000-000000000006";
+const FILING_AT = "2026-11-29T14:03:12.123456+00:00";
+// Koerper von file_document wie ihn das Werkzeug baut (POST /v1/documents/review).
+const FILING_BODY = {
+  document_ids: [DOC],
+  state: "filed",
+  changes: {
+    expected_updated_at: FILING_AT,
+    title: "Stadtwerke – Vertrag · 01.03.2026",
+    add_tags: ["Verträge"],
+    link: { entity_type: "contract", entity_id: CONTRACT },
+    collection_ids: [COLLECTION],
+  },
+};
 
 interface Call {
   method: string;
@@ -245,6 +259,58 @@ describe("Vorschlagskarte von Thea", () => {
         },
       ],
     ],
+    [
+      "link_document",
+      { path: { document_id: DOC }, body: { entity_type: "dish", entity_id: CONTRACT } },
+      [
+        {
+          method: "POST",
+          path: `/v1/documents/${DOC}/links`,
+          body: { entity_type: "dish", entity_id: CONTRACT },
+        },
+      ],
+    ],
+    [
+      "link_document",
+      {
+        path: { document_id: DOC },
+        body: { entity_type: "funding_program_version", entity_id: CONTRACT },
+      },
+      [
+        {
+          method: "POST",
+          path: `/v1/documents/${DOC}/links`,
+          body: { entity_type: "funding_program_version", entity_id: CONTRACT },
+        },
+      ],
+    ],
+    [
+      "add_document_to_collection",
+      { path: { collection_id: COLLECTION, document_id: DOC }, body: {} },
+      [
+        {
+          method: "PUT",
+          path: `/v1/documents/collections/${COLLECTION}/documents/${DOC}`,
+          body: null,
+        },
+      ],
+    ],
+    [
+      "file_document",
+      { body: FILING_BODY },
+      [{ method: "POST", path: "/v1/documents/review", body: FILING_BODY }],
+    ],
+    [
+      "file_document",
+      { body: { ...FILING_BODY, changes: { expected_updated_at: FILING_AT } } },
+      [
+        {
+          method: "POST",
+          path: "/v1/documents/review",
+          body: { ...FILING_BODY, changes: { expected_updated_at: FILING_AT } },
+        },
+      ],
+    ],
   ])(
     "übernimmt %s mit genau dem Aufruf aus dem Register und meldet danach accepted",
     async (kind, params, expected) => {
@@ -457,10 +523,77 @@ describe("Vorschlagskarte von Thea", () => {
     expect(within(card).queryByRole("button", { name: "Übernehmen" })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["mehrere Dokumente", { body: { ...FILING_BODY, document_ids: [DOC, CONTRACT] } }],
+    ["Zustand inbox", { body: { ...FILING_BODY, state: "inbox" } }],
+    ["ohne Stand", { body: { ...FILING_BODY, changes: { title: "X" } } }],
+    [
+      "unbekanntes Feld",
+      { body: { ...FILING_BODY, changes: { ...FILING_BODY.changes, notes: "x" } } },
+    ],
+    [
+      "fremdes Ziel",
+      {
+        body: {
+          ...FILING_BODY,
+          changes: { ...FILING_BODY.changes, link: { entity_type: "dish", entity_id: CONTRACT } },
+        },
+      },
+    ],
+    [
+      "Pfad im Akten-Feld",
+      { body: { ...FILING_BODY, changes: { ...FILING_BODY.changes, collection_ids: ["../x"] } } },
+    ],
+    ["Pfadparameter", { path: { document_id: DOC }, body: FILING_BODY }],
+  ])("bietet file_document mit krummem Körper (%s) nicht an", async (_name, params) => {
+    server.proposal = proposal({ kind: "file_document", params });
+    renderCards();
+    const card = await screen.findByTestId("thea-proposal");
+    expect(within(card).getByText(/unvollständig/)).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Übernehmen" })).not.toBeInTheDocument();
+  });
+
+  it("legt bei file_document ein inzwischen geändertes Dokument nicht ab (409)", async () => {
+    server.proposal = proposal({ kind: "file_document", params: { body: FILING_BODY } });
+    reply("POST /v1/documents/review", {
+      status: 409,
+      body: { detail: "household_document_review_conflict" },
+    });
+    renderCards();
+    fireEvent.click(await screen.findByRole("button", { name: "Übernehmen" }));
+    expect(
+      await screen.findByText(/Das Dokument wurde seit dem Vorschlag geändert/),
+    ).toBeInTheDocument();
+    expect(stateCalls()).toEqual([]);
+    expect(screen.getByRole("button", { name: "Übernehmen" })).toBeEnabled();
+  });
+
+  it("lädt nach file_document Posteingang, Akten und Ziele neu", async () => {
+    server.proposal = proposal({ kind: "file_document", params: { body: FILING_BODY } });
+    const client = renderCards();
+    const spy = vi.spyOn(client, "invalidateQueries");
+    fireEvent.click(await screen.findByRole("button", { name: "Übernehmen" }));
+    await screen.findByText("✓ übernommen");
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    const predicate = spy.mock.calls
+      .map(([filters]) => filters?.predicate)
+      .find((value): value is NonNullable<typeof value> => typeof value === "function");
+    expect(predicate).toBeDefined();
+    const matches = (key: unknown[]) =>
+      predicate!({ queryKey: key } as unknown as Parameters<NonNullable<typeof predicate>>[0]);
+    expect(matches(["household-documents", "hh-1", "summary"])).toBe(true);
+    expect(matches(["household-documents", "hh-1", "collections", "all"])).toBe(true);
+    expect(matches(["contracts", "hh-1"])).toBe(true);
+    expect(matches(["reimbursement-cases", "hh-1"])).toBe(false);
+  });
+
   it("erklärt ein verschwundenes Ziel bei link_document (404)", async () => {
     server.proposal = proposal({
       kind: "link_document",
-      params: { path: { document_id: DOC }, body: { entity_type: "contract", entity_id: CONTRACT } },
+      params: {
+        path: { document_id: DOC },
+        body: { entity_type: "contract", entity_id: CONTRACT },
+      },
     });
     reply(`POST /v1/documents/${DOC}/links`, {
       status: 404,
@@ -478,7 +611,10 @@ describe("Vorschlagskarte von Thea", () => {
   it("lädt nach link_document Dokumente, Vertrag und Police neu", async () => {
     server.proposal = proposal({
       kind: "link_document",
-      params: { path: { document_id: DOC }, body: { entity_type: "contract", entity_id: CONTRACT } },
+      params: {
+        path: { document_id: DOC },
+        body: { entity_type: "contract", entity_id: CONTRACT },
+      },
     });
     const client = renderCards();
     const spy = vi.spyOn(client, "invalidateQueries");

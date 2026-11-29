@@ -17,7 +17,7 @@ import { useInsurancePolicy } from "../../src/hooks/useInsurance";
 import { leading, MIN_TOUCH, space, typeScale, useTheme } from "../../src/theme";
 
 /**
- * Policendetail (docs/VERSICHERUNGEN-PLAN.md, Abschnitt 2.3 und 7).
+ * Policendetail.
  *
  * DIE REIHENFOLGE IST DIE EIGENTLICHE ENTSCHEIDUNG DIESES BILDSCHIRMS.
  *
@@ -29,7 +29,7 @@ import { leading, MIN_TOUCH, space, typeScale, useTheme } from "../../src/theme"
  *
  * Der Bildschirm ist rein lesend. Bearbeiten, Fristen bestaetigen, Deckungen
  * und Beteiligte pflegen bleiben Web - das ist keine Sparmassnahme, sondern die
- * Grenze aus Abschnitt 7: Nachschlagen gehoert aufs Telefon, Pflege an den
+ * bewusste Grenze: Nachschlagen gehoert aufs Telefon, Pflege an den
  * Schreibtisch.
  */
 
@@ -115,7 +115,7 @@ function frequencyLabel(value: string | null): string {
 
 /**
  * Der Beitrag traegt immer seine Herkunft - ein Betrag ohne Herkunft wird in
- * diesem Modul nicht angezeigt (Plan 2.1). Die drei Faelle kommen als Wert
+ * diesem Modul nicht angezeigt. Die drei Faelle kommen als Wert
  * `premium.kind` und werden nicht aus dem Vorhandensein von Feldern erraten.
  */
 function PremiumBlock({ policy }: { policy: InsurancePolicy }) {
@@ -179,7 +179,7 @@ function PremiumBlock({ policy }: { policy: InsurancePolicy }) {
 }
 
 /** Zwecktext der Sparte. Der Vorbehalt steht ÜBER dem Text, den er einordnet -
- *  als Fussnote darunter wirkte er wie Kleingedrucktes (Plan 3.11). */
+ *  als Fussnote darunter wirkte er wie Kleingedrucktes. */
 function PurposeBlock({
   line,
   purposeNote,

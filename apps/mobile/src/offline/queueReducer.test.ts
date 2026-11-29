@@ -167,8 +167,8 @@ describe("enqueue", () => {
   });
 });
 
-// Kategoriezuordnung offline (docs/KATEGORISIERUNGSPLAN.md, "Manuelle
-// Mehrfachzuordnung"): eine eigene Eintragsart, weil PUT .../category eine
+// Kategoriezuordnung offline (manuelle Mehrfachzuordnung): eine eigene
+// Eintragsart, weil PUT .../category eine
 // Mehrfachsplit-Buchung ablehnt statt sie still zu ueberschreiben.
 describe("enqueue: Kategoriezuordnung", () => {
   function categoryEntry(entryId: string, categoryId: string | null, expectedVersion = 2) {

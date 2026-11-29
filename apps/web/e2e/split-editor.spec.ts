@@ -28,10 +28,7 @@ test.describe("Split-Editor", () => {
     await expect(dialog.locator(".split-remaining--error")).toContainText(/-25,00\s?€/);
     await expect(saveButton).toBeDisabled();
 
-    // split-row-amount hat kein <label> (nur placeholder="0,00") - "0,00" ist
-    // aber auch der Placeholder des "Betrag"-Felds im Formular darunter, also
-    // auf den Dialog scopen, wo es bei genau einer Split-Zeile eindeutig ist.
-    await dialog.getByPlaceholder("0,00").fill("-25,00");
+    await dialog.getByLabel("Teilbetrag").fill("-25,00");
 
     // Jede Split-Zeile verwendet denselben durchsuchbaren Kategoriepicker
     // (role="combobox" + role="listbox") wie der Rest der Anwendung; der

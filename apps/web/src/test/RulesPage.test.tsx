@@ -332,7 +332,7 @@ describe("RulesPage", () => {
     // Erst wenn die Regelliste steht, ist der Knopf nutzbar - ohne Regeln
     // gaebe es nichts anzuwenden.
     await screen.findByText("Rewe Supermarkt Regel");
-    await user.click(screen.getByRole("button", { name: "▶ Alle Regeln auf Bestand anwenden" }));
+    await user.click(screen.getByRole("button", { name: "Alle Regeln auf Bestand anwenden" }));
 
     // Auch der Sammellauf schreibt erst nach einer Vorschau.
     expect(screen.getByRole("button", { name: "Anwenden" })).toBeDisabled();

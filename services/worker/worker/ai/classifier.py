@@ -1,6 +1,6 @@
 """Klassifikation im Worker - nur noch Orchestrierung.
 
-Bis Etappe 0 stand hier eine vollstaendige Kopie der LM-Studio-Logik der API
+Frueher stand hier eine vollstaendige Kopie der LM-Studio-Logik der API
 (eigene Einstellungen, eigener Transport, eigenes Token-Budget mit Eskalation,
 "Zwilling, wortgleich halten"). Das ist vorbei: Vertrag, Transport, Fenster,
 relatives Budget, Messung und Einstellungen kommen aus dem KI-Kern

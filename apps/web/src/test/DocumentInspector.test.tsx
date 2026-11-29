@@ -71,7 +71,6 @@ function renderInspector(warnings: unknown[]) {
         onConfirm={vi.fn()}
         onReprocess={vi.fn()}
         onDelete={vi.fn()}
-        onClose={vi.fn()}
         caseCandidates={[]}
         caseCandidatesLoading={false}
         linkedCaseLabel={null}

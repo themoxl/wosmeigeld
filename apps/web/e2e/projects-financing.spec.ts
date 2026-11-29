@@ -1,7 +1,6 @@
 import { test, expect } from "./fixtures/household-fixture";
 
-// Ergaenzt projects.spec.ts (P1-Abnahme) um die P2-Abnahme aus
-// docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md Abschnitt 15.6: zwei
+// Ergaenzt projects.spec.ts um die Finanzierung: zwei
 // Finanzierungsquellen (Darlehen + Eigenkapital), das Darlehen mit einem
 // Tilgungsplan verknuepft, "Finanzierung"-Tab zeigt beide mit korrekten
 // Betraegen.

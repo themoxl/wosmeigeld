@@ -1,4 +1,4 @@
-"""API-Endpunkte fuer Lokale KI, Health, Discovery und Klassifikation (Phase 6)."""
+"""API-Endpunkte fuer Lokale KI, Health, Discovery und Klassifikation."""
 
 import logging
 import sys
@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import Row, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -802,7 +803,7 @@ async def start_classification_run(
         return ClassificationRun(**existing._mapping)
 
     try:
-        classify_batch_actor.send(str(run_id))
+        await run_in_threadpool(classify_batch_actor.send, str(run_id))
     except Exception as exc:
         # Wie beim Import (routes/imports.py): ohne erreichbaren Broker darf
         # kein Lauf zurueckbleiben, der fuer immer auf 'pending' steht und

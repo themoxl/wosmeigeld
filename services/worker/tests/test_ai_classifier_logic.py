@@ -1,6 +1,6 @@
 """Unit-Tests der Klassifikation im Worker (worker/ai/classifier.py).
 
-Seit Etappe 0 ist der Worker nur noch Orchestrierung: Vertrag, Transport,
+Der Worker ist nur noch Orchestrierung: Vertrag, Transport,
 Fenster, relatives Budget und Messung kommen aus dem KI-Kern
 (services/api/app/llm). Geprueft wird hier, was der Batch-Lauf davon sieht:
 PII-Maskierung, Kandidatenliste nach Passung ins Fenster, strukturierte
@@ -397,7 +397,7 @@ def test_system_prompt_states_that_no_match_is_correct_and_forbids_catch_all() -
 
 
 # ---------------------------------------------------------------------------
-# no_match als vollwertige Antwort (Leitplanke 8)
+# no_match als vollwertige Antwort ("KI darf vorschlagen, nicht erfinden")
 # ---------------------------------------------------------------------------
 
 

@@ -5,7 +5,7 @@ import { useHousehold } from "../household/HouseholdProvider";
 
 export const TRANSACTION_DETAIL_QUERY_KEY = "transactionDetail" as const;
 
-/** Eine einzelne Buchung inkl. Splits (GET /v1/transactions/{id}) fuer die Detailseite (Auftrag Punkt 2). */
+/** Eine einzelne Buchung inkl. Splits (GET /v1/transactions/{id}) fuer die Detailseite. */
 export function useTransactionDetail(transactionId: string | undefined) {
   const { accessToken } = useAuth();
   const { selectedHouseholdId } = useHousehold();

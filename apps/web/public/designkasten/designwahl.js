@@ -1,8 +1,8 @@
-/* Designkasten-Stand 1a08d42ce51c · Quelle: sia_public/designkasten · hier nicht aendern, sondern dort und dann node designkasten/verteilen.js */
+/* Designkasten-Stand cc948e2ff2d0 · Teil von wosmeigeld, wird hier gepflegt · nach einer bewussten Aenderung die Pruefsumme neu setzen (src/test/designs.test.ts) */
 /* Designkasten · designwahl.js — das Fenster am ◐: alle Designs zur Wahl statt Durchklicken.
 
-   Nachbau von SIAs src/core/designwahl.js, ohne JET-Namensraum. Die Liste kommt aus
-   Designkasten.designs() (designs.js, vorher gestartet); gewaehlt wird ueber Designkasten.setze().
+   Die Liste kommt aus Designkasten.designs() (designs.js, vorher gestartet); gewaehlt wird
+   ueber Designkasten.setze().
    Das Fenster bleibt nach der Wahl offen, damit man vergleichen kann.
 
      Designwahl.oeffne(anker)      Fenster unter dem Anker (rechtsbuendig), Fokus auf das aktive Design
@@ -14,7 +14,7 @@
    Der Anker bekommt aria-expanded; aria-haspopup="menu" setzt das Programm im HTML. */
 (function (global) {
   "use strict";
-  var pop = null, anker = null, eingebettet = [];
+  var pop = null, anker = null;
 
   function kasten() {
     var k = global.Designkasten;
@@ -23,7 +23,7 @@
   }
   function teil(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
-  function zeile(d, standard) {
+  function zeile(d, standard, zeige) {
     var b = teil("button", "dk-item"); b.type = "button"; b.dataset.design = d.id; b.setAttribute("role", "menuitemradio");
     var probe = teil("span", "dk-probe"); probe.setAttribute("aria-hidden", "true"); probe.style.background = d.probe.flaeche;
     [["dk-p-kopf", d.probe.kopf], ["dk-p-feld", d.probe.feld], ["dk-p-a", d.probe.a], ["dk-p-b", d.probe.b]].forEach(function (p) {
@@ -34,16 +34,57 @@
     text.appendChild(name); text.appendChild(teil("small", "", d.text));
     var haken = teil("span", "dk-haken", "✓"); haken.setAttribute("aria-hidden", "true");
     b.appendChild(probe); b.appendChild(text); b.appendChild(haken);
+    b.addEventListener("focus", function () { zeige(d); });
+    b.addEventListener("pointermove", function (e) { if (e.pointerType === "mouse") zeige(d); });
     b.addEventListener("click", function () { kasten().setze(d.id); });
     return b;
   }
+  function zeigeVorschau(vorschau, d) {
+    if (vorschau.dataset.design === d.id) return;
+    var bild = vorschau.querySelector("img");
+    vorschau.dataset.design = d.id;
+    vorschau.querySelector("strong").textContent = d.name;
+    vorschau.querySelector("small").textContent = d.text;
+    bild.hidden = !d.motiv;
+    if (d.motiv) {
+      vorschau.style.setProperty("--dk-vorschau-grund", d.motiv.grund);
+      vorschau.style.setProperty("--dk-vorschau-schrift", d.motiv.schrift);
+      bild.src = "/designkasten/theme-art/" + d.motiv.datei;
+    } else {
+      vorschau.style.removeProperty("--dk-vorschau-grund");
+      vorschau.style.removeProperty("--dk-vorschau-schrift");
+      bild.removeAttribute("src");
+    }
+  }
   function fuelle(ziel) {
-    var k = kasten(), art = "";
-    if (k.meldung) ziel.appendChild(teil("div", "dk-meldung", k.meldung));
+    var k = kasten(), gruppe = "", optionen;
+    var vorschau = teil("div", "dk-vorschau"), bild = teil("img"), beschriftung = teil("div");
+    vorschau.setAttribute("aria-hidden", "true");
+    bild.alt = "";
+    bild.decoding = "async";
+    beschriftung.append(teil("strong"), teil("small"));
+    vorschau.append(bild, beschriftung);
+    ziel.appendChild(vorschau);
+    function zeige(d) { zeigeVorschau(vorschau, d); }
+    zeige(k.design());
+
+    var liste = teil("div", "dk-liste");
+    if (k.meldung) liste.appendChild(teil("div", "dk-meldung", k.meldung));
     k.designs().forEach(function (d) {
-      if (d.art !== art) { art = d.art; ziel.appendChild(teil("div", "dk-gruppe", art)); }
-      ziel.appendChild(zeile(d, k.standard));
+      if (d.gruppe !== gruppe) {
+        gruppe = d.gruppe;
+        var abschnitt = teil("div");
+        abschnitt.setAttribute("role", "group");
+        abschnitt.setAttribute("aria-label", gruppe);
+        var titel = teil("div", "dk-gruppe", gruppe);
+        titel.setAttribute("aria-hidden", "true");
+        optionen = teil("div", "dk-optionen");
+        abschnitt.append(titel, optionen);
+        liste.appendChild(abschnitt);
+      }
+      optionen.appendChild(zeile(d, k.standard, zeige));
     });
+    ziel.appendChild(liste);
   }
   function kopf() {
     var k = teil("div", "dk-kopf");
@@ -52,8 +93,9 @@
     return k;
   }
   function markiere() {
-    var aktiv = kasten().aktuell;
-    document.querySelectorAll(".dk-item").forEach(function (b) { b.setAttribute("aria-checked", String(b.dataset.design === aktiv)); });
+    var aktiv = kasten().design();
+    document.querySelectorAll(".dk-item").forEach(function (b) { b.setAttribute("aria-checked", String(b.dataset.design === aktiv.id)); });
+    document.querySelectorAll(".dk-vorschau").forEach(function (vorschau) { zeigeVorschau(vorschau, aktiv); });
   }
   function tasten(behaelter, beiEsc) {
     behaelter.addEventListener("keydown", function (e) {
@@ -103,11 +145,9 @@
     var box = teil("div", "dk-wahl dk-eingebettet"); box.setAttribute("role", "menu"); box.setAttribute("aria-label", "Design wählen");
     tasten(box, null);
     function aktualisiere() { box.textContent = ""; fuelle(box); markiere(); }
-    ziel.appendChild(box);   // erst einhaengen: markiere() sucht im Dokument
+    ziel.appendChild(box);
     aktualisiere();
-    var eintrag = { box: box, aktualisiere: aktualisiere };
-    eingebettet.push(eintrag);
-    return { aktualisiere: aktualisiere, entferne: function () { box.remove(); eingebettet = eingebettet.filter(function (x) { return x !== eintrag; }); } };
+    return { aktualisiere: aktualisiere, entferne: function () { box.remove(); } };
   }
 
   document.addEventListener("pointerdown", function (e) { if (offen() && !pop.contains(e.target) && !(anker && anker.contains(e.target))) schliesse(); });

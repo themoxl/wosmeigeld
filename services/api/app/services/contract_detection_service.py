@@ -1,4 +1,4 @@
-"""Erkennung v2 fuer Vertraege (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Abschnitt 6).
+"""Erkennung v2 fuer Vertraege.
 
 Loest `rules_service.get_recurring_candidates` ab. Vier Fehler der alten
 Erkennung werden hier ausdruecklich behoben:
@@ -7,19 +7,17 @@ Erkennung werden hier ausdruecklich behoben:
   eigenen Vorschlag ("Musterfunk steht dreimal in der Liste"). Jetzt entsteht aus
   dem Verwendungszweck ein Vertragsschluessel, und Betragsniveaus, die
   zeitlich NACHEINANDER liegen, sind Preisstufen desselben Vertrags statt
-  getrennter Vertraege (Abschnitt 6.1 und 6.2).
+  getrennter Vertraege.
 * Die Rhythmuserkennung sortierte zuerst nach Trefferquote und bestrafte
   uebersprungene Perioden erst danach. Ein einziger vorgezogener Zahltag hat
   "monatlich" unter die Schwelle gedrueckt, waehrend "woechentlich mit vier
   ausgelassenen Wochen" bei 100 % blieb - die Miete stand als "Woechentlich"
-  in der Liste. Jetzt entscheidet zuerst die Zahl der DIREKTEN Periodentreffer
-  (Abschnitt 6.3).
+  in der Liste. Jetzt entscheidet zuerst die Zahl der DIREKTEN Periodentreffer.
 * Ob etwas ueberhaupt ein Vertrag ist, wurde gar nicht bewertet. Der
-  Vertrags-Score (Abschnitt 6.4) beantwortet diese Frage getrennt vom
+  Vertrags-Score beantwortet diese Frage getrennt vom
   Rhythmus und wird als `contracts.detection_confidence` gespeichert.
 * Zahlungsdienstleister (PayPal, Klarna, ...) wurden wie Vertragspartner
-  behandelt. Ohne Vertragsschluessel entsteht dort kein Vorschlag mehr
-  (Abschnitt 6.5).
+  behandelt. Ohne Vertragsschluessel entsteht dort kein Vorschlag mehr.
 
 Aufbau: alles Rechnende ist DB-frei und arbeitet auf `DetectionTx`. Nur die
 Funktionen am Ende der Datei sprechen mit der Datenbank. Die Bestandteile des
@@ -76,13 +74,13 @@ Confidence = Literal["suggested", "uncertain"]
 # Konstanten
 # ---------------------------------------------------------------------------
 
-# Schwellen des Vertrags-Scores (Abschnitt 6.4). Darunter erscheint gar nichts:
+# Schwellen des Vertrags-Scores. Darunter erscheint gar nichts:
 # der Fall "zwei Arztzahlungen im Quartalsabstand" soll nicht einmal als
 # unsicherer Vorschlag auftauchen.
 SUGGEST_MIN_SCORE: Final = 0.55
 UNCERTAIN_MIN_SCORE: Final = 0.40
 
-# Abschnitt 6.3: von 0.75 auf 0.60 gesenkt, damit ein einzelner verschobener
+# Von 0.75 auf 0.60 gesenkt, damit ein einzelner verschobener
 # Zahltag einen monatlichen Vertrag nicht mehr ganz herausfiltert. Das ist nur
 # zulaessig, weil die Weekly-Sperre weiter unten greift - ohne sie waeren drei
 # zufaellige Zahlungen als "woechentlich" zugelassen.
@@ -99,7 +97,7 @@ _MIN_TOLERANCE_MINOR: Final = 100
 _NEUTRAL_AFFINITY: Final = 0.5
 _NEUTRAL_PAYMENT_METHOD: Final = 0.5
 
-# Gewichte des Vertrags-Scores (Abschnitt 6.4).
+# Gewichte des Vertrags-Scores.
 _WEIGHT_DATE_STABILITY: Final = 0.30
 _WEIGHT_AMOUNT_STABILITY: Final = 0.20
 _WEIGHT_OCCURRENCES: Final = 0.15
@@ -128,7 +126,7 @@ _MIN_MANDATE_KEY_LENGTH: Final = 4
 _MIN_MANDATE_KEY_REPEATS: Final = 2
 _MAX_KEY_CHARS: Final = 160
 
-# Zahlungsdienstleister sind keine Vertragspartner (Abschnitt 6.5). Die Liste
+# Zahlungsdienstleister sind keine Vertragspartner. Die Liste
 # kann keine Gleichheitsmenge sein: `payee_key` ersetzt alle Nicht-Wortzeichen
 # durch Leerzeichen, aus "PayPal (Europe) S.a r.l. et Cie, S.C.A." wird
 # "paypal europe s a r l et cie s c a". Verglichen wird deshalb das erste Token.
@@ -136,8 +134,8 @@ AGGREGATOR_TOKENS: Final[frozenset[str]] = frozenset(
     {"paypal", "klarna", "amazon", "amzn", "apple", "google", "stripe", "shopify"}
 )
 
-# Abschnitt 6.4, auf die tatsaechlich vergebenen `categories.semantic_key`
-# abgebildet (Standardpaket v1 und v2).
+# Kategorie-Affinitaet des Vertrags-Scores, auf die tatsaechlich vergebenen
+# `categories.semantic_key` abgebildet (Standardpaket v1 und v2).
 CATEGORY_AFFINITY: Final[dict[str, float]] = {
     # 1.00 - ohne Vertrag gibt es diese Zahlung nicht
     "rent": 1.0,
@@ -232,7 +230,7 @@ FREQUENCY_SPECS: Final[dict[DetectionFrequency, FrequencySpec]] = {
     "yearly": FrequencySpec(365.25, 21, 2, 2),
 }
 
-# Abschnitt 6.3: woechentlich braucht immer sechs Datenpunkte, auch mit
+# Woechentlich braucht immer sechs Datenpunkte, auch mit
 # Vertragsschluessel. Das ist keine Feinjustierung, sondern die Voraussetzung
 # dafuer, dass MATCH_RATIO_MIN ueberhaupt auf 0.60 gesenkt werden durfte.
 _WEEKLY_MIN_DATES: Final = 6
@@ -485,7 +483,7 @@ _MANDATE_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
     re.compile(r"MREF\s*[:+]\s*(\S+?)" + _SEPA_VALUE_END),
     re.compile(r"KUNDENN(?:R|UMMER)[.:\s]*(\S+?)" + _SEPA_VALUE_END),
     re.compile(r"VERTRAGSN(?:R|UMMER)[.:\s]*(\S+?)" + _SEPA_VALUE_END),
-    # Weitere Anbieterschreibweisen (Abschnitt 19.3), nicht in den urspruenglichen
+    # Weitere Anbieterschreibweisen, nicht in den urspruenglichen
     # Referenzfaellen abgedeckt: "Kundenkonto 0011223344", "Kunden-Konto:
     # 0011223344", "Vertragskonto Nr. 1122334455". `[\s-]*` zwischen den
     # Wortteilen faengt sowohl den Bindestrich als auch einen Zeilenumbruch ab
@@ -536,7 +534,7 @@ def unwrap_structured_purpose(value: str) -> str:
 
 
 def normalize_purpose_for_key(value: str | None) -> str:
-    """Schritt 1 aus Abschnitt 6.1: Grossschreibung, Mehrfachleerzeichen weg.
+    """Schritt 1 der Schluesselbildung: Grossschreibung, Mehrfachleerzeichen weg.
 
     Die Laengenbegrenzung greift erst NACH dem Aufloesen des Bankfeldes - sonst
     faellt die Mandatsreferenz der Kuerzung zum Opfer, weil vor ihr 60 Zeichen
@@ -644,7 +642,7 @@ def _trim_partial_tokens(common: str, residues: Sequence[str]) -> str:
 def extract_contract_key(
     purposes: Sequence[str],
 ) -> tuple[str, ContractKeySource] | None:
-    """Der Vertragsschluessel eines Empfaengerbuendels (Abschnitt 6.1).
+    """Der Vertragsschluessel eines Empfaengerbuendels.
 
     Erst die bekannten Muster (Mandatsreferenz, Kundennummer, ...), danach die
     laengste gemeinsame Zeichenkette der bereinigten Verwendungszwecke. Die
@@ -717,12 +715,12 @@ def extract_installment_plan(purpose: str | None) -> tuple[int, int] | None:
     return None
 
 
-# Der Plan nennt die Funktion an einer Stelle `parse_installments`.
+# Zweiter Name derselben Funktion (`parse_installments`).
 parse_installments = extract_installment_plan
 
 
 def is_collector_account(candidate_payee_key: str) -> bool:
-    """Ist der Empfaenger ein Zahlungsdienstleister (Abschnitt 6.5)?
+    """Ist der Empfaenger ein Zahlungsdienstleister?
 
     Verglichen wird das erste Token des normalisierten Schluessels; eine
     Gleichheitsmenge wuerde an Rechtsformzusaetzen scheitern.
@@ -860,7 +858,7 @@ def is_direct_debit(rows: Sequence[DetectionTx]) -> bool:
 def category_affinity(
     semantic_key: str | None, group_semantic_key: str | None
 ) -> float:
-    """Wie vertragstypisch ist diese Kategorie (Abschnitt 6.4)?
+    """Wie vertragstypisch ist diese Kategorie?
 
     `semantic_key` ist nur bei Kategorien aus dem Standardpaket gesetzt. Auf
     Alt-Haushalten (origin='legacy') liefert die Affinitaet durchgaengig 0.5;
@@ -923,7 +921,7 @@ def infer_frequency(
     has_contract_key: bool = False,
     direct_debit: bool = False,
 ) -> DetectionFrequency | None:
-    """Leitet den Rhythmus aus den realen Abstaenden ab (Abschnitt 6.3)."""
+    """Leitet den Rhythmus aus den realen Abstaenden ab."""
     dates = sorted(set(booked_dates))
     if len(dates) < 2:
         return None
@@ -1084,7 +1082,7 @@ def split_parallel_amounts(level: Sequence[DetectionTx]) -> list[list[DetectionT
 def _is_sequential(
     earlier: Sequence[DetectionTx], later: Sequence[DetectionTx], period_days: float
 ) -> bool:
-    """Endet `earlier`, bevor `later` beginnt (Abschnitt 6.2)?
+    """Endet `earlier`, bevor `later` beginnt?
 
     Ist der Abstand groesser als eine halbe Periode, sind es Preisstufen
     DESSELBEN Vertrags. Ueberlappen die Zeitraeume, laufen zwei Vertraege
@@ -1173,7 +1171,7 @@ def score_candidate(
     *,
     affinity: float,
 ) -> ScoreBreakdown:
-    """Der Vertrags-Score aus Abschnitt 6.4.
+    """Der Vertrags-Score.
 
     Getrennt vom Rhythmus-Score, weil er eine andere Frage beantwortet: nicht
     "wie regelmaessig ist das?", sondern "ist das ueberhaupt ein Vertrag?".
@@ -1526,7 +1524,7 @@ def cluster_candidates(
 
     candidates: list[ContractCandidate] = []
     for bucket in _drop_ambiguous_keys(_collect_buckets(rows)):
-        # Abschnitt 6.5: ein Zahlungsdienstleister ohne Vertragsschluessel sagt
+        # Ein Zahlungsdienstleister ohne Vertragsschluessel sagt
         # nichts darueber aus, wessen Vertrag bezahlt wurde.
         if bucket.contract_key is None and is_collector_account(bucket.payee_key):
             continue
@@ -1636,12 +1634,18 @@ join category_groups cg on cg.id = c.group_id and cg.household_id = c.household_
 where c.household_id = :household_id and not c.is_archived
 """
 
-_EXISTING_CONTRACTS_SQL: Final = """
-select c.payee_id, coalesce(p.name, c.provider_label, c.name) as payee_name,
+_EXISTING_CONTRACTS_SQL: Final = (
+    contract_service.CONTRACT_FAMILY_CTE
+    + """
+select c.id, family.root_id, c.payee_id,
+       coalesce(p.name, c.provider_label, c.name) as payee_name,
+       coalesce(c.provider_label, c.name) as identity_label,
        c.contract_key, c.amount_minor, c.direction, c.tolerance_amount_minor,
+       c.first_seen_date, c.last_seen_date, c.merged_at::date as merged_on,
        c.frequency, c.status, dismissal.payload ->> 'scope' as dismiss_scope,
        dismissal.payload ->> 'source_transaction_id' as dismissed_anchor
 from contracts c
+join contract_family family on family.contract_id = c.id
 left join payees p on p.id = c.payee_id and p.household_id = c.household_id
 left join lateral (
   select e.payload
@@ -1653,6 +1657,53 @@ left join lateral (
 ) dismissal on c.status = 'not_a_contract'
 where c.household_id = :household_id
   and c.status in ('active', 'paused', 'cancelled', 'ended', 'not_a_contract')
+"""
+)
+
+_EXISTING_PRICE_HISTORY_SQL: Final = """
+select contract_id, amount_minor, valid_from, valid_to
+from contract_amount_history where household_id = :household_id
+"""
+
+# Der Zielvertrag selbst kann beim Merge seinen bisherigen Betrag verlieren.
+# Das Journal kennt ihn noch, selbst wenn der Altbestand keine belastbare
+# Preisstufen-Datierung hatte. Rueckgaengig gemachte Merges sind keine Belege.
+_MERGED_TARGET_HISTORY_SQL: Final = """
+select m.target_id, m.created_at::date as merged_on, c.prior_data
+from contract_merge_operations m
+join contract_merge_changes c
+  on c.operation_id = m.id and c.household_id = m.household_id
+where m.household_id = :household_id and m.status = 'applied'
+  and c.entity_type = 'contract' and c.entity_id = m.target_id
+"""
+
+# Eine Zahlung, die der Nutzer bereits zugeordnet hat, ist der staerkste
+# Beleg. Der Merge kann kollidierende Faelligkeiten loeschen, deshalb zaehlen
+# auch deren damalige Buchungs-IDs. Aktuelle Zuordnungen (insbesondere ein
+# ausdrueckliches Loesen per Override mit NULL) schlagen das alte Journal.
+_KNOWN_ASSIGNMENTS_SQL: Final = """
+with evidence as (
+  select transaction_id, contract_id, 4 as priority, updated_at as evidence_at
+  from contract_assignment_overrides where household_id = :household_id
+  union all
+  select transaction_id, contract_id, 3, created_at
+  from contract_occurrences where household_id = :household_id
+    and status = 'matched' and transaction_id is not null
+  union all
+  select source_transaction_id, contract_id, 2, created_at
+  from contract_amount_history where household_id = :household_id
+    and source_transaction_id is not null
+  union all
+  select cast(c.prior_data ->> 'transaction_id' as uuid), m.target_id, 1, m.created_at
+  from contract_merge_operations m
+  join contract_merge_changes c
+    on c.operation_id = m.id and c.household_id = m.household_id
+  where m.household_id = :household_id and m.status = 'applied'
+    and c.entity_type = 'occurrence' and c.prior_data ->> 'status' = 'matched'
+    and c.prior_data ->> 'transaction_id' is not null
+)
+select distinct on (transaction_id) transaction_id, contract_id from evidence
+order by transaction_id, priority desc, evidence_at desc, contract_id
 """
 
 # Zwei Jahre reichen fuer jeden Rhythmus bis "jaehrlich" und halten die Abfrage
@@ -1766,58 +1817,388 @@ def _normalized_key(value: str | None) -> str:
     return normalize_purpose(value)
 
 
-def _already_accepted(candidate: ContractCandidate, existing: Sequence[Any]) -> bool:
-    """Steht dieser Vertrag schon in `contracts`?"""
-    candidate_key = _normalized_key(candidate.contract_key)
-    for rule in existing:
-        rule_key = _normalized_key(rule.contract_key)
-        # Schluesselgleichheit ist der staerkste Beleg und bricht sofort ab.
-        # Ohne sie wuerde derselbe Vertrag nach einer Preisaenderung erneut
-        # vorgeschlagen, weil der Betragsvergleich nicht mehr passt.
-        if candidate_key and candidate_key == rule_key:
-            return True
+@dataclass(frozen=True)
+class KnownContractIdentity:
+    """Ein sichtbarer Vertrag, eine Merge-Quelle oder sein frueherer Stand."""
 
-        same_payee = (
-            candidate.payee_id is not None
-            and rule.payee_id is not None
-            and UUID(str(rule.payee_id)) == candidate.payee_id
-        ) or (
-            rule.payee_name is not None
-            and payee_key(str(rule.payee_name)) == candidate.payee_key
+    contract_id: UUID
+    root_id: UUID
+    payee_id: UUID | None
+    payee_keys: frozenset[str]
+    contract_key: str | None
+    amount_minor: int
+    tolerance_amount_minor: int
+    frequency: str
+    direction: str
+    status: str
+    first_seen_date: date | None = None
+    last_seen_date: date | None = None
+    merged_on: date | None = None
+    dismiss_scope: str | None = None
+    dismissed_anchor: str | None = None
+
+
+@dataclass(frozen=True)
+class KnownPriceStage:
+    amount_minor: int
+    valid_from: date
+    valid_to: date | None
+
+
+@dataclass(frozen=True)
+class KnownContracts:
+    families: Mapping[UUID, Sequence[KnownContractIdentity]]
+    prior_targets: Mapping[UUID, Sequence[KnownContractIdentity]]
+    prices: Mapping[UUID, Sequence[KnownPriceStage]]
+    # Nur vorhandene Schluessel mit Wert None bedeuten "kein Vertrag".
+    # Jede andere Zuordnung zeigt bereits auf das sichtbare Merge-Ziel.
+    assignments: Mapping[UUID, UUID | None]
+
+
+def _payee_keys(*labels: str | None) -> frozenset[str]:
+    return frozenset(key for label in labels if (key := payee_key(label)))
+
+
+def _snapshot_date(value: Any) -> date | None:
+    return date.fromisoformat(str(value)) if value is not None else None
+
+
+async def _load_known_contracts(session: AsyncSession, household_id: UUID) -> KnownContracts:
+    params = {"household_id": str(household_id)}
+    families: dict[UUID, list[KnownContractIdentity]] = defaultdict(list)
+    root_of: dict[UUID, UUID] = {}
+    result = await session.execute(text(_EXISTING_CONTRACTS_SQL), params)
+    for row in result:
+        contract_id = UUID(str(row.id))
+        root_id = UUID(str(row.root_id))
+        root_of[contract_id] = root_id
+        families[root_id].append(
+            KnownContractIdentity(
+                contract_id=contract_id,
+                root_id=root_id,
+                payee_id=UUID(str(row.payee_id)) if row.payee_id else None,
+                payee_keys=_payee_keys(row.payee_name, row.identity_label),
+                contract_key=row.contract_key,
+                amount_minor=int(row.amount_minor),
+                tolerance_amount_minor=int(row.tolerance_amount_minor),
+                frequency=row.frequency,
+                direction=row.direction,
+                status=row.status,
+                first_seen_date=row.first_seen_date,
+                last_seen_date=row.last_seen_date,
+                merged_on=row.merged_on,
+                dismiss_scope=row.dismiss_scope,
+                dismissed_anchor=row.dismissed_anchor,
+            )
         )
-        if not same_payee:
-            continue
 
-        if rule.status == "not_a_contract":
-            if rule_key:
-                continue
-            # Alte Ablehnungen ohne Schluessel galten bereits empfaengerweit.
-            if rule.dismiss_scope != "suggestion":
-                return True
-            if any(
-                str(row.transaction_id) == rule.dismissed_anchor
-                for row in candidate.transactions
-            ):
-                return True
-            if candidate_key:
-                continue
+    prices: dict[UUID, list[KnownPriceStage]] = defaultdict(list)
+    prior_targets: dict[UUID, list[KnownContractIdentity]] = defaultdict(list)
+    if families:
+        result = await session.execute(text(_EXISTING_PRICE_HISTORY_SQL), params)
+        for row in result:
+            resolved_root = root_of.get(UUID(str(row.contract_id)))
+            if resolved_root is not None:
+                prices[resolved_root].append(
+                    KnownPriceStage(int(row.amount_minor), row.valid_from, row.valid_to)
+                )
 
-        if rule.frequency != candidate.frequency:
+        result = await session.execute(text(_MERGED_TARGET_HISTORY_SQL), params)
+        for row in result:
+            contract_id = UUID(str(row.target_id))
+            resolved_root = root_of.get(contract_id)
+            if resolved_root is None:
+                continue
+            prior = row.prior_data
+            prior_targets[resolved_root].append(
+                KnownContractIdentity(
+                    contract_id=contract_id,
+                    root_id=resolved_root,
+                    payee_id=UUID(str(prior["payee_id"])) if prior.get("payee_id") else None,
+                    payee_keys=_payee_keys(prior.get("provider_label") or prior.get("name")),
+                    contract_key=prior.get("contract_key"),
+                    amount_minor=int(prior["amount_minor"]),
+                    tolerance_amount_minor=int(prior["tolerance_amount_minor"]),
+                    frequency=prior["frequency"],
+                    direction=prior["direction"],
+                    status=prior["status"],
+                    first_seen_date=_snapshot_date(prior.get("first_seen_date")),
+                    last_seen_date=_snapshot_date(prior.get("last_seen_date")),
+                    merged_on=row.merged_on,
+                )
+            )
+
+    assignments: dict[UUID, UUID | None] = {}
+    result = await session.execute(text(_KNOWN_ASSIGNMENTS_SQL), params)
+    for row in result:
+        transaction_id = UUID(str(row.transaction_id))
+        if row.contract_id is None:
+            assignments[transaction_id] = None
+        elif (resolved_root := root_of.get(UUID(str(row.contract_id)))) is not None:
+            assignments[transaction_id] = resolved_root
+    return KnownContracts(families, prior_targets, prices, assignments)
+
+
+def _parallel_payments(candidate: ContractCandidate, booked: Sequence[DetectionTx]) -> bool:
+    """Zwei zeitgleiche Zahlungsreihen sind keine Preisaenderung.
+
+    Auch ohne Vertragsnummer kann es zwei Vertraege zum selben Preis beim
+    selben Anbieter geben. Belegt der existente Vertrag bereits mindestens
+    zwei Perioden separat, darf der Namens-/Betragsvergleich den neuen nicht
+    verstecken. Je Periode wird hoechstens ein Paar gezaehlt.
+    """
+    left = sorted({row.booked_date for row in candidate.transactions})
+    right = sorted({row.booked_date for row in booked})
+    half_period = FREQUENCY_SPECS[candidate.frequency].period_days / 2
+    i = j = pairs = 0
+    while i < len(left) and j < len(right):
+        delta = (left[i] - right[j]).days
+        if abs(delta) <= half_period:
+            pairs += 1
+            if pairs >= 2:
+                return True
+            i += 1
+            j += 1
+        elif delta < 0:
+            i += 1
+        else:
+            j += 1
+    return False
+
+
+def _matches_price_chain(
+    candidate: ContractCandidate,
+    amount_minor: int,
+    tolerance: int,
+    *,
+    first: date | None = None,
+    last: date | None = None,
+) -> bool:
+    """Die alte Preisstufe muss in ihrer Zeit liegen, nicht irgendwo spaeter.
+
+    Folgt der naechste Preis in derselben erkannten Reihe, ist das weiterhin
+    der Vertrag. Eine lange Unterbrechung ist dafuer kein belastbarer Beleg.
+    """
+    max_gap = 3 * FREQUENCY_SPECS[candidate.frequency].period_days
+    steps = candidate.amount_steps
+    for index, step in enumerate(steps):
+        if abs(abs(step.amount_minor) - amount_minor) > tolerance:
             continue
-        if rule.direction != candidate.direction:
+        if not any(
+            (first is None or row.booked_date >= first)
+            and (last is None or row.booked_date <= last)
+            for row in step.transactions
+        ):
             continue
-        tolerance = max(
-            candidate.amount_tolerance_minor,
-            int(rule.tolerance_amount_minor),
-            _MIN_TOLERANCE_MINOR,
-        )
-        if abs(int(rule.amount_minor) - candidate.amount_minor) <= tolerance:
+        if all(
+            (newer.first_date - older.last_date).days <= max_gap
+            for older, newer in zip(steps[index:], steps[index + 1 :], strict=False)
+        ):
             return True
     return False
 
 
+def _already_accepted(
+    candidate: ContractCandidate,
+    known: KnownContracts,
+    booked_by_root: Mapping[UUID, Sequence[DetectionTx]],
+) -> bool:
+    """Zahlungsreihe gegen sichtbare Vertraege und deren Merge-Identitaeten pruefen."""
+    candidate_key = _normalized_key(candidate.contract_key)
+    candidate_payees = {row.payee_id for row in candidate.transactions if row.payee_id}
+    # Der KI-normalisierte Name kann sich aendern, der Bankempfaenger nicht.
+    raw_keys = _payee_keys(*(row.raw_payee_label for row in candidate.transactions))
+    candidate_names = {candidate.payee_key} | {
+        key for key in raw_keys if not is_collector_account(key)
+    }
+
+    def same_payee(rule: KnownContractIdentity) -> bool:
+        return bool(
+            (rule.payee_id is not None and rule.payee_id in candidate_payees)
+            or rule.payee_keys.intersection(candidate_names)
+        )
+
+    def tolerance(rule: KnownContractIdentity) -> int:
+        return max(
+            candidate.amount_tolerance_minor,
+            rule.tolerance_amount_minor,
+            _MIN_TOLERANCE_MINOR,
+        )
+
+    for root_id, family in known.families.items():
+        root = next(rule for rule in family if rule.contract_id == root_id)
+        if root.status == "not_a_contract":
+            rule_key = _normalized_key(root.contract_key)
+            if candidate_key and candidate_key == rule_key:
+                return True
+            if rule_key or not same_payee(root):
+                continue
+            # Alte Ablehnungen ohne Schluessel galten bereits empfaengerweit.
+            if root.dismiss_scope != "suggestion":
+                return True
+            if any(
+                str(row.transaction_id) == root.dismissed_anchor for row in candidate.transactions
+            ):
+                return True
+            if (
+                not candidate_key
+                and root.frequency == candidate.frequency
+                and root.direction == candidate.direction
+                and abs(root.amount_minor - candidate.amount_minor) <= tolerance(root)
+            ):
+                return True
+            continue
+
+        if root.direction != candidate.direction:
+            continue
+        keys = {_normalized_key(rule.contract_key) for rule in family if rule.contract_key}
+        if candidate_key and candidate_key in keys:
+            return True
+        if candidate_key and keys:
+            # Ein inzwischen korrigierter Schluessel des damaligen Ziels
+            # belegt noch seine alten Zahlungen, aber keine neue Serie nach
+            # der Zusammenfuehrung.
+            if any(
+                _normalized_key(rule.contract_key) == candidate_key
+                and rule.merged_on is not None
+                and candidate.last_date <= rule.merged_on
+                for rule in known.prior_targets.get(root_id, ())
+            ):
+                return True
+            # Ein anderer Vertragsschluessel ist ein staerkerer Beleg fuer
+            # einen Parallelvertrag als ein gleicher Empfaenger/Preis.
+            continue
+
+        aliases = [rule for rule in family if same_payee(rule)]
+        historical = [
+            rule
+            for rule in (*family, *known.prior_targets.get(root_id, ()))
+            if rule.merged_on is not None
+            and rule.frequency == candidate.frequency
+            and same_payee(rule)
+        ]
+        if not aliases and not historical:
+            continue
+        if _parallel_payments(candidate, booked_by_root.get(root_id, ())):
+            continue
+
+        if aliases and root.frequency == candidate.frequency:
+            if abs(root.amount_minor - candidate.amount_minor) <= tolerance(root):
+                return True
+            if _matches_price_chain(
+                candidate,
+                root.amount_minor,
+                tolerance(root),
+                first=root.first_seen_date,
+                last=root.last_seen_date,
+            ):
+                return True
+        # Der fruehere Betrag einer versteckten Quelle oder des damaligen
+        # Zielvertrags ist KEIN aktueller Sollpreis. Nur ihre belegte Zeit
+        # gehoert noch zu demselben Vertrag, nicht jeder kuenftige Einkauf.
+        if any(
+            _matches_price_chain(
+                candidate,
+                rule.amount_minor,
+                tolerance(rule),
+                first=rule.first_seen_date,
+                last=rule.last_seen_date or rule.merged_on,
+            )
+            for rule in historical
+        ):
+            return True
+        if any(rule.frequency == candidate.frequency for rule in aliases):
+            for price in known.prices.get(root_id, ()):
+                if _matches_price_chain(
+                    candidate,
+                    price.amount_minor,
+                    tolerance(root),
+                    first=price.valid_from,
+                    last=price.valid_to,
+                ):
+                    return True
+    return False
+
+
+def _independent_remainder(
+    candidate: ContractCandidate, booked: Sequence[DetectionTx], known: KnownContracts
+) -> bool:
+    """Ist der freie Teil einer bekannten Reihe selbst ein neuer Vertrag?"""
+    if _parallel_payments(candidate, booked):
+        return True
+    roots = {known.assignments[row.transaction_id] for row in booked}
+    keys = {
+        _normalized_key(rule.contract_key)
+        for root_id in roots
+        if root_id is not None
+        for rule in known.families.get(root_id, ())
+        if rule.contract_key
+    }
+    key = _normalized_key(candidate.contract_key)
+    if key and keys and key not in keys:
+        return True
+    # Derselbe Empfaenger kann Jahre spaeter einen ganz anderen Vertrag
+    # abschliessen. Eine lange Luecke ist keine zusammenhaengende Preisreihe.
+    first = min(row.booked_date for row in booked)
+    last = max(row.booked_date for row in booked)
+    gap = max((candidate.first_date - last).days, (first - candidate.last_date).days)
+    return gap > 3 * FREQUENCY_SPECS[candidate.frequency].period_days
+
+
+def filter_known_contracts(
+    rows: Sequence[DetectionTx],
+    known: KnownContracts,
+    *,
+    affinity_by_category: Mapping[UUID, float] | None = None,
+    contract_type_by_category: Mapping[UUID, ContractType] | None = None,
+) -> list[ContractCandidate]:
+    """Erkennt nur noch neue Vertraege; eine Zuordnung schlaegt die Heuristik.
+
+    Bereits zugeordnete Zahlungen bleiben beim Clustering als Kontext fuer
+    Preisaenderungen erhalten. Einfach vorher alle zugeordneten Zeilen zu
+    entfernen, wuerde die naechste Preisstufe gerade wieder zum Neuvertrag
+    machen. Einen eigenstaendigen freien Teil der Reihe retten wir separat.
+    """
+    eligible = [
+        row
+        for row in rows
+        if row.transaction_id not in known.assignments
+        or known.assignments[row.transaction_id] is not None
+    ]
+    booked_by_root: dict[UUID, list[DetectionTx]] = defaultdict(list)
+    for row in eligible:
+        if (root_id := known.assignments.get(row.transaction_id)) is not None:
+            booked_by_root[root_id].append(row)
+
+    def cluster(items: Sequence[DetectionTx]) -> list[ContractCandidate]:
+        return cluster_candidates(
+            items,
+            affinity_by_category=affinity_by_category,
+            contract_type_by_category=contract_type_by_category,
+        )
+
+    suggestions: list[ContractCandidate] = []
+    for candidate in cluster(eligible):
+        booked = [row for row in candidate.transactions if row.transaction_id in known.assignments]
+        if booked:
+            free = [
+                row for row in candidate.transactions if row.transaction_id not in known.assignments
+            ]
+            # Normalfall: die Reihe ist bereits bekannt, auch bei einem
+            # neuen Betrag oder geaenderten Verwendungszweck. Nur eine klar
+            # eigenstaendige freie Reihe kann noch ein Neuvertrag sein.
+            for remainder in cluster(free):
+                if _independent_remainder(remainder, booked, known) and not _already_accepted(
+                    remainder, known, booked_by_root
+                ):
+                    suggestions.append(remainder)
+        elif not _already_accepted(candidate, known, booked_by_root):
+            suggestions.append(candidate)
+    return suggestions
+
+
 def _sort_key(candidate: ContractCandidate) -> tuple[int, float, int, int]:
-    """Sichere Vorschlaege zuerst, unsichere ans Ende (Abschnitt 6.4)."""
+    """Sichere Vorschlaege zuerst, unsichere ans Ende."""
     return (
         0 if candidate.confidence == "suggested" else 1,
         -candidate.score.total,
@@ -1839,19 +2220,16 @@ async def get_contract_candidates(
     erklaerten Vertrags-Score.
     """
     rows = await load_detection_transactions(session, household_id)
+    if not rows:
+        return []
     semantics = await _load_category_semantics(session, household_id)
-    candidates = cluster_candidates(
+    known = await _load_known_contracts(session, household_id)
+    candidates = filter_known_contracts(
         rows,
+        known,
         affinity_by_category=_affinities_from_semantics(semantics),
         contract_type_by_category=_contract_types_from_semantics(semantics),
     )
-
-    existing = (
-        await session.execute(
-            text(_EXISTING_CONTRACTS_SQL), {"household_id": str(household_id)}
-        )
-    ).all()
-    candidates = [item for item in candidates if not _already_accepted(item, existing)]
     if not include_uncertain:
         candidates = [item for item in candidates if item.confidence == "suggested"]
 
@@ -1865,7 +2243,7 @@ async def cluster_all_household_transactions(
     """Dieselbe Buendelung wie `get_contract_candidates`, aber OHNE den
     `_already_accepted`-Filter.
 
-    Fuer den Legacy-Reparaturlauf (Abschnitt 19.9): der buendelt bewusst auch
+    Fuer den Legacy-Reparaturlauf: der buendelt bewusst auch
     Zahlungsreihen, zu denen bereits ein (unvollstaendiger) Legacy-Vertrag
     existiert - `get_contract_candidates` wuerde die wegen dieses Vertrags als
     "schon erledigt" verwerfen und genau die Faelle verstecken, die repariert

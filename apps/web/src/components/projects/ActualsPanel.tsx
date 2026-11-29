@@ -9,7 +9,7 @@ import { apiErrorDetail } from "../../lib/api";
 import { formatMinorUnitsAsEuro, parseAmountToMinorUnits } from "../../lib/money";
 import type { CostActual, CostItem, TransactionCandidate } from "../../lib/types";
 
-// Ist-Kosten-Zuordnung je Kostenposition (Plan 4.6/7.2, P4-Abnahme). Wird als
+// Ist-Kosten-Zuordnung je Kostenposition. Wird als
 // Modalinhalt aus CostPlanTable.tsx geoeffnet - Istkosten haengen an genau
 // einer Position, ein eigener Tab wuerde die Zuordnung unnoetig vom
 // Kostenplan trennen.

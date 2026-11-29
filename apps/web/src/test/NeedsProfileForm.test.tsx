@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -13,12 +13,12 @@ import type {
 } from "../lib/insuranceApi";
 
 /**
- * Das Bedarfsprofil (Plan 4.9 und 10.1, P6).
+ * Das Bedarfsprofil.
  *
  * Der ganze Bildschirm haengt an einer einzigen Unterscheidung: **eine
  * unbeantwortete Frage ist keine Verneinung.** Wer nicht gesagt hat, dass er
  * keinen Oeltank besitzt, hat nicht gesagt, dass er keinen hat - und aus einer
- * ausgebliebenen Antwort darf niemals ein Befund werden (Leitsatz 4 der Phase).
+ * ausgebliebenen Antwort darf niemals ein Befund werden.
  *
  * Die Tests pruefen deshalb beide Enden dieser Unterscheidung: dass man sie im
  * Bildschirm SIEHT und dass sie beim Speichern als `null` und nicht als `false`
@@ -140,24 +140,16 @@ describe("NeedsProfileForm – „keine Angabe“ ist nicht „nein“", () => {
     const { unmount } = renderFormular({ profile: profil({ has_oil_tank: null }) });
 
     const offen = frage("Öltank auf dem Grundstück?");
-    expect(screen.getByLabelText("Öltank auf dem Grundstück?")).toHaveValue("");
-    // Nicht nur der Vorbelegungszustand eines leeren Feldes: ein eigener,
-    // lesbarer Vermerk am Rahmen.
-    expect(within(offen).getByText(/ohne Angabe – dazu entsteht kein Befund/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Öltank auf dem Grundstück?")).toHaveDisplayValue("keine Angabe");
+    expect(screen.getByText("Offene Fragen bleiben ungeprüft")).toBeInTheDocument();
     expect(offen.className).toContain("insurance-needs-question--unset");
-    const textOffen = offen.textContent ?? "";
 
     unmount();
     renderFormular({ profile: profil({ has_oil_tank: false }) });
 
     const verneint = frage("Öltank auf dem Grundstück?");
-    expect(screen.getByLabelText("Öltank auf dem Grundstück?")).toHaveValue("no");
-    expect(within(verneint).queryByText(/ohne Angabe/)).toBeNull();
+    expect(screen.getByLabelText("Öltank auf dem Grundstück?")).toHaveDisplayValue("nein");
     expect(verneint.className).not.toContain("insurance-needs-question--unset");
-
-    // Die beiden Zustaende sehen im Bildschirm verschieden aus - und zwar im
-    // Text, nicht nur in einer Klasse.
-    expect(verneint.textContent).not.toEqual(textOffen);
   });
 
   it("speichert eine unbeantwortete Frage als „keine Angabe“ und nicht als „nein“", async () => {
@@ -249,14 +241,11 @@ describe("NeedsProfileForm – „keine Angabe“ ist nicht „nein“", () => {
     expect(gespeichert(onSave).vehicle_count).toBe(0);
   });
 
-  it("sagt im Kopf, dass eine offene Frage keinen Befund erzeugt", () => {
+  it("erklärt den Umgang mit offenen Fragen", async () => {
     renderFormular();
-    expect(screen.getByText(/Eine Frage ohne Antwort ist keine Verneinung:/)).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /wo nichts steht, prüft der Abgleich nichts und meldet dazu auch keine Lücke/,
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Offene Fragen bleiben ungeprüft")).toBeVisible();
+    await userEvent.click(screen.getByText("Wie der Bedarfscheck funktioniert"));
+    expect(screen.getByText(/Offene Fragen werden ausgelassen/)).toBeVisible();
   });
 });
 
@@ -279,11 +268,13 @@ describe("NeedsProfileForm – welche Regeln eine fehlende Angabe blockiert", ()
     ],
   };
 
-  it("nennt an der offenen Frage die Regeln, die dadurch ungeprüft bleiben", () => {
+  it("nennt an der offenen Frage auf Wunsch die ungeprüften Regeln", async () => {
     renderFormular({ completeness: vollstaendigkeit });
-    expect(
-      within(frage("Öltank auf dem Grundstück?")).getByText(/Ungeprüft bleiben dadurch: R13\./),
-    ).toBeInTheDocument();
+    const feld = within(frage("Öltank auf dem Grundstück?"));
+    const regeln = feld.getByText(/Ungeprüft bleiben dadurch: R13\./);
+    expect(regeln).not.toBeVisible();
+    await userEvent.click(feld.getByText("Ungeprüfte Regeln"));
+    expect(regeln).toBeVisible();
   });
 
   it("nimmt den Hinweis zurück, sobald die Frage beantwortet ist", () => {
@@ -306,7 +297,7 @@ describe("NeedsProfileForm – welche Regeln eine fehlende Angabe blockiert", ()
     expect(screen.getByText(/ohne diese Angabe bleiben R4, R4a ungeprüft/)).toBeInTheDocument();
 
     // Kein Vollstaendigkeitsbalken, keine Quote, kein Prozentwert ueber das
-    // Profil - dieselbe Grenze wie bei den Befunden (Plan 10.2).
+    // Profil - dieselbe Grenze wie bei den Befunden.
     const text = container.textContent ?? "";
     expect(text).not.toMatch(/\bScore\b/i);
     expect(text).not.toMatch(/\bProzent\b/i);
@@ -353,6 +344,49 @@ describe("NeedsProfileForm – ungültige Eingaben", () => {
 // ---------------------------------------------------------------------------
 
 describe("NeedsProfileForm – Personenangaben", () => {
+  it("springt aus der Liste offener Angaben zum Feld, ohne andere Formulare aufzuklappen", async () => {
+    renderFormular({
+      embedded: true,
+      completeness: {
+        missing: [
+          {
+            field: "net_income_minor",
+            person_id: "person-1",
+            person_name: "Max",
+            blocks_rule_keys: ["R4"],
+          },
+        ],
+      },
+      profile: profil({ persons: [person({ display_name: "Max" })] }),
+    });
+    const max = screen
+      .getByText("Max", { selector: "summary" })
+      .closest("details") as HTMLDetailsElement;
+    expect(max.open).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: /Nettoeinkommen.*Max/i }));
+    expect(max.open).toBe(true);
+    expect(within(max).getByLabelText("Nettoeinkommen im Monat")).toHaveFocus();
+  });
+
+  it("öffnet in der Seitenleiste nur die betroffene Person und fokussiert das fehlende Feld", async () => {
+    renderFormular({
+      embedded: true,
+      initialPersonId: "person-2",
+      initialField: "employment_status",
+      profile: profil({
+        persons: [
+          person({ display_name: "Alex" }),
+          person({ insured_person_id: "person-2", display_name: "Max" }),
+        ],
+      }),
+    });
+    const alex = screen.getByText("Alex").closest("details") as HTMLDetailsElement;
+    const max = screen.getByText("Max").closest("details") as HTMLDetailsElement;
+    expect(alex.open).toBe(false);
+    expect(max.open).toBe(true);
+    await waitFor(() => expect(within(max).getByLabelText("Erwerbsstatus")).toHaveFocus());
+  });
+
   it("lässt eine Person, die der Server nur zum Lesen freigibt, nicht ändern", () => {
     renderFormular({
       profile: profil({ persons: [person({ can_manage: false, display_name: "Sophie" })] }),
@@ -379,14 +413,9 @@ describe("NeedsProfileForm – Personenangaben", () => {
     renderFormular({ profile: profil({ persons: [] }) });
 
     // Zwei Ursachen, eine Anzeige - und die Oberflaeche behauptet keine davon.
-    expect(
-      screen.getByText(
-        /es ist keine versicherte Person erfasst, oder Sie sind für keine freigegeben/,
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Wer keine Freigabe hat, liest an dieser Stelle gar nichts/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Keine Person sichtbar/)).toBeInTheDocument();
+    expect(screen.getByText(/Nur freigegebene Personen und Angaben/)).toBeInTheDocument();
+    expect(screen.getByText(/in der Police unter „Personen“/)).toBeInTheDocument();
   });
 
   it("fragt den Beihilfesatz nur bei Beihilfe und lässt ihn beim Wechsel nicht stehen", async () => {
@@ -477,10 +506,10 @@ describe("NeedsProfileForm – Ausbaustand, Fehler, Leserechte", () => {
 });
 
 /**
- * Die beiden Fehler des Formulars, die bei der Abnahme gefunden und behoben
+ * Die beiden Fehler des Formulars, die bei der Durchsicht gefunden und behoben
  * wurden. Beide drehen sich um dieselbe Frage: welche Aussage gehoert zu wem.
  */
-describe("Bedarfsprofil – die Korrekturen der Abnahme", () => {
+describe("Bedarfsprofil – behobene Fehler", () => {
   it("macht aus „ja, Tiere“ ohne Art kein „keine Tiere“", async () => {
     const nutzer = userEvent.setup();
     const { onSave } = renderFormular({ profile: profil({ pets: null }) });

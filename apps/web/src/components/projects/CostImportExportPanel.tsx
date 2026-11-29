@@ -17,9 +17,10 @@ import type {
   CostImportPreviewRow,
   CostImportRowResolution,
 } from "../../lib/types";
-import { Modal } from "../Modal";
+import { DetailPanel } from "../DetailPanel";
+import { useProjectWorkPanel } from "./projectWorkPanel";
 
-// Excel-/CSV-Import und -Export des Kostenplans (Plan 10, P4). Eigener Tab
+// Excel-/CSV-Import und -Export des Kostenplans. Eigener Tab
 // statt Abschnitt im Kosten-Tab: anders als die Ist-Kosten-Zuordnung (die an
 // genau einer Position haengt und deshalb in CostPlanTable.tsx lebt) betreffen
 // Import/Export immer das gesamte Szenario und sind ein eigenstaendiger,
@@ -32,7 +33,7 @@ interface TargetField {
 
 // Spiegelt COLUMN_ALIASES aus
 // services/api/app/services/project_cost_import_service.py: die jeweils
-// ersten Aliasse sind die deutschen Spaltennamen aus Plan 10.1 und dienen als
+// ersten Aliasse sind die ueblichen deutschen Spaltennamen und dienen als
 // Vorbelegung, damit Standard-Kopfzeilen nicht von Hand eingetippt werden
 // muessen.
 const TARGET_FIELDS: TargetField[] = [
@@ -67,7 +68,7 @@ function triggerDownload(blob: Blob, filename: string) {
 type RowAction = CostImportRowResolution["action"];
 
 // Die Wahl liegt IMMER beim Anwender: der Server darf nie still anhand
-// aehnlicher Namen ueberschreiben (Plan 10.2 Punkt 7). Ein Treffer aus dem
+// aehnlicher Namen ueberschreiben. Ein Treffer aus dem
 // Preview ist nur eine Vorbelegung der UI-Auswahl, keine Serverentscheidung.
 function defaultActionForRow(row: CostImportPreviewRow): RowAction {
   if (row.errors.length > 0) return "skip";
@@ -84,7 +85,7 @@ export function CostImportExportPanel({ projectId, scenarioId }: CostImportExpor
   const { accessToken } = useAuth();
   const { selectedHouseholdId } = useHousehold();
   const [exportError, setExportError] = useState<string | null>(null);
-  const [isWizardOpen, setIsWizardOpen] = useState(false);
+  const wizard = useProjectWorkPanel();
 
   const handleExportXlsx = async () => {
     setExportError(null);
@@ -146,17 +147,13 @@ export function CostImportExportPanel({ projectId, scenarioId }: CostImportExpor
           Kostenabschnitte und -positionen aus einer Excel-/CSV-Datei importieren - erst Vorschau
           mit Summen und Fehlern, dann ausdrückliche Bestätigung je Zeile.
         </p>
-        <button type="button" className="btn-primary" onClick={() => setIsWizardOpen(true)}>
+        <button type="button" className="btn-primary" onClick={wizard.open}>
           Kostenplan importieren
         </button>
       </div>
 
-      {isWizardOpen && (
-        <ImportWizard
-          projectId={projectId}
-          scenarioId={scenarioId}
-          onClose={() => setIsWizardOpen(false)}
-        />
+      {wizard.isOpen && (
+        <ImportWizard projectId={projectId} scenarioId={scenarioId} onClose={wizard.close} />
       )}
     </div>
   );
@@ -303,7 +300,12 @@ function ImportWizard({
   };
 
   return (
-    <Modal title="Kostenplan importieren" size="wide" onClose={onClose}>
+    <DetailPanel
+      title="Kostenplan importieren"
+      className="project-work-panel"
+      size="wide"
+      onClose={onClose}
+    >
       {step === "select" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
           <div className="form-field form-field--file">
@@ -371,8 +373,8 @@ function ImportWizard({
           <div>
             <h3 className="card-heading">Spaltenzuordnung</h3>
             <p className="metric-hint">
-              Vorbelegt mit den üblichen deutschen Spaltennamen (Plan 10.1) - bei abweichenden
-              Kopfzeilen bitte anpassen.
+              Vorbelegt mit den üblichen deutschen Spaltennamen - bei abweichenden Kopfzeilen bitte
+              anpassen.
             </p>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}>
               {TARGET_FIELDS.map((field) => (
@@ -631,6 +633,6 @@ function ImportWizard({
           </button>
         </div>
       )}
-    </Modal>
+    </DetailPanel>
   );
 }

@@ -39,7 +39,7 @@ const meResponse = {
   households: [{ household_id: "household-1", name: "Testhaushalt", role: "owner" }],
 };
 
-function renderApp(initialPath = "/") {
+function renderApp(initialPath = "/", households = meResponse.households) {
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL) => {
@@ -50,7 +50,7 @@ function renderApp(initialPath = "/") {
         return Promise.resolve({
           ok: true,
           status: 200,
-          json: () => Promise.resolve(meResponse),
+          json: () => Promise.resolve({ ...meResponse, households }),
         });
       }
       if (url.includes("/v1/reports/overview")) {
@@ -94,6 +94,18 @@ describe("App-Shell", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     authState.session = null;
+    window.localStorage.removeItem("assistant.pill.visible");
+  });
+
+  it("öffnet die globale Suche per Strg+K und schließt sie per Escape", async () => {
+    authState.session = fakeSession;
+    renderApp("/");
+    await screen.findByRole("heading", { name: "Übersicht" });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const dialog = await screen.findByRole("dialog", { name: "Alles suchen" });
+    expect(within(dialog).getByLabelText("Suchbegriff")).toHaveFocus();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Alles suchen" })).toBeNull();
   });
 
   it("zeigt die Sidebar-Navigation und die Übersicht-Seite fuer angemeldete Nutzer", async () => {
@@ -110,7 +122,7 @@ describe("App-Shell", () => {
     });
   });
 
-  it("gliedert die Navigation in Gruppen und verlinkt weiterhin alle 21 Ziele", async () => {
+  it("gruppiert alle 25 Ziele und führt Thea und Einstellungen einzeln", async () => {
     authState.session = fakeSession;
     renderApp("/");
 
@@ -118,7 +130,7 @@ describe("App-Shell", () => {
 
     // Jede Gruppe ist als echte Struktur ausgezeichnet: Ueberschrift plus
     // darueber benannte Liste.
-    expect(navGroups).toHaveLength(6);
+    expect(navGroups).toHaveLength(7);
     navGroups.forEach((group) => {
       expect(within(nav).getByRole("heading", { name: group.label })).toBeInTheDocument();
       const list = within(nav).getByRole("list", { name: group.label });
@@ -144,10 +156,33 @@ describe("App-Shell", () => {
       "/sparen",
     );
 
+    const archive = within(nav).getByRole("list", { name: "Ablage & Import" });
+    expect(
+      within(archive)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Dokumente", "Importe"]);
+    const dataManagement = within(nav).getByRole("list", { name: "Datenverwaltung" });
+    expect(
+      within(dataManagement)
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["Regeln", "Kategorien", "Datenbank"]);
+    expect(within(nav).getByRole("link", { name: "Thea" }).closest("section")).toBeNull();
+    expect(within(nav).getByRole("link", { name: "Einstellungen" }).closest("section")).toBeNull();
+
     // Der aktive Eintrag bleibt erkennbar hervorgehoben.
     const activeLink = within(nav).getByRole("link", { name: "Übersicht" });
     expect(activeLink).toHaveAttribute("aria-current", "page");
     expect(activeLink.className).toContain("sidebar-link--active");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Navigation filtern" }), {
+      target: { value: "einstell" },
+    });
+    expect(within(nav).getAllByRole("link")).toHaveLength(1);
+    expect(within(nav).getByRole("link", { name: "Einstellungen" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Filter zurücksetzen" }));
+    expect(within(nav).getAllByRole("link")).toHaveLength(25);
   });
 
   it("ordnet Vorhaben und Förderungen einer eigenen Navigationsgruppe zu", () => {
@@ -169,7 +204,9 @@ describe("App-Shell", () => {
     // Ohne geplante Woche steht die laufende Kalenderwoche bereits in der
     // Navigation und laesst sich mit einem Klick anlegen - kein Dialog noetig.
     // Die Ueberschrift nennt den Zeitraum, der vom heutigen Datum abhaengt.
-    expect(screen.getByRole("heading", { name: /ist noch nicht geplant$/ })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: /ist noch nicht geplant$/ }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Diese Woche planen" })).toBeInTheDocument();
   });
 
@@ -202,15 +239,21 @@ describe("App-Shell", () => {
     expect(document.querySelector(".app-shell")).toHaveClass("app-shell--assistant-open");
     // Bei offenem Panel steht die Pille nicht da (Kopf und × uebernehmen).
     expect(screen.queryByTestId("assistant-toggle")).not.toBeInTheDocument();
+    fireEvent.change(within(panel).getByRole("textbox", { name: "Frage an Thea" }), {
+      target: { value: "Was steht im Dezember an?" },
+    });
 
     // Das Feld liegt ausserhalb von <Outlet>: ein Seitenwechsel laesst es stehen.
     const nav = screen.getByRole("navigation", { name: "Hauptnavigation" });
     fireEvent.click(within(nav).getByRole("link", { name: "Lebensmittel" }));
     expect(await screen.findByRole("heading", { name: "Lebensmittel" })).toBeInTheDocument();
     expect(screen.getByTestId("assistant-panel")).toBe(panel);
+    expect(within(panel).getByRole("textbox", { name: "Frage an Thea" })).toHaveValue(
+      "Was steht im Dezember an?",
+    );
 
     fireEvent.click(within(panel).getByRole("button", { name: "Thea schließen" }));
-    expect(screen.queryByTestId("assistant-panel")).not.toBeInTheDocument();
+    expect(panel).not.toBeVisible();
     expect(document.querySelector(".app-shell")).not.toHaveClass("app-shell--assistant-open");
 
     // Die Pille ist der einzige Einstieg - kein "KI fragen" mehr daneben.
@@ -219,11 +262,75 @@ describe("App-Shell", () => {
     expect(pill).toHaveAttribute("aria-keyshortcuts", "Alt+T");
     expect(screen.queryByText("KI fragen")).not.toBeInTheDocument();
     fireEvent.click(pill);
-    expect(await screen.findByTestId("assistant-panel")).toBeInTheDocument();
+    expect(panel).toBeVisible();
+    expect(within(panel).getByRole("textbox", { name: "Frage an Thea" })).toHaveValue(
+      "Was steht im Dezember an?",
+    );
 
     fireEvent.keyDown(window, { key: "t", code: "KeyT", altKey: true });
-    expect(screen.queryByTestId("assistant-panel")).not.toBeInTheDocument();
+    expect(panel).not.toBeVisible();
     fireEvent.keyDown(window, { key: "t", code: "KeyT", altKey: true });
-    expect(await screen.findByTestId("assistant-panel")).toBeInTheDocument();
+    expect(panel).toBeVisible();
+
+    fireEvent.click(within(panel).getByRole("link", { name: "Chatseite öffnen" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Thea" })).toBeInTheDocument();
+    expect(panel).not.toBeVisible();
+    expect(screen.getAllByRole("textbox", { name: "Frage an Thea" })).toHaveLength(1);
+
+    fireEvent.click(within(nav).getByRole("link", { name: "Lebensmittel" }));
+    expect(panel).toBeVisible();
+    expect(within(panel).getByRole("textbox", { name: "Frage an Thea" })).toHaveValue(
+      "Was steht im Dezember an?",
+    );
+  });
+
+  it("verwirft Theas offenen Arbeitsplatz beim Wechsel des Haushalts", async () => {
+    authState.session = fakeSession;
+    renderApp("/?assistent=", [
+      ...meResponse.households,
+      { household_id: "household-2", name: "Zweiter Haushalt", role: "owner" },
+    ]);
+
+    const panel = await screen.findByTestId("assistant-panel");
+    fireEvent.change(within(panel).getByRole("textbox", { name: "Frage an Thea" }), {
+      target: { value: "Privater Entwurf" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Haushalt wechseln" }), {
+      target: { value: "household-2" },
+    });
+    expect(panel).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("assistant-toggle"));
+    expect(screen.getByRole("textbox", { name: "Frage an Thea" })).toHaveValue("");
+    window.localStorage.removeItem("finanzplaner:web:household-id");
+  });
+
+  it("merkt sich die Sichtbarkeit der Thea-Pille und lässt den Chat erreichbar", async () => {
+    authState.session = fakeSession;
+    const app = renderApp("/");
+
+    const pillSwitch = await screen.findByRole("switch", { name: "Thea-Pille anzeigen" });
+    expect(pillSwitch).toBeChecked();
+    expect(screen.getByTestId("assistant-toggle")).toBeInTheDocument();
+
+    fireEvent.click(pillSwitch);
+    expect(pillSwitch).not.toBeChecked();
+    expect(screen.queryByTestId("assistant-toggle")).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "t", code: "KeyT", altKey: true });
+    const panel = await screen.findByTestId("assistant-panel");
+    expect(panel).toBeVisible();
+    fireEvent.click(within(panel).getByRole("button", { name: "Thea schließen" }));
+    expect(screen.queryByTestId("assistant-toggle")).not.toBeInTheDocument();
+
+    app.unmount();
+    renderApp("/lebensmittel");
+    const restoredSwitch = await screen.findByRole("switch", { name: "Thea-Pille anzeigen" });
+    expect(restoredSwitch).not.toBeChecked();
+    expect(screen.queryByTestId("assistant-toggle")).not.toBeInTheDocument();
+
+    fireEvent.click(restoredSwitch);
+    expect(restoredSwitch).toBeChecked();
+    expect(screen.getByTestId("assistant-toggle")).toBeInTheDocument();
   });
 });

@@ -1,110 +1,142 @@
-import { useState } from "react";
-import { AiReasonNotice } from "../components/AiReasonNotice";
+import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { ReactNode, RefObject } from "react";
+import { Link } from "react-router-dom";
+import { useAuth } from "../auth/AuthProvider";
+import { AiErrorNotice, AiReasonNotice } from "../components/AiReasonNotice";
+import { DetailPanel } from "../components/DetailPanel";
 import { TransactionDrilldown } from "../components/analytics/TransactionDrilldown";
+import { TheaGestalt } from "../components/thea/TheaGestalt";
+import { useHousehold } from "../household/HouseholdProvider";
 import { useInsights } from "../hooks/useInsights";
+import { useFormatDate } from "../hooks/useProfile";
 import { rowsQuery } from "../lib/analytics";
 import { formatMonthYear } from "../lib/dates";
 import { formatMinorUnitsAsEuro } from "../lib/money";
 import type { Insight, InsightSeverity } from "../lib/types";
-
-// Finanz-Empfehlungen: was aus den eigenen Zahlen konkret zu tun waere.
-//
-// Die Seite zeigt zwei fachlich verschiedene Dinge nebeneinander und trennt
-// sie auch sichtbar:
-//
-// - Titel, Beschreibung, Betraege und Belege sind serverseitig gerechnet. Sie
-//   stehen auch da, wenn kein Modell laeuft.
-// - Der Handlungssatz einer KI ist ein optionaler Zusatz mit eigener Kennung.
-//   Der Server verwirft jede Formulierung, die eigene Zahlen enthaelt - was
-//   hier steht, ist also nie eine zweite Rechnung.
-//
-// Jede Empfehlung ist anklickbar: eine Kennzahl ohne Weg zu den Buchungen
-// dahinter bleibt eine Behauptung.
+import "./insightsPage.css";
 
 const MONTH_OPTIONS = [6, 12, 24];
+const DRAWER_QUERY = "(max-width: 1024px)";
 
-// Default-Anker: letzter vollstaendiger Kalendermonat vor heute - deckt sich
-// mit dem Verhalten, das der Server ohne anchor_year/anchor_month waehlt
-// (resolve_window), solange der Haushalt aktuelle Buchungen hat.
-function lastCompleteMonth(): { year: number; month: number } {
-  const now = new Date();
-  const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  return { year: prev.getFullYear(), month: prev.getMonth() + 1 };
+const SEVERITY: Record<InsightSeverity, { label: string; tone: string }> = {
+  warning: { label: "Achtung", tone: "warning" },
+  opportunity: { label: "Chance", tone: "positive" },
+  info: { label: "Einordnung", tone: "neutral" },
+};
+
+function subscribeToNarrowScreen(listener: () => void) {
+  const media = window.matchMedia?.(DRAWER_QUERY);
+  media?.addEventListener("change", listener);
+  return () => media?.removeEventListener("change", listener);
 }
 
-const SEVERITY_LABEL: Record<InsightSeverity, string> = {
-  warning: "Achtung",
-  opportunity: "Chance",
-  info: "Einordnung",
-};
+function isNarrowScreen() {
+  return window.matchMedia?.(DRAWER_QUERY).matches ?? false;
+}
 
-const SEVERITY_CLASS: Record<InsightSeverity, string> = {
-  warning: "status-badge status-badge--warning",
-  opportunity: "status-badge status-badge--positive",
-  info: "status-badge status-badge--neutral",
-};
+function lastCompleteMonth() {
+  const now = new Date();
+  const previous = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  return { year: previous.getFullYear(), month: previous.getMonth() + 1 };
+}
 
 export function InsightsPage() {
+  const { selectedHouseholdId } = useHousehold();
+  const { session } = useAuth();
+  return <HouseholdInsights key={JSON.stringify([session?.user.id, selectedHouseholdId])} />;
+}
+
+function HouseholdInsights() {
+  const { formatDate } = useFormatDate();
+  const narrow = useSyncExternalStore(subscribeToNarrowScreen, isNarrowScreen, () => false);
   const [months, setMonths] = useState(12);
-  const [withAi, setWithAi] = useState(false);
-  const [drilldown, setDrilldown] = useState<Insight | null>(null);
   const [anchor, setAnchor] = useState(lastCompleteMonth);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [pane, setPane] = useState<"list" | "recommendation" | "transactions">("list");
+  const [commentRequested, setCommentRequested] = useState(false);
+  const selectedRow = useRef<HTMLButtonElement>(null);
+  const booksButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<"row" | "books" | null>(null);
+  const detailId = useId();
 
-  const { data, isLoading, isError, isFetching } = useInsights(months, withAi, anchor);
+  const report = useInsights(months, false, anchor);
+  const comment = useInsights(months, true, anchor, commentRequested);
+  const data = report.data;
+  const items = data?.months_covered ? (data.insights ?? []) : [];
+  const picked = items.find((item) => item.key === selectedKey);
+  const selected = picked ?? items[0];
+  const transactionFilter = pane === "transactions" ? picked?.drilldown : null;
+  const inlineDetail = Boolean(selected && !narrow && !transactionFilter);
 
-  const handlePrevMonth = () => {
-    setAnchor((current) =>
-      current.month === 1
-        ? { year: current.year - 1, month: 12 }
-        : { year: current.year, month: current.month - 1 },
-    );
+  useLayoutEffect(() => {
+    if (!returnFocus.current) return;
+    const target = returnFocus.current === "row" ? selectedRow : booksButton;
+    target.current?.focus({ preventScroll: true });
+    returnFocus.current = null;
+  }, [pane]);
+
+  const moveMonth = (offset: number) => {
+    setPane("list");
+    setAnchor((current) => {
+      const month = new Date(current.year, current.month - 1 + offset, 1);
+      return { year: month.getFullYear(), month: month.getMonth() + 1 };
+    });
   };
 
-  const handleNextMonth = () => {
-    setAnchor((current) =>
-      current.month === 12
-        ? { year: current.year + 1, month: 1 }
-        : { year: current.year, month: current.month + 1 },
-    );
+  const closeDrawer = () => {
+    returnFocus.current = "row";
+    setPane("list");
   };
+
+  const recommendation = selected && (
+    <Recommendation
+      insight={selected}
+      booksButton={booksButton}
+      onOpenBookings={() => {
+        setSelectedKey(selected.key);
+        setPane("transactions");
+      }}
+    >
+      <TheaComment
+        insightKey={selected.key}
+        query={comment}
+        requested={commentRequested}
+        onRequest={() => {
+          if (commentRequested) void comment.refetch();
+          else setCommentRequested(true);
+        }}
+      />
+    </Recommendation>
+  );
 
   return (
-    <section className="page">
+    <section className="page insights-page">
       <div className="page-header">
-        <div>
-          <h1 className="page-heading">Empfehlungen</h1>
-          <p className="placeholder-note">
-            Aus deinen Buchungen gerechnet – jede Zahl lässt sich anklicken und bis zur einzelnen
-            Buchung zurückverfolgen.
-          </p>
-        </div>
+        <h1 className="page-heading">Empfehlungen</h1>
+      </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
+      <div className="insights-page__filters">
+        <div className="insights-page__month" role="group" aria-label="Letzter Monat im Zeitraum">
           <button
             type="button"
             className="btn-secondary"
-            onClick={handlePrevMonth}
+            onClick={() => moveMonth(-1)}
             aria-label="Vorheriger Monat"
           >
             &larr;
           </button>
-          <span
-            style={{ fontWeight: 600, fontSize: "15px", minWidth: "140px", textAlign: "center" }}
-          >
+          <strong aria-live="polite">
             {formatMonthYear(new Date(anchor.year, anchor.month - 1, 1))}
-          </span>
+          </strong>
           <button
             type="button"
             className="btn-secondary"
-            onClick={handleNextMonth}
+            onClick={() => moveMonth(1)}
             aria-label="Nächster Monat"
           >
             &rarr;
           </button>
         </div>
-      </div>
-
-      <div className="category-toolbar">
         <div className="filter-tabs" role="group" aria-label="Betrachtungszeitraum">
           {MONTH_OPTIONS.map((option) => (
             <button
@@ -112,181 +144,299 @@ export function InsightsPage() {
               type="button"
               className={months === option ? "filter-tab filter-tab--active" : "filter-tab"}
               aria-pressed={months === option}
-              onClick={() => setMonths(option)}
+              onClick={() => {
+                if (months === option) return;
+                setPane("list");
+                setMonths(option);
+              }}
             >
               {option} Monate
             </button>
           ))}
         </div>
-
-        <div className="category-toolbar-actions">
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={withAi && isFetching}
-            onClick={() => setWithAi(true)}
-          >
-            {withAi && isFetching ? "KI formuliert…" : "Von der KI kommentieren lassen"}
-          </button>
-        </div>
       </div>
 
-      {isLoading && <p role="status">Empfehlungen werden gerechnet…</p>}
-      {isError && (
+      {report.isLoading && <p role="status">Empfehlungen werden berechnet …</p>}
+      {report.isError && (
         <p role="alert" className="status-error">
           Die Empfehlungen konnten nicht geladen werden.
         </p>
       )}
-
       {data && data.months_covered === 0 && (
-        <p className="placeholder-note">
-          Noch keine abgeschlossenen Monate mit Buchungen. Sobald ein voller Monat vorliegt,
-          entstehen hier Empfehlungen.
-        </p>
+        <p className="placeholder-note">Noch keine abgeschlossenen Monate mit Buchungen.</p>
       )}
 
       {data && data.months_covered > 0 && (
         <>
-          <div className="insight-summary">
-            <SummaryTile
-              label="Einnahmen Ø/Monat"
-              value={formatMinorUnitsAsEuro(data.monthly_income_minor)}
+          <dl className="insights-summary" aria-label="Durchschnitt pro Monat">
+            <SummaryValue label="Einnahmen" amount={data.monthly_income_minor} />
+            <SummaryValue label="Ausgaben" amount={data.monthly_expense_minor} />
+            <SummaryValue label="Überschuss" amount={data.monthly_net_minor} colored />
+            <SummaryValue
+              label="Erkanntes Potenzial"
+              amount={data.monthly_potential_minor}
+              colored={data.monthly_potential_minor > 0}
             />
-            <SummaryTile
-              label="Ausgaben Ø/Monat"
-              value={formatMinorUnitsAsEuro(data.monthly_expense_minor)}
-            />
-            <SummaryTile
-              label="Bleibt Ø/Monat"
-              value={formatMinorUnitsAsEuro(data.monthly_net_minor)}
-              tone={data.monthly_net_minor < 0 ? "negative" : "positive"}
-            />
-            <SummaryTile
-              label="Erkanntes Potenzial Ø/Monat"
-              value={formatMinorUnitsAsEuro(data.monthly_potential_minor)}
-              tone={data.monthly_potential_minor > 0 ? "positive" : undefined}
-            />
-          </div>
-
-          <p className="placeholder-note">
-            Zeitraum {data.from_date} bis {data.to_date} ({data.months_covered} vollständige Monate
-            bis einschließlich {formatMonthYear(new Date(anchor.year, anchor.month - 1, 1))}
-            ).{data.model_name ? ` Kommentare formuliert von ${data.model_name}.` : ""}
+          </dl>
+          <p className="insights-page__dates">
+            {formatDate(data.from_date)}–{formatDate(data.to_date)} · {data.months_covered} volle
+            Monate · Ø pro Monat
           </p>
-          {/* Fehlt die Formulierung der KI, bleibt der Bericht vollstaendig -
-              aber das Weglassen wird benannt, damit ein fehlendes Modell
-              nicht wie "nichts zu sagen" aussieht. */}
-          {(data.ai_warnings ?? []).map((warning, index) => (
-            <AiReasonNotice
-              key={`${warning.code}-${index}`}
-              className="placeholder-note"
-              prefix="KI-Formulierung nicht verfügbar:"
-              code={warning.code}
-              message={warning.message}
-            />
-          ))}
-
-          {(data.insights ?? []).length === 0 ? (
-            <p className="placeholder-note">
-              Nichts Auffälliges gefunden. Keine Kategorie liegt deutlich über ihrer eigenen
-              Grundlinie, und es gibt keine unkategorisierten Buchungen.
-            </p>
+          {items.length === 0 ? (
+            <p className="placeholder-note">Keine Auffälligkeiten im gewählten Zeitraum.</p>
           ) : (
-            <ul className="insight-list">
-              {(data.insights ?? []).map((insight) => (
-                <li key={insight.key} className="card insight-card">
-                  <div className="insight-head">
-                    <span className={SEVERITY_CLASS[insight.severity]}>
-                      {SEVERITY_LABEL[insight.severity]}
-                    </span>
-                    <h2 className="card-heading">{insight.title}</h2>
-                    {insight.monthly_potential_minor !== null &&
-                      insight.monthly_potential_minor !== undefined && (
-                        <span className="insight-potential">
-                          {formatMinorUnitsAsEuro(insight.monthly_potential_minor)} / Monat
-                        </span>
-                      )}
-                  </div>
+            <div className="insights-workspace">
+              <ul className="insights-list" aria-label="Empfehlung auswählen">
+                {items.map((item) => {
+                  const isSelected = selected?.key === item.key;
+                  const severity = SEVERITY[item.severity];
 
-                  <p className="card-body">{insight.detail}</p>
-
-                  {(insight.evidence ?? []).length > 0 && (
-                    <dl className="insight-evidence">
-                      {(insight.evidence ?? []).map((item) => (
-                        <div key={item.label}>
-                          <dt>{item.label}</dt>
-                          <dd>
-                            {item.amount_minor !== null && item.amount_minor !== undefined
-                              ? formatMinorUnitsAsEuro(item.amount_minor)
-                              : (item.count ?? "—")}
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                  )}
-
-                  {/* Klar als Zusatz gekennzeichnet: der Rat kommt vom Modell,
-                      die Zahlen darüber nicht. */}
-                  {insight.ai_advice && (
-                    <p className="insight-advice">
-                      <span className="status-badge status-badge--neutral">KI-Rat</span>{" "}
-                      {insight.ai_advice}
-                    </p>
-                  )}
-
-                  {insight.drilldown && (
-                    <div className="category-actions">
+                  return (
+                    <li key={item.key}>
                       <button
+                        ref={isSelected ? selectedRow : undefined}
                         type="button"
-                        className="btn-secondary"
-                        onClick={() => setDrilldown(insight)}
+                        className="insights-list__item"
+                        aria-current={!narrow && isSelected ? true : undefined}
+                        aria-haspopup={narrow ? "dialog" : undefined}
+                        aria-controls={inlineDetail ? detailId : undefined}
+                        onClick={(event) => {
+                          event.currentTarget.focus({ preventScroll: true });
+                          setSelectedKey(item.key);
+                          setPane(narrow ? "recommendation" : "list");
+                        }}
                       >
-                        Buchungen ansehen
+                        <span className={"status-badge status-badge--" + severity.tone}>
+                          {severity.label}
+                        </span>
+                        <span className="insights-list__title">{item.title}</span>
+                        <span className="insights-list__chevron" aria-hidden="true">
+                          ›
+                        </span>
                       </button>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
+                    </li>
+                  );
+                })}
+              </ul>
+              {inlineDetail && selected && (
+                <article
+                  className="insights-detail"
+                  id={detailId}
+                  aria-labelledby={detailId + "-title"}
+                >
+                  <h2 id={detailId + "-title"}>{selected.title}</h2>
+                  {recommendation}
+                </article>
+              )}
+            </div>
           )}
         </>
       )}
 
-      {drilldown?.drilldown && (
+      {narrow && pane === "recommendation" && picked && (
+        <DetailPanel title={picked.title} onClose={closeDrawer} className="insights-drawer">
+          {recommendation}
+        </DetailPanel>
+      )}
+      {transactionFilter && picked && (
         <TransactionDrilldown
-          title={drilldown.title}
-          subtitle={`${drilldown.drilldown.from_date} bis ${drilldown.drilldown.to_date}`}
-          query={rowsQuery(drilldown.drilldown)}
-          onClose={() => setDrilldown(null)}
+          title={picked.title}
+          subtitle={
+            formatDate(transactionFilter.from_date) + "–" + formatDate(transactionFilter.to_date)
+          }
+          query={rowsQuery(transactionFilter)}
+          className="insights-drawer"
+          onClose={closeDrawer}
+          onBack={() => {
+            returnFocus.current = "books";
+            setPane("recommendation");
+          }}
+          backLabel="Zurück zur Empfehlung"
         />
       )}
     </section>
   );
 }
 
-function SummaryTile({
+function SummaryValue({
   label,
-  value,
-  tone,
+  amount,
+  colored = false,
 }: {
   label: string;
-  value: string;
-  tone?: "positive" | "negative";
+  amount: number;
+  colored?: boolean;
 }) {
   return (
-    <div className="insight-tile">
-      <span className="insight-tile-label">{label}</span>
-      <strong
+    <div>
+      <dt>{label}</dt>
+      <dd
         className={
-          tone === "negative"
-            ? "transaction-amount--negative"
-            : tone === "positive"
-              ? "transaction-amount--positive"
-              : undefined
+          colored
+            ? amount < 0
+              ? "transaction-amount--negative"
+              : "transaction-amount--positive"
+            : undefined
         }
       >
-        {value}
-      </strong>
+        {formatMinorUnitsAsEuro(amount)}
+      </dd>
     </div>
+  );
+}
+
+function nextAction(insight: Insight) {
+  const drilldown = insight.drilldown;
+  if (drilldown?.contract_id) {
+    const params = new URLSearchParams({ contract_id: drilldown.contract_id });
+    if (drilldown.direction === "income") params.set("richtung", "einnahmen");
+    return { to: "/fixkosten?" + params.toString(), label: "Vertrag öffnen" };
+  }
+  switch (insight.kind) {
+    case "uncategorized":
+      return { to: "/review?tab=kategorien", label: "In der Review-Inbox prüfen" };
+    case "budget_overrun":
+    case "wants_share":
+    case "savings_rate":
+      return { to: "/budget", label: "Budget öffnen" };
+    default:
+      return null;
+  }
+}
+
+function Recommendation({
+  insight,
+  booksButton,
+  onOpenBookings,
+  children,
+}: {
+  insight: Insight;
+  booksButton: RefObject<HTMLButtonElement | null>;
+  onOpenBookings: () => void;
+  children: ReactNode;
+}) {
+  const evidence = insight.evidence ?? [];
+  const potential = insight.monthly_potential_minor;
+  const action = nextAction(insight);
+
+  return (
+    <div className="insights-recommendation">
+      <p>{insight.detail}</p>
+      {(action || insight.drilldown) && (
+        <div className="insights-recommendation__actions">
+          {action && (
+            <Link className="btn-primary" to={action.to}>
+              {action.label}
+            </Link>
+          )}
+          {insight.drilldown && (
+            <button
+              ref={booksButton}
+              type="button"
+              className={action ? "btn-secondary" : "btn-primary"}
+              onClick={onOpenBookings}
+            >
+              Buchungen ansehen
+            </button>
+          )}
+        </div>
+      )}
+
+      {(evidence.length > 0 || potential != null) && (
+        <div>
+          <h3 className="insights-recommendation__label">Belege</h3>
+          <dl className="insights-recommendation__evidence">
+            {evidence.map((item) => {
+              const values = [
+                item.amount_minor == null ? null : formatMinorUnitsAsEuro(item.amount_minor),
+                item.count,
+              ].filter((value) => value != null);
+              return (
+                <div key={item.label}>
+                  <dt>{item.label}</dt>
+                  <dd>{values.length > 0 ? values.join(" · ") : "—"}</dd>
+                </div>
+              );
+            })}
+            {potential != null && (
+              <div>
+                <dt>Potenzial pro Monat</dt>
+                <dd className="transaction-amount--positive">
+                  {formatMinorUnitsAsEuro(potential)}
+                </dd>
+              </div>
+            )}
+          </dl>
+        </div>
+      )}
+      {children}
+    </div>
+  );
+}
+
+function TheaComment({
+  insightKey,
+  query,
+  requested,
+  onRequest,
+}: {
+  insightKey: string;
+  query: ReturnType<typeof useInsights>;
+  requested: boolean;
+  onRequest: () => void;
+}) {
+  const titleId = useId();
+  const busy = requested && query.isFetching;
+  const advice = requested
+    ? query.data?.insights?.find((item) => item.key === insightKey)?.ai_advice
+    : null;
+  const warnings = requested ? (query.data?.ai_warnings ?? []) : [];
+  return (
+    <section className="insights-thea" aria-labelledby={titleId}>
+      <div className="insights-thea__heading">
+        <h3 id={titleId}>
+          <TheaGestalt mood={busy ? "denkt" : "bereit"} decorative />
+          Thea
+        </h3>
+        <button
+          type="button"
+          className="btn-secondary"
+          aria-disabled={busy || undefined}
+          onClick={() => {
+            if (!busy) onRequest();
+          }}
+        >
+          {requested ? "Erneut anfordern" : "Einschätzung anfordern"}
+        </button>
+      </div>
+      {busy && <p role="status">Thea prüft die Empfehlungen …</p>}
+      <div className="insights-thea__answer" aria-live="polite">
+        {advice && (
+          <>
+            <p>{advice}</p>
+            {query.data?.model_name && <small>{query.data.model_name}</small>}
+          </>
+        )}
+        {!busy && requested && query.isError && (
+          <AiErrorNotice
+            error={query.error}
+            fallback="Die Einschätzung konnte nicht geladen werden."
+            role="alert"
+          />
+        )}
+        {!busy &&
+          warnings.map((warning, index) => (
+            <AiReasonNotice
+              key={warning.code + "-" + index}
+              prefix="Kommentar nicht verfügbar."
+              code={warning.code}
+              message={warning.message}
+            />
+          ))}
+        {requested && !busy && !query.isError && !advice && warnings.length === 0 && (
+          <p>Kein Kommentar zu dieser Empfehlung.</p>
+        )}
+      </div>
+    </section>
   );
 }

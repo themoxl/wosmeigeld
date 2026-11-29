@@ -2,7 +2,7 @@ import NetInfo from "@react-native-community/netinfo";
 import { onlineManager } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-// Phase 9 (Offline-Kern): koppelt den onlineManager von React Query an
+// Offline-Kern: koppelt den onlineManager von React Query an
 // NetInfo. Dadurch pausieren alle bestehenden Queries im Flugmodus
 // automatisch (networkMode "online" ist der v5-Default) und laufen bei
 // Reconnect von selbst wieder an - inklusive des 30s-Polls in

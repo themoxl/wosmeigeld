@@ -14,6 +14,63 @@
   padding: var(--space-2);
 }
 
+/* DMS: Seitennavigation und Zoom nehmen nur eine kompakte Werkzeugleiste ein. */
+.evidence-viewer-nav--compact {
+  justify-content: flex-start;
+  gap: var(--space-1);
+  padding: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.evidence-viewer-nav--compact > button,
+.evidence-viewer-zoom button {
+  display: grid;
+  min-width: 30px;
+  height: 30px;
+  place-items: center;
+  padding: 0 var(--space-1);
+  font-size: 17px;
+  line-height: 1;
+}
+
+.evidence-viewer-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+
+.evidence-viewer-zoom .evidence-viewer-zoom-reset {
+  min-width: 43px;
+  font-size: 11px;
+}
+
+.evidence-viewer-viewport {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.evidence-viewer-viewport--zoomed {
+  max-height: min(68dvh, 760px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.evidence-viewer-viewport:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+  .evidence-viewer-nav--compact > button,
+  .evidence-viewer-zoom button {
+    min-width: 38px;
+    min-height: 38px;
+  }
+}
+
 .evidence-viewer-sheet {
   position: relative;
   line-height: 0;

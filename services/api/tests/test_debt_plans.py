@@ -1,5 +1,5 @@
 """Tilgungsplan-API: eigenstaendig nutzbar fuer Bestandsschulden, per
-`project_financing_source_id` auch fuer Projektdarlehen (Plan 7.3/14.2)."""
+`project_financing_source_id` auch fuer Projektdarlehen."""
 
 import uuid
 from typing import Any
@@ -39,7 +39,7 @@ def _create_asset_debt(headers: dict[str, str]) -> dict[str, Any]:
 
 def test_asset_debt_creation_auto_provisions_a_debt_plan(household_headers: dict[str, str]) -> None:
     asset = _create_asset_debt(household_headers)
-    # Plan 14.4: bei einer neuen Schuld entsteht in derselben Transaktion ein
+    # Bei einer neuen Schuld entsteht in derselben Transaktion ein
     # einfacher debt_plan, damit debt_plans ab sofort die alleinige
     # Rechengrundlage ist -- kein `None`/500 beim payoff-Feld.
     assert asset["payoff_months_projected"] is not None

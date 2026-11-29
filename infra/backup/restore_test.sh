@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Automatisierter Restoretest: beweist, dass ein verschluesseltes Backup
 # tatsaechlich wiederhergestellt werden kann - nicht nur, dass die Datei
-# existiert (Abnahmekriterium aus dem Architekturplan, Phase 10). Restauriert
+# existiert. Restauriert
 # in eine voellig isolierte Wegwerf-Postgres-Instanz (echtes Schema inkl.
 # eines minimalen auth-Stubs, siehe restoretest/auth_stub.sql) und vergleicht
 # das Ergebnis Tabelle fuer Tabelle gegen das im Backup mitgelieferte
@@ -51,6 +51,15 @@ age_decrypt "$IDENTITY_FILE" "$BACKUP_FILE" "$WORKDIR/backup.tar"
 log "Entpacke..."
 tar -C "$WORKDIR" -xf "$WORKDIR/backup.tar" dump.bin manifest.json
 [ -f "$WORKDIR/dump.bin" ] && [ -f "$WORKDIR/manifest.json" ] || die "Archiv unvollstaendig (dump.bin/manifest.json fehlen)"
+HOUSEHOLD_FUNDING=0
+if extract_optional_entry "$WORKDIR/backup.tar" household_funding.csv "$WORKDIR/household_funding.csv"; then
+  HOUSEHOLD_FUNDING=1
+fi
+DOCUMENT_STORAGE=0
+if extract_optional_entry "$WORKDIR/backup.tar" household_documents.zip "$WORKDIR/household_documents.zip"; then
+  DOCUMENT_STORAGE=1
+  require_cmd python3
+fi
 
 CN="finanzplaner-restoretest-$$-${RANDOM}"
 PORT=$(( (RANDOM % 1000) + 20000 ))
@@ -87,11 +96,24 @@ docker cp "$WORKDIR/dump.bin" "$CN:/tmp/dump.bin"
 MSYS_NO_PATHCONV=1 docker exec "$CN" pg_restore -U postgres -d postgres \
   --no-owner --no-privileges --data-only --disable-triggers /tmp/dump.bin
 
+if [ "$HOUSEHOLD_FUNDING" -eq 1 ]; then
+  log "Spiele eigene Foerderprogramme und exakte Versionen ein..."
+  restore_household_funding _throwaway_psql "$WORKDIR/household_funding.csv"
+fi
+
 log "Erzeuge Manifest der wiederhergestellten Datenbank..."
-generate_manifest _throwaway_psql "$WORKDIR/actual_manifest.json" "restoretest:$CN"
+generate_manifest _throwaway_psql "$WORKDIR/actual_manifest.json" "restoretest:$CN" "$HOUSEHOLD_FUNDING"
 
 log "Vergleiche gegen mitgeliefertes Manifest..."
 if diff_manifests "$WORKDIR/manifest.json" "$WORKDIR/actual_manifest.json"; then
+  if [ "$DOCUMENT_STORAGE" -eq 1 ]; then
+    log "Pruefe alle gesicherten Originale gegen die wiederhergestellten DMS-Referenzen..."
+    document_storage_rows _throwaway_psql "$WORKDIR/restored_document_rows.json"
+    python3 "$BACKUP_LIB_DIR/dms_storage.py" verify --archive "$WORKDIR/household_documents.zip" \
+      --expected-rows "$WORKDIR/restored_document_rows.json"
+  else
+    warn "RESTORE TEST prueft nur Datenbankzeilen; dieses Backup enthaelt keine DMS-Originale."
+  fi
   log "RESTORE TEST PASSED"
   exit 0
 else

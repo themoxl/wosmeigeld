@@ -1,4 +1,4 @@
-"""Zentrale Registry aller Import-Parser (Architekturplan Abschnitt 7.1)."""
+"""Zentrale Registry aller Import-Parser."""
 
 from collections.abc import Mapping
 

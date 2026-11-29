@@ -1,6 +1,6 @@
 """Foerderkatalog-API: Katalog, Foerderprofil, Matchlauf, Kombinationspruefung
-und Uebernahme als Finanzierungsquelle (Plan 7.5), gegen die kuratierten
-Programme aus `0001_schema.sql` (P3)."""
+und Uebernahme als Finanzierungsquelle, gegen die kuratierten
+Programme aus `0001_schema.sql`."""
 
 import uuid
 from typing import Any
@@ -110,7 +110,8 @@ def test_funding_check_finds_eligible_national_loan_program(
     scenario = _baseline_scenario(household_headers, project["id"])
     client.put(
         f"/v1/projects/{project['id']}/eligibility-profile",
-        json={"facts": {"self_occupied": True}, "manual_confirmations": []},
+        json={"facts": {"self_occupied": True, "application_date": "2026-08-10"},
+              "manual_confirmations": []},
         headers=household_headers,
     )
 
@@ -124,7 +125,7 @@ def test_funding_check_finds_eligible_national_loan_program(
     assert by_key["kfw_124_wohneigentumsprogramm"]["status"] == "eligible"
     assert by_key["kfw_124_wohneigentumsprogramm"]["estimated_loan_max_minor"] == 100_000_00
     # Bayerisches/BW-Programm taucht fuer ein Projekt ohne region_code gar
-    # nicht erst auf (Vorfilter Plan 6.1), nicht als "ineligible".
+    # nicht erst auf (Vorfilter), nicht als "ineligible".
     assert "bayernlabo_eigenwohnraumfoerderung" not in by_key
 
     # Idempotent: derselbe Matchlauf (gleicher Fingerprint) liefert denselben Run.
@@ -133,6 +134,30 @@ def test_funding_check_finds_eligible_national_loan_program(
         headers=household_headers,
     )
     assert again.json()["id"] == body["id"]
+
+
+def test_funding_check_recalculates_after_location_change(
+    household_headers: dict[str, str],
+) -> None:
+    project = _create_project(household_headers)
+    scenario = _baseline_scenario(household_headers, project["id"])
+    check_path = f"/v1/projects/{project['id']}/scenarios/{scenario['id']}/funding-check"
+    first = client.post(check_path, headers=household_headers)
+    assert first.status_code == 200, first.text
+    assert "bayernlabo_eigenwohnraumfoerderung" not in {
+        match["program_semantic_key"] for match in first.json()["matches"]
+    }
+    changed = client.patch(
+        f"/v1/projects/{project['id']}", json={"region_code": "DE-BY"},
+        headers={**household_headers, "If-Match": f'"{project["version"]}"'},
+    )
+    assert changed.status_code == 200, changed.text
+    second = client.post(check_path, headers=household_headers)
+    assert second.status_code == 200, second.text
+    assert second.json()["id"] != first.json()["id"]
+    assert "bayernlabo_eigenwohnraumfoerderung" in {
+        match["program_semantic_key"] for match in second.json()["matches"]
+    }
 
 
 def test_funding_check_requires_manual_confirmation_for_kfw_300(

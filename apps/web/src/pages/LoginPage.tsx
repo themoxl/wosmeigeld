@@ -8,8 +8,7 @@ interface LocationState {
   from?: { pathname?: string; search?: string };
 }
 
-// Eigenes, zentriertes Formular ausserhalb des Layouts mit Sidebar (siehe
-// Aufgabenstellung Punkt 3). E-Mail + Passwort, Umschalter zwischen
+// Eigenes, zentriertes Formular ausserhalb des Layouts mit Sidebar. E-Mail + Passwort, Umschalter zwischen
 // "Anmelden" und "Registrieren".
 export function LoginPage() {
   const { session, isLoading, signIn, signUp } = useAuth();

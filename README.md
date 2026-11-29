@@ -108,8 +108,8 @@ $env:LM_STUDIO_BASE_URL = "http://127.0.0.1:1234/v1"
 # 1) API
 cd services/api; .venv\Scripts\python.exe run_dev.py
 
-# 2) Worker
-cd services/worker; .venv\Scripts\dramatiq.exe worker.actors --processes 1 --threads 4
+# 2) Worker (aus dem Repo-Root)
+python scripts/dev.py --services worker
 
 # 3) Web
 pnpm --filter @finanzplaner/web dev
@@ -129,6 +129,29 @@ Drei Fallstricke, die dieser Weg bewusst umgeht:
   (Unix-only, siehe Kommentar am `periodiq`-Service in `docker-compose.yml`);
   zeitgesteuerte Jobs gibt es nur im Container-Weg.
 
+## Leistungsprofile
+
+Die Hintergrundjobs laufen in getrennten Worker-Queues. Fuer Thea gibt es
+immer reservierte Verarbeitungskapazitaet, auch waehrend eines langen
+Imports oder einer OCR-Verarbeitung. In `.env` laesst sich `WORKER_PROFILE`
+setzen:
+
+| Profil                | Verarbeitungsslots | Aufteilung                                          |
+| --------------------- | -----------------: | --------------------------------------------------- |
+| `sparsam`             |                  3 | 1 Thea, 2 gemeinsam fuer Finanzen/Dokumente/Wartung |
+| `balanced` (Standard) |                  4 | je 1 fuer Thea, Finanzen, Dokumente und Wartung     |
+| `performance`         |                  9 | 2 Thea, 4 Finanzen, 2 Dokumente, 1 Wartung          |
+
+Ein Slot verarbeitet einen Hintergrundauftrag. Das bedeutet nicht, dass
+das angebundene KI-Modell ebenso viele Anfragen gleichzeitig berechnen kann.
+Prozesse und Threads je Pool lassen sich separat einstellen (Vorlagen in
+`.env.example`). Nach der Aenderung den Worker neu starten. Die API ist im
+Container separat mit `API_WORKERS=1` (Standard) oder mehr Prozessen
+konfigurierbar; in der Entwicklung bleibt der Reload-Modus bei einem.
+Das maximale DB-Verbindungsbudget der API betraegt `API_WORKERS *
+(DATABASE_POOL_SIZE + DATABASE_MAX_OVERFLOW)` (Standard: 15). Worker,
+Supabase und Administration benoetigen weitere Verbindungen.
+
 ## Qualitätsschranken
 
 ```bash
@@ -147,6 +170,21 @@ pytest
 `ruff format` wird in diesem Projekt **nicht** verwendet — die Formatierung
 des Python-Codes ist handgesetzt, `ruff check` und `mypy` sind die Schranken.
 
+Teil der API-Tests ist `scripts/repo_hygiene.py`: Es schlägt an, wenn etwas
+eingecheckt wird, das nicht zu wosmeigeld gehört – Verweise auf
+Planungsdokumente, fremde Projekte, Adressen aus einem echten Heimnetz oder
+absolute Pfade eines Arbeitsrechners. Eigene, nicht öffentliche Suchbegriffe
+kommen in `.repo-hygiene.local` (wird nicht eingecheckt).
+
+## Versionen und Updates
+
+Die Versionsnummer steht an genau einer Stelle: in `VERSION`. Ein Release
+entsteht, wenn auf GitHub bewusst eine Version `vX.Y.Z` veröffentlicht wird –
+dann laufen alle Prüfungen, und erst wenn sie grün sind, entstehen fertige
+Images. Selbst betriebene Installationen können diese Images nutzen und sich
+nachts selbst aktualisieren, mit Sicherung und Rückweg:
+[infra/update/README.md](infra/update/README.md).
+
 ## Architektur in einem Absatz
 
 React/Vite (Web), Expo/React Native (Mobile), FastAPI/Pydantic v2 (API),
@@ -155,6 +193,8 @@ Hintergrundjobs, optionale KI über LM Studio, Ollama, einen OpenAI-kompatiblen
 Dienst oder Anthropic (Claude), Docker
 Compose mit Caddy als Reverse Proxy. Das gesamte Schema steht in
 `supabase/migrations/0001_schema.sql` und wird dort direkt bearbeitet.
+
+Dokumentenablage, virtuelle Akten und Haushaltswissen: [docs/DMS.md](docs/DMS.md).
 
 ## Daten und externe Dienste
 

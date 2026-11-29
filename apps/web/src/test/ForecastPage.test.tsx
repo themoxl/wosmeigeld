@@ -13,8 +13,9 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../auth/AuthProvider";
 import { addMonths, lastOfMonth, nextMonthValue } from "../components/forecast/changeDrafts";
-import { HouseholdProvider } from "../household/HouseholdProvider";
+import { HouseholdProvider, useHousehold } from "../household/HouseholdProvider";
 import { ForecastPage } from "../pages/ForecastPage";
+import { makeForecastFixture } from "./forecastFixture";
 
 /** Dieselbe Grundlage wie in der Seite: der Monat nach dem heutigen. */
 const startMonth = nextMonthValue(new Date());
@@ -43,139 +44,13 @@ const meResponse = {
   email: "test@finanzplaner.test",
   display_name: "Test",
   date_format: "de",
-  households: [{ household_id: "hh-1", name: "Musterhaushalt", role: "owner" }],
+  households: [
+    { household_id: "hh-1", name: "Musterhaushalt", role: "owner" },
+    { household_id: "hh-2", name: "Zweiter Haushalt", role: "owner" },
+  ],
 };
 
-/** 90 Tage ab dem 13.08.2026, der Engpass liegt bewusst im Oktober. */
-function buildDaily() {
-  const days = [];
-  const start = new Date(2026, 7, 13);
-  for (let i = 0; i < 90; i += 1) {
-    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
-    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const isCause = iso === "2026-10-01";
-    days.push({
-      on: iso,
-      opening_balance_minor: isCause ? 288430 : 120000 - i * 500 + 5032,
-      variable_minor: 5032,
-      // 288430 - 150000 (Miete + KFZ) - 5032 (variabel) = 133398
-      balance_minor: iso === "2026-10-27" ? -28243 : isCause ? 133398 : 120000 - i * 500,
-      is_event: isCause,
-      flows: isCause
-        ? [
-            { label: "Miete", amount_minor: -100000, source_kind: "contract", source_id: "c1" },
-            {
-              label: "KFZ-Versicherung",
-              amount_minor: -50000,
-              source_kind: "contract",
-              source_id: "c2",
-            },
-          ]
-        : [],
-    });
-  }
-  return days;
-}
-
-const forecastResponse = {
-  as_of: "2026-08-13",
-  horizon_months: 24,
-  granularity: "day",
-  opening_liquidity_minor: 110000,
-  bound_reserve_minor: 34000,
-  safety_buffer_minor: 50000,
-  daily: buildDaily(),
-  monthly: [
-    {
-      year: 2026,
-      month: 8,
-      // 300000 - 30008 - 94753 = 175239; 110000 (Startpunkt) + 175239 = 285239
-      income_minor: 300000,
-      fixed_minor: 30008,
-      variable_minor: 94753,
-      net_minor: 175239,
-      closing_balance_minor: 285239,
-    },
-    {
-      year: 2026,
-      month: 10,
-      // 351000 - 231809 - 155992 = -36801
-      income_minor: 351000,
-      fixed_minor: 231809,
-      variable_minor: 155992,
-      net_minor: -36801,
-      closing_balance_minor: -28243,
-    },
-  ],
-  metrics: {
-    lowest_balance_minor: -28243,
-    lowest_balance_on: "2026-10-27",
-    first_negative_on: "2026-10-22",
-    first_below_buffer_on: "2026-08-19",
-    recovery_on: "2026-10-28",
-    days_below_zero: 9,
-    days_below_buffer: 71,
-    needed_against_negative_minor: 28243,
-    needed_for_buffer_minor: 78243,
-    // 351000 - 150000 - 156000 = 45000 Ueberschuss; 45000/351000 = 12,8 %;
-    // 150000/351000 = 42,7 % Fixkostenquote; 110000/150000 = 0,73 Monate.
-    average_monthly_surplus_minor: 45000,
-    income_monthly_minor: 351000,
-    fixed_monthly_minor: 150000,
-    variable_monthly_minor: 156000,
-    savings_rate_percent: 12.8,
-    fixed_cost_ratio_percent: 42.7,
-    reserve_without_income_months: 0.73,
-    balance_in_3_months_minor: 92720,
-    balance_in_6_months_minor: 159119,
-    balance_in_12_months_minor: 285183,
-    balance_in_24_months_minor: 454476,
-  },
-  cause: {
-    on: "2026-10-01",
-    // -100000 + -50000 = -150000
-    total_minor: -150000,
-    flows: [
-      { label: "Miete", amount_minor: -100000, source_kind: "contract", source_id: "c1" },
-      { label: "KFZ-Versicherung", amount_minor: -50000, source_kind: "contract", source_id: "c2" },
-    ],
-  },
-  warnings: [
-    { code: "below_zero", level: "critical", context: {} },
-    { code: "below_buffer", level: "watch", context: {} },
-    { code: "variable_from_history", level: "info", context: {} },
-  ],
-  quality: {
-    level: "limited",
-    last_booking_on: "2026-08-12",
-    contract_count: 11,
-    income_count: 2,
-    variable_basis: "history",
-    excluded_account_names: ["Tagesgeld"],
-    contracts_ending_in_horizon: 0,
-  },
-};
-
-const upcomingResponse = [
-  {
-    on: "2026-10-01",
-    // -100000 + -50000 = -150000
-    total_minor: -150000,
-    balance_after_minor: 160098,
-    is_heavy: true,
-    flows: [
-      { label: "Miete", amount_minor: -100000, source_kind: "contract", source_id: "c1" },
-      { label: "KFZ-Versicherung", amount_minor: -50000, source_kind: "contract", source_id: "c2" },
-    ],
-  },
-  {
-    on: "2026-10-28",
-    total_minor: 300000,
-    balance_after_minor: 269757,
-    is_heavy: false,
-    flows: [{ label: "Gehalt", amount_minor: 300000, source_kind: "contract", source_id: "c3" }],
-  },
-];
+const forecastResponse = makeForecastFixture();
 
 const simulationResponse = {
   base: forecastResponse,
@@ -281,12 +156,14 @@ interface RequestRecord {
 function stubFetch(
   options: {
     settingsUpdatedAt?: string | null;
+    settingsHorizon?: number;
     simulateError?: { status: number; body: unknown };
   } = {},
 ): RequestRecord[] {
   const requests: RequestRecord[] = [];
   const settings = {
     ...settingsResponse,
+    horizon_months: options.settingsHorizon ?? settingsResponse.horizon_months,
     updated_at:
       options.settingsUpdatedAt === undefined
         ? settingsResponse.updated_at
@@ -300,7 +177,7 @@ function stubFetch(
       const ok = (body: unknown) =>
         Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
       if (/\/v1\/me(?:\?|$)/.test(url)) return ok(meResponse);
-      if (url.includes("/v1/forecast/upcoming")) return ok(upcomingResponse);
+      if (url.includes("/v1/forecast/upcoming")) return ok([]);
       if (url.includes("/v1/forecast/simulate")) {
         if (options.simulateError) {
           return Promise.resolve({
@@ -312,7 +189,16 @@ function stubFetch(
         return ok(simulationResponse);
       }
       if (url.includes("/v1/forecast/settings")) return ok(settings);
-      if (url.includes("/v1/forecast")) return ok(forecastResponse);
+      if (url.includes("/v1/forecast")) {
+        const params = new URL(url, "http://localhost").searchParams;
+        return ok(
+          makeForecastFixture(
+            Number(params.get("horizon_months") ?? settings.horizon_months),
+            params.get("include_savings") === "true",
+            params.get("granularity") === "month" ? "month" : "day",
+          ),
+        );
+      }
       if (url.includes("/v1/accounts")) return ok(accountsResponse);
       if (url.includes("/v1/contracts")) return ok(contractsResponse);
       return ok([]);
@@ -321,13 +207,26 @@ function stubFetch(
   return requests;
 }
 
-function renderPage() {
+function SwitchHousehold() {
+  const { selectHousehold, selectedHouseholdId } = useHousehold();
+  return (
+    <button
+      type="button"
+      onClick={() => selectHousehold(selectedHouseholdId === "hh-1" ? "hh-2" : "hh-1")}
+    >
+      Haushalt wechseln
+    </button>
+  );
+}
+
+function renderPage({ switchHousehold = false, entry = "/vorschau" } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={["/vorschau"]}>
+      <MemoryRouter initialEntries={[entry]}>
         <AuthProvider>
           <HouseholdProvider>
+            {switchHousehold && <SwitchHousehold />}
             <ForecastPage />
           </HouseholdProvider>
         </AuthProvider>
@@ -337,11 +236,12 @@ function renderPage() {
 }
 
 afterEach(() => {
+  window.localStorage.removeItem("finanzplaner:web:household-id");
   vi.unstubAllGlobals();
 });
 
 describe("ForecastPage", () => {
-  it("nennt Datum, Fehlbetraege und Ursachenkette des Engpasses", async () => {
+  it("nennt Datum, Fehlbeträge und Ursache des Engpasses", async () => {
     stubFetch();
     renderPage();
 
@@ -355,30 +255,182 @@ describe("ForecastPage", () => {
 
     // Ursachenkette: Ausloeser am 01.10., Wirkung am 22.10.
     expect(within(verdict).getByText("Miete + KFZ-Versicherung")).toBeInTheDocument();
-    expect(within(verdict).getByText("01.10.")).toBeInTheDocument();
-    expect(within(verdict).getByText("Konto unter null")).toBeInTheDocument();
+    expect(
+      within(verdict).getByText(/Größter Abfluss vor dem Minus · 01.10.2026/),
+    ).toBeInTheDocument();
+    expect(within(verdict).getByText(/6 Tage im Minus/)).toBeInTheDocument();
   });
 
-  it("zeigt die Datenqualitaet mit ihren Belegen", async () => {
+  it("zeigt Tagesdetails erst nach Auswahl und schließt sie beim Reiterwechsel", async () => {
+    const user = userEvent.setup();
     stubFetch();
     renderPage();
 
+    const verdict = await screen.findByTestId("forecast-verdict");
+    const cause = within(verdict).getByRole("button", {
+      name: "Auslösenden Tag zeigen · 01.10.2026",
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.click(cause);
+    const panel = screen.getByRole("dialog", { name: "Tagesdetails · 01.10.2026" });
+    expect(panel).toHaveClass("detail-panel");
+    expect(within(panel).getByText("KFZ-Versicherung")).toBeInTheDocument();
+    expect(within(panel).getByText("Variable Tagesausgaben (geschätzt)")).toBeInTheDocument();
+    expect(within(panel).getByText("1.333,98 €")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(cause).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "13.08.2026" }));
+    expect(screen.getByRole("dialog", { name: "Tagesdetails · 13.08.2026" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Was wäre wenn" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Vorschau" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("schließt eine gewählte Fälligkeit beim Wechsel des Haushalts", async () => {
+    const user = userEvent.setup();
+    stubFetch();
+    renderPage({ switchHousehold: true });
+
+    const upcoming = await screen.findByTestId("forecast-upcoming");
+    await user.click(within(upcoming).getByRole("button", { name: /01\.10\./ }));
+    expect(screen.getByRole("dialog", { name: "Tagesdetails · 01.10.2026" })).toBeInTheDocument();
+    const changeHousehold = screen.getByRole("button", { name: "Haushalt wechseln" });
+    await user.click(changeHousehold);
+    await screen.findByTestId("forecast-upcoming");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(changeHousehold);
+    await screen.findByTestId("forecast-upcoming");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("zeigt die Datenqualitaet mit ihren Belegen", async () => {
+    const user = userEvent.setup();
+    stubFetch();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: /Datenqualität: eingeschränkt/ }));
+    expect(screen.getByTestId("forecast-basis")).toHaveAttribute("open");
     const quality = await screen.findByTestId("forecast-quality");
     expect(within(quality).getByText(/eingeschränkt/)).toBeInTheDocument();
     expect(within(quality).getByText(/11 Verträge/)).toBeInTheDocument();
     expect(within(quality).getByText(/Tagesgeld nicht einbezogen/)).toBeInTheDocument();
   });
 
-  it("gruppiert die naechsten Zahlungen nach Tagen und markiert schwere Tage", async () => {
+  it("gruppiert die nächsten Zahlungen nach Tagen und zeigt den Stand aus derselben Vorschau", async () => {
     stubFetch();
     renderPage();
 
     const upcoming = await screen.findByTestId("forecast-upcoming");
-    // Tagessumme, laufender Stand danach und die Markierung des schweren Tages.
+    // Tagessumme und Endstand stimmen mit dem Tagesdetail überein.
     expect(within(upcoming).getByText("-1.500,00 €")).toBeInTheDocument();
-    expect(within(upcoming).getAllByText("Danach verfügbar")).toHaveLength(2);
-    expect(within(upcoming).getByText("1.600,98 €")).toBeInTheDocument();
-    expect(within(upcoming).getByText(/▲ 01\.10\./)).toBeInTheDocument();
+    expect(within(upcoming).getAllByText("Danach")).toHaveLength(4);
+    expect(within(upcoming).getByText("1.333,98 €")).toBeInTheDocument();
+    expect(within(upcoming).getByText("+1 weitere Zahlung")).toBeInTheDocument();
+  });
+
+  it("beschränkt Befund, Kontostand und Monatswerte auf die gewählten Tage", async () => {
+    const user = userEvent.setup();
+    stubFetch();
+    renderPage();
+    await screen.findByTestId("forecast-verdict");
+    await user.click(screen.getByRole("button", { name: "30 Tage" }));
+    expect(screen.getByRole("button", { name: "30 Tage" })).toHaveAttribute("aria-pressed", "true");
+    const verdict = screen.getByTestId("forecast-verdict");
+    expect(within(verdict).getByText("Kein Engpass erwartet")).toBeInTheDocument();
+    expect(
+      within(verdict).getByText(
+        /Außerhalb dieser Ansicht: Ein späteres Minus wird am 22\.10\.2026 erwartet/,
+      ),
+    ).toBeInTheDocument();
+    const table = screen.getByRole("region", { name: "Kontostand als Tabelle" });
+    expect(within(table).getAllByRole("row")).toHaveLength(31);
+    expect(within(table).queryByText("12.09.2026")).not.toBeInTheDocument();
+    const months = screen.getByTestId("forecast-months");
+    expect(within(months).getAllByRole("row")).toHaveLength(3);
+    await user.click(within(months).getByRole("button", { name: /September 2026/ }));
+    const month = screen.getByRole("dialog", { name: "September 2026" });
+    expect(within(month).getByText("01.09.2026 – 11.09.2026 · anteilig")).toBeInTheDocument();
+    expect(within(month).getAllByText("-553,52 €")).toHaveLength(2); // variable Ausgaben und Monatssaldo
+  });
+
+  it("zeigt in den Monatsansichten auch alle Monate und öffnet Details ohne Zeitraumwechsel", async () => {
+    const user = userEvent.setup();
+    const requests = stubFetch();
+    renderPage();
+    await screen.findByTestId("forecast-verdict");
+    await user.click(screen.getByRole("button", { name: "24 Monate" }));
+    const months = await screen.findByTestId("forecast-months");
+    expect(screen.getByRole("button", { name: "24 Monate" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(months).getAllByRole("row")).toHaveLength(7);
+    await user.click(screen.getByRole("button", { name: /Alle 25 Monatswerte anzeigen/ }));
+    expect(within(months).getAllByRole("row")).toHaveLength(26);
+    await user.click(within(months).getByRole("button", { name: /August 2028/ }));
+    expect(screen.getByRole("dialog", { name: "August 2028" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    const upcoming = screen.getByTestId("forecast-upcoming");
+    await user.click(within(upcoming).getByRole("button", { name: /01\.10\./ }));
+    expect(screen.getByRole("dialog", { name: "Tagesdetails · 01.10.2026" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "24 Monate" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(
+      requests.some(
+        ({ url }) => url.includes("horizon_months=24") && url.includes("granularity=day"),
+      ),
+    ).toBe(true);
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "12 Monate" }));
+    const monthlyBalance = await screen.findByRole("region", { name: "Kontostand als Tabelle" });
+    expect(within(monthlyBalance).getAllByRole("row")).toHaveLength(14);
+  });
+
+  it("aktualisiert Zahlungstage und Tagesdetails bei einbezogenen Sparkonten gemeinsam", async () => {
+    const user = userEvent.setup();
+    const requests = stubFetch();
+    renderPage();
+    await screen.findByTestId("forecast-verdict");
+    await user.click(screen.getByRole("checkbox", { name: "Sparkonten einbeziehen" }));
+    const upcoming = await screen.findByTestId("forecast-upcoming");
+    const causeDay = within(upcoming).getByRole("button", { name: /01\.10\./ });
+    expect(within(causeDay).getByText("9.733,98 €")).toBeInTheDocument();
+    await user.click(causeDay);
+    const detail = screen.getByRole("dialog", { name: "Tagesdetails · 01.10.2026" });
+    expect(within(detail).getByText("9.733,98 €")).toBeInTheDocument();
+    expect(requests.some(({ url }) => url.includes("include_savings=true"))).toBe(true);
+    expect(requests.some(({ url }) => url.includes("/v1/forecast/upcoming"))).toBe(false);
+  });
+
+  it("erweitert einen zu kurzen Berechnungshorizont für die ausgewählte Tagesansicht", async () => {
+    const requests = stubFetch({ settingsHorizon: 1 });
+    renderPage({ entry: "/vorschau?zeitraum=365" });
+    const table = await screen.findByRole("region", { name: "Kontostand als Tabelle" });
+    expect(within(table).getAllByRole("row")).toHaveLength(366);
+    expect(
+      requests.some(
+        ({ url }) => url.includes("horizon_months=12") && url.includes("granularity=day"),
+      ),
+    ).toBe(true);
+  });
+
+  it("bietet weitere Zahlungen im Detail an, ohne die Übersicht zu verlängern", async () => {
+    const user = userEvent.setup();
+    stubFetch();
+    renderPage();
+    const list = await screen.findByTestId("forecast-upcoming");
+    expect(within(list).getAllByRole("button")).toHaveLength(4);
+    await user.click(screen.getByRole("button", { name: /Alle 7 Zahlungstage/ }));
+    const panel = screen.getByRole("dialog", { name: "Nächste Zahlungen" });
+    await user.click(within(panel).getByRole("button", { name: /28\.10\./ }));
+    const detail = screen.getByRole("dialog", { name: "Tagesdetails · 28.10.2026" });
+    await user.click(within(detail).getByRole("button", { name: "Zurück zu den Zahlungen" }));
+    expect(screen.getByRole("dialog", { name: "Nächste Zahlungen" })).toBeInTheDocument();
   });
 
   it("legt aus einer Vorlage Zeilen an und schickt sie an die Simulation", async () => {
@@ -554,7 +606,7 @@ describe("ForecastPage", () => {
     expect(within(setup).getByLabelText(/Girokonto/)).toBeChecked();
     expect(within(setup).getByLabelText(/Tagesgeld/)).not.toBeChecked();
 
-    // Bis zum letzten Schritt durchklicken: dort steht die Abnahme.
+    // Bis zum letzten Schritt durchklicken: dort steht die Deckungsquote.
     for (let step = 0; step < 4; step += 1) {
       await user.click(within(setup).getByRole("button", { name: "Weiter" }));
     }

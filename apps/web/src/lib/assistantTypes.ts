@@ -1,5 +1,5 @@
-// Typen des KI-Felds (Chat zu den eigenen Finanzen), wortgleich aus dem
-// verbindlichen Vertrag docs/KI-FELD-SCHNITTSTELLE.md.
+// Typen des KI-Felds (Chat zu den eigenen Finanzen), wortgleich zu den
+// Schemata in services/api/app/schemas/assistant.py.
 //
 // Bewusst eine eigene Datei: Backend und Oberflaeche entstehen parallel. Sobald
 // die Schemata in services/api stehen und packages/contracts neu generiert ist
@@ -109,7 +109,7 @@ export interface ChatMessage {
    * Antworten bzw. Server das Feld nicht kennen - fehlt es, gilt [].
    */
   links?: AssistantLink[];
-  /** Thea: Vorschlagskarten des Laufs samt juengstem Zustand (4.3); fehlt = [] */
+  /** Thea: Vorschlagskarten des Laufs samt juengstem Zustand (docs/THEA.md 4.3); fehlt = [] */
   proposals?: AssistantProposal[];
 }
 

@@ -24,7 +24,7 @@ class ClassificationRuleCreate(BaseModel):
     action_category_id: UUID | None = None
     action_set_transfer: bool = False
     action_note: str | None = None
-    # Erstattungsfaehigkeit (docs/ERSTATTUNGSFAEHIGKEIT-PLAN.md, Abschnitt 6).
+    # Erstattungsfaehigkeit.
     # None heisst "diese Regel sagt nichts dazu" - nur Regeln mit gesetztem
     # action_reimbursable nehmen am zweiten Auswertungsdurchlauf teil.
     action_reimbursable: Literal["expected", "excluded"] | None = None

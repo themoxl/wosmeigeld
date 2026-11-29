@@ -1,4 +1,4 @@
-"""Die Fachwerkzeuge des KI-Felds gegen die echte Datenbank (E5: nur lesend).
+"""Die Fachwerkzeuge des KI-Felds gegen die echte Datenbank (nur lesend).
 
 Jedes Werkzeug laeuft wie in der Schleife in read_only_session(): READ ONLY
 als erste Anweisung, danach Rolle und Claims des Nutzers (RLS). Damit
@@ -79,14 +79,30 @@ EXPECTED_TOOLS = [
     "reimbursements_overview",
     "reimbursement_cases",
     "reimbursement_case",
+    "reimbursement_folders",
+    "reimbursement_folder_documents",
     "insurance_policies",
     "insurance_policy",
     "insurance_claims",
+    "projects",
+    "project",
+    "funding_programs",
+    "funding_program_versions",
+    "funding_check",
+    "grocery_dishes",
+    "grocery_dish",
+    "grocery_menu_cost",
+    "grocery_week_plan",
     "deadlines",
     "review_inbox",
+    "document_collections",
     "documents_search",
+    "document_passages_search",
     "document_read",
     "contract_document_check",
+    "app_guide",
+    "import_status",
+    "processing_status",
     "suggest_action",
 ]
 
@@ -179,6 +195,34 @@ def world() -> dict[str, Any]:
     )
     assert goal.status_code == 201, goal.text
 
+    project_a = client.post(
+        "/v1/projects", headers=headers_a,
+        json={"name": "Sanierung A", "project_type": "renovation", "region_code": "DE-BY"},
+    )
+    assert project_a.status_code == 201, project_a.text
+
+    dish_a = client.post(
+        "/v1/dishes",
+        json={"name": "Kartoffelsuppe A", "default_servings": 2, "estimated_cost_minor": 500},
+        headers=headers_a,
+    )
+    assert dish_a.status_code == 201, dish_a.text
+    week_a = client.post(
+        "/v1/meal-weeks", json={"week_start": "2026-11-23", "budget_minor": 2000},
+        headers=headers_a,
+    )
+    assert week_a.status_code == 201, week_a.text
+    meal_a = client.post(
+        "/v1/meals",
+        json={
+            "meal_week_id": week_a.json()["id"], "meal_date": "2026-11-23", "meal_type": "dinner",
+            "dish_name": "Kartoffelsuppe A", "dish_id": dish_a.json()["id"], "servings": 2,
+            "estimated_cost_minor": 500,
+        },
+        headers=headers_a,
+    )
+    assert meal_a.status_code == 201, meal_a.text
+
     viewer_headers = _invite_member(client, headers_a, household_a, "viewer", "kit-viewer")
     viewer_token = viewer_headers["Authorization"].removeprefix("Bearer ")
 
@@ -189,6 +233,12 @@ def world() -> dict[str, Any]:
         "/v1/reimbursements/people", json={"display_name": "Testperson A"}, headers=headers_a
     )
     assert person_a.status_code == 201, person_a.text
+    folder_a = client.post(
+        "/v1/reimbursements/document-folders",
+        json={"insured_person_id": person_a.json()["id"], "name": "Belege A"},
+        headers=headers_a,
+    )
+    assert folder_a.status_code == 201, folder_a.text
     case_a = client.post(
         "/v1/reimbursements/cases",
         json={
@@ -231,6 +281,26 @@ def world() -> dict[str, Any]:
             "entity_id) values (%s, %s, 'contract', %s)",
             (household_a, document_a, contract_a.json()["id"]),
         )
+        program_a, version_a = str(uuid.uuid4()), str(uuid.uuid4())
+        conn.execute(
+            "insert into funding_programs (id, household_id, semantic_key, provider_key, "
+            "provider_name, title, country_code, scope, official_url) "
+            "values (%s, %s, %s, 'test', 'Testträger', 'Förderprogramm A', 'DE', "
+            "'national', 'https://example.invalid')",
+            (program_a, household_a, f"test-{program_a}"),
+        )
+        conn.execute(
+            "insert into funding_program_versions (id, program_id, household_id, source_version, "
+            "review_due_at, benefit_type, source_url, source_content_hash) "
+            "values (%s, %s, %s, 'Version 2026-10', now(), 'information', "
+            "'https://example.invalid', %s)",
+            (version_a, program_a, household_a, version_a),
+        )
+        conn.execute(
+            "insert into household_document_links (household_id, document_id, entity_type, "
+            "entity_id) values (%s, %s, 'funding_program_version', %s)",
+            (household_a, document_a, version_a),
+        )
 
     owner_b_token = _signup(
         f"kit-b-{uuid.uuid4().hex}@finanzplaner.test", "correct-horse-battery-2"
@@ -256,7 +326,13 @@ def world() -> dict[str, Any]:
         "tx_small": tx_small,
         "tx_iban": tx_iban,
         "contract_a": str(contract_a.json()["id"]),
+        "project_a": str(project_a.json()["id"]),
+        "program_a": program_a,
+        "version_a": version_a,
+        "dish_a": str(dish_a.json()["id"]),
+        "week_a": str(week_a.json()["id"]),
         "case_a": str(case_a.json()["id"]),
+        "folder_a": str(folder_a.json()["id"]),
         "policy_a": str(policy_a.json()["id"]),
         "document_a": document_a,
         "grocery": grocery,
@@ -302,9 +378,19 @@ def _args_for(world: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "transaction": {"id": world["tx_small"]},
         "budget": {"year": UNPLANNED_YEAR, "month": UNPLANNED_MONTH},
         "reimbursement_case": {"id": world["case_a"]},
+        "reimbursement_folder_documents": {"folder_id": world["folder_a"]},
         "insurance_policy": {"id": world["policy_a"]},
+        "document_passages_search": {"q": "Vertrag"},
         "document_read": {"id": world["document_a"]},
         "contract_document_check": {"id": world["contract_a"]},
+        "project": {"project_id": world["project_a"]},
+        "funding_program_versions": {
+            "program_id": world["program_a"], "version_id": world["version_a"],
+        },
+        "funding_check": {"project_id": world["project_a"]},
+        "grocery_dish": {"dish_id": world["dish_a"]},
+        "grocery_menu_cost": {"items": [{"dish_id": world["dish_a"], "servings": 2}]},
+        "grocery_week_plan": {"week_id": world["week_a"]},
         "suggest_action": {
             "kind": "assign_contract",
             "transaction_id": world["tx_small"],
@@ -347,6 +433,30 @@ async def test_every_tool_runs_read_only_for_the_owner(world: dict[str, Any]) ->
     # Weder der ungeplante Monat noch der laufende (overview/budget ohne
     # Argument) bekam eine budgets-Zeile - die Werkzeuge lesen nur.
     assert _budget_rows(household) == budgets_before
+
+
+async def test_funding_history_uses_exact_version_and_own_documents(world: dict[str, Any]) -> None:
+    household, owner = world["household_a"], world["owner_a"]
+    program, version = world["program_a"], world["version_a"]
+    history = await _run("funding_program_versions", household, owner, {"program_id": program})
+    assert history.status == "ok"
+    assert [row["id"] for row in _rows(history)] == [version]
+    detail = await _run(
+        "funding_program_versions", household, owner, {"program_id": program, "version_id": version}
+    )
+    assert detail.status == "ok" and detail.summary is not None
+    assert detail.summary["document_scope"] == {
+        "entity_type": "funding_program_version", "entity_id": version,
+    }
+    assert [row["id"] for row in _rows(detail)] == [world["document_a"]]
+    assert detail.links[0].path == f"/foerderungen?program_id={program}&version_id={version}"
+    foreign = await _run(
+        "funding_program_versions",
+        world["household_b"],
+        world["owner_b"],
+        {"program_id": program, "version_id": version},
+    )
+    assert foreign.status == "rejected"
 
 
 async def test_tool_results_carry_the_household_data(world: dict[str, Any]) -> None:
@@ -456,6 +566,13 @@ async def test_other_household_never_sees_household_a(world: dict[str, Any]) -> 
     assert foreign_contract.status == "rejected"
     contracts = await _run("contracts", household_b, owner_b, {})
     assert _rows(contracts) == []
+    assert _rows(await _run("grocery_dishes", household_b, owner_b, {})) == []
+    assert (await _run("grocery_dish", household_b, owner_b,
+                      {"dish_id": world["dish_a"]})).status == "rejected"
+    assert (await _run("grocery_menu_cost", household_b, owner_b,
+                      {"items": [{"dish_id": world["dish_a"]}]})).status == "rejected"
+    assert (await _run("grocery_week_plan", household_b, owner_b,
+                      {"week_id": world["week_a"]})).status == "rejected"
 
 
 @pytest.mark.parametrize("intruder", ["owner_b", "outsider"])
@@ -477,6 +594,17 @@ async def test_non_member_sees_nothing_even_with_household_a_context(
     assert _rows(contracts) == []
     goals = await _run("goals", household_a, user, {})
     assert _rows(goals) == []
+    assert _rows(await _run("reimbursement_folders", household_a, user, {})) == []
+    private_folder = await _run(
+        "reimbursement_folder_documents", household_a, user, {"folder_id": world["folder_a"]}
+    )
+    assert private_folder.status == "rejected" and private_folder.links == ()
+    projects = await _run("projects", household_a, user, {})
+    assert _rows(projects) == []
+    project = await _run("project", household_a, user, {"project_id": world["project_a"]})
+    assert project.status == "rejected"
+    funding = await _run("funding_check", household_a, user, {"project_id": world["project_a"]})
+    assert funding.status == "rejected"
     facts = await _run_start_context(household_a, user)
     assert facts["accounts"] == [] and facts["transactions"]["count"] == 0
 

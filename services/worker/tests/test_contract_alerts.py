@@ -1,4 +1,4 @@
-"""Die drei Vertrags-Push-Typen aus Phase 4 gegen ein echtes lokales
+"""Die drei Vertrags-Push-Typen gegen ein echtes lokales
 Supabase-Postgres.
 
 Der Schwerpunkt liegt auf dem Dedup: eine Benachrichtigung, die jede Nacht
@@ -227,7 +227,7 @@ def captured_pushes(monkeypatch: pytest.MonkeyPatch) -> list[PushMessage]:
 
 
 def test_push_texts_name_the_contract_but_never_an_amount() -> None:
-    """Architekturregel (Architekturplan Abschnitt 13): keine Betraege im
+    """Architekturregel: keine Betraege im
     Push-Text. Ein Sperrbildschirm ist kein vertraulicher Ort."""
     household_id = str(uuid.uuid4())
     alerts = [
@@ -432,7 +432,7 @@ async def test_payment_missing_waits_for_the_second_period() -> None:
 
 async def test_a_long_silent_contract_does_not_ring_again_years_later() -> None:
     """Ohne Altersgrenze meldete der erste Lauf nach dem Deployment die gesamte
-    seit Phase 2 geschriebene Ereignishistorie."""
+    bis dahin geschriebene Ereignishistorie."""
     household_id, _ = await _create_household_with_device()
     contract_id = await _create_contract(household_id, missed_periods=5)
     await _add_event(

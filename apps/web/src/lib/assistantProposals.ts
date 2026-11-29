@@ -16,7 +16,13 @@ import {
   setTransactionCategory,
 } from "./api";
 import { createAllocation, linkReimbursementDocumentCase } from "./reimbursementsApi";
-import { createDocumentLink, type EntityType } from "./documentsApi";
+import {
+  addDocumentToCollection,
+  createDocumentLink,
+  reviewDocuments,
+  type DocumentReviewChanges,
+  type EntityType,
+} from "./documentsApi";
 import type { AssistantProposal } from "./assistantTypes";
 
 export interface ProposalApplyContext {
@@ -207,6 +213,8 @@ const LINK_DOCUMENT_TARGETS: ReadonlySet<string> = new Set([
   "insurance_policy",
   "insurance_claim",
   "transaction",
+  "dish",
+  "funding_program_version",
 ]);
 
 const linkDocument: ProposalSpec<{
@@ -240,6 +248,137 @@ const linkDocument: ProposalSpec<{
   invalidate: ["household-documents", "contract*", "insurance*", "transaction*"],
 };
 
+const addToCollection: ProposalSpec<{
+  collectionId: string;
+  documentId: string;
+}> = {
+  label: "Dokument in Sammlung ablegen",
+  endpoint: "PUT /v1/documents/collections/{collection_id}/documents/{document_id}",
+  parse: (params) => {
+    const { path, body } = parts(params);
+    const collectionId = asId(path?.collection_id);
+    const documentId = asId(path?.document_id);
+    const rawBody = asRecord(params)?.body;
+    if (
+      !collectionId ||
+      !documentId ||
+      (rawBody !== undefined && (!body || Object.keys(body).length > 0))
+    )
+      return null;
+    return { collectionId, documentId };
+  },
+  apply: async ({ token, householdId }, input) => {
+    await addDocumentToCollection(token, householdId, input.collectionId, input.documentId);
+    return NO_NOTE;
+  },
+  invalidate: ["household-documents"],
+};
+
+/** Ziele einer Verknuepfung beim Ablegen (HouseholdDocumentFilingLinkSuggestion). */
+const FILING_LINK_TARGETS: ReadonlySet<string> = new Set([
+  "contract",
+  "insurance_policy",
+  "transaction",
+]);
+/** Wie HouseholdDocumentReviewChanges (schemas/household_document.py). */
+const FILING_TITLE_MAX = 200;
+const FILING_TAG_LIMIT = 20;
+const FILING_TAG_MAX_LENGTH = 48;
+const FILING_COLLECTIONS_MAX = 10;
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
+
+function onlyKeys(record: Record<string, unknown>, allowed: readonly string[]): boolean {
+  return Object.keys(record).every((key) => allowed.includes(key));
+}
+
+function parseFilingChanges(value: unknown): DocumentReviewChanges | null {
+  const record = asRecord(value);
+  if (
+    !record ||
+    !onlyKeys(record, ["expected_updated_at", "title", "add_tags", "link", "collection_ids"])
+  )
+    return null;
+  const expected = record.expected_updated_at;
+  if (typeof expected !== "string" || !ISO_TIMESTAMP.test(expected)) return null;
+  const changes: DocumentReviewChanges = { expected_updated_at: expected };
+  if (record.title !== undefined) {
+    const title = record.title;
+    if (typeof title !== "string" || !title.trim() || title.length > FILING_TITLE_MAX) return null;
+    changes.title = title;
+  }
+  if (record.add_tags !== undefined) {
+    const tags = record.add_tags;
+    if (
+      !Array.isArray(tags) ||
+      tags.length === 0 ||
+      tags.length > FILING_TAG_LIMIT ||
+      !tags.every(
+        (tag) => typeof tag === "string" && tag.trim() && tag.length <= FILING_TAG_MAX_LENGTH,
+      )
+    )
+      return null;
+    changes.add_tags = tags as string[];
+  }
+  if (record.link !== undefined) {
+    const link = asRecord(record.link);
+    const entityId = asId(link?.entity_id);
+    if (
+      !link ||
+      !onlyKeys(link, ["entity_type", "entity_id"]) ||
+      !entityId ||
+      typeof link.entity_type !== "string" ||
+      !FILING_LINK_TARGETS.has(link.entity_type)
+    )
+      return null;
+    changes.link = { entity_type: link.entity_type as EntityType, entity_id: entityId };
+  }
+  if (record.collection_ids !== undefined) {
+    const ids = record.collection_ids;
+    if (
+      !Array.isArray(ids) ||
+      ids.length === 0 ||
+      ids.length > FILING_COLLECTIONS_MAX ||
+      !ids.every((id) => asId(id) !== null)
+    )
+      return null;
+    changes.collection_ids = ids as string[];
+  }
+  return changes;
+}
+
+const fileDocument: ProposalSpec<{
+  documentId: string;
+  changes: DocumentReviewChanges;
+}> = {
+  label: "Dokument ablegen",
+  endpoint: "POST /v1/documents/review",
+  parse: (params) => {
+    const record = asRecord(params);
+    const { body } = parts(params);
+    // Keine Pfadparameter; der Koerper genau wie HouseholdDocumentReviewRequest
+    // fuer ein einzelnes Dokument im Posteingang.
+    if (!record || record.path !== undefined || !body) return null;
+    if (!onlyKeys(body, ["document_ids", "state", "changes"]) || body.state !== "filed")
+      return null;
+    const ids = body.document_ids;
+    if (!Array.isArray(ids) || ids.length !== 1) return null;
+    const documentId = asId(ids[0]);
+    const changes = parseFilingChanges(body.changes);
+    if (!documentId || !changes) return null;
+    return { documentId, changes };
+  },
+  apply: async ({ token, householdId }, input) => {
+    await reviewDocuments(token, householdId, {
+      document_ids: [input.documentId],
+      state: "filed",
+      changes: input.changes,
+    });
+    return NO_NOTE;
+  },
+  // Posteingang, Akten und Verknuepfungslisten sowie die moeglichen Ziele.
+  invalidate: ["household-documents", "contract*", "insurance*", "transaction*"],
+};
+
 /** Register Art -> Aufruf (docs/THEA.md 4.3). Neue Arten auch dort eintragen. */
 export const PROPOSAL_REGISTER = {
   set_category: setCategory,
@@ -247,6 +386,8 @@ export const PROPOSAL_REGISTER = {
   allocate_reimbursement: allocateReimbursement,
   link_document_case: linkDocumentCase,
   link_document: linkDocument,
+  add_document_to_collection: addToCollection,
+  file_document: fileDocument,
 } as const;
 
 export type KnownProposalKind = keyof typeof PROPOSAL_REGISTER;
@@ -344,6 +485,16 @@ const ERROR_TEXTS: Record<string, string> = {
   household_document_not_found: "Das Dokument gibt es nicht mehr oder es ist nicht mehr sichtbar.",
   household_document_link_target_not_found:
     "Das Ziel der Verknüpfung gibt es nicht mehr oder es ist nicht mehr sichtbar.",
+  household_document_collection_not_found:
+    "Die Sammlung gibt es nicht mehr oder sie ist nicht mehr sichtbar.",
+  household_document_collection_smart_membership:
+    "Diese Sammlung ist automatisch und hat keine manuell abgelegten Dokumente.",
+  household_document_review_conflict:
+    "Das Dokument wurde seit dem Vorschlag geändert. Prüfe es auf der Dokumentseite oder frag Thea noch einmal.",
+  household_document_not_finished:
+    "Das Dokument wird noch gelesen. Bitte versuch es gleich noch einmal.",
+  household_document_tags_full:
+    "Das Dokument hat schon zu viele Tags. Bitte wähle die Vorschläge auf der Dokumentseite selbst aus.",
 };
 
 /** Maschinenlesbare Kennung eines Fehlers: code aus {detail: {code}}, sonst ein detail-Wort. */

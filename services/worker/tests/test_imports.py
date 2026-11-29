@@ -1,4 +1,4 @@
-"""Tests fuer Import-Parser, Sicherheit und Dublettenerkennung (Phase 3)."""
+"""Tests fuer Import-Parser, Sicherheit und Dublettenerkennung."""
 
 from datetime import date
 

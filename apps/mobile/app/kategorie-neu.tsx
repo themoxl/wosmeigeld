@@ -17,8 +17,8 @@ import {
 } from "../src/hooks/useCategoryCatalog";
 import { space, typeScale, useTheme } from "../src/theme";
 
-// Eigener Stack-Screen fuer das Anlegen einer Kategorie (siehe Plan:
-// "Erstellen/Bearbeiten oeffnet einen eigenen Stack-Screen"). Als Modal
+// Eigener Stack-Screen fuer das Anlegen einer Kategorie (Erstellen und
+// Bearbeiten oeffnen einen eigenen Stack-Screen). Als Modal
 // praesentiert, registriert in app/_layout.tsx - dasselbe Muster wie
 // buchung-neu.
 export default function KategorieNeuScreen() {

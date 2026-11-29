@@ -1,4 +1,4 @@
-"""Sichere Vorpruefung fuer den Kostenplan-Import (Plan 10.2): Groessen-,
+"""Sichere Vorpruefung fuer den Kostenplan-Import: Groessen-,
 Zeilen- und Blattlimit, Ablehnung von Makros, externen Links, eingebetteten
 Objekten und (indirekt) passwortgeschuetzten Dateien.
 
@@ -6,8 +6,8 @@ Eigenstaendig statt Wiederverwendung von worker/imports/security.py: das ist
 eine reine ZIP-Bomb-/Zeilenpruefung fuer Bankauszuege (ein schmales Format
 pro Lauf, keine Struktur-Inspektion). Hier kommt zusaetzlich generisches
 XLSX mit potenziellen Makros, externen Links und eingebetteten Objekten vor
-(Plan 10.2: "Makros, externe Links, eingebettete Objekte und passwort-
-geschuetzte Dateien werden abgelehnt"), das eine eigene Struktur-Analyse der
+(Makros, externe Links, eingebettete Objekte und passwortgeschuetzte Dateien
+werden abgelehnt), das eine eigene Struktur-Analyse der
 ZIP-Huelle braucht, bevor openpyxl die Datei inhaltlich oeffnet."""
 
 import io

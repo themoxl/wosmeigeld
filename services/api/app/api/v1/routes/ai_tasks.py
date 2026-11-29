@@ -1,4 +1,4 @@
-"""Persistente, pro Haushalt strikt serielle KI-Aufgaben."""
+"""Persistente Hintergrund-KI-Aufgaben, seriell pro Haushalt und Spur."""
 
 import json
 import logging
@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import Row, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -256,7 +257,7 @@ async def _enqueue(
         return AITask(**existing._mapping)
 
     try:
-        drain_queue_actor.send(str(household_id))
+        await run_in_threadpool(drain_queue_actor.send, str(household_id))
     except Exception as exc:
         logger.exception("KI-Warteschlange konnte nicht geweckt werden")
         raise HTTPException(

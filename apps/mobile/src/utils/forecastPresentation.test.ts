@@ -126,7 +126,7 @@ describe("describeForecastVerdict", () => {
 
     expect(verdict.kind).toBe("no_income");
     expect(verdict.headline).toBe("Keine Einnahmequelle gepflegt");
-    // Sperrhinweis statt Zahlen (Plan 8.3).
+    // Sperrhinweis statt Zahlen.
     expect(verdict.blocksNumbers).toBe(true);
   });
 
@@ -232,7 +232,7 @@ describe("describeForecastFigures", () => {
     expect(figures[1]?.value).toBe("245,00 €");
     expect(figures[1]?.hint).toBe("einmalig vor dem 22.10.");
     // Nicht "Fixkosten gedeckt fuer X Monate" - das wurde als Kennzahl MIT
-    // Einkommen missverstanden (Plan 15.1).
+    // Einkommen missverstanden.
     expect(figures[3]?.value).toBe("2,3 Monate");
     expect(figures[3]?.hint).toBe("wenn ab heute nichts hereinkommt");
   });
@@ -515,7 +515,7 @@ describe("describeForecastBasis", () => {
     const byKey = Object.fromEntries(rows.map((row) => [row.key, row]));
     expect(byKey.opening?.value).toBe("2.400,00 €");
     expect(byKey.opening?.hint).toBe("Stand 14. August 2026");
-    // Ruecklagen werden ausgewiesen, nicht abgezogen (Plan 4.4).
+    // Ruecklagen werden ausgewiesen, nicht abgezogen.
     expect(byKey.reserve?.hint).toBe("ausgewiesen, nicht abgezogen");
     expect(byKey.excluded?.value).toBe("Tagesgeld, Depot");
     expect(byKey.excluded?.isAmount).toBe(false);

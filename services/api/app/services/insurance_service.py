@@ -1,4 +1,4 @@
-"""Fachlogik des Policenregisters (docs/VERSICHERUNGEN-PLAN.md, Phase P1).
+"""Fachlogik des Policenregisters.
 
 Vier Regeln stehen ueber allem und erklaeren fast jede Besonderheit dieser
 Datei:
@@ -10,7 +10,7 @@ Datei:
    `notice_terms_source` setzt der Datenbanktrigger, nie dieser Dienst. Fuer die
    Bestaetigung setzt er lediglich VOR dem UPDATE die Sitzungsvariable, die der
    Trigger liest. Deshalb stehen die sechs Herkunftsspalten in keinem der beiden
-   Spaltentupel (Plan 4.11).
+   Spaltentupel.
 3. **Ein angenommenes Datum bekommt keinen Countdown.** Der Rechenkern liefert
    `days_left` unabhaengig von der Sicherheit; dieser Dienst gibt ihn nur bei
    `certainty = 'confirmed'` nach aussen. Ein Client, der die Zahl rendert,
@@ -88,7 +88,7 @@ INSURANCE_CONTRACT_ALREADY_LINKED: Final = "insurance_contract_already_linked"
 INSURANCE_CONTRACT_NOT_FOUND: Final = "insurance_contract_not_found"
 INSURANCE_POLICY_NUMBER_DUPLICATE: Final = "insurance_policy_number_duplicate"
 INSURANCE_MISSING_MAIN_DUE_ON: Final = "insurance_missing_main_due_on"
-# Nicht im Fehlerkatalog des Plans, aber unvermeidlich: der Trigger stuft die
+# Unvermeidlich: der Trigger stuft die
 # Herkunft eines Datums bei einem gewoehnlichen UPDATE nicht hoch, und der CHECK
 # insurance_policies_main_due_source_pair verbietet ein Datum ohne Herkunft. Ein
 # PATCH, der die erste Hauptfaelligkeit eintraegt, liefe deshalb in 23514. Der
@@ -176,7 +176,7 @@ _LINE_COLUMNS: Final = """
 """
 
 # Der Katalogblock reist bei jeder Police mit: Zwecktext und Fristvorgabe sind
-# in Liste UND Detail sichtbar (Plan 2.2, Festlegung 1), ein zweiter Rundlauf
+# in Liste UND Detail sichtbar, ein zweiter Rundlauf
 # je Zeile waere N+1.
 _POLICY_COLUMNS: Final = """
   p.id, p.line_key, l.label as line_label, l.purpose_short as line_purpose_short,
@@ -218,8 +218,7 @@ _POLICY_FROM: Final = """
 # ---------------------------------------------------------------------------
 # Ergaenzende Vertraege
 # ---------------------------------------------------------------------------
-# Diese Modelle stehen hier und nicht in app/schemas/insurance.py, weil der
-# Arbeitsschritt P1-Backend die Schemadatei nicht anfasst. Sie gehoeren
+# Diese Modelle stehen hier und nicht in app/schemas/insurance.py. Sie gehoeren
 # fachlich dorthin und sollten beim naechsten Schnitt umziehen.
 
 
@@ -241,7 +240,7 @@ class PolicyStatusChangeRequest(PolicyStatusChange):
     """Statuswechsel mit optionaler Vertragsentscheidung.
 
     Ohne `contract_status` antwortet der Wechsel nach `cancelled`, `ended`,
-    `paid_up` oder `dormant` mit einer Vorschau statt zu schreiben (Plan 4.16):
+    `paid_up` oder `dormant` mit einer Vorschau statt zu schreiben:
     er wuerde sonst die Fixkosten still auseinanderlaufen lassen - Police
     gekuendigt, Vertrag aktiv.
     """
@@ -272,7 +271,7 @@ class PolicyWithEtag(NamedTuple):
 
 
 # ---------------------------------------------------------------------------
-# Zusammengesetztes ETag (Plan 4.11)
+# Zusammengesetztes ETag
 # ---------------------------------------------------------------------------
 
 
@@ -473,7 +472,7 @@ def _deadline(data: dict[str, Any], *, today: date) -> PolicyDeadline:
         deadline_legal_on=computed.deadline_legal_on,
         safe_service_on=computed.safe_service_on,
         recommended_action_on=computed.recommended_action_on,
-        # Leitsatz: ein angenommenes Datum bekommt nie einen Countdown. Der
+        # Grundsatz: ein angenommenes Datum bekommt nie einen Countdown. Der
         # Rechenkern liefert die Zahl trotzdem - er kennt die Anzeige nicht -,
         # die API gibt sie nur bei belegter Frist heraus.
         days_left=computed.days_left if computed.certainty == "confirmed" else None,
@@ -500,7 +499,7 @@ def _completeness(data: dict[str, Any]) -> tuple[int, int, list[str]]:
 
     Der Nenner kommt aus `insurance_lines.completeness_fields`; ohne ihn waere
     "7 von 12" eine erfundene Zahl. Ein Feld, das die Sparte verlangt, dieses
-    Modell aber noch nicht kennt (Personen und Objekte ab P4), zaehlt als
+    Modell aber noch nicht kennt (etwa Personen und Objekte), zaehlt als
     fehlend - das ist ehrlicher, als den Nenner zu kuerzen.
     """
     fields: list[str] = list(data.get("completeness_fields") or [])
@@ -711,9 +710,9 @@ async def get_purpose(
 ) -> PolicyPurpose:
     """Der Zwecktext - aus dem Katalog, solange die Police nichts Eigenes sagt.
 
-    Ab P4 gibt es erfasste Deckungsbausteine, und die sind die staerkere
-    Aussage: der Katalog beschreibt die SPARTE ("typischerweise"), ein erfasster
-    Baustein beschreibt DIESE Police. Sobald einer da ist, kippt
+    Erfasste Deckungsbausteine sind die staerkere Aussage: der Katalog
+    beschreibt die SPARTE ("typischerweise"), ein erfasster Baustein
+    beschreibt DIESE Police. Sobald einer da ist, kippt
     `coverage_source` auf 'policy', und die beiden Spalten kommen aus
     `insurance_coverages` statt aus `insurance_lines` - `is_included`
     entscheidet die Seite.
@@ -819,7 +818,7 @@ async def build_summary(
         elif premium.kind == "external":
             # Ein Einmalbeitrag ist kein Jahresbeitrag. Er in eine Jahressumme
             # zu rechnen erfaende eine wiederkehrende Zahlung; ein eigenes Feld
-            # dafuer gibt es im P1-Vertrag nicht.
+            # dafuer gibt es im API-Vertrag nicht.
             if premium.external_frequency not in (None, "single"):
                 value = contract_service.yearly_minor(
                     int(premium.external_premium_minor or 0), str(premium.external_frequency)
@@ -871,9 +870,9 @@ def _policy_label(data: dict[str, Any]) -> str:
     return str(data["insurer_name"])
 
 
-# Reihenfolge der Aufgabenarten aus Plan 2.2. In P1 traegt keine der drei ein
-# Verfallsdatum - das kommt erst mit dem Sonderkuendigungsfenster in P3 -,
-# deshalb sortiert diese Rangfolge und nicht ein Datum.
+# Feste Reihenfolge der Aufgabenarten. Keine der drei traegt ein
+# Verfallsdatum - das hat erst das Sonderkuendigungsfenster -, deshalb sortiert
+# diese Rangfolge und nicht ein Datum.
 _TASK_ORDER: Final[dict[str, int]] = {
     "missing_main_due": 0,
     "unconfirmed_main_due": 1,
@@ -887,9 +886,9 @@ async def build_tasks(
     """Die Liste hinter "Jetzt wichtig".
 
     Genau drei Arten: das sind die drei Aufgaben, die die Uebernahme
-    hinterlaesst. `missing_premium_source` und `deadline_approaching` bleiben in
-    P1 ungenutzt - die erste ist kein Mangel (Fall (c) ist ein zulaessiger
-    Zustand), die zweite braucht den Fristenkalender aus P2.
+    hinterlaesst. `missing_premium_source` und `deadline_approaching` bleiben hier
+    ungenutzt - die erste ist kein Mangel (Fall (c) ist ein zulaessiger
+    Zustand), die zweite gehoert zum Fristenkalender.
     """
     rows = await _all_rows(session, household_id)
     tasks: list[InsuranceTask] = []
@@ -1068,8 +1067,8 @@ async def _require_linkable_contract(
         )
     ).first()
     if taken is not None:
-        # In P1 gibt es keine Buendel: ein Vertrag traegt genau eine Police.
-        # Ab P4 loest `premium_share_bp` diesen Fall auf.
+        # Ohne Buendel traegt ein Vertrag genau eine Police; Buendel
+        # loest `premium_share_bp` auf.
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=INSURANCE_CONTRACT_ALREADY_LINKED
         )
@@ -1432,7 +1431,7 @@ async def delete_policy(session: AsyncSession, household_id: UUID, policy_id: UU
 # Einfeldaktionen
 # ---------------------------------------------------------------------------
 
-# Vorschlag fuer den Vertragsstatus je Policenstatus (Plan 4.16). Bewusst nur
+# Vorschlag fuer den Vertragsstatus je Policenstatus. Bewusst nur
 # ein Vorschlag: er aendert die Fixkosten und darf nicht still passieren.
 _CONTRACT_STATUS_SUGGESTION: Final[dict[str, ContractStatus]] = {
     "cancelled": "cancelled",
@@ -1904,8 +1903,8 @@ async def contract_candidates(
 # Bestandsuebernahme
 # ---------------------------------------------------------------------------
 
-# Ring 1 des Plans: Vertraege, die ausdruecklich als Versicherung gefuehrt sind.
-# Ring 2 (Kategorie- und Anbieterheuristik) fehlt in P1 bewusst - er koennte die
+# Ring 1: Vertraege, die ausdruecklich als Versicherung gefuehrt sind.
+# Ring 2 (Kategorie- und Anbieterheuristik) fehlt bewusst - er koennte die
 # Sparte nur raten, und eine falsch geratene Sparte ist der teuerste unsichtbare
 # Fehler dieses Moduls.
 _BACKFILL_CANDIDATES: Final = """
@@ -1975,7 +1974,7 @@ async def backfill_preview(session: AsyncSession, household_id: UUID) -> Backfil
                 provider_label=values.get("provider_label"),
                 amount_minor=int(values["amount_minor"]),
                 frequency=str(values["frequency"]),
-                # Die Sparte bestaetigt der Nutzer. Der Katalog traegt in P1
+                # Die Sparte bestaetigt der Nutzer. Der Katalog traegt
                 # keine Ableitungszeilen, und unterhalb der Konfidenzschwelle
                 # bleibt es beim Platzhalter.
                 suggested_line_key="unknown",

@@ -1,4 +1,4 @@
-"""Beitragsanpassungen und Beitragsverlauf (docs/VERSICHERUNGEN-PLAN.md, P3).
+"""Beitragsanpassungen und Beitragsverlauf.
 
 Vier Regeln erklaeren fast jede Entscheidung in dieser Datei:
 
@@ -15,7 +15,7 @@ Vier Regeln erklaeren fast jede Entscheidung in dieser Datei:
    Betragsquelle. Ohne Vertrag bleibt der Informationsbetrag des fremden
    Zahlers die einzige Fortschreibung, und die beruehrt die Fixkosten nicht.
 3. **Nicht jede Erhoehung ist eine Erhoehung im Sinne des Gesetzes.** Eine
-   vereinbarte Dynamik ist keine (Leitsatz 3), eine Erhoehung mit
+   vereinbarte Dynamik ist keine, eine Erhoehung mit
    Leistungserweiterung ist keine, und im Kfz-Fall entscheidet der ausgewiesene
    VERGLEICHSBEITRAG - dort kann der Rechnungsbetrag sinken und das Recht
    trotzdem bestehen.
@@ -89,7 +89,7 @@ INSURANCE_REPLACEMENT_TARGET_INVALID: Final = "insurance_replacement_target_inva
 
 # Statuswerte, in denen eine Beitragsanpassung ueberhaupt ein Fenster erzeugen
 # kann. 'paid_up' fehlt bewusst: eine beitragsfrei gestellte Police zahlt keinen
-# Beitrag, der angepasst werden koennte (Plan 4.15, Punkt 3).
+# Beitrag, der angepasst werden koennte.
 _WINDOW_STATUSES: Final = ("active", "suspended", "dormant")
 
 # Fristlaenge je Sonderkuendigungsrecht der Sparte. 'none' steht fuer Sparten
@@ -267,7 +267,7 @@ def compute_window(
         )
 
     if dynamic_agreed:
-        # Leitsatz 3: eine planmaessige Dynamik ist keine Erhoehung im Sinne des
+        # Regel 3 im Modulkopf: eine planmaessige Dynamik ist keine Erhoehung im Sinne des
         # Paragraphen 40 VVG. Sie erzeugt weder Fenster noch Rueckfrage.
         return _no_window(
             "Vereinbarte Dynamik - eine planmaessige Erhoehung ist keine Erhoehung "
@@ -378,7 +378,7 @@ def _as_notice(data: dict[str, Any], *, today: date) -> PremiumNotice:
 def notice_etag(version: int) -> str:
     """ETag aus der Version der Mitteilung.
 
-    Bewusst NICHT das zusammengesetzte ETag der Police (Plan 4.11): eine
+    Bewusst NICHT das zusammengesetzte ETag der Police: eine
     Mitteilung haengt an keinem Vertrag, und eine parallele Betragsaenderung am
     Vertrag aendert nichts an dem, was in dem Anschreiben steht. Erst `confirm`
     beruehrt beide Seiten - und der ist keine Feldaenderung, sondern eine
@@ -537,7 +537,7 @@ async def create_notice(
     """Erfasst ein Anpassungsschreiben und rechnet sein Fenster.
 
     Ohne Zugangsdatum entsteht keine Frist, sondern eine Rueckfrage
-    (Leitsatz 4) - deshalb ein eigener Fehlercode und keine Schemaverletzung.
+    - deshalb ein eigener Fehlercode und keine Schemaverletzung.
     """
     policy = await _require_policy_context(session, household_id, policy_id)
     if payload.received_on is None:
@@ -841,8 +841,8 @@ async def _confirm_into_policy(
 ) -> str:
     """Fall (b): ein Dritter zahlt - der Informationsbetrag wird fortgeschrieben."""
     if data.get("external_premium_minor") is None:
-        # Fall (c): weder Vertrag noch Zahler. Der Plan verlangt hier
-        # ausdruecklich eine Antwort mit Vorschlag statt eines rohen 23514.
+        # Fall (c): weder Vertrag noch Zahler. Hier gehoert ausdruecklich
+        # eine Antwort mit Vorschlag hin statt eines rohen 23514.
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={
@@ -892,7 +892,7 @@ async def confirm_notice(
 ) -> PremiumNoticeConfirmResult:
     """Schreibt den angekuendigten Betrag fort - ueber die Vertragsseite.
 
-    Leitsatz 1 in einer Funktion: der Beitrag lebt in `contracts`, also oeffnet
+    Regel 2 im Modulkopf in einer Funktion: der Beitrag lebt in `contracts`, also oeffnet
     die Bestaetigung dort eine Preisstufe und merkt sich deren Schluessel. Es
     entsteht KEINE zweite Betragsquelle im Versicherungsmodul.
     """
@@ -1340,14 +1340,14 @@ async def replace_with(
     today: date,
     expected: tuple[int, int] | None,
 ) -> tuple[PolicyReplacement, str]:
-    """Gesellschaftswechsel mit Historienmitnahme (Plan 4.15).
+    """Gesellschaftswechsel mit Historienmitnahme.
 
     Eine Transaktion, drei Wirkungen: die neue Police kennt ihre Vorgaengerin,
     die alte bekommt ihr Ende samt Begruendung, und der Beitragsverlauf laeuft
     ueber beide. Was hier ausdruecklich NICHT passiert: der Vertrag der alten
     Police wird nicht angefasst. Ihn still zu beenden aenderte die Fixkosten
-    ohne Rueckfrage - die Statuskopplung bleibt eine bestaetigte Handlung
-    (Plan 4.16), und dieser Endpunkt weist mit `hint` darauf hin.
+    ohne Rueckfrage - die Statuskopplung bleibt eine bestaetigte Handlung,
+    und dieser Endpunkt weist mit `hint` darauf hin.
     """
     predecessor = await _require_policy_context(session, household_id, policy_id)
     _assert_policy_version(predecessor, expected)

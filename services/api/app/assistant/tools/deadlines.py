@@ -24,6 +24,7 @@ Rechnung des zustaendigen Dienstes - kein zweiter Fristenrechner:
   invoice_payment_due        Zahlungsziel einer noch nicht bezahlten Rechnung
   reimbursement_decision_overdue  eingereicht, nach DECISION_WAIT_DAYS noch
                              kein Bescheid (reimbursement_chain_service)
+  document_reminder          ausdruecklich bestaetigte/manuelle DMS-Erinnerung
 
 Erinnerungen (naechster Schritt, Zahlungsziel, Wartezeit) erscheinen auch
 ueberfaellig - sie sind offen, bis jemand handelt. Rechtliche Fristen nur ab
@@ -40,6 +41,7 @@ from typing import Any, Final
 from uuid import UUID
 
 from app.assistant import links
+from app.assistant.text import defuse
 from app.assistant.tools import insurance as insurance_tools
 from app.assistant.tools import reimbursements as reimbursement_tools
 from app.assistant.tools.args import check_keys, int_arg
@@ -56,6 +58,7 @@ from app.assistant.tools.base import (
 )
 from app.services import (
     contract_service,
+    document_reminder_service,
     insurance_claim_service,
     insurance_premium_service,
     insurance_service,
@@ -66,8 +69,8 @@ from app.services import (
 DEFAULT_DAYS: Final = 60
 MAX_DAYS: Final = 365
 # Schweigefrist eines gemeldeten Schadenfalls - derselbe Wert wie
-# worker/insurance/scan.py `_CLAIM_SILENCE_DAYS` (Plan 8.2 Schritt 5; ein Test
-# haelt beide gleich).
+# worker/insurance/scan.py `_CLAIM_SILENCE_DAYS` (ein Test haelt beide
+# gleich).
 CLAIM_SILENCE_DAYS: Final = 30
 # Statusweg wie die Abfrage des Nachtlaufs (Schritt 5).
 _CLAIM_AWAITING: Final = frozenset({"reported", "in_review", "info_requested"})
@@ -383,14 +386,43 @@ async def _reimbursement_rows(ctx: ToolContext, horizon: date, rows: list[_Row])
                     due_on=due,
                     days_left=(due - today).days,
                     detail=(
-                        f"eingereicht am {_german(start.on)} ({start.basis}), "
-                        "noch kein Bescheid"
+                        f"eingereicht am {_german(start.on)} ({start.basis}), noch kein Bescheid"
                     ),
                     object_type="reimbursement_case",
                     object_id=case.id,
                     link=reimbursement_tools.case_link(case),
                 )
             )
+
+
+async def _document_reminder_rows(ctx: ToolContext, horizon: date, rows: list[_Row]) -> int:
+    """Nur offene, bestaetigte Erinnerungen. Kein roher OCR-Text im Fristenwerkzeug."""
+    result = await document_reminder_service.list_reminders(
+        ctx.session,
+        ctx.household_id,
+        today=ctx.today,
+        status_filter="open",
+        until=horizon,
+    )
+    for item in result.items:
+        title = defuse(item.document_title)
+        detail = defuse(item.title)
+        if item.source_page is not None:
+            detail += f" (bestätigte Fundstelle, Seite {item.source_page})"
+        rows.append(
+            _Row(
+                kind="document_reminder",
+                title=title,
+                due_on=item.due_on,
+                days_left=(item.due_on - ctx.today).days,
+                certainty="user_confirmed",
+                detail=detail,
+                object_type="household_document",
+                object_id=item.document_id,
+                link=links.household_document(item.document_id, title),
+            )
+        )
+    return max(0, result.total - len(result.items))
 
 
 async def _deadlines(ctx: ToolContext, args: ToolArgs) -> ToolReply:
@@ -404,6 +436,7 @@ async def _deadlines(ctx: ToolContext, args: ToolArgs) -> ToolReply:
     await _claim_rows(ctx, horizon, live_policies, rows, undated)
     await _contract_rows(ctx, days, horizon, covered, rows)
     await _reimbursement_rows(ctx, horizon, rows)
+    reminder_omitted = await _document_reminder_rows(ctx, horizon, rows)
 
     rows.sort(key=lambda row: (row.due_on, row.kind, row.title))
     by_kind: dict[str, int] = {}
@@ -418,11 +451,14 @@ async def _deadlines(ctx: ToolContext, args: ToolArgs) -> ToolReply:
         "by_kind": by_kind,
         "without_date": undated,
         "decision_wait_days": reimbursement_chain_service.DECISION_WAIT_DAYS,
+        **({"document_reminders_omitted": reminder_omitted} if reminder_omitted else {}),
     }
     return ToolReply(
         text=(
             "Fristen nach Datum, vom Code berechnet. days_left negativ = überfällig. "
             "certainty assumed = angenommene Versicherungsfrist (ohne Countdown). "
+            "document_reminder = manuell angelegte/bestätigte DMS-Erinnerung, keine berechnete "
+            "Rechtsfrist; document_reminders_omitted (falls vorhanden): weitere Erinnerungen. "
             "without_date: offene Punkte ohne Datum (Details: insurance_policies bzw. "
             "insurance_claims). object_id passt zum Detailwerkzeug des object_type."
         ),
@@ -443,12 +479,11 @@ TOOLS: Final[tuple[ToolSpec, ...]] = (
             "Fristen und Termine der nächsten Tage, nach Datum sortiert: Kündigungs- und "
             "Ablauffristen von Verträgen und Versicherungen, Sonderkündigungsrechte "
             "(Beitragserhöhung, Schadenfall), Aufgaben, Erstattungen ohne Bescheid, "
-            "Zahlungsziele; je Zeile Art, Titel, Datum, Resttage. Argument days "
+            "Zahlungsziele und bestätigte DMS-Erinnerungen; je Zeile Art, Titel, Datum, Resttage. "
+            "Argument days "
             f"(Standard {DEFAULT_DAYS}, höchstens {MAX_DAYS})."
         ),
-        parameters=object_schema(
-            {"days": {"type": "integer", "minimum": 1, "maximum": MAX_DAYS}}
-        ),
+        parameters=object_schema({"days": {"type": "integer", "minimum": 1, "maximum": MAX_DAYS}}),
         handler=_deadlines,
     ),
 )

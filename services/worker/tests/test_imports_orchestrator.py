@@ -1,8 +1,8 @@
 """Integrationstest fuer den kompletten Import-Ablauf gegen ein echtes
-lokales Supabase-Postgres (kein Mock). Deckt das Phase-3-Abnahmekriterium
-ab: "vorhandene anonymisierte Banking-Dateien werden ohne Doppelzaehlung
-importiert" und "Wiederholungsimport erzeugt keine zweite Buchung"
-(Architekturplan Abschnitt 17)."""
+lokales Supabase-Postgres (kein Mock). Deckt das Abnahmekriterium der
+Importplattform ab: "vorhandene anonymisierte Banking-Dateien werden ohne
+Doppelzaehlung importiert" und "Wiederholungsimport erzeugt keine zweite
+Buchung"."""
 
 import base64
 import uuid

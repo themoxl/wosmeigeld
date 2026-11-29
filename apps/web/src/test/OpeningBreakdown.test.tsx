@@ -90,7 +90,10 @@ describe("OpeningBreakdown", () => {
   });
 
   it("bleibt still, wenn keine Konten geliefert werden", () => {
-    const leer = { opening_liquidity_minor: 0, opening_accounts: [] } as unknown as ForecastResponse;
+    const leer = {
+      opening_liquidity_minor: 0,
+      opening_accounts: [],
+    } as unknown as ForecastResponse;
     const { container } = render(<OpeningBreakdown forecast={leer} formatDate={formatDate} />);
     expect(container).toBeEmptyDOMElement();
   });

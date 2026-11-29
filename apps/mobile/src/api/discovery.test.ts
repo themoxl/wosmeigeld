@@ -18,14 +18,14 @@ describe("discoverServerConfig", () => {
       }),
     } as Response);
 
-    const result = await discoverServerConfig("http://192.168.1.23:8882/");
+    const result = await discoverServerConfig("http://192.168.0.10:8882/");
     expect(result).toEqual({
       supabaseUrl: "https://nas.example/supabase",
       supabaseAnonKey: "anon-key-value",
       instanceDisplayName: "Meine NAS",
     });
     expect(globalThis.fetch).toHaveBeenCalledWith(
-      "http://192.168.1.23:8882/v1/system/instance-config",
+      "http://192.168.0.10:8882/v1/system/instance-config",
       expect.anything(),
     );
   });
@@ -41,7 +41,7 @@ describe("discoverServerConfig", () => {
       }),
     } as Response);
 
-    const result = await discoverServerConfig("http://192.168.1.23:8882");
+    const result = await discoverServerConfig("http://192.168.0.10:8882");
     expect(result.instanceDisplayName).toBeNull();
   });
 
@@ -60,7 +60,7 @@ describe("discoverServerConfig", () => {
       json: async () => ({ detail: "instance_not_configured" }),
     } as Response);
 
-    await expect(discoverServerConfig("http://192.168.1.23:8882")).rejects.toThrow(
+    await expect(discoverServerConfig("http://192.168.0.10:8882")).rejects.toThrow(
       /noch keine Supabase-Verbindung/i,
     );
   });
@@ -72,7 +72,7 @@ describe("discoverServerConfig", () => {
       json: async () => ({}),
     } as Response);
 
-    await expect(discoverServerConfig("http://192.168.1.23:8882")).rejects.toThrow(/404/);
+    await expect(discoverServerConfig("http://192.168.0.10:8882")).rejects.toThrow(/404/);
   });
 
   it("wirft bei kaputtem JSON", async () => {
@@ -84,7 +84,7 @@ describe("discoverServerConfig", () => {
       },
     } as unknown as Response);
 
-    await expect(discoverServerConfig("http://192.168.1.23:8882")).rejects.toThrow(
+    await expect(discoverServerConfig("http://192.168.0.10:8882")).rejects.toThrow(
       /kein gültiges JSON/i,
     );
   });
@@ -96,7 +96,7 @@ describe("discoverServerConfig", () => {
       json: async () => ({ supabase_url: "https://nas.example" }),
     } as Response);
 
-    await expect(discoverServerConfig("http://192.168.1.23:8882")).rejects.toThrow(
+    await expect(discoverServerConfig("http://192.168.0.10:8882")).rejects.toThrow(
       /erwartete Form/i,
     );
   });

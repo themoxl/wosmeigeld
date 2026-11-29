@@ -39,9 +39,8 @@ def _get_jwks_client(jwks_url: str) -> jwt.PyJWKClient:
 def decode_supabase_jwt(token: str, settings: Settings) -> AuthenticatedUser:
     """Validiert ein Supabase-Auth-JWT lokal.
 
-    Signup/Login laufen client-seitig direkt gegen Supabase Auth
-    (Architekturplan Abschnitt 2: "Authentifizierung: Supabase Auth; JWT wird
-    durch die BFF-API validiert") - die API prueft hier ausschliesslich die
+    Signup/Login laufen client-seitig direkt gegen Supabase Auth, das JWT
+    validiert die BFF-API - die API prueft hier ausschliesslich die
     Signatur und extrahiert die Nutzer-ID, ohne selbst Tokens auszustellen.
     """
     try:

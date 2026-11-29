@@ -5,6 +5,8 @@ import {
   listAssetsAndDebts,
   listContracts,
   listDebtPlans,
+  listDishes,
+  listFundingPrograms,
   listProjects,
   listTransactions,
 } from "../../lib/api";
@@ -68,6 +70,23 @@ function useEntityOptions(entityType: EntityType, search: string, active: boolea
             id: item.id,
             label: item.name,
           }));
+        case "dish":
+          return (await listDishes(token, householdId)).map((item) => ({
+            id: item.id,
+            label: item.name,
+          }));
+        case "funding_program_version":
+          return (await listFundingPrograms(token, householdId, { includeInactive: true })).flatMap(
+            (item) =>
+              item.current_version_id
+                ? [
+                    {
+                      id: item.current_version_id,
+                      label: `${item.title} · ${item.provider_name} · ${item.source_version ?? "Stand"}`,
+                    },
+                  ]
+                : [],
+          );
         case "transaction":
           return (
             await listTransactions(token, householdId, { search: search.trim(), limit: 20 })
@@ -90,7 +109,14 @@ export interface DocumentLinksProps {
 }
 
 /** Verknuepfungen eines Dokuments: anzeigen, dorthin springen, anlegen, loesen. */
-export function DocumentLinks({ links, canEdit, pending, error, onAdd, onRemove }: DocumentLinksProps) {
+export function DocumentLinks({
+  links,
+  canEdit,
+  pending,
+  error,
+  onAdd,
+  onRemove,
+}: DocumentLinksProps) {
   const baseId = useId();
   const [adding, setAdding] = useState(false);
   const [entityType, setEntityType] = useState<EntityType>("contract");
@@ -119,7 +145,9 @@ export function DocumentLinks({ links, canEdit, pending, error, onAdd, onRemove 
             <li key={link.id}>
               <span className="documents-chip">{ENTITY_TYPE_LABEL[link.entity_type]}</span>
               {link.entity_label ? (
-                <Link to={entityPath(link.entity_type, link.entity_id)}>{link.entity_label}</Link>
+                <Link to={entityPath(link.entity_type, link.entity_id, link.entity_parent_id)}>
+                  {link.entity_label}
+                </Link>
               ) : (
                 <span className="documents-muted">für dich nicht sichtbar</span>
               )}
@@ -175,6 +203,12 @@ export function DocumentLinks({ links, canEdit, pending, error, onAdd, onRemove 
                   onChange={(event) => setSearch(event.target.value)}
                 />
               </label>
+            )}
+            {entityType === "funding_program_version" && (
+              <p className="documents-muted">
+                Hier sind die aktuellen Katalogstände auswählbar. Ältere Stände können direkt in den
+                Programmdetails verknüpft werden.
+              </p>
             )}
             <label className="documents-field-input">
               <span>{ENTITY_TYPE_LABEL[entityType]}</span>

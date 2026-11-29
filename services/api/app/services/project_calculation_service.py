@@ -1,4 +1,4 @@
-"""Reine Kostenformeln ohne DB-Zugriff (Plan Abschnitt 5.6 und 4.4).
+"""Reine Kostenformeln ohne DB-Zugriff.
 
 Berechnet Schaetzung/Forecast je Kostenposition sowie die Aggregate eines
 Szenarios. Nimmt typisierte, unveraenderliche Pydantic-Modelle entgegen und
@@ -28,7 +28,7 @@ ALLOWED_FUNDING_TAGS = frozenset(
 
 
 class CostFormulaCycleError(ValueError):
-    """422 `cost_formula_cycle` (Plan 4.4): Prozentpositionen duerfen nicht,
+    """422 `cost_formula_cycle`: Prozentpositionen duerfen nicht,
     auch nicht indirekt, Basis anderer Prozentpositionen sein."""
 
     code = "cost_formula_cycle"
@@ -84,7 +84,7 @@ def _round_minor(value: Decimal) -> int:
 
 
 def _forecast_for_item(item: CostItemInput, estimate_minor: int) -> int:
-    """Plan 2.1 'Aktuelles Kostenforecast': Auftrag > Angebot > Schaetzung;
+    """Aktuelles Kostenforecast: Auftrag > Angebot > Schaetzung;
     bei `cancelled` immer 0."""
     if item.status == "cancelled":
         return 0
@@ -159,8 +159,8 @@ def calculate_project_costs(
     items: tuple[CostItemInput, ...],
     contingency: ScenarioContingencyInput | None = None,
 ) -> CostCalculationResult:
-    """Aggregiert Schaetzung, Forecast, Puffer und Istkosten eines Szenarios
-    (Plan 5.6). Cash- und Non-Cash-Kosten bleiben getrennt (Leitsatz 5)."""
+    """Aggregiert Schaetzung, Forecast, Puffer und Istkosten eines Szenarios.
+    Cash- und Non-Cash-Kosten bleiben getrennt."""
     contingency = contingency if contingency is not None else _NO_CONTINGENCY
     estimates = resolve_cost_estimates(items)
     forecasts = {item.id: _forecast_for_item(item, estimates[item.id]) for item in items}

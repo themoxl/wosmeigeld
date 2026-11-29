@@ -1,0 +1,145 @@
+.document-reminders {
+  border-block: 1px solid var(--color-border);
+  padding-block: var(--space-2);
+  min-width: 0;
+}
+
+.document-reminders > summary,
+.document-reminder-overview > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.document-reminders > summary > span + span,
+.document-reminder-overview > summary > span + span {
+  margin-inline-start: var(--space-2);
+}
+
+.document-reminder-count {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-highlight) 9%, var(--color-surface));
+  color: var(--color-highlight);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.document-reminder-overdue {
+  color: var(--color-warning-strong);
+  font-weight: 600;
+}
+
+.document-reminder-content,
+.document-reminder-proposals,
+.document-reminder-form {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.document-reminder-content {
+  padding-block-start: var(--space-2);
+}
+.document-reminder-content p,
+.document-reminder-overview-content p {
+  margin: 0;
+}
+
+.document-reminder-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.document-reminder-list li {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.document-reminder-heading,
+.document-reminder-actions,
+.document-reminder-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.document-reminder-heading {
+  justify-content: space-between;
+}
+.document-reminder-source {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+.document-reminder-source > span {
+  overflow-wrap: anywhere;
+}
+.document-reminder-actions .btn-secondary,
+.document-reminder-actions .btn-primary {
+  min-height: 30px;
+  font-size: 12px;
+}
+
+.document-reminder-form {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
+  border: 1px solid var(--color-border);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm, 8px);
+}
+
+.document-reminder-form label {
+  display: grid;
+  gap: var(--space-1);
+  font-size: 12px;
+  min-width: 0;
+}
+.document-reminder-form input,
+.document-reminder-form select {
+  min-width: 0;
+  width: 100%;
+}
+.document-reminder-form .document-reminder-actions {
+  grid-column: 1 / -1;
+}
+
+.document-reminder-overview {
+  min-width: 0;
+}
+.document-reminder-overview > summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+}
+.document-reminder-overview > summary::-webkit-details-marker {
+  display: none;
+}
+.document-reminder-overview-content {
+  display: grid;
+  gap: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 10px);
+  padding: var(--space-3);
+  margin-block-start: var(--space-1);
+  min-width: 0;
+  width: min(360px, 80vw);
+  max-width: 100%;
+  max-height: 24rem;
+  overflow: auto;
+  background: var(--color-surface);
+}
+.document-reminder-overview-content .documents-link-button {
+  justify-self: start;
+  text-align: start;
+  overflow-wrap: anywhere;
+}

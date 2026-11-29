@@ -21,7 +21,7 @@ import {
 } from "./queueStore";
 import type { QueueEntry } from "./queueTypes";
 
-// Phase 9 (Offline-Write-Queue): serielle Abarbeitung der Queue. Ein
+// Offline-Write-Queue: serielle Abarbeitung der Queue. Ein
 // Token-Provider statt eines festen Tokens, weil Eintraege stundenlang warten
 // koennen und der Access-Token in der Zwischenzeit erneuert worden sein kann
 // (siehe ../hooks/useTransactionQueue.ts, das den Provider aus dem

@@ -50,10 +50,10 @@ describe("Registerabfragen", () => {
     ]);
   });
 
-  it("filtert ueberall auf Ausgaben", () => {
+  it("filtert ueberall auf Ausgaben nach Cashflow-Rolle statt Vorzeichen", () => {
     for (const query of [groupMonthlyQuery(12), categoryMonthlyQuery(12), payeeMonthlyQuery(12)]) {
       expect(query.where).toEqual({
-        condition: { field: "direction", op: "eq", value: "expense" },
+        condition: { field: "cashflow_role", op: "eq", value: "expense" },
       });
     }
   });

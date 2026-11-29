@@ -1,7 +1,6 @@
 import re
 
-# Minimale, bewusst grobe PII-Redaction fuer stdout-Logs (Architekturplan
-# Abschnitt 16 "Observability", Sicherheitsmodell Punkt 7: IBAN/Kontonummer/
+# Minimale, bewusst grobe PII-Redaction fuer stdout-Logs (IBAN/Kontonummer/
 # Verwendungszweck werden in Logs maskiert). Kein DLP-System - ein paar
 # false positives (z. B. eine grosse Centbetrag-Zahl) sind fuer eine
 # Logzeile ein akzeptabler Trade-off gegenueber einem geleakten Kontodatum.
@@ -10,8 +9,8 @@ _IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b")
 _LONG_DIGIT_RUN_RE = re.compile(r"\b\d{8,20}\b")
 
 # Feldnamen, deren Werte in strukturierten Logfeldern (extra=) unabhaengig
-# vom Inhalt komplett ersetzt werden - u. a. die Importplattform-Felder aus
-# Phase 3 (payee_raw, purpose, raw_data enthalten Rohdaten aus Bankdateien).
+# vom Inhalt komplett ersetzt werden - u. a. die Importplattform-Felder
+# (payee_raw, purpose, raw_data enthalten Rohdaten aus Bankdateien).
 _SENSITIVE_KEYS = {
     "iban",
     "account_number",

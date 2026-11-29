@@ -18,7 +18,8 @@ import type {
 } from "../../lib/types";
 import { ActualsPanel } from "./ActualsPanel";
 import { CostAiSuggestionPanel } from "./CostAiSuggestionPanel";
-import { Modal } from "../Modal";
+import { DetailPanel } from "../DetailPanel";
+import { useProjectWorkPanel } from "./projectWorkPanel";
 
 const STATUS_LABELS: Record<CostItemStatus, string> = {
   estimated: "Schätzung",
@@ -73,8 +74,10 @@ export function CostPlanTable({
   const [isAddSectionOpen, setIsAddSectionOpen] = useState(false);
   const [sectionName, setSectionName] = useState("");
   const [actualsItem, setActualsItem] = useState<CostItem | null>(null);
-  const [isAiSuggestionOpen, setIsAiSuggestionOpen] = useState(false);
-  const showAiSuggestion = isAiSuggestionOpen || Boolean(initialAiTaskId);
+  const actuals = useProjectWorkPanel();
+  const ai = useProjectWorkPanel();
+  const showAiSuggestion =
+    !actuals.isOpen && (ai.isOpen || (!ai.otherOpen && Boolean(initialAiTaskId)));
 
   if (sectionsLoading || itemsLoading) {
     return <p className="placeholder-note">Lade Kostenplan...</p>;
@@ -116,7 +119,14 @@ export function CostPlanTable({
           marginBottom: "var(--space-3)",
         }}
       >
-        <button type="button" className="btn-secondary" onClick={() => setIsAiSuggestionOpen(true)}>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => {
+            actuals.close();
+            ai.open();
+          }}
+        >
           KI-Kostenvorschlag
         </button>
         <button
@@ -167,7 +177,11 @@ export function CostPlanTable({
           scenarioId={scenarioId}
           section={section}
           items={itemsBySection.get(section.id) ?? []}
-          onManageActuals={setActualsItem}
+          onManageActuals={(item) => {
+            setActualsItem(item);
+            ai.close();
+            actuals.open();
+          }}
         />
       ))}
 
@@ -179,14 +193,18 @@ export function CostPlanTable({
         </div>
       )}
 
-      {actualsItem && (
-        <Modal
+      {actualsItem && actuals.isOpen && (
+        <DetailPanel
+          className="project-work-panel project-actuals-panel"
           title={`Ist-Kosten: ${actualsItem.name}`}
           size="wide"
-          onClose={() => setActualsItem(null)}
+          onClose={() => {
+            setActualsItem(null);
+            actuals.close();
+          }}
         >
           <ActualsPanel projectId={projectId} item={actualsItem} />
-        </Modal>
+        </DetailPanel>
       )}
 
       {showAiSuggestion && (
@@ -195,7 +213,7 @@ export function CostPlanTable({
           scenarioId={scenarioId}
           initialTaskId={initialAiTaskId}
           onClose={() => {
-            setIsAiSuggestionOpen(false);
+            ai.close();
             onAiTaskClose?.();
           }}
         />

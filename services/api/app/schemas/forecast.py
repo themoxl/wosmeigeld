@@ -1,12 +1,11 @@
-"""API-Vertraege der Liquiditaetsvorschau
-(docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Stufe 1 und 2).
+"""API-Vertraege der Liquiditaetsvorschau.
 
-Die Vorschau selbst speichert nichts (Leitsatz 1) - persistiert wird nur
+Die Vorschau selbst speichert nichts - persistiert wird nur
 `forecast_settings`. Alle uebrigen Modelle hier sind Ableitungen, die der
 Rechenkern in `services/household_forecast_service.py` erzeugt.
 
 Alle Betraege sind Netto und ganzzahlig in Cent (Suffix `_minor`); eine
-Brutto-Netto-Rechnung ist ausdruecklich nicht Teil des Plans (Abschnitt 12.1).
+Brutto-Netto-Rechnung gehoert ausdruecklich nicht dazu.
 """
 
 from datetime import date
@@ -108,7 +107,7 @@ class ForecastMetrics(BaseModel):
     savings_rate_percent: float
     fixed_cost_ratio_percent: float
     # "Reserve ohne Einnahmen": liquides Vermoegen geteilt durch Monatsfixkosten.
-    # Der Name kommt aus Abschnitt 15.1 - "Fixkosten gedeckt fuer X Monate"
+    # Der Name ist bewusst gewaehlt - "Fixkosten gedeckt fuer X Monate"
     # wurde als "inklusive Einkommen" missverstanden.
     reserve_without_income_months: float
     balance_in_3_months_minor: int
@@ -176,7 +175,7 @@ class ForecastResponse(BaseModel):
     """Ergebnis eines Rechenlaufs.
 
     `as_of`, `opening_liquidity_minor` und `safety_buffer_minor` stehen neben
-    den im Plan (5.3) genannten Feldern, weil das Diagramm ohne sie weder die
+    den uebrigen Feldern, weil das Diagramm ohne sie weder die
     Heute-Linie noch die Pufferzone zeichnen kann.
     """
 
@@ -188,7 +187,7 @@ class ForecastResponse(BaseModel):
     opening_liquidity_minor: int
     opening_accounts: tuple[ForecastOpeningAccount, ...] = ()
     # Nur ausgewiesen, NIE vom Kontostand abgezogen: reserve_pots hat keinen
-    # Kontobezug (Plan Abschnitt 4.4, kritische Regel 5). Steht bewusst neben
+    # Kontobezug. Steht bewusst neben
     # der Kontolinie und nicht in den Kennzahlen - es ist ein Bestand, keine
     # Ableitung aus dem Verlauf.
     bound_reserve_minor: int
@@ -201,7 +200,7 @@ class ForecastResponse(BaseModel):
     quality: ForecastQuality
 
 
-# Die Vorschau heisst im Plan `ForecastResult`, in der API `ForecastResponse` -
+# Die Vorschau heisst fachlich `ForecastResult`, in der API `ForecastResponse` -
 # es ist dasselbe Modell, kein zweites.
 ForecastResult = ForecastResponse
 
@@ -209,7 +208,7 @@ ForecastResult = ForecastResponse
 class ForecastDayGroup(BaseModel):
     """Eine Gruppe von `GET /forecast/upcoming`: alle Posten eines Tages mit
     Tagessumme und dem Stand danach. Eine flache Liste beantwortet "wodurch"
-    nur halb (Abschnitt 15.1)."""
+    nur halb."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -232,7 +231,7 @@ class ForecastSettings(BaseModel):
     variable_basis: ForecastVariableBasis
     variable_lookback_months: int
     horizon_months: int
-    # Push nur bei Zustandswechsel (Plan Stufe 5d, Abschnitt 9). Die drei
+    # Push nur bei Zustandswechsel. Die drei
     # Schalter stehen hier und nicht in einer eigenen Tabelle - Vorbild
     # contract_settings.notify_*. `notify_below_buffer` deckt auch den
     # kritisch werdenden Monat ab: der Ausloeser ist dasselbe Unterschreiten
@@ -262,13 +261,13 @@ class ForecastSettingsInput(BaseModel):
 
 
 class ForecastChange(BaseModel):
-    """Eine Annahme des Was-waere-wenn (Plan Abschnitt 6.2).
+    """Eine Annahme des Was-waere-wenn.
 
     `amount_minor` ist vorzeichenbehaftet, damit eine Gehaltssenkung oder eine
     Kostenreduktion ausdrueckbar ist. Bei `delta` und `percent` wirkt das
     Vorzeichen auf den BETRAG des Zielvertrags, nicht auf seine Richtung: ein
     negativer Delta senkt eine Einnahme und ebenso eine Ausgabe. Andernfalls
-    liesse sich "Kostenreduktion" (Plan 6.2) gar nicht ausdruecken.
+    liesse sich "Kostenreduktion" gar nicht ausdruecken.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -282,7 +281,7 @@ class ForecastChange(BaseModel):
     frequency: ForecastChangeFrequency = "monthly"
     due_day: int | None = Field(default=None, ge=1, le=31)
     income_kind: str | None = None
-    # Wem die neue Einnahme gehoert (Stufe 6). Nur der Steuerklassenhinweis
+    # Wem die neue Einnahme gehoert. Nur der Steuerklassenhinweis
     # liest das Feld: ohne es liesse sich ein Zweitjob DERSELBEN Person nicht
     # von einem zweiten Gehalt im Haushalt unterscheiden, und der Hinweis
     # ("beide Nettobetraege pruefen") waere im ersten Fall falsch. Die
@@ -304,7 +303,7 @@ class ForecastChange(BaseModel):
         is_end = self.change_type in _END_CHANGE_TYPES
         if is_end:
             # Bei *_end gibt es keinen Betrag - amount_mode ist deshalb
-            # nullable (Korrektur aus Abschnitt 15).
+            # nullable.
             if self.amount_mode is not None:
                 raise ValueError("amount_mode ist bei *_end nicht erlaubt")
             if self.amount_minor is not None or self.amount_percent is not None:
@@ -364,12 +363,12 @@ class ForecastSimulationRequest(BaseModel):
 
 
 class ForecastComparison(BaseModel):
-    """Die vier eindeutig definierten Groessen aus Abschnitt 6.3, dazu die
+    """Die vier eindeutig definierten Vergleichsgroessen, dazu die
     Kontostandsdifferenzen und die Verschiebung des Engpasses."""
 
     model_config = ConfigDict(frozen=True)
 
-    # Vorher/Nachher, weil der Plan (6.3) genau so vergleicht - und zusaetzlich
+    # Vorher/Nachher, weil der Vergleich genau so gedacht ist - und zusaetzlich
     # die Differenz, damit die Oberflaeche sie nicht selbst bilden muss.
     surplus_before_minor: int
     surplus_after_minor: int
@@ -394,7 +393,7 @@ class ForecastComparison(BaseModel):
 
 class ForecastContribution(BaseModel):
     """Beitrag genau EINER Aenderung, aus einem eigenen Rechenlauf mit nur
-    dieser Aenderung (Abschnitt 8.2). Ohne diesen zweiten Lauf laesst sich
+    dieser Aenderung. Ohne diesen zweiten Lauf laesst sich
     nicht sagen, welche Annahme den Engpass tatsaechlich beseitigt."""
 
     model_config = ConfigDict(frozen=True)

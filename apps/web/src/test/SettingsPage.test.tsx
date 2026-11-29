@@ -1253,7 +1253,7 @@ describe("SettingsPage – KI-Betrieb ohne CUDA", () => {
     await goToTab("KI");
     const url = await screen.findByLabelText("LM-Studio URL");
     await user.clear(url);
-    await user.type(url, "http://192.168.178.40:1234/v1");
+    await user.type(url, "http://192.168.0.40:1234/v1");
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 });

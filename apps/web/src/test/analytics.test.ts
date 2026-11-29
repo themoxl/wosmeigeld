@@ -13,7 +13,7 @@ import {
 } from "../lib/analytics";
 import type { AnalyticsQuery } from "../lib/types";
 
-// docs/ANALYSE-EXPLORER-PLAN.md, Bausteine B/C/D. Diese Datei prueft die
+// Analyse-Abfragen, Explorer und Diagramme. Diese Datei prueft die
 // reine Abfragelogik ohne Renderer - insbesondere die Drilldown-Ableitung,
 // weil auf ihr die Zusage "jede Zahl ist rueckverfolgbar" beruht.
 

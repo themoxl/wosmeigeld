@@ -29,6 +29,20 @@
   border: 0;
 }
 
+.thea-context-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  color: var(--ki-text, var(--color-text-primary));
+  border-color: color-mix(in srgb, var(--ki, var(--color-accent)) 48%, var(--color-border));
+  background: color-mix(in srgb, var(--ki, var(--color-accent)) 7%, var(--color-surface));
+}
+
+.thea-context-action svg {
+  flex: 0 0 auto;
+}
+
 /* ---- Gestalt ------------------------------------------------------------ */
 
 .thea-gestalt {
@@ -348,6 +362,12 @@
   font-weight: 400;
 }
 
+@media (min-width: 1025px) {
+  .app-shell:has(.app-detail-slot > .detail-panel) > .thea-pill {
+    right: calc(var(--detail-panel-width, 500px) + var(--space-4));
+  }
+}
+
 /* Platz unter dem letzten Inhalt, damit die Pille nichts verdeckt */
 .app-shell--thea .app-content {
   padding-bottom: calc(var(--space-6, 24px) + 56px + env(safe-area-inset-bottom, 0px));
@@ -418,13 +438,6 @@
   margin: auto 0;
   padding: var(--space-4) 0;
   text-align: center;
-}
-
-.thea-welcome__title {
-  margin: 0;
-  font-family: var(--font-heading);
-  font-size: 18px;
-  font-weight: 600;
 }
 
 .thea-welcome__text {

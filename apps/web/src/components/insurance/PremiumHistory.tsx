@@ -1,5 +1,5 @@
 /**
- * Register "Beitraege" (docs/VERSICHERUNGEN-PLAN.md, 2.3 Punkt 6; P3).
+ * Register "Beitraege".
  *
  * **Treppenstufen, nicht Linie.** Ein Beitrag aendert sich sprunghaft: er
  * steht zwei Jahre still und springt an einem Tag um zwoelf Prozent. Eine
@@ -60,8 +60,8 @@ import {
  *
  * Ein Buendel statt zwoelf Einzelfeldern, weil es durch zwei Ebenen
  * durchgereicht wird und jede zusaetzliche Eigenschaft dort zweimal
- * abgeschrieben werden muesste. Fehlt es, gibt es das Register nicht - "keines
- * wird vorab leer registriert" (Plan 2.3).
+ * abgeschrieben werden muesste. Fehlt es, gibt es das Register nicht - keines
+ * wird vorab leer registriert.
  */
 export interface PremiumRegisterData {
   notices: PremiumNotice[];
@@ -115,7 +115,6 @@ export interface SpecialTerminationBandProps {
  * frueher oder spaeter zwei verschiedene Tageszahlen fuer dieselbe Frist.
  */
 export function SpecialTerminationBand({
-  policy,
   notice,
   busy,
   canEdit,
@@ -170,14 +169,18 @@ export function SpecialTerminationBand({
             </dd>
           </div>
         </dl>
-        <p className="insurance-special-band-note">
-          Der letzte sichere Zustelltag ist{" "}
-          {fenster.safe_service_on ? formatDate(fenster.safe_service_on) : "nicht berechenbar"} –
-          eine Kündigung wirkt erst mit Zugang beim Versicherer. Wird der empfohlene Tag verpasst,
-          kann bis zum rechtlichen Fristende ein schnellerer Weg die Frist noch wahren.
-          {fenster.basis &&
-            ` Grundlage: ${fenster.basis} (${ANCHOR_BASIS_PHRASE[fenster.basis_kind]}).`}
-        </p>
+        <details className="insurance-form-details">
+          <summary>
+            Letzter sicherer Zustelltag{" "}
+            {fenster.safe_service_on ? formatDate(fenster.safe_service_on) : "nicht berechenbar"}
+          </summary>
+          <p className="insurance-special-band-note">
+            Für die Frist zählt der Eingang beim Versicherer. Nach dem empfohlenen Versandtermin
+            kann eine schnellere Zustellung bis zum rechtlichen Fristende helfen.
+            {fenster.basis &&
+              ` Grundlage ${fenster.basis} (${ANCHOR_BASIS_PHRASE[fenster.basis_kind]}).`}
+          </p>
+        </details>
       </div>
       {canEdit && (
         <div className="insurance-special-band-side">
@@ -190,7 +193,7 @@ export function SpecialTerminationBand({
             Zur Kenntnis genommen
           </button>
           <span className="insurance-kv-origin">
-            {policy.line_label} · beendet die Erinnerungen zu dieser Frist, nicht die Frist selbst.
+            Stoppt die Erinnerungen. Die Frist läuft weiter.
           </span>
         </div>
       )}
@@ -229,17 +232,58 @@ function buildStepPoints(steps: PremiumHistoryStep[], todayIso: string): StepPoi
   return points;
 }
 
+export type PremiumEditorKind = "notice" | "replace";
+
+interface PremiumEditorProps {
+  policy: InsurancePolicy;
+  data: PremiumRegisterData;
+  kind: PremiumEditorKind;
+  onClose: () => void;
+  embedded?: boolean;
+}
+
+export function PremiumEditor({ policy, data, kind, onClose, embedded }: PremiumEditorProps) {
+  return kind === "notice" ? (
+    <PremiumNoticeModal
+      policy={policy}
+      busy={data.busy}
+      error={data.actionError}
+      embedded={embedded}
+      onClose={onClose}
+      onSubmit={(input) => {
+        data.onCreateNotice(input);
+        onClose();
+      }}
+    />
+  ) : (
+    <ReplaceInsurerModal
+      policy={policy}
+      candidates={data.successorCandidates}
+      busy={data.busy}
+      error={data.actionError}
+      embedded={embedded}
+      onClose={onClose}
+      onSubmit={(input) => {
+        data.onReplaceInsurer(input);
+        onClose();
+      }}
+    />
+  );
+}
+
 export interface PremiumHistoryProps {
   policy: InsurancePolicy;
   data: PremiumRegisterData;
   /** Ankertag des Schlusspunkts. Als Eigenschaft, damit das Register pruefbar
    *  bleibt - der letzte Tritt der Treppe reicht bis heute. */
   today?: Date;
+  onOpenEditor?: (kind: PremiumEditorKind) => void;
 }
 
-export function PremiumHistory({ policy, data, today }: PremiumHistoryProps) {
+export function PremiumHistory({ policy, data, today, onOpenEditor }: PremiumHistoryProps) {
   const { formatDate } = useFormatDate();
-  const [openModal, setOpenModal] = useState<"notice" | "replace" | null>(null);
+  const [editor, setEditor] = useState<PremiumEditorKind | null>(null);
+  const openEditor = onOpenEditor ?? setEditor;
 
   const todayIso = toIsoDateString(today ?? new Date());
   const steps = useMemo(() => orderedPremiumSteps(data.steps), [data.steps]);
@@ -350,7 +394,7 @@ export function PremiumHistory({ policy, data, today }: PremiumHistoryProps) {
             type="button"
             className="btn-primary"
             disabled={data.busy}
-            onClick={() => setOpenModal("notice")}
+            onClick={() => openEditor("notice")}
           >
             Beitragsanpassung erfassen
           </button>
@@ -358,7 +402,7 @@ export function PremiumHistory({ policy, data, today }: PremiumHistoryProps) {
             type="button"
             className="btn-secondary"
             disabled={data.busy}
-            onClick={() => setOpenModal("replace")}
+            onClick={() => openEditor("replace")}
           >
             Versicherer wechseln
           </button>
@@ -381,9 +425,7 @@ export function PremiumHistory({ policy, data, today }: PremiumHistoryProps) {
         {data.loading && steps.length === 0 && <p className="card-body">Wird geladen …</p>}
         {!data.loading && steps.length === 0 && (
           <p className="card-body">
-            Für diese Police ist noch keine Beitragsstufe bekannt. Der Verlauf entsteht aus den
-            Preisstufen des verknüpften Vertrags und aus erfassten Anpassungsschreiben – eine
-            einzelne Stufe ist noch keine Treppe.
+            Keine Beitragsstufen aus Vertrag oder Anpassungsschreiben erfasst.
           </p>
         )}
         {firstStep && (
@@ -412,11 +454,9 @@ export function PremiumHistory({ policy, data, today }: PremiumHistoryProps) {
               />
             )}
             <p className="insurance-note">
-              Jede Stufe hält, bis die nächste beginnt – gezeichnet wird der auf ein Jahr
-              umgerechnete Beitrag, damit ein Wechsel der Zahlweise nicht wie eine Erhöhung
-              aussieht.
+              Beiträge aufs Jahr umgerechnet. Jede Stufe gilt bis zur nächsten.
               {data.totalIncreaseBp !== null &&
-                ` Über den gezeigten Zeitraum: ${formatBasisPointsAsPercent(data.totalIncreaseBp)}.`}
+                ` Gesamtänderung ${formatBasisPointsAsPercent(data.totalIncreaseBp)}.`}
             </p>
             {/* Ohne diesen Satz wirkt die Treppe kaputt: wer eben ein
                 Schreiben erfasst hat, sucht die neue Stufe. Sie entsteht
@@ -425,8 +465,8 @@ export function PremiumHistory({ policy, data, today }: PremiumHistoryProps) {
             {pendingCount > 0 && (
               <p className="insurance-derivation-warning">
                 {pendingCount === 1
-                  ? "Ein erfasstes Anpassungsschreiben ist noch nicht übernommen und steht deshalb nicht als Stufe in der Treppe."
-                  : `${pendingCount} erfasste Anpassungsschreiben sind noch nicht übernommen und stehen deshalb nicht als Stufen in der Treppe.`}
+                  ? "Ein Schreiben wartet auf Übernahme in den Beitragsverlauf."
+                  : `${pendingCount} Schreiben warten auf Übernahme in den Beitragsverlauf.`}
               </p>
             )}
           </>
@@ -436,7 +476,7 @@ export function PremiumHistory({ policy, data, today }: PremiumHistoryProps) {
       <section className="insurance-detail-section" aria-labelledby="insurance-premium-changes">
         <h3 id="insurance-premium-changes">Beitragsänderungen</h3>
         {changes.length === 0 ? (
-          <p className="card-body">Zwischen den bekannten Stufen liegt keine Änderung.</p>
+          <p className="card-body">Keine Änderung erfasst.</p>
         ) : (
           <>
             <div
@@ -500,8 +540,7 @@ export function PremiumHistory({ policy, data, today }: PremiumHistoryProps) {
               </table>
             </div>
             <p className="insurance-note">
-              Senkungen stehen mit in der Tabelle. Eine Kfz-Rückstufung ist eine Stufe nach unten –
-              wer sie hier nicht fände, hielte das Diagramm für falsch. Sie löst nur kein
+              Die Tabelle enthält auch Senkungen. Eine Kfz-Rückstufung allein löst kein
               Sonderkündigungsrecht aus.
             </p>
           </>
@@ -512,8 +551,7 @@ export function PremiumHistory({ policy, data, today }: PremiumHistoryProps) {
         <h3 id="insurance-premium-notices">Erfasste Anpassungsschreiben</h3>
         {data.notices.length === 0 ? (
           <p className="card-body">
-            Noch kein Schreiben erfasst. Erst mit dem Tag des Zugangs entsteht eine Frist – ohne ihn
-            bleibt es bei einer Rückfrage.
+            Noch kein Schreiben erfasst. Für die Frist zählt der Zugang des Schreibens.
           </p>
         ) : (
           <ul className="insurance-notice-list">
@@ -570,7 +608,7 @@ export function PremiumHistory({ policy, data, today }: PremiumHistoryProps) {
                         {notice.confirmed_at === null && (
                           <button
                             type="button"
-                            className="insurance-inline-button"
+                            className="insurance-quiet-action"
                             disabled={data.busy}
                             onClick={() => data.onConfirmNotice(notice.id)}
                           >
@@ -580,7 +618,7 @@ export function PremiumHistory({ policy, data, today }: PremiumHistoryProps) {
                         {!notice.acknowledged_at && fenster.state === "open" && (
                           <button
                             type="button"
-                            className="insurance-inline-button"
+                            className="insurance-quiet-action"
                             disabled={data.busy}
                             onClick={() => data.onAckNotice(notice.id)}
                           >
@@ -594,36 +632,19 @@ export function PremiumHistory({ policy, data, today }: PremiumHistoryProps) {
               })}
           </ul>
         )}
-        <p className="insurance-settings-note">
-          „Betrag übernehmen“ schreibt den neuen Betrag über die Vertragsseite fort – mit dem Tag
-          des Wirksamwerdens als Beginn der Preisstufe. Die Police führt keinen zweiten Betrag.
-        </p>
+        {data.notices.length > 0 && (
+          <details className="insurance-form-details">
+            <summary>Beitrag im Vertrag übernehmen</summary>
+            <p className="insurance-form-help">
+              „Betrag übernehmen“ setzt eine Preisstufe im verknüpften Vertrag. Sie beginnt zum
+              Wirksamkeitsdatum. Die Police zeigt den Betrag aus dem Vertrag.
+            </p>
+          </details>
+        )}
       </section>
 
-      {openModal === "notice" && (
-        <PremiumNoticeModal
-          policy={policy}
-          busy={data.busy}
-          error={data.actionError}
-          onClose={() => setOpenModal(null)}
-          onSubmit={(input) => {
-            data.onCreateNotice(input);
-            setOpenModal(null);
-          }}
-        />
-      )}
-      {openModal === "replace" && (
-        <ReplaceInsurerModal
-          policy={policy}
-          candidates={data.successorCandidates}
-          busy={data.busy}
-          error={data.actionError}
-          onClose={() => setOpenModal(null)}
-          onSubmit={(input) => {
-            data.onReplaceInsurer(input);
-            setOpenModal(null);
-          }}
-        />
+      {editor && (
+        <PremiumEditor policy={policy} data={data} kind={editor} onClose={() => setEditor(null)} />
       )}
     </div>
   );

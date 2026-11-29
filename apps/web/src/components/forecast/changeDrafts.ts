@@ -1,4 +1,4 @@
-// Entwurfsmodell des Was-waere-wenn (Plan Abschnitt 6.2, Stufe 5c).
+// Entwurfsmodell des Was-waere-wenn.
 //
 // Bewusst ohne React: die Regeln, welcher Aenderungstyp welche Felder braucht
 // und welche Vorlage zu welchen Zeilen fuehrt, sind reine Logik und werden
@@ -180,7 +180,7 @@ const MIN_YEAR = 2000;
 const MAX_YEAR = 2100;
 
 /**
- * Vorlagen fuer die Faelle, die wirklich vorkommen (Plan Stufe 5c). Eine
+ * Vorlagen fuer die Faelle, die wirklich vorkommen. Eine
  * Vorlage darf mehrere Zeilen erzeugen — ein Autokauf ist eine Einmalzahlung
  * UND eine laufende Rate, und genau diese Kombination vergisst man von Hand.
  */
@@ -594,7 +594,7 @@ export function syncAmountFromText(change: ForecastChange, amountText: string): 
 }
 
 /**
- * Ein gespeichertes Szenario zurueck in Entwurfszeilen bringen (Plan Stufe 7).
+ * Ein gespeichertes Szenario zurueck in Entwurfszeilen bringen.
  *
  * Das Betragsfeld wird aus dem gespeicherten Wert zurueckgeschrieben, damit
  * der Nutzer im Eingabefeld wiederfindet, was er getippt hat - immer als
@@ -625,7 +625,7 @@ export function changesToDrafts(changes: HouseholdScenarioChange[]): ChangeDraft
 }
 
 /**
- * Entwurfszeilen in die Speicherform bringen (Plan Stufe 7).
+ * Entwurfszeilen in die Speicherform bringen.
  *
  * Ungueltige Zeilen fliegen vorher raus - ein gespeichertes Szenario soll
  * rechenbar sein, nicht halbfertig. `include_in_forecast` haelt fest, dass

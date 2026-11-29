@@ -1,6 +1,5 @@
 """Reiner Rechenkern der Liquiditaetsvorschau - ohne Datenbank, mit
-erfundenen Eingaben und immer explizitem `as_of`
-(docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Abschnitt 14).
+erfundenen Eingaben und immer explizitem `as_of`.
 """
 
 from datetime import date
@@ -425,7 +424,7 @@ def _simulation_base() -> ForecastInput:
 
 
 def test_simulation_without_changes_equals_base_field_by_field() -> None:
-    """Leitsatz 2: ein Szenario ist dieselbe Vorschau mit Aenderungen davor."""
+    """Ein Szenario ist dieselbe Vorschau mit Aenderungen davor."""
     base = _simulation_base()
     assert apply_changes(base, ()) == base
 
@@ -467,7 +466,7 @@ def test_negative_delta_expresses_a_salary_cut() -> None:
 
 
 def test_negative_delta_on_an_expense_reduces_the_cost() -> None:
-    """Ein negativer Delta muss eine Kostenreduktion ausdruecken (Plan 6.2) -
+    """Ein negativer Delta muss eine Kostenreduktion ausdruecken -
     reine Vorzeichenaddition machte die Ausgabe stattdessen teurer."""
     expense_id = uuid4()
     base = _input(
@@ -681,7 +680,7 @@ def test_contribution_is_computed_from_a_run_with_only_that_change() -> None:
 
 
 def test_tax_class_hint_only_for_a_second_salary_of_another_person() -> None:
-    """Seit Stufe 6 haengen Art und Person am Vertrag - der Hinweis fragt
+    """Art und Person haengen am Vertrag - der Hinweis fragt
     danach, statt sich mit "irgendeine Einnahme existiert" zu begnuegen."""
     person_a_id = uuid4()
     person_b_id = uuid4()
@@ -732,7 +731,7 @@ def test_tax_class_hint_only_for_a_second_salary_of_another_person() -> None:
     )
     assert tax_class_hint_applies(unassigned, (salary,)) is True
 
-    # Bestand vor Stufe 6: ohne `income_kind` ist nicht bekannt, dass es sich
+    # Altbestand: ohne `income_kind` ist nicht bekannt, dass es sich
     # um ein Gehalt handelt - dann wird auch nichts behauptet.
     assert tax_class_hint_applies(base, (salary,)) is False
     without_income = base.model_copy(update={"contract_terms": ()})

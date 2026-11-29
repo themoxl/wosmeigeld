@@ -13,8 +13,7 @@ import { letterSpacingLabel, radii, space, typeScale, useTheme, type AccentTone 
 import { Badge } from "./ui";
 
 /**
- * Der EINZIGE Ort, an dem diese App ein Fristdatum zeichnet
- * (docs/VERSICHERUNGEN-PLAN.md, Abschnitt 2.4 und 7).
+ * Der EINZIGE Ort, an dem diese App ein Fristdatum zeichnet.
  *
  * Der teuerste Fehler dieses Moduls ist ein Countdown auf einen Termin, den
  * niemand geprueft hat. Er entsteht nicht durch eine falsche Rechnung, sondern

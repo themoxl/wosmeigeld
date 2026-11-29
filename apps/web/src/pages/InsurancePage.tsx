@@ -1,16 +1,25 @@
-import { useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { DetailPanel } from "../components/DetailPanel";
+import { NavIcon } from "../components/NavIcon";
+import { Tabs, type TabDefinition } from "../components/Tabs";
 import { BackfillPanel } from "../components/insurance/BackfillPanel";
 import { DeadlineDetail } from "../components/insurance/DeadlineDetail";
 import { DeadlineTimeline } from "../components/insurance/DeadlineTimeline";
 import { DoubleInsurance } from "../components/insurance/DoubleInsurance";
 import { InsuranceSettings } from "../components/insurance/InsuranceSettings";
+import { InsuranceOverviewStats } from "../components/insurance/InsuranceOverviewStats";
 import { InsuranceTasks } from "../components/insurance/InsuranceTasks";
 import { NeedsProfileForm } from "../components/insurance/NeedsProfileForm";
 import { NeedsResults } from "../components/insurance/NeedsResults";
-import { PolicyDetail } from "../components/insurance/PolicyDetail";
+import { PolicyDetail, type PolicyFocusTarget } from "../components/insurance/PolicyDetail";
 import { PolicyList } from "../components/insurance/PolicyList";
 import type { PremiumRegisterData } from "../components/insurance/PremiumHistory";
-import { formatMinorUnitsAsEuro } from "../lib/money";
+import {
+  INSURANCE_CHECK_QUESTION,
+  INSURANCE_DEADLINES_QUESTION,
+  INSURANCE_OVERVIEW_QUESTION,
+  missingFieldForFinding,
+} from "../components/insurance/insurancePresentation";
 import type {
   BackfillPreview,
   ConfirmLineInput,
@@ -20,18 +29,24 @@ import type {
   InsuranceSettings as InsuranceSettingsValue,
   InsuranceSummary,
   InsuranceTask,
+  InsuranceTaskKind,
   NeedsCheckResult,
   NeedsCompleteness,
+  NeedsFinding,
   NeedsPersonProfileInput,
   NeedsProfile,
   NeedsProfileInput,
   PolicyPurpose,
   RuleDecisionInput,
 } from "../lib/insuranceApi";
+import { needsFactLabel } from "../lib/insuranceApi";
 import "./insurance.css";
+import "./insuranceOverview.css";
+import "../components/insurance/insuranceCompactControls.css";
+import "./insuranceWorkspace.css";
 
 /**
- * Datenanbindung des Bedarfsabgleichs (P6), als ein Buendel.
+ * Datenanbindung des Bedarfsabgleichs, als ein Buendel.
  *
  * Ein Buendel und nicht fuenfzehn Einzelfelder, aus demselben Grund wie beim
  * Beitragsregister: die drei Bloecke haengen an vier Abfragen, die entweder
@@ -92,11 +107,12 @@ export interface InsurancePageProps {
   backfillBusy: boolean;
   backfillError: string | null;
   onRunBackfill: () => void;
+  renderCreatePolicy?: (onClose: () => void, initialLineKey?: string) => ReactNode;
   onConfirmMainDue: (policyId: string, mainDueOn?: string) => void;
   onConfirmNoticeTerms: (policyId: string, months: number) => void;
   onConfirmLine: (policyId: string, input: ConfirmLineInput) => void;
 
-  /* ---- Erinnerungen (P2) -------------------------------------------------
+  /* ---- Erinnerungen ------------------------------------------------------
    *
    * Bewusst optional: der Einstellungsblock haengt an einem eigenen Abruf, und
    * ohne `onSaveSettings` erscheint er gar nicht. So bleibt die Seite ohne
@@ -110,16 +126,18 @@ export interface InsurancePageProps {
   settingsSaveError?: string | null;
   onSaveSettings?: (input: InsuranceSettingsValue) => void;
 
-  /** Datenanbindung des Beitragsregisters (P3). Nur durchgereicht - die Seite
+  /** Datenanbindung des Beitragsregisters. Nur durchgereicht - die Seite
    *  selbst zeigt keine Beitragshistorie, sie gehoert ins Policendetail.
    *  Fehlt sie, gibt es dort weder das Register noch das
    *  Sonderkuendigungsband. */
   premiumRegister?: PremiumRegisterData;
 
-  /** Datenanbindung des Bedarfsabgleichs (P6). Fehlt sie, gibt es weder das
+  /** Datenanbindung des Bedarfsabgleichs. Fehlt sie, gibt es weder das
    *  Bedarfsprofil noch Befunde noch Doppelungen - und keinen halben
    *  Bildschirm, der ohne Server nichts beantworten kann. */
   needs?: NeedsRegisterData;
+  /** Öffnet Thea mit einem sichtbaren, noch nicht gesendeten Frageentwurf. */
+  onAskThea?: (question: string) => void;
 
   /* ---- Deep-Links (docs/THEA.md 4.1) --------------------------------------
    *
@@ -130,21 +148,51 @@ export interface InsurancePageProps {
   /** Schadenfall, der im Register "Schäden" der geoeffneten Police sofort
    *  aufgeht. */
   linkedClaimId?: string | null;
+  linkedClaimTitle?: string;
   onLinkedClaimClose?: () => void;
   /** Dezenter Hinweis statt Fehlerseite, wenn ein Verweis ins Leere zeigt. */
   linkNotice?: string | null;
   onDismissLinkNotice?: () => void;
 }
 
-/**
- * Versicherungsuebersicht, rein darstellend.
- *
- * Die Reihenfolge ist die des Plans und keine Geschmacksfrage: erst was zu tun
- * ist, dann wie der Bestand hereinkommt, dann der Bestand selbst. Vier
- * Kennzahlen oben beantworten keine Frage, solange die Erfassung nicht
- * gepflegt ist - sie stehen deshalb als eine Zeile unter der Liste und tragen
- * dort ihre Unschaerfe mit.
- */
+const VIEW_PREFIX = "insurance-overview";
+type InsuranceView = "policies" | "deadlines" | "needs";
+type AuxiliaryPanel =
+  | { kind: "deadline"; policyId: string }
+  | { kind: "needs-profile"; personId: string | null; field: string | null }
+  | { kind: "register"; lineKey?: string }
+  | { kind: "import" | "reminders" };
+
+const TASK_TARGETS: Record<InsuranceTaskKind, PolicyFocusTarget | null> = {
+  deadline_approaching: null,
+  missing_main_due: "main-due",
+  unconfirmed_main_due: "main-due",
+  unknown_line: "line",
+  missing_premium_source: "premium",
+};
+
+function InsuranceViewPane({
+  view,
+  active,
+  children,
+}: {
+  view: InsuranceView;
+  active: InsuranceView;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      role="tabpanel"
+      id={`${VIEW_PREFIX}-panel-${view}`}
+      aria-labelledby={`${VIEW_PREFIX}-tab-${view}`}
+      hidden={view !== active}
+      tabIndex={0}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function InsurancePage({
   policies,
   tasks,
@@ -165,6 +213,7 @@ export function InsurancePage({
   backfillBusy,
   backfillError,
   onRunBackfill,
+  renderCreatePolicy,
   onConfirmMainDue,
   onConfirmNoticeTerms,
   onConfirmLine,
@@ -176,35 +225,141 @@ export function InsurancePage({
   onSaveSettings,
   premiumRegister,
   needs,
+  onAskThea,
   linkedClaimId = null,
+  linkedClaimTitle,
   onLinkedClaimClose,
   linkNotice = null,
   onDismissLinkNotice,
 }: InsurancePageProps) {
-  // Welche Frist gerade aufgeklappt ist. Eine eigene Auswahl neben der Police:
-  // die Herleitung beantwortet eine andere Frage als das Policendetail
-  // ("stimmt dieses Datum?" statt "was steht in dieser Police?"), und sie
-  // gehoert neben die Achse, auf der sie angeklickt wurde.
-  const [deadlinePolicyId, setDeadlinePolicyId] = useState<string | null>(null);
+  const [view, setView] = useState<InsuranceView>("policies");
+  const [panel, setPanel] = useState<AuxiliaryPanel | null>(null);
+  const [seenPolicyId, setSeenPolicyId] = useState(selectedPolicyId);
+  const sequence = useRef(0);
+  const [policyFocus, setPolicyFocus] = useState<{
+    policyId: string;
+    target: PolicyFocusTarget;
+    sequence: number;
+  } | null>(null);
+  const previewCount = backfillPreview?.items.length ?? 0;
 
-  const selectedPolicy = policies.find((policy) => policy.id === selectedPolicyId) ?? null;
-  // Aus der Liste gelesen statt gespeichert: verschwindet die Police, ist auch
-  // ihre Herleitung weg - ohne einen Effekt, der aufraeumt.
-  const deadlinePolicy = policies.find((policy) => policy.id === deadlinePolicyId) ?? null;
+  if (seenPolicyId !== selectedPolicyId) {
+    setSeenPolicyId(selectedPolicyId);
+    if (selectedPolicyId) setPanel(null);
+    if (policyFocus && policyFocus.policyId !== selectedPolicyId) setPolicyFocus(null);
+  }
+  if (panel?.kind === "import" && previewCount === 0) setPanel(null);
+
+  const activeView = view === "needs" && !needs ? "policies" : view;
+  const views: TabDefinition<InsuranceView>[] = [
+    { key: "policies", label: "Policen" },
+    { key: "deadlines", label: "Fristen & Aufgaben" },
+  ];
+  if (needs) views.push({ key: "needs", label: "Bedarfscheck" });
+
+  const selectedPolicy = panel ? null : policies.find((policy) => policy.id === selectedPolicyId);
+  const deadlinePolicy =
+    panel?.kind === "deadline"
+      ? policies.find((policy) => policy.id === panel.policyId)
+      : undefined;
+  const profileMissing = needs?.completeness?.missing ?? [];
+
+  const selectPolicy = (policyId: string | null, target: PolicyFocusTarget | null = null) => {
+    setPanel(null);
+    setPolicyFocus(policyId && target ? { policyId, target, sequence: ++sequence.current } : null);
+    onSelectPolicy(policyId);
+  };
+
+  const openPanel = (next: AuxiliaryPanel) => {
+    setPolicyFocus(null);
+    if (selectedPolicyId) onSelectPolicy(null);
+    setPanel(next);
+  };
+  const closePanel = () => setPanel(null);
+
+  const openDeadlines = () => {
+    setView("deadlines");
+    document.getElementById(`${VIEW_PREFIX}-tab-deadlines`)?.focus();
+  };
+
+  const openCreatePolicy = (lineKey?: string) =>
+    openPanel({
+      kind: "register",
+      lineKey: lines.some((line) => line.line_key === lineKey) ? lineKey : undefined,
+    });
+
+  const openProfile = (finding?: NeedsFinding) => {
+    const missing = finding && missingFieldForFinding(finding, profileMissing);
+    openPanel({
+      kind: "needs-profile",
+      personId: missing ? (missing.person_id ?? null) : null,
+      field: missing?.field ?? null,
+    });
+  };
+
+  const openTask = (task: InsuranceTask) => {
+    if (
+      task.kind === "deadline_approaching" &&
+      policies.some((policy) => policy.id === task.policy_id)
+    ) {
+      openPanel({ kind: "deadline", policyId: task.policy_id });
+      return;
+    }
+    selectPolicy(task.policy_id, canEdit ? TASK_TARGETS[task.kind] : null);
+  };
 
   return (
-    <section className="page insurance-page">
+    <section className="page insurance-page insurance-overview">
       <header className="page-header">
-        <div>
-          <h1 className="page-heading">Versicherungen</h1>
-          <p className="card-body">
-            Was versichert ist, wofür es da ist und bis wann gekündigt werden kann – jedes Datum mit
-            seiner Herkunft.
-          </p>
+        <h1 className="page-heading">Versicherungen</h1>
+        <div className="insurance-overview-actions">
+          <button
+            type="button"
+            className="btn-secondary insurance-icon-action"
+            aria-label="Neu laden"
+            title={loading ? "Wird geladen …" : "Neu laden"}
+            onClick={onReload}
+            disabled={loading}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 4v6h-6M20.2 10a8 8 0 1 0-.6 6" />
+            </svg>
+          </button>
+          {onSaveSettings && (
+            <button
+              type="button"
+              className="btn-secondary insurance-quiet-action"
+              onClick={() => openPanel({ kind: "reminders" })}
+            >
+              Erinnerungen
+            </button>
+          )}
+          {canEdit && renderCreatePolicy && (
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                setView("policies");
+                openCreatePolicy();
+              }}
+            >
+              <span aria-hidden="true" className="insurance-add-icon">
+                +
+              </span>
+              Police hinzufügen
+            </button>
+          )}
         </div>
-        <button type="button" className="btn-secondary" onClick={onReload} disabled={loading}>
-          {loading ? "Wird geladen …" : "Neu laden"}
-        </button>
       </header>
 
       {error && (
@@ -224,84 +379,275 @@ export function InsurancePage({
         </p>
       )}
 
-      {loading && policies.length === 0 && !error && (
-        <div className="card">
-          <p className="card-body">Bestand wird geladen …</p>
-        </div>
-      )}
-
-      <InsuranceTasks
-        tasks={tasks}
-        canEdit={canEdit}
-        busy={actionBusy}
-        onOpenPolicy={onSelectPolicy}
-        onConfirmSuggestedMainDue={(policyId) => onConfirmMainDue(policyId)}
-      />
-
-      {/* Nur solange kein Detail offen ist: dort steht derselbe Fehler an der
-          Aktion, zu der er gehoert. Zweimal gerendert liest ein Screenreader
-          ihn zweimal vor. */}
       {actionError && !selectedPolicy && (
         <p className="insurance-error" role="alert">
           {actionError}
         </p>
       )}
 
-      <BackfillPanel
-        preview={backfillPreview}
-        policies={policies}
-        summary={summary}
-        canEdit={canEdit}
-        busy={backfillBusy}
-        error={backfillError}
-        onRunBackfill={onRunBackfill}
+      <Tabs
+        idPrefix={VIEW_PREFIX}
+        label="Versicherungsbereiche"
+        tabs={views}
+        active={activeView}
+        onChange={setView}
       />
 
-      <PolicyList
-        policies={policies}
-        selectedPolicyId={selectedPolicyId}
-        onSelectPolicy={onSelectPolicy}
-      />
+      <InsuranceViewPane view="policies" active={activeView}>
+        {activeView === "policies" && !error && (!loading || policies.length > 0) && (
+          <InsuranceOverviewStats
+            summary={summary}
+            policies={policies}
+            tasks={tasks}
+            onOpenTasks={openDeadlines}
+            onOpenDeadline={(policyId) => openPanel({ kind: "deadline", policyId })}
+          />
+        )}
 
-      {summary && policies.length > 0 && (
-        <p className="insurance-metrics">
-          {summary.policy_count} Policen ·{" "}
-          {formatMinorUnitsAsEuro(summary.yearly_in_fixed_costs_minor)}
-          /Jahr aus Verträgen
-          {summary.yearly_paid_by_others_minor > 0 &&
-            ` · ${formatMinorUnitsAsEuro(summary.yearly_paid_by_others_minor)}/Jahr zahlen Dritte (nicht in den Fixkosten)`}
-          {summary.unknown_line_count > 0 && ` · ${summary.unknown_line_count} ohne Sparte`}
-          {summary.missing_main_due_count > 0 &&
-            ` · ${summary.missing_main_due_count} ohne Hauptfälligkeit`}
-          {summary.unconfirmed_main_due_count > 0 &&
-            ` · ${summary.unconfirmed_main_due_count} Hauptfälligkeit nur angenommen`}
-        </p>
-      )}
+        {activeView === "policies" && (previewCount > 0 || (onAskThea && policies.length > 0)) && (
+          <div className="insurance-overview-shortcuts">
+            {previewCount > 0 && (
+              <button
+                type="button"
+                className="btn-secondary insurance-overview-import"
+                aria-label="Vertragsvorschau"
+                aria-description={`${previewCount} ${previewCount === 1 ? "Vertrag ohne Police" : "Verträge ohne Police"}`}
+                onClick={() => openPanel({ kind: "import" })}
+              >
+                <NavIcon name="inbox" className="insurance-glyph" />
+                Aus Verträgen übernehmen{" "}
+                <span className="insurance-overview-import-count">{previewCount}</span>
+              </button>
+            )}
+            {onAskThea && policies.length > 0 && (
+              <button
+                type="button"
+                className="btn-secondary insurance-thea-action"
+                onClick={() => onAskThea(INSURANCE_OVERVIEW_QUESTION)}
+              >
+                <NavIcon name="sparkles" className="insurance-glyph" />
+                Bestand mit Thea besprechen
+              </button>
+            )}
+          </div>
+        )}
 
-      <DeadlineTimeline
-        policies={policies}
-        selectedPolicyId={deadlinePolicyId}
-        onSelectPolicy={(policyId) =>
-          setDeadlinePolicyId((current) => (current === policyId ? null : policyId))
-        }
-      />
+        {loading && policies.length === 0 && !error && (
+          <p className="card" role="status">
+            Bestand wird geladen …
+          </p>
+        )}
+        {(policies.length > 0 || (!loading && !error)) && (
+          <PolicyList
+            policies={policies}
+            selectedPolicyId={selectedPolicyId}
+            onSelectPolicy={selectPolicy}
+            onCreatePolicy={canEdit && renderCreatePolicy ? () => openCreatePolicy() : undefined}
+          />
+        )}
+      </InsuranceViewPane>
 
-      {deadlinePolicy && (
-        <DeadlineDetail
-          key={deadlinePolicy.id}
-          policy={deadlinePolicy}
-          onOpenPolicy={onSelectPolicy}
-          onClose={() => setDeadlinePolicyId(null)}
+      <InsuranceViewPane view="deadlines" active={activeView}>
+        {activeView === "deadlines" && onAskThea && policies.length > 0 && (
+          <div className="insurance-overview-shortcuts insurance-overview-shortcuts--end">
+            <button
+              type="button"
+              className="btn-secondary insurance-thea-action"
+              onClick={() => onAskThea(INSURANCE_DEADLINES_QUESTION)}
+            >
+              <NavIcon name="sparkles" className="insurance-glyph" /> Fristen mit Thea besprechen
+            </button>
+          </div>
+        )}
+        <InsuranceTasks
+          tasks={tasks}
+          canEdit={canEdit}
+          busy={actionBusy}
+          onOpenTask={openTask}
+          onConfirmSuggestedMainDue={(policyId) => onConfirmMainDue(policyId)}
         />
+        <DeadlineTimeline
+          policies={policies}
+          selectedPolicyId={deadlinePolicy?.id}
+          onSelectPolicy={(policyId) => {
+            if (deadlinePolicy?.id === policyId) closePanel();
+            else openPanel({ kind: "deadline", policyId });
+          }}
+        />
+        {!loading && !error && tasks.length === 0 && policies.length === 0 && (
+          <p className="card">Fristen erscheinen, sobald Policen erfasst sind.</p>
+        )}
+      </InsuranceViewPane>
+
+      {needs && (
+        <InsuranceViewPane view="needs" active={activeView}>
+          {needs.unavailable ? (
+            <p className="insurance-needs-unavailable card" role="status">
+              Der Bedarfscheck ist auf diesem Server noch nicht eingerichtet.
+            </p>
+          ) : (
+            <div
+              className="insurance-check-context"
+              role="group"
+              aria-label="Bedarfscheck-Aktionen"
+            >
+              <button
+                type="button"
+                className="insurance-check-context-card"
+                onClick={() => openProfile()}
+              >
+                <NavIcon name="sliders" className="insurance-glyph insurance-context-glyph" />
+                <span className="insurance-check-context-copy">
+                  <strong>{canEdit ? "Angaben ergänzen" : "Angaben ansehen"}</strong>
+                  <span className="insurance-check-context-meta">
+                    {needs.completeness ? (
+                      profileMissing.length > 0 ? (
+                        <>
+                          <span className="insurance-context-count">
+                            {profileMissing.length}{" "}
+                            {profileMissing.length === 1 ? "offene Angabe" : "offene Angaben"}
+                          </span>
+                          <span className="insurance-check-context-examples">
+                            ·{" "}
+                            {profileMissing
+                              .slice(0, 2)
+                              .map((item) => item.label ?? needsFactLabel(item.field))
+                              .join(", ")}
+                            {profileMissing.length > 2 ? " …" : ""}
+                          </span>
+                        </>
+                      ) : (
+                        "Haushalt & Personen"
+                      )
+                    ) : (
+                      "Haushalt & Personen"
+                    )}
+                  </span>
+                </span>
+                <span className="insurance-context-arrow" aria-hidden="true">
+                  ›
+                </span>
+              </button>
+              {onAskThea && (
+                <button
+                  type="button"
+                  className="insurance-check-context-card insurance-check-context-card--thea"
+                  title="Hinweise und Policen erklären lassen"
+                  aria-description="Hinweise und Policen erklären lassen"
+                  onClick={() => onAskThea(INSURANCE_CHECK_QUESTION)}
+                >
+                  <NavIcon name="sparkles" className="insurance-glyph insurance-context-glyph" />
+                  <span className="insurance-check-context-copy">
+                    <strong>Mit Thea verstehen</strong>
+                  </span>
+                  <span className="insurance-context-arrow" aria-hidden="true">
+                    ›
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+          <NeedsResults
+            result={needs.check}
+            policies={policies}
+            loading={needs.loading}
+            error={needs.error}
+            unavailable={needs.unavailable}
+            canEdit={canEdit}
+            busyRuleKey={needs.decisionBusyRuleKey}
+            actionError={needs.decisionError}
+            onDecide={needs.onDecide}
+            onClearDecision={needs.onClearDecision}
+            onOpenPolicy={selectPolicy}
+            onOpenProfile={needs.profile ? openProfile : undefined}
+            missingFields={needs.completeness?.missing}
+            onCreatePolicy={canEdit && renderCreatePolicy ? openCreatePolicy : undefined}
+            onAskThea={onAskThea}
+          />
+
+          <DoubleInsurance
+            findings={needs.duplicates}
+            policies={policies}
+            loading={needs.duplicatesLoading}
+            error={needs.duplicatesError}
+            unavailable={needs.duplicatesUnavailable}
+            onOpenPolicy={selectPolicy}
+          />
+        </InsuranceViewPane>
       )}
 
-      {/* Der Bedarfsabgleich steht NACH dem Bestand und nicht davor. Das ist
-          die Reihenfolge des Plans und zugleich seine Begruendung: ein Befund
-          ueber einen ungepflegten Bestand ist schaedlicher als keiner, also
-          sieht man erst, was erfasst ist, und dann, was die Regeln dazu
-          sagen. */}
-      {needs && (
-        <>
+      {deadlinePolicy?.deadline && (
+        <DetailPanel
+          title="Frist"
+          onClose={closePanel}
+          size="wide"
+          className="insurance-side-panel"
+        >
+          <DeadlineDetail
+            key={deadlinePolicy.id}
+            policy={deadlinePolicy}
+            onOpenPolicy={selectPolicy}
+          />
+        </DetailPanel>
+      )}
+
+      {panel?.kind === "register" && canEdit && renderCreatePolicy && (
+        <DetailPanel
+          title="Police hinzufügen"
+          onClose={closePanel}
+          className="insurance-side-panel insurance-overview-panel"
+        >
+          {renderCreatePolicy(closePanel, panel.lineKey)}
+        </DetailPanel>
+      )}
+
+      {panel?.kind === "import" && previewCount > 0 && (
+        <DetailPanel
+          title="Bestand übernehmen"
+          onClose={closePanel}
+          size="wide"
+          className="insurance-side-panel insurance-overview-panel"
+        >
+          <BackfillPanel
+            preview={backfillPreview}
+            policies={policies}
+            summary={summary}
+            canEdit={canEdit}
+            busy={backfillBusy}
+            error={backfillError}
+            onRunBackfill={onRunBackfill}
+            embedded
+          />
+        </DetailPanel>
+      )}
+
+      {panel?.kind === "reminders" && onSaveSettings && (
+        <DetailPanel
+          title="Erinnerungen"
+          onClose={closePanel}
+          className="insurance-side-panel insurance-overview-panel"
+        >
+          <InsuranceSettings
+            settings={settings}
+            loading={settingsLoading}
+            error={settingsError}
+            saving={settingsSaving}
+            saveError={settingsSaveError}
+            canEdit={canEdit}
+            onSave={onSaveSettings}
+            embedded
+          />
+        </DetailPanel>
+      )}
+
+      {panel?.kind === "needs-profile" && needs && (
+        <DetailPanel
+          title="Haushaltsangaben"
+          subtitle="Grundlage für den Bedarfscheck"
+          onClose={closePanel}
+          size="wide"
+          className="insurance-side-panel insurance-profile-panel"
+        >
           <NeedsProfileForm
             profile={needs.profile}
             completeness={needs.completeness}
@@ -315,43 +661,11 @@ export function InsurancePage({
             canEdit={canEdit}
             onSave={needs.onSaveProfile}
             onSavePerson={needs.onSavePerson}
+            embedded
+            initialPersonId={panel.personId}
+            initialField={panel.field}
           />
-
-          <NeedsResults
-            result={needs.check}
-            policies={policies}
-            loading={needs.loading}
-            error={needs.error}
-            unavailable={needs.unavailable}
-            canEdit={canEdit}
-            busyRuleKey={needs.decisionBusyRuleKey}
-            actionError={needs.decisionError}
-            onDecide={needs.onDecide}
-            onClearDecision={needs.onClearDecision}
-            onOpenPolicy={onSelectPolicy}
-          />
-
-          <DoubleInsurance
-            findings={needs.duplicates}
-            policies={policies}
-            loading={needs.duplicatesLoading}
-            error={needs.duplicatesError}
-            unavailable={needs.duplicatesUnavailable}
-            onOpenPolicy={onSelectPolicy}
-          />
-        </>
-      )}
-
-      {onSaveSettings && (
-        <InsuranceSettings
-          settings={settings}
-          loading={settingsLoading}
-          error={settingsError}
-          saving={settingsSaving}
-          saveError={settingsSaveError}
-          canEdit={canEdit}
-          onSave={onSaveSettings}
-        />
+        </DetailPanel>
       )}
 
       {selectedPolicy && (
@@ -365,13 +679,15 @@ export function InsurancePage({
           canEdit={canEdit}
           busy={actionBusy}
           error={actionError}
-          onClose={() => onSelectPolicy(null)}
+          onClose={() => selectPolicy(null)}
           onConfirmMainDue={(policyId, mainDueOn) => onConfirmMainDue(policyId, mainDueOn)}
           onConfirmNoticeTerms={onConfirmNoticeTerms}
           onConfirmLine={onConfirmLine}
           premiumRegister={premiumRegister}
           linkedClaimId={linkedClaimId}
+          linkedClaimTitle={linkedClaimTitle}
           onLinkedClaimClose={onLinkedClaimClose}
+          focusRequest={policyFocus?.policyId === selectedPolicy.id ? policyFocus : null}
         />
       )}
     </section>

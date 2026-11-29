@@ -66,16 +66,16 @@ import {
 
 /**
  * Vertragsuebersicht, seit dem Redesign eigener Bottom-Tab statt Unterpunkt
- * von Mehr (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Phase 1). Sparziele/Wunschliste,
+ * von Mehr. Sparziele/Wunschliste,
  * die vorher an dieser Tab-Position lagen, sind unter Mehr - Sparen & Wünsche
  * erreichbar (app/mehr/sparziele.tsx).
  *
- * Aufbau nach docs/mobile_redesign_showcase.html, Abschnitt 4: eigene
+ * Aufbau: eigene
  * mitscrollende Ueberschrift, dann Warnkarte fuer die naechste ablaufende
  * Kuendigungsfrist, dann Summen, Fixkostenquote und die Vertraege als
  * Kartenliste. Die Gliederung bleibt fachlich wie bisher: Ausgaben nach
- * Kategorie, Einnahmen nach Person (Liquiditaetsplan Stufe 6) - der Showcase
- * kennt nur eine flache Liste, aber "wer verdient wie viel" ist die Frage, die
+ * Kategorie, Einnahmen nach Person - eine flache Liste waere schlanker,
+ * aber "wer verdient wie viel" ist die Frage, die
  * die Einnahmenseite ueberhaupt beantwortet.
  *
  * Kritische Aktionen liegen hinter einem Aktionsmenue und nicht hinter einer
@@ -90,8 +90,7 @@ const DIRECTION_OPTIONS: SegmentedControlOption<ContractDirection>[] = [
 type IconName = React.ComponentProps<typeof Ionicons>["name"];
 
 /**
- * Symbol der Avatarkachel je Vertragsart. Der Showcase setzt hier Logos und
- * Emoji; ein Symbol aus dem vorhandenen Satz kommt ohne Datenpflege aus und
+ * Symbol der Avatarkachel je Vertragsart. Statt Logos oder Emoji: ein Symbol aus dem vorhandenen Satz kommt ohne Datenpflege aus und
  * bleibt in Graustufen lesbar. Die FARBE der Kachel kommt aus dem Namen
  * (toneForLabel in Avatar), damit derselbe Anbieter ueberall gleich aussieht.
  */
@@ -174,8 +173,8 @@ export default function VertraegeScreen() {
     [data, direction],
   );
 
-  // Einnahmen gliedern sich nach Person, Ausgaben nach Kategorie
-  // (Liquiditaetsplan Stufe 6). Bewusst nicht beides gleichzeitig: die
+  // Einnahmen gliedern sich nach Person, Ausgaben nach Kategorie.
+  // Bewusst nicht beides gleichzeitig: die
   // Kategorie einer Einnahme beantwortet keine Frage, die sich jemand stellt -
   // "wer verdient wie viel" schon.
   const sections = useMemo(
@@ -489,12 +488,11 @@ export default function VertraegeScreen() {
 }
 
 /**
- * Warnkarte fuer die naechste ablaufende Kuendigungsfrist (Showcase
- * Abschnitt 4, "Price Jump Alert Banner").
+ * Warnkarte fuer die naechste ablaufende Kuendigungsfrist.
  *
  * Sie nennt Datum, Restzeit und die Folge des Verstreichens - und fuehrt zum
- * Vertrag. Bewusst KEIN Kuendigungsassistent und keine Paragraphenangabe wie
- * im Showcase: die App verschickt nichts und darf nicht rechtlich beraten.
+ * Vertrag. Bewusst KEIN Kuendigungsassistent und keine Paragraphenangabe:
+ * die App verschickt nichts und darf nicht rechtlich beraten.
  */
 function DeadlineBanner({
   deadline,
@@ -530,7 +528,7 @@ function DeadlineBanner({
 }
 
 /**
- * "Preissprung erkannt" (Showcase, Abschnitt 4). Bewusst dieselbe Bauform wie
+ * "Preissprung erkannt". Bewusst dieselbe Bauform wie
  * das Fristenbanner darueber: eine Karte, ein ausgeschriebener Satz, ein Weg
  * hinein. Der Monatsbetrag der Aenderung steht in der Pille, weil genau er
  * die Fixkostensumme dieses Bildschirms verschiebt.

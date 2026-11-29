@@ -41,7 +41,7 @@ export function sortServices(services: ServiceHealth[]): ServiceHealth[] {
   });
 }
 
-// Farbzuordnung laut Auftrag: ok -> positive (Waldgruen), degraded ->
+// Farbzuordnung: ok -> positive (Waldgruen), degraded ->
 // highlight (Gold), down -> warning (Koralle), unknown -> neutrale Farbe.
 // Bewusst ueber die Theme-Tokens und nicht ueber hartkodierte Hex-Werte.
 export function getServiceStatusColor(status: ServiceStatus, theme: ThemeTokens): string {

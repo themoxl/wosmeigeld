@@ -44,8 +44,7 @@ type Row =
   | { kind: "noResult"; key: string };
 
 /**
- * Die gemeinsame, durchsuchbare Kategorieauswahl (docs/KATEGORISIERUNGSPLAN.md,
- * "Eine gemeinsame, durchsuchbare Kategorieauswahl").
+ * Die gemeinsame, durchsuchbare Kategorieauswahl.
  *
  * Nahezu vollflaechiges Sheet mit FESTSTEHENDER Suche - die Vorgaengerversion
  * war eine lange, nicht durchsuchbare Gruppenliste und skalierte nicht auf

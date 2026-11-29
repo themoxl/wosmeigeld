@@ -1,4 +1,4 @@
-"""Beitragsanpassungen ueber die API (docs/VERSICHERUNGEN-PLAN.md, Phase P3).
+"""Beitragsanpassungen ueber die API.
 
 Geprueft werden die Zusagen, die dieses Modul teuer machen, wenn sie brechen:
 
@@ -10,9 +10,9 @@ Geprueft werden die Zusagen, die dieses Modul teuer machen, wenn sie brechen:
 2. **Die Fristlaenge haengt an der Sparte.** Ein Monat nach Paragraph 40 VVG,
    zwei Monate in der privaten Krankenversicherung nach Paragraph 205 Abs. 4
    VVG.
-3. **Leitsatz 3: eine vereinbarte Dynamik ist keine Erhoehung** im Sinne des
+3. **Eine vereinbarte Dynamik ist keine Erhoehung** im Sinne des
    Gesetzes und erzeugt weder Fenster noch Push-Anker.
-4. **Leitsatz 1: hier entsteht kein Geld.** Die Uebernahme schreibt den Betrag
+4. **Hier entsteht kein Geld.** Die Uebernahme schreibt den Betrag
    ueber die VERTRAGSSEITE fort; die Police bekommt keine zweite Betragsquelle.
    Nur wo es keinen Vertrag gibt, wandert der Informationsbetrag des fremden
    Zahlers an die Police - und auch dann nicht in die Fixkosten.
@@ -310,7 +310,7 @@ def test_die_private_krankenversicherung_hat_zwei_monate_die_hausratversicherung
 
 
 async def test_eine_vereinbarte_dynamik_erzeugt_kein_fenster() -> None:
-    """Leitsatz 3.
+    """Eine vereinbarte Dynamik ist keine Erhoehung.
 
     Eine planmaessige Dynamik ist keine Erhoehung im Sinne des Paragraphen 40
     VVG. Sie darf deshalb weder ein Fenster, noch einen Countdown, noch einen
@@ -428,7 +428,7 @@ def test_beim_kfz_entscheidet_der_vergleichsbeitrag_nicht_der_vorjahresbeitrag()
 
 
 async def test_die_uebernahme_schreibt_den_betrag_ueber_die_vertragsseite_fort() -> None:
-    """Leitsatz 1 in einem Test.
+    """Hier entsteht kein Geld - in einem Test.
 
     Nach der Bestaetigung traegt der VERTRAG den neuen Betrag und eine neue
     Preisstufe; die Police bleibt ohne eigenen Beitrag. Eine zweite Betragsquelle
@@ -952,7 +952,8 @@ def test_eine_uebernommene_mitteilung_laesst_sich_weder_aendern_noch_loeschen() 
 
 
 def test_ohne_zugangsdatum_entsteht_eine_rueckfrage_statt_einer_frist() -> None:
-    """Leitsatz 4 an der Stelle, an der er am meisten kostet.
+    """Eine fehlende Angabe wird benannt - an der Stelle, an der das am meisten
+    kostet.
 
     Ohne Zugang gibt es keinen Fristanker. Das Schreiben trotzdem mit einem
     erfundenen Datum zu speichern erzeugte einen Countdown, den niemand

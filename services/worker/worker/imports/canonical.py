@@ -6,7 +6,7 @@ from typing import Any
 
 @dataclass
 class CanonicalTransaction:
-    """Kanonisches Zwischenformat aller Parser (Architekturplan Abschnitt 7.2)."""
+    """Kanonisches Zwischenformat aller Parser."""
 
     booked_date: date
     amount_minor: int
@@ -25,8 +25,8 @@ class ImportParseError(ValueError):
 
 
 def parse_amount_to_minor_units(raw: str) -> int:
-    """Wandelt einen Betrags-String in Ganzzahl-Cent um (Architekturplan
-    Abschnitt 2: "Geldwerte: Ganzzahlige Minor Units, niemals Float").
+    """Wandelt einen Betrags-String in Ganzzahl-Cent um (Geldwerte sind
+    ganzzahlige Minor Units, niemals Float).
 
     Akzeptiert deutsches Format ("1.234,56", "-25,00", "25,00-") ebenso wie
     Punkt-Dezimalformat aus XML-Quellen ("123.45"). Nutzt Decimal statt

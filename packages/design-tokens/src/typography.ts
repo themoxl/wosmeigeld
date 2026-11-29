@@ -1,4 +1,4 @@
-// Abschnitt 10.1: Inter fuer Oberflaeche, JetBrains Mono fuer Geldwerte und
+// Inter fuer Oberflaeche, JetBrains Mono fuer Geldwerte und
 // Tabellen, Newsreader sparsam fuer Abschnittsueberschriften.
 
 export const fontFamily = {

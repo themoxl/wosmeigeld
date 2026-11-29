@@ -11,6 +11,7 @@ import type {
   PolicyPremium,
 } from "../lib/insuranceApi";
 import { InsuranceRoutePage } from "../pages/InsuranceRoutePage";
+import { TheaDraftContext } from "../components/thea/theaDraftContext";
 
 /**
  * Deep-Links der Versicherungsseite (docs/THEA.md 4.1): `?policy_id=` oeffnet
@@ -210,14 +211,16 @@ function LocationProbe() {
   return <output data-testid="location">{location.pathname + location.search}</output>;
 }
 
-function renderAt(path: string) {
+function renderAt(path: string, onAskThea: ((question: string) => void) | null = null) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
-        <InsuranceRoutePage />
+        <TheaDraftContext.Provider value={onAskThea}>
+          <InsuranceRoutePage />
+        </TheaDraftContext.Provider>
         <LocationProbe />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -238,6 +241,15 @@ describe("Versicherungen: Deep-Links", () => {
     const { events: _events, payments: _payments, ...listed } = claim();
     api.listClaims.mockResolvedValue([listed]);
     api.getClaim.mockResolvedValue(claim());
+  });
+
+  it("öffnet aus dem Versicherungsbestand die vorhandene Thea-Frage als Entwurf", async () => {
+    const onAskThea = vi.fn();
+    renderAt("/versicherungen", onAskThea);
+    const button = await screen.findByRole("button", { name: "Bestand mit Thea besprechen" });
+    expect(onAskThea).not.toHaveBeenCalled();
+    await userEvent.click(button);
+    expect(onAskThea).toHaveBeenCalledWith(expect.stringContaining("erfassten Versicherungen"));
   });
 
   it("öffnet mit ?policy_id= das Policendetail und räumt den Parameter beim Schließen auf", async () => {
@@ -262,17 +274,22 @@ describe("Versicherungen: Deep-Links", () => {
 
     const claimDialog = await screen.findByRole("dialog", { name: "Leitungswasser Bad" });
     expect(api.getClaim).toHaveBeenCalledWith("test-token", "household-1", "claim-1");
-    const policyDialog = screen.getByRole("dialog", { name: "Hausrat · Allianz" });
-    expect(within(policyDialog).getByRole("tab", { name: "Schäden" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    expect(within(claimDialog).getByText("SCH-2026-4711")).toBeInTheDocument();
+    expect(claimDialog).toHaveClass("detail-panel");
+    expect(screen.getAllByRole("dialog")).toEqual([claimDialog]);
+    expect(within(claimDialog).getByRole("button", { name: "Zurück zur Police" })).toHaveFocus();
+    const vorgangsnummer = within(claimDialog).getByText("SCH-2026-4711", { selector: "dd" });
+    expect(vorgangsnummer).not.toBeVisible();
+    await user.click(within(claimDialog).getByText("Vorgangsdaten"));
+    expect(vorgangsnummer).toBeVisible();
 
     // Vorgang zu: die Police bleibt offen, der Verweis ist aus der URL.
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Leitungswasser Bad" })).not.toBeInTheDocument();
-    expect(screen.getByRole("dialog", { name: "Hausrat · Allianz" })).toBeInTheDocument();
+    const policyDialog = screen.getByRole("dialog", { name: "Hausrat · Allianz" });
+    expect(policyDialog).toBe(claimDialog);
+    const claimsTab = within(policyDialog).getByRole("tab", { name: "Schäden" });
+    expect(claimsTab).toHaveAttribute("aria-selected", "true");
+    expect(claimsTab).toHaveFocus();
     expect(currentLocation()).toBe("/versicherungen");
   });
 

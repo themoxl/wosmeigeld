@@ -1,4 +1,4 @@
-"""API-Endpunkte fuer Sparziele, Wunschliste, Vermögen & Schulden (Phase 7)."""
+"""API-Endpunkte fuer Sparziele, Wunschliste, Vermögen & Schulden."""
 
 from datetime import date
 from typing import Annotated, Any
@@ -159,8 +159,8 @@ async def _record_asset_valuation(
 async def _payoff_months_from_plan(
     db: AsyncSession, household_id: UUID, asset_id: UUID
 ) -> int | None:
-    """Restlaufzeit aus `debt_plans`, wenn ein Plan existiert (Plan 14.4:
-    `payoff_months_projected` wird bei vorhandenem Plan aus dem neuen
+    """Restlaufzeit aus `debt_plans`, wenn ein Plan existiert
+    (`payoff_months_projected` wird bei vorhandenem Plan aus dem neuen
     Rechenkern abgeleitet). Gibt `None` zurueck, wenn (noch) kein Plan
     existiert, damit der Aufrufer auf die Legacy-Formel zurueckfallen kann."""
     plan_row = (
@@ -211,8 +211,8 @@ async def _to_asset_response(db: AsyncSession, household_id: UUID, row: Any) -> 
 
 async def _create_legacy_debt_plan(db: AsyncSession, household_id: UUID, asset_row: Any) -> None:
     """Erzeugt bei einer neuen Schuld in derselben Transaktion einen
-    einfachen `debt_plan` (Plan 14.4), damit `debt_plans` ab sofort die
-    alleinige Rechengrundlage ist -- dieselbe Ableitung wie der P0-Backfill
+    einfachen `debt_plan`, damit `debt_plans` ab sofort die
+    alleinige Rechengrundlage ist -- dieselbe Ableitung wie der Backfill
     fuer Altdaten, nur fuer neu angelegte Schulden zum Zeitpunkt der Anlage."""
     has_payment = (asset_row.monthly_payment_minor or 0) > 0
     plan_row = (
@@ -719,7 +719,7 @@ async def convert_wishlist_item_to_project(
     session_ctx: HouseholdEditorSession,
     user: Annotated[AuthenticatedUser, Depends(get_current_user)],
 ) -> WishlistConvertResponse:
-    """Wunsch -> Vorhaben (Plan 11.2). Idempotent: ein zweiter Aufruf liefert
+    """Wunsch -> Vorhaben. Idempotent: ein zweiter Aufruf liefert
     dasselbe Projekt statt einen zweiten anzulegen."""
     db, household_id = session_ctx
     project_id, already_existed = await project_service.convert_wishlist_to_project(

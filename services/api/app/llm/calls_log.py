@@ -53,6 +53,7 @@ class CallScope:
     ai_task_id   optional: Aufgabe der KI-Warteschlange
     log          False: keine llm_calls-Zeile (nur fuer Verbindungstests)
     measure      False: Messung nur lesen, nicht fortschreiben (Kanarienvogel)
+    log_error_details  False: nur Klartext zum Fehlercode speichern, keinen Providertext
     """
 
     session: AsyncSession
@@ -62,6 +63,7 @@ class CallScope:
     ai_task_id: UUID | None = None
     log: bool = True
     measure: bool = True
+    log_error_details: bool = True
 
 
 def status_for(reason_code: str | None, http_status: int | None) -> CallStatus:
@@ -124,6 +126,8 @@ async def write_call(
     """Eine Zeile in llm_calls. Ohne scope.log wird nichts geschrieben."""
     if not scope.log:
         return
+    if not scope.log_error_details:
+        error_message = reasons.describe(reason_code) if reason_code else None
     await scope.session.execute(
         _INSERT_SQL,
         {

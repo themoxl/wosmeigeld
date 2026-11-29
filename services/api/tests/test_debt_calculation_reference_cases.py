@@ -1,5 +1,5 @@
-"""Reine Darlehensreferenzfaelle aus Plan Abschnitt 15.1 -- centgenau, ohne
-DB/API. Jeder Fall im Plan-Dokument entspricht genau einer Testfunktion hier.
+"""Reine Darlehensreferenzfaelle -- centgenau, ohne DB/API. Jeder von Hand
+gerechnete Fall entspricht genau einer Testfunktion hier.
 """
 
 import pytest

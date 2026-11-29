@@ -1,6 +1,5 @@
 """Ist-Kosten-Zuordnung: manuelle/transaktionsbasierte Zuordnung, DB-
-Ueberbuchungsschutz, atomare Mehrfachallokation und archivierte-Link-Warnung
-(Plan 4.6/7.2, P4-Abnahme)."""
+Ueberbuchungsschutz, atomare Mehrfachallokation und archivierte-Link-Warnung."""
 
 import uuid
 from typing import Any
@@ -227,7 +226,7 @@ def test_bulk_assign_is_atomic_on_overbooking(household_headers: dict[str, str])
             "items": [
                 {"cost_item_id": item_a["id"], "transaction_id": txn["id"], "amount_minor": 600_00},
                 # zusammen 600 + 500 = 1.100 > 1.000 -> muss die GESAMTE Anfrage
-                # scheitern lassen, nicht nur diese eine Zeile (Plan: "atomare
+                # scheitern lassen, nicht nur diese eine Zeile ("atomare
                 # Betragspruefung").
                 {"cost_item_id": item_b["id"], "transaction_id": txn["id"], "amount_minor": 500_00},
             ]
@@ -367,7 +366,7 @@ def test_delete_actual_does_not_delete_transaction(household_headers: dict[str, 
 def test_single_actual_cannot_exceed_transaction_magnitude(
     household_headers: dict[str, str],
 ) -> None:
-    """Adversarielle Review (P4): eine einzelne Zeile (auch eine negative
+    """Adversarielle Review: eine einzelne Zeile (auch eine negative
     "Erstattung") darf fuer sich genommen nie groesser sein als der
     Buchungsbetrag - die reine Summenpruefung greift nur nach oben und wuerde
     einen einzelnen betragsmaessig unbegrenzten Ausreisser sonst durchlassen,

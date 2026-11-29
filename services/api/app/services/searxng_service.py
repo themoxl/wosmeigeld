@@ -4,8 +4,7 @@ Genutzt von `project_cost_ai_suggestion_service.py`, um die KI-Kostenschaetzung
 optional mit aktuellen Marktpreis-/Regionalinformationen aus dem Web zu
 erden. Bewusst EIN Suchaufruf mit der Nutzerbeschreibung als Anfrage, keine
 mehrstufige "KI erzeugt erst Suchanfragen"-Orchestrierung - das waere fuer den
-Nutzen hier nicht robust genug zu rechtfertigen (Plan-Nachtrag, siehe
-VORHABEN-GROSSINVESTITIONEN-PLAN.md).
+Nutzen hier nicht robust genug zu rechtfertigen.
 
 SearXNG selbst ist keine Abhaengigkeit dieses Repos - nur die JSON-API
 (`GET {base_url}/search?q=...&format=json`), die jede SearXNG-Instanz mit

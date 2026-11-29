@@ -1,7 +1,6 @@
 import type { EChartsOption } from "echarts";
 
-// Diagramm-Theme aus den Design-Tokens, nicht aus ECharts-Defaults
-// (docs/ANALYSE-EXPLORER-PLAN.md, D.1).
+// Diagramm-Theme aus den Design-Tokens, nicht aus ECharts-Defaults.
 //
 // Seit der Designwahl stehen hier keine Farbwerte mehr, sondern Verweise auf
 // die CSS-Variablen des geltenden Designs ("var(--color-...)"). Chart.tsx

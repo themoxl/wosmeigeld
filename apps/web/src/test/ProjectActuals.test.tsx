@@ -6,7 +6,7 @@ import { AuthProvider } from "../auth/AuthProvider";
 import { HouseholdProvider } from "../household/HouseholdProvider";
 import { CostPlanTable } from "../components/projects/CostPlanTable";
 
-// Ist-Kosten-Zuordnung (Plan 4.6/7.2, P4). Die Zuordnung haengt an genau
+// Ist-Kosten-Zuordnung. Die Zuordnung haengt an genau
 // einer Kostenposition und wird deshalb ueber den "Ist-Kosten"-Knopf je
 // Positionszeile in CostPlanTable geoeffnet (siehe
 // components/projects/ActualsPanel.tsx) statt ueber einen eigenen Tab.

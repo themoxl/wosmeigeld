@@ -50,8 +50,8 @@ import type { QueueEntry } from "../offline/queueTypes";
 import { recentCategoryIdsFromTransactions } from "../utils/categorySearch";
 import { useTransactions } from "./useTransactions";
 
-// Queries und Mutationen der Kategorienverwaltung
-// (docs/KATEGORISIERUNGSPLAN.md). Aufbau wie useGoals.ts/useAI.ts: je ein
+// Queries und Mutationen der Kategorienverwaltung. Aufbau wie
+// useGoals.ts/useAI.ts: je ein
 // schmaler Hook pro Endpunkt, Token und Haushalt aus den Providern.
 
 export const CATEGORY_CATALOG_QUERY_KEY = "category-catalog" as const;
@@ -72,7 +72,7 @@ function useApiContext() {
 }
 
 /**
- * Rollen des Haushalts auf die im Plan geforderten Rechte abgebildet:
+ * Rollen des Haushalts auf die Rechte der Kategorienverwaltung abgebildet:
  * Owner und Editor duerfen verwalten, Viewer und Child sehen die Struktur
  * schreibgeschuetzt und bekommen keine funktionslosen Schaltflaechen. Der
  * irreversible Merge und das Paket-Upgrade sind zusaetzlich owner-only.

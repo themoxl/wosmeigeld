@@ -96,7 +96,7 @@ function quantityLabel(item: ShoppingItem): string | undefined {
   return quantity && quantity !== "1" ? quantity : undefined;
 }
 
-// Einkaufsliste laut Architekturplan Abschnitt 6.8 (Phase 8): Artikel mit
+// Einkaufsliste: Artikel mit
 // Plan-/Istpreis je Einkaufsliste, plus Verknuepfung zu echten
 // Banktransaktionen (kein kuenstliches Aufteilen eines Kontoumsatzes).
 export default function EinkaufslisteScreen() {

@@ -66,22 +66,21 @@ import {
 } from "../../src/theme";
 
 /**
- * Vorhaben-Detail (docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md, Abschnitt 9, P5).
+ * Vorhaben-Detail.
  *
- * Vier Register wie im Plan gefordert: Uebersicht, Kosten, Finanzierung,
+ * Vier Register: Uebersicht, Kosten, Finanzierung,
  * Foerderung. Alle Kennzahlen kommen unveraendert aus denselben
- * Server-Antworten wie apps/web/src/pages/ProjectDetailPage.tsx (P5-Abnahme:
- * "Web und Mobile zeigen identische Serverkennzahlen") - hier wird nichts
+ * Server-Antworten wie apps/web/src/pages/ProjectDetailPage.tsx (Web und
+ * Mobile zeigen identische Serverkennzahlen) - hier wird nichts
  * finanziell nachgerechnet, hoechstens eine reine Anzeige-Subtraktion aus zwei
  * bereits gelieferten Zahlen (Rest = Forecast - Ist, exakt wie web's
  * CostPlanTable).
  *
- * Schreibaktionen sind bewusst auf die zwei vom Plan genannten Schnellaktionen
- * beschraenkt (Kostenposition als bezahlt markieren, Banktransaktion
+ * Schreibaktionen sind bewusst auf zwei Schnellaktionen beschraenkt (Kostenposition als bezahlt markieren, Banktransaktion
  * zuordnen) plus die reine Anzeige-Umschaltung des betrachteten Szenarios.
  * Finanzierungsquellen-Bearbeitung, Darlehensplaene, Foerderprofil und
  * Szenario-Auswahl/-Klon sind komplexe, mehrstufige Web-Flows und bleiben dort
- * (Plan: "kein kompletter Darlehensphasen-Editor auf Mobile").
+ * (kein kompletter Darlehensphasen-Editor auf Mobile).
  */
 
 type ProjectTab = "uebersicht" | "kosten" | "finanzierung" | "foerderung";

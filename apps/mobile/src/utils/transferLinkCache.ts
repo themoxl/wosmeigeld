@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-// Bekannte Einschraenkung (siehe Abschlussbericht des Phase-2-Auftrags):
+// Bekannte Einschraenkung:
 // GET /v1/transactions/{id} liefert laut Backend-Kontrakt kein
 // transfer_link_id-Feld, nur is_transfer: boolean. Um "Verknuepfung
 // aufheben" trotzdem ueber DELETE /v1/transfers/link/{transfer_link_id}

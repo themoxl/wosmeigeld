@@ -1,5 +1,5 @@
 // Vertrag der Kategorienverwaltung, von Hand gepflegtes Spiegelbild von
-// services/api/app/schemas/category.py (siehe docs/KATEGORISIERUNGSPLAN.md).
+// services/api/app/schemas/category.py.
 //
 // Warum nicht aus packages/contracts generiert wie der Rest von ./types.ts:
 // die OpenAPI-Regenerierung laeuft erst nach dieser Aenderung. Damit App und
@@ -9,7 +9,7 @@
 // diese Deklarationen durch Aliase auf components["schemas"][...] ersetzt
 // werden, ohne dass ein einziger Aufrufer angefasst werden muss.
 
-/** Obergrenze aus dem Plan: "Maximal 500 Buchungen pro Vorgang". */
+/** Obergrenze: maximal 500 Buchungen pro Vorgang. */
 export const MAX_BULK_TRANSACTIONS = 500;
 
 export type CategoryDefaultType = "income" | "expense" | "transfer";
@@ -58,7 +58,7 @@ export interface CategoryGroup {
 // ---------------------------------------------------------------------------
 
 /**
- * Referenzzahlen je Tabelle. Der Plan unterscheidet historische Referenzen
+ * Referenzzahlen je Tabelle. Unterschieden werden historische Referenzen
  * (bleiben erhalten) von zukunftswirksamen (muessen beim Archivieren ersetzt
  * oder geloest werden) - deshalb wird derselbe Typ zweimal verwendet.
  */

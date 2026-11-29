@@ -40,8 +40,7 @@ import {
 import { useAIHealth } from "../../src/hooks/useAI";
 import { useSystemHealth } from "../../src/hooks/useSystemHealth";
 
-// Einstellungen (Auftrag Punkt 4: "bei mehreren [Haushalten]: einfache
-// Auswahl, z. B. unter Mehr"): zeigt Profil/Anmeldeinfos und erlaubt bei
+// Einstellungen: zeigt Profil/Anmeldeinfos und erlaubt bei
 // mehreren Haushalten den Wechsel der aktiven Auswahl sowie das Umbenennen
 // des aktiven Haushalts (z. B. bei einem Tippfehler beim Anlegen).
 export default function EinstellungenScreen() {

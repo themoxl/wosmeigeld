@@ -10,7 +10,7 @@ import { Card } from "../src/components/ui";
 import { useHousehold } from "../src/household/HouseholdProvider";
 import { leading, space, typeScale, useTheme } from "../src/theme";
 
-// Onboarding-Screen (Auftrag Punkt 4): wird von app/_layout.tsx angezeigt,
+// Onboarding-Screen: wird von app/_layout.tsx angezeigt,
 // sobald GET /v1/me keinen Haushalt liefert. Erstellt per POST /v1/households
 // einen neuen Haushalt (das Backend legt dabei automatisch 5
 // Standard-Kategoriegruppen an) und waehlt ihn danach aus.

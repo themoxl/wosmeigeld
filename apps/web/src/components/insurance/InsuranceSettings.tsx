@@ -1,5 +1,5 @@
 /**
- * Erinnerungen zu Fristen (Plan 4.10 und 8.3, P2).
+ * Erinnerungen zu Fristen.
  *
  * Hier stehen zwei Vorlaufstaffeln und drei Schalter - mehr nicht. Das ist
  * eine bewusste Enge:
@@ -25,6 +25,7 @@ import type { InsuranceSettings as InsuranceSettingsValue } from "../../lib/insu
  *  eine Dauererinnerung, kein Hinweis. */
 const MAX_LEAD_DAYS = 365;
 const MAX_LEAD_STEPS = 5;
+const LEAD_DAY_LIST = new Intl.ListFormat("de-DE", { type: "conjunction" });
 
 interface ParsedLeadDays {
   days: number[] | null;
@@ -72,10 +73,13 @@ function formatLeadDays(days: number[]): string {
 }
 
 /** Die Staffel als Satz, damit "0" nicht als Zahl dasteht, sondern als
- *  "sofort" - genau so ist sie im Plan gemeint. */
+ *  "sofort" - genau so ist sie gemeint. */
 function leadDaysSentence(days: number[]): string {
   if (days.length === 0) return "keine Erinnerung";
-  return days.map((day) => (day === 0 ? "sofort" : `${day} Tage vorher`)).join(", dann ");
+  const advance = days.filter((day) => day > 0);
+  if (advance.length === 0) return "sofort";
+  const daysText = `${LEAD_DAY_LIST.format(advance.map(String))} ${advance[0] === 1 ? "Tag" : "Tage"} vorher`;
+  return days.includes(0) ? `${daysText} und sofort` : daysText;
 }
 
 /** Lesende Fassung fuer Viewer und Child. Sie bekommen kein Formular, das sie
@@ -167,12 +171,8 @@ function SettingsForm({ settings, saving, saveError, onSave }: SettingsFormProps
           {lead.problem ? (
             <span className="insurance-settings-problem">{lead.problem}</span>
           ) : (
-            <>
-              Erinnerung {leadDaysSentence(lead.days ?? [])} – gemessen am empfohlenen Absendetag.
-            </>
-          )}{" "}
-          60 Tage sind die Voreinstellung, weil zwischen Entschluss, Angebot und sicherem Zugang bei
-          Briefpost mehrere Werktage liegen.
+            <>{leadDaysSentence(lead.days ?? [])} · Bezug ist der empfohlene Absendetag</>
+          )}
         </p>
       </div>
 
@@ -200,10 +200,8 @@ function SettingsForm({ settings, saving, saveError, onSave }: SettingsFormProps
           {leadSpecial.problem ? (
             <span className="insurance-settings-problem">{leadSpecial.problem}</span>
           ) : (
-            <>Erinnerung {leadDaysSentence(leadSpecial.days ?? [])}.</>
-          )}{" "}
-          Ein solches Fenster ist meist nur einen Monat lang; deshalb beginnt die Staffel bei
-          „sofort“ und nicht bei 60 Tagen. Sie greift, sobald eine Beitragsanpassung erfasst ist.
+            leadDaysSentence(leadSpecial.days ?? [])
+          )}
         </p>
       </div>
 
@@ -216,9 +214,6 @@ function SettingsForm({ settings, saving, saveError, onSave }: SettingsFormProps
           />
           <span>An offene Rückmeldungen zu Vorgängen erinnern</span>
         </label>
-        <p className="insurance-settings-help">
-          Gilt für gemeldete Vorgänge, die länger ohne Antwort bleiben.
-        </p>
       </div>
 
       {saveError && (
@@ -249,6 +244,7 @@ export interface InsuranceSettingsProps {
   saveError: string | null;
   canEdit: boolean;
   onSave: (input: InsuranceSettingsValue) => void;
+  embedded?: boolean;
 }
 
 export function InsuranceSettings({
@@ -259,17 +255,41 @@ export function InsuranceSettings({
   saveError,
   canEdit,
   onSave,
+  embedded = false,
 }: InsuranceSettingsProps) {
+  const notes = (
+    <>
+      <p className="insurance-settings-note">
+        Eine Erinnerung setzt einen bestätigten Termin voraus. Ein angenommenes Datum erzeugt eine
+        Rückfrage, keine Erinnerung. Sobald du die Aufgabe bestätigst, endet die Staffel.
+      </p>
+      <p className="insurance-settings-note">
+        Für ordentliche Kündigungen sind 60 Tage Vorlauf voreingestellt. Die Staffel zur
+        Sonderkündigung beginnt mit „sofort“, sobald eine Beitragsanpassung erfasst ist.
+        Vorgangserinnerungen gelten für gemeldete Vorgänge, die länger ohne Antwort bleiben.
+      </p>
+      <p className="insurance-settings-note">
+        Auf dem gesperrten Gerät steht in der Nachricht weder ein Betrag noch eine Person noch die
+        Versicherungsart.
+      </p>
+      <p className="insurance-settings-note">
+        Das <strong>Bundesland des Empfängers</strong> wird je Police erfasst. Für § 193 BGB zählt
+        der Feiertag am Erklärungsort. Das ist der Sitz des Versicherers.
+      </p>
+    </>
+  );
   return (
-    <section className="insurance-block" aria-labelledby="insurance-settings-title">
-      <div className="insurance-block-head">
-        <h2 className="insurance-block-title" id="insurance-settings-title">
-          Erinnerungen
-        </h2>
-        <span className="insurance-block-hint">
-          Erinnert wird nur an bestätigte Termine – nie an angenommene
-        </span>
-      </div>
+    <section
+      className="insurance-block"
+      aria-labelledby={embedded ? undefined : "insurance-settings-title"}
+    >
+      {!embedded && (
+        <div className="insurance-block-head">
+          <h2 className="insurance-block-title" id="insurance-settings-title">
+            Erinnerungen
+          </h2>
+        </div>
+      )}
 
       <div className="card insurance-settings">
         {loading && !settings && <p className="card-body">Einstellungen werden geladen …</p>}
@@ -300,20 +320,10 @@ export function InsuranceSettings({
             <SettingsSummary settings={settings} />
           ))}
 
-        <p className="insurance-settings-note">
-          Eine Erinnerung setzt einen bestätigten Termin voraus. Ein angenommenes Datum erzeugt eine
-          Rückfrage, keine Erinnerung – und eine Bestätigung beendet die weiteren Stufen: die
-          Staffel ist eine Eskalation für den Fall des Nichthandelns, keine Terminserie.
-        </p>
-        <p className="insurance-settings-note">
-          Auf dem gesperrten Gerät steht in der Nachricht weder ein Betrag noch eine Person noch die
-          Versicherungsart.
-        </p>
-        <p className="insurance-settings-note">
-          Das <strong>Bundesland des Empfängers</strong> steht bewusst nicht hier, sondern an jeder
-          Police: § 193 BGB stellt auf den Feiertag am Erklärungsort ab, und der ist der Sitz des
-          Versicherers. Ein Wert für den ganzen Haushalt wäre für jede Police außer einer falsch.
-        </p>
+        <details className="insurance-overview-settings-notes">
+          <summary>Wie Erinnerungen funktionieren</summary>
+          {notes}
+        </details>
       </div>
     </section>
   );

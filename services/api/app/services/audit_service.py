@@ -1,6 +1,6 @@
-"""Audit-Service: schreibt Aenderungen als versionierte Ereignisse (Phase 4).
+"""Audit-Service: schreibt Aenderungen als versionierte Ereignisse.
 
-Erfuellt das Abnahmekriterium "Regelaenderungen sind auditierbar". Der Kern
+Macht Regelaenderungen auditierbar. Der Kern
 (`record_audit_event`) ist bewusst entitaetsunabhaengig gehalten, damit spaeter
 weitere Entitaeten ohne Schemaaenderung andocken koennen; angebunden ist
 aktuell ausschliesslich die Klassifikationsregel (`RULE_ENTITY_TYPE`).
@@ -38,7 +38,7 @@ AuditAction = Literal[
     # Rueckwirkender Regellauf ueber den Buchungsbestand. Traegt die Regel als
     # Entitaet, die veraenderten Buchungen im Metadatenfeld.
     "rule_apply",
-    # Vertraege Phase 5 (Abschnitt 19.7): eine Zusammenfuehrung rueckgaengig
+    # Vertraege: eine Zusammenfuehrung rueckgaengig
     # gemacht bzw. eine Buchung manuell einem Vertrag zu- oder abgeordnet -
     # beides mehr als "update" und nicht dasselbe wie "merge".
     "merge_undo",

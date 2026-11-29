@@ -1,7 +1,7 @@
 import { Platform, type TextStyle } from "react-native";
 import { fontFamily as webFontFamily } from "@finanzplaner/design-tokens";
 
-// Schriften des Handy-Designsystems (docs/mobile_redesign_showcase.html):
+// Schriften des Handy-Designsystems:
 // Inter fuer die Oberflaeche, JetBrains Mono fuer jeden Geldbetrag.
 //
 // React Native kennt keine Schriftfamilie mit mehreren Schnitten: jede Datei

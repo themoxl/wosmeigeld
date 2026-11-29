@@ -6,7 +6,7 @@ import { useHousehold } from "./HouseholdProvider";
 
 // Onboarding-Formular fuer Nutzer ohne Haushalt. Ruft POST /v1/households
 // auf, das Backend legt dabei automatisch die fuenf Standard-
-// Kategoriegruppen an (siehe Aufgabenstellung).
+// Kategoriegruppen an.
 export function HouseholdOnboarding() {
   const { accessToken } = useAuth();
   const { refetch, selectHousehold } = useHousehold();

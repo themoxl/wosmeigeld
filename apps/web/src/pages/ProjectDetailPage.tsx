@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   useApplyCompletion,
   useCloneProjectScenario,
   useCompletionPreview,
   useCreateProjectScenario,
   useProject,
+  useProjectContext,
   useProjectScenarios,
   useScenarioCalculation,
   useSelectProjectScenario,
@@ -14,6 +15,15 @@ import {
 } from "../hooks/useProjects";
 import { formatMinorUnitsAsEuro } from "../lib/money";
 import { GERMAN_REGION_OPTIONS } from "../lib/regions";
+import {
+  fundingCheckHref,
+  PROJECT_STATUS_LABELS,
+  PROJECT_WARNING_LABELS,
+  projectQuestion,
+  projectStatusTone,
+  projectTypeLabel,
+  type ProjectTab,
+} from "../lib/planningPresentation";
 import type {
   MajorProject,
   MajorProjectUpdateInput,
@@ -25,17 +35,17 @@ import { CostImportExportPanel } from "../components/projects/CostImportExportPa
 import { CostPlanTable } from "../components/projects/CostPlanTable";
 import { FinancingPanel } from "../components/projects/FinancingPanel";
 import { ScenarioComparisonView } from "../components/projects/ScenarioComparisonView";
-import { Modal } from "../components/Modal";
-
-const STATUS_LABELS: Record<ProjectStatus, string> = {
-  idea: "Idee",
-  planning: "Planung",
-  approved: "Bestätigt",
-  active: "Aktiv",
-  completed: "Abgeschlossen",
-  cancelled: "Storniert",
-  archived: "Archiviert",
-};
+import { ProjectOverview } from "../components/projects/ProjectOverview";
+import { TheaPromptButton } from "../components/thea/TheaPromptButton";
+import { DetailPanel } from "../components/DetailPanel";
+import { EntityDocuments } from "../components/documents/EntityDocuments";
+import { useHousehold } from "../household/HouseholdProvider";
+import {
+  ProjectWorkPanelContext,
+  useProjectWorkPanelScope,
+} from "../components/projects/projectWorkPanel";
+import "../components/projects/projectWorkPanels.css";
+import "../components/projects/planningWorkspace.css";
 
 const NEXT_STATUS: Partial<Record<ProjectStatus, ProjectStatus[]>> = {
   idea: ["planning", "cancelled"],
@@ -47,28 +57,25 @@ const NEXT_STATUS: Partial<Record<ProjectStatus, ProjectStatus[]>> = {
   completed: [],
 };
 
-const WARNING_LABELS: Record<string, string> = {
-  cost_schedule_incomplete:
-    "Zahlungsplan unvollständig: Die Summe der Abschläge entspricht noch nicht dem Forecast jeder Position.",
-  calculation_horizon_reached:
-    "Der Rechenhorizont wurde erreicht, ohne dass die Schuld getilgt ist.",
-};
-
-type ProjectTab =
-  "uebersicht" | "kosten" | "import-export" | "finanzierung" | "annahmen" | "vergleich";
-
 const TABS: { key: ProjectTab; label: string }[] = [
   { key: "uebersicht", label: "Übersicht" },
   { key: "kosten", label: "Kosten" },
-  { key: "import-export", label: "Import/Export" },
   { key: "finanzierung", label: "Finanzierung" },
   { key: "annahmen", label: "Haushalt & Belastung" },
   { key: "vergleich", label: "Vergleich" },
+  { key: "dokumente", label: "Dokumente" },
+  { key: "import-export", label: "Import/Export" },
 ];
 
 export function ProjectDetailPage() {
+  const { selectedHouseholdId } = useHousehold();
   const { id } = useParams<{ id: string }>();
-  const projectId = id ?? null;
+  return <ProjectDetailWorkspace key={`${selectedHouseholdId}:${id}`} projectId={id ?? null} />;
+}
+
+function ProjectDetailWorkspace({ projectId }: { projectId: string | null }) {
+  const { selectedHouseholdId } = useHousehold();
+  const { canEdit } = useProjectContext();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
@@ -78,25 +85,31 @@ export function ProjectDetailPage() {
   const routeTab = TABS.some((entry) => entry.key === requestedTab)
     ? (requestedTab as ProjectTab)
     : null;
-  const [selectedTab, setSelectedTab] = useState<ProjectTab>("uebersicht");
-  const tab = routeTab ?? selectedTab;
-  const [selectedScenarioId, setSelectedScenarioId] = useState<string | null>(null);
-  const [isCloneOpen, setIsCloneOpen] = useState(false);
+  const tab = routeTab ?? "uebersicht";
 
   const { data: project, isLoading: projectLoading, error: projectError } = useProject(projectId);
-  const { data: scenarios } = useProjectScenarios(projectId);
+  const {
+    data: scenarios,
+    isLoading: scenariosLoading,
+    isFetching: scenariosFetching,
+    isError: scenariosError,
+  } = useProjectScenarios(projectId);
   const transitionMutation = useTransitionProject();
   const selectMutation = useSelectProjectScenario();
   const createScenarioMutation = useCreateProjectScenario();
 
-  const activeScenarioId =
-    requestedScenarioId ??
-    selectedScenarioId ??
-    scenarios?.find((s) => s.status === "selected")?.id ??
-    scenarios?.[0]?.id ??
-    null;
-
-  const { data: calculation } = useScenarioCalculation(projectId, activeScenarioId);
+  const activeScenario = requestedScenarioId
+    ? (scenarios?.find((scenario) => scenario.id === requestedScenarioId) ?? null)
+    : (scenarios?.find((scenario) => scenario.status === "selected") ?? scenarios?.[0] ?? null);
+  const activeScenarioId = activeScenario?.id ?? null;
+  const {
+    data: calculation,
+    isLoading: calculationLoading,
+    isError: calculationError,
+  } = useScenarioCalculation(projectId, activeScenarioId);
+  const detailPanels = useProjectWorkPanelScope(
+    `${selectedHouseholdId}:${projectId}:${activeScenarioId}:${tab}`,
+  );
 
   if (projectLoading) {
     return (
@@ -120,80 +133,130 @@ export function ProjectDetailPage() {
   }
 
   const nextStatuses = NEXT_STATUS[project.status] ?? [];
-  const activeScenario = scenarios?.find((s) => s.id === activeScenarioId) ?? null;
+  const changeScenario = (scenarioId: string) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (scenarioId) next.set("scenario_id", scenarioId);
+      else next.delete("scenario_id");
+      next.delete("ai_task");
+      next.delete("source");
+      return next;
+    });
+  };
+  const transitionTo = (next: ProjectStatus) =>
+    transitionMutation.mutate({
+      projectId: project.id,
+      version: project.version,
+      input: { to_status: next },
+    });
+  const mainStatus = nextStatuses.find(
+    (next) =>
+      (project.status === "idea" && next === "planning") ||
+      (project.status === "planning" && next === "approved") ||
+      (project.status === "approved" && next === "active") ||
+      (project.status === "active" && next === "completed") ||
+      ((project.status === "cancelled" || project.status === "archived") && next === "idea"),
+  );
 
-  return (
-    <section className="page">
-      <div className="page-header">
+  const content = (
+    <section className="page project-detail-page planning-workspace">
+      <nav className="planning-breadcrumb" aria-label="Pfad">
+        <Link to="/vorhaben">‹ Vorhaben</Link>
+        <span aria-hidden="true">/</span>
+        <span>{projectTypeLabel(project.project_type)}</span>
+      </nav>
+      <header className="page-header planning-header">
         <div>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => navigate("/vorhaben")}
-            style={{ marginBottom: "var(--space-2)" }}
-          >
-            ← Vorhaben
-          </button>
-          <h1 className="page-heading">{project.name}</h1>
-          <span className="status-badge status-badge--neutral">
-            {STATUS_LABELS[project.status]}
-          </span>
+          <div className="planning-header__title">
+            <h1 className="page-heading">{project.name}</h1>
+            <span className={`status-badge status-badge--${projectStatusTone(project.status)}`}>
+              {PROJECT_STATUS_LABELS[project.status]}
+            </span>
+          </div>
         </div>
-        <div style={{ display: "flex", gap: "var(--space-2)" }}>
-          {nextStatuses.map((next) => (
+        <div className="planning-actions">
+          <TheaPromptButton
+            question={projectQuestion(
+              "Hilf mir bei diesem Vorhaben. Erkläre den aktuellen Stand, konkrete Risiken und die nächsten sinnvollen Schritte.",
+              project.id,
+              activeScenarioId,
+            )}
+          >
+            Thea fragen
+          </TheaPromptButton>
+          {canEdit && (
             <button
-              key={next}
               type="button"
               className="btn-secondary"
-              onClick={() =>
-                transitionMutation.mutate({
-                  projectId: project.id,
-                  version: project.version,
-                  input: { to_status: next },
-                })
-              }
+              onClick={() => detailPanels.open("settings")}
+            >
+              Stammdaten
+            </button>
+          )}
+          {canEdit && mainStatus && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => transitionTo(mainStatus)}
               disabled={transitionMutation.isPending}
             >
-              → {STATUS_LABELS[next]}
+              → {PROJECT_STATUS_LABELS[mainStatus]}
             </button>
-          ))}
+          )}
+          {canEdit && nextStatuses.some((next) => next !== mainStatus) && (
+            <details className="planning-status-menu">
+              <summary className="btn-secondary" aria-label="Weitere Statuswechsel">
+                ⋯
+              </summary>
+              <div>
+                {nextStatuses
+                  .filter((next) => next !== mainStatus)
+                  .map((next) => (
+                    <button
+                      key={next}
+                      type="button"
+                      className="btn-secondary"
+                      onClick={(event) => {
+                        event.currentTarget.closest("details")?.removeAttribute("open");
+                        transitionTo(next);
+                      }}
+                      disabled={transitionMutation.isPending}
+                    >
+                      {PROJECT_STATUS_LABELS[next]}
+                    </button>
+                  ))}
+              </div>
+            </details>
+          )}
         </div>
-      </div>
+      </header>
+      {transitionMutation.isError && (
+        <p className="status-error" role="alert">
+          Status konnte nicht geändert werden.
+        </p>
+      )}
 
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "var(--space-3)",
-          marginBottom: "var(--space-4)",
-        }}
-      >
-        <label className="form-label" htmlFor="scenario-switcher">
+      <div className="planning-scenario-bar">
+        <label className="form-label project-scenario-controls__picker" htmlFor="scenario-switcher">
           Szenario
+          <select
+            id="scenario-switcher"
+            className="form-input"
+            value={activeScenarioId ?? ""}
+            onChange={(e) => changeScenario(e.target.value)}
+          >
+            {!activeScenario && (
+              <option value="">{scenariosFetching ? "Lädt …" : "Szenario auswählen"}</option>
+            )}
+            {(scenarios ?? []).map((scenario) => (
+              <option key={scenario.id} value={scenario.id}>
+                {scenario.name}
+                {scenario.status === "selected" ? " (ausgewählt)" : ""}
+              </option>
+            ))}
+          </select>
         </label>
-        <select
-          id="scenario-switcher"
-          className="form-input"
-          value={activeScenarioId ?? ""}
-          onChange={(e) => {
-            setSelectedScenarioId(e.target.value);
-            if (requestedScenarioId || aiTaskId) {
-              const next = new URLSearchParams(searchParams);
-              next.delete("scenario_id");
-              next.delete("ai_task");
-              setSearchParams(next, { replace: true });
-            }
-          }}
-          style={{ maxWidth: "260px" }}
-        >
-          {(scenarios ?? []).map((scenario) => (
-            <option key={scenario.id} value={scenario.id}>
-              {scenario.name}
-              {scenario.status === "selected" ? " (ausgewählt)" : ""}
-            </option>
-          ))}
-        </select>
-        {activeScenario && activeScenario.status !== "selected" && (
+        {canEdit && activeScenario && activeScenario.status !== "selected" && (
           <button
             type="button"
             className="btn-secondary"
@@ -205,112 +268,171 @@ export function ProjectDetailPage() {
             Als Entscheidungsstand auswählen
           </button>
         )}
-        <button type="button" className="btn-secondary" onClick={() => setIsCloneOpen(true)}>
-          Szenario klonen / Stresstest
-        </button>
-        {/* Stand bisher nur als Fliesstext-Nachsatz im Klon-Dialog und war
-            deshalb praktisch unauffindbar. Ein eigenstaendiges Szenario ist
-            aber der normale Weg, um zwei Finanzierungswege nebeneinander zu
-            stellen - das gehoert neben den Umschalter, nicht in einen Dialog
-            fuer etwas anderes. */}
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={() =>
-            createScenarioMutation.mutate(
-              { projectId: project.id, input: { name: "Neues Szenario" } },
-              { onSuccess: (created) => setSelectedScenarioId(created.id) },
-            )
-          }
-          disabled={createScenarioMutation.isPending}
-        >
-          + Leeres Szenario
-        </button>
+        <div className="planning-actions planning-scenario-bar__actions">
+          {canEdit && activeScenario && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => detailPanels.open("clone")}
+            >
+              Szenario klonen / Stresstest
+            </button>
+          )}
+          {canEdit && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() =>
+                createScenarioMutation.mutate(
+                  { projectId: project.id, input: { name: "Neues Szenario" } },
+                  { onSuccess: (created) => changeScenario(created.id) },
+                )
+              }
+              disabled={createScenarioMutation.isPending}
+            >
+              + Leeres Szenario
+            </button>
+          )}
+        </div>
       </div>
+      {scenariosError && (
+        <p className="status-error" role="alert">
+          Szenarien konnten nicht geladen werden.
+        </p>
+      )}
+      {!scenariosFetching && !scenariosError && requestedScenarioId && !activeScenario && (
+        <div className="planning-note planning-note--warning" role="alert">
+          <p>Dieses Szenario gehört nicht zum Vorhaben oder ist nicht mehr verfügbar.</p>
+          <button type="button" className="btn-secondary" onClick={() => changeScenario("")}>
+            Zum aktuellen Szenario
+          </button>
+        </div>
+      )}
+      {createScenarioMutation.isError && (
+        <p className="status-error" role="alert">
+          Szenario konnte nicht angelegt werden.
+        </p>
+      )}
 
       {selectMutation.isError && (
         <p className="status-error" role="alert">
           {(selectMutation.error as { message?: string })?.message?.includes(
             "cost_schedule_incomplete",
           )
-            ? WARNING_LABELS.cost_schedule_incomplete
+            ? PROJECT_WARNING_LABELS.cost_schedule_incomplete
             : "Szenario konnte nicht ausgewählt werden."}
         </p>
       )}
 
-      <div className="filter-tabs" role="tablist">
-        {TABS.map((entry) => (
-          <button
-            key={entry.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === entry.key}
-            className={`filter-tab ${tab === entry.key ? "filter-tab--active" : ""}`}
-            onClick={() => {
-              setSelectedTab(entry.key);
-              if (routeTab || aiTaskId) {
-                const next = new URLSearchParams(searchParams);
-                next.delete("tab");
-                next.delete("ai_task");
-                setSearchParams(next, { replace: true });
-              }
-            }}
-          >
-            {entry.label}
-          </button>
-        ))}
+      <div className="planning-nav">
+        <div className="filter-tabs project-detail-tabs" role="tablist" aria-label="Vorhaben">
+          {TABS.map((entry) => (
+            <button
+              key={entry.key}
+              type="button"
+              role="tab"
+              aria-selected={tab === entry.key}
+              className={`filter-tab ${tab === entry.key ? "filter-tab--active" : ""}`}
+              onClick={() => {
+                if (tab !== entry.key)
+                  setSearchParams((current) => {
+                    const next = new URLSearchParams(current);
+                    next.set("tab", entry.key);
+                    next.delete("ai_task");
+                    next.delete("source");
+                    return next;
+                  });
+              }}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
+        <Link
+          className="btn-secondary project-funding-link"
+          to={fundingCheckHref(project.id, activeScenarioId)}
+        >
+          Fördercheck ↗
+        </Link>
       </div>
 
       {tab === "uebersicht" && (
-        <div className="metric-grid" style={{ marginTop: "var(--space-4)" }}>
-          <div className="card metric-card">
-            <span className="metric-label">Projektkosten (Cash)</span>
-            <span className="metric-value">
-              {calculation ? formatMinorUnitsAsEuro(calculation.project_cash_cost_minor) : "—"}
-            </span>
-            <span className="metric-hint">Forecast plus Kostenpuffer</span>
-          </div>
-          <div className="card metric-card">
-            <span className="metric-label">Ökonomische Kosten</span>
-            <span className="metric-value">
-              {calculation ? formatMinorUnitsAsEuro(calculation.project_economic_cost_minor) : "—"}
-            </span>
-            <span className="metric-hint">Inklusive Eigen-/Sachleistung</span>
-          </div>
-          <div className="card metric-card">
-            <span className="metric-label">Kostenpuffer</span>
-            <span className="metric-value">
-              {calculation ? formatMinorUnitsAsEuro(calculation.contingency_minor) : "—"}
-            </span>
-          </div>
-          <div className="card metric-card">
-            <span className="metric-label">Ist-Kosten</span>
-            <span className="metric-value">
-              {calculation ? formatMinorUnitsAsEuro(calculation.actual_cost_minor) : "—"}
-            </span>
-            <span className="metric-hint">
-              Rest:{" "}
-              {calculation ? formatMinorUnitsAsEuro(calculation.remaining_forecast_minor) : "—"}
-            </span>
-          </div>
+        <ProjectOverview
+          project={project}
+          scenario={activeScenario}
+          calculation={calculation}
+          calculationLoading={calculationLoading}
+          calculationError={calculationError}
+          scenarioCount={scenarios?.length ?? 0}
+          onEditSettings={() => detailPanels.open("settings")}
+          canEdit={canEdit}
+        />
+      )}
 
-          {calculation && calculation.warnings.length > 0 && (
-            <div className="card" style={{ gridColumn: "1 / -1" }}>
-              <h2 className="card-heading">Warnungen</h2>
-              <ul>
-                {calculation.warnings.map((code) => (
-                  <li key={code}>{WARNING_LABELS[code] ?? code}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+      {tab !== "uebersicht" &&
+        tab !== "vergleich" &&
+        tab !== "dokumente" &&
+        !activeScenarioId &&
+        !scenariosLoading && (
+          <p className="placeholder-note">Wähle ein Szenario aus oder lege eines an.</p>
+        )}
 
-          <LocationCard key={project.id} project={project} />
+      {tab !== "uebersicht" && tab !== "dokumente" && activeScenarioId && (
+        <div className="planning-note">
+          <div className="planning-note__copy">
+            <strong>
+              {tab === "kosten"
+                ? "Kostenplan"
+                : tab === "finanzierung"
+                  ? "Finanzierung"
+                  : tab === "annahmen"
+                    ? "Haushalt & Belastung"
+                    : tab === "vergleich"
+                      ? "Szenarien vergleichen"
+                      : "Kosten importieren und exportieren"}
+            </strong>
+            <span>
+              {tab === "kosten"
+                ? "Schätzung, Angebote, Zahlungen und KI-Kostenvorschläge an einem Ort."
+                : tab === "finanzierung"
+                  ? "Geplante und gesicherte Quellen unterscheiden."
+                  : tab === "annahmen"
+                    ? "Prüfe, wie sich das Vorhaben auf deinen Haushalt auswirkt."
+                    : tab === "vergleich"
+                      ? "Alternativen anhand derselben Kennzahlen beurteilen."
+                      : "Vorhandene Kostenpläne in einer Vorschau überprüfen."}
+            </span>
+          </div>
+          <div className="planning-actions">
+            {tab === "finanzierung" && (
+              <Link to={fundingCheckHref(project.id, activeScenarioId)} className="btn-secondary">
+                Fördercheck öffnen
+              </Link>
+            )}
+            <TheaPromptButton
+              question={projectQuestion(
+                tab === "kosten"
+                  ? "Prüfe meinen Kostenplan. Welche Positionen oder Zahlungsinformationen fehlen? Erfinde keine Beträge."
+                  : tab === "finanzierung"
+                    ? "Erkläre meine Finanzierung: Welche Quellen sind gesichert, welche sind nur geplant, und welche Risiken bleiben?"
+                    : tab === "annahmen"
+                      ? "Erkläre die Auswirkung des Vorhabens auf die Haushaltsliquidität und meine Sparziele anhand der vorhandenen Annahmen."
+                      : tab === "vergleich"
+                        ? "Welche Szenarien meines Vorhabens sollte ich vergleichen und worauf muss ich achten?"
+                        : "Hilf mir, einen Kostenimport vorzubereiten. Erkläre, welche Informationen ich prüfen und welche Beträge ich nicht ungeprüft übernehmen sollte.",
+                project.id,
+                activeScenarioId,
+              )}
+            >
+              Mit Thea prüfen
+            </TheaPromptButton>
+          </div>
         </div>
       )}
 
       {tab === "kosten" && activeScenarioId && (
         <CostPlanTable
+          key={activeScenarioId}
           projectId={project.id}
           scenarioId={activeScenarioId}
           initialAiTaskId={aiTaskId}
@@ -324,11 +446,16 @@ export function ProjectDetailPage() {
       )}
 
       {tab === "import-export" && activeScenarioId && (
-        <CostImportExportPanel projectId={project.id} scenarioId={activeScenarioId} />
+        <CostImportExportPanel
+          key={activeScenarioId}
+          projectId={project.id}
+          scenarioId={activeScenarioId}
+        />
       )}
 
       {tab === "finanzierung" && activeScenarioId && (
         <FinancingPanel
+          key={activeScenarioId}
           projectId={project.id}
           scenarioId={activeScenarioId}
           focusSourceId={focusedFinancingSourceId}
@@ -336,27 +463,55 @@ export function ProjectDetailPage() {
       )}
 
       {tab === "annahmen" && activeScenarioId && (
-        <AssumptionsPanel projectId={project.id} scenarioId={activeScenarioId} />
+        <AssumptionsPanel
+          key={activeScenarioId}
+          projectId={project.id}
+          scenarioId={activeScenarioId}
+        />
       )}
 
       {tab === "vergleich" && (
         <ScenarioComparisonView projectId={project.id} scenarios={scenarios ?? []} />
       )}
 
-      {project.status === "active" && <CompletionSection projectId={project.id} />}
+      {tab === "dokumente" && (
+        <div className="card">
+          <EntityDocuments
+            entityType="project"
+            entityId={project.id}
+            entityLabel={`dem Vorhaben "${project.name}"`}
+          />
+        </div>
+      )}
 
-      {isCloneOpen && activeScenario && (
+      {canEdit && tab === "uebersicht" && project.status === "active" && (
+        <CompletionSection projectId={project.id} />
+      )}
+
+      {detailPanels.active === "clone" && activeScenario && (
         <CloneScenarioDialog
           projectId={project.id}
           scenarioId={activeScenario.id}
-          onClose={() => setIsCloneOpen(false)}
+          onClose={() => detailPanels.close("clone")}
           onCloned={(scenario) => {
-            setSelectedScenarioId(scenario.id);
-            setIsCloneOpen(false);
+            changeScenario(scenario.id);
+            detailPanels.close("clone");
           }}
         />
       )}
+      {canEdit && detailPanels.active === "settings" && (
+        <ProjectSettingsPanel
+          key={project.id}
+          project={project}
+          onClose={() => detailPanels.close("settings")}
+        />
+      )}
     </section>
+  );
+  return (
+    <ProjectWorkPanelContext.Provider value={detailPanels}>
+      {content}
+    </ProjectWorkPanelContext.Provider>
   );
 }
 
@@ -367,109 +522,208 @@ export function ProjectDetailPage() {
  * Matching jedes regionale Programm vorab weg — deshalb steht der Hinweis direkt an
  * der Eingabe und nicht in der Dokumentation.
  */
-function LocationCard({ project }: { project: MajorProject }) {
+function ProjectSettingsPanel({
+  project,
+  onClose,
+}: {
+  project: MajorProject;
+  onClose: () => void;
+}) {
   const updateMutation = useUpdateProject();
+  const [openedVersion] = useState(project.version);
+  const versionChanged = project.version !== openedVersion;
+  const [name, setName] = useState(project.name);
   const [regionCode, setRegionCode] = useState(project.region_code ?? "");
   const [postalCode, setPostalCode] = useState(project.postal_code ?? "");
   const [municipality, setMunicipality] = useState(project.municipality ?? "");
+  const [plannedStart, setPlannedStart] = useState(project.planned_start_on ?? "");
+  const [plannedCompletion, setPlannedCompletion] = useState(project.planned_completion_on ?? "");
+  const [note, setNote] = useState(project.note ?? "");
 
   const trimmedPostal = postalCode.trim();
   const trimmedMunicipality = municipality.trim();
   const isDirty =
+    name.trim() !== project.name ||
+    plannedStart !== (project.planned_start_on ?? "") ||
+    plannedCompletion !== (project.planned_completion_on ?? "") ||
+    note.trim() !== (project.note ?? "") ||
     regionCode !== (project.region_code ?? "") ||
     trimmedPostal !== (project.postal_code ?? "") ||
     trimmedMunicipality !== (project.municipality ?? "");
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (
+      versionChanged ||
+      !name.trim() ||
+      (plannedStart && plannedCompletion && plannedStart > plannedCompletion)
+    )
+      return;
     const clearFields: string[] = [];
-    const input: MajorProjectUpdateInput = { clear_fields: clearFields };
+    const input: MajorProjectUpdateInput = { name: name.trim(), clear_fields: clearFields };
     if (regionCode) input.region_code = regionCode;
     else if (project.region_code) clearFields.push("region_code");
     if (trimmedPostal) input.postal_code = trimmedPostal;
     else if (project.postal_code) clearFields.push("postal_code");
     if (trimmedMunicipality) input.municipality = trimmedMunicipality;
     else if (project.municipality) clearFields.push("municipality");
+    if (plannedStart) input.planned_start_on = plannedStart;
+    else if (project.planned_start_on) clearFields.push("planned_start_on");
+    if (plannedCompletion) input.planned_completion_on = plannedCompletion;
+    else if (project.planned_completion_on) clearFields.push("planned_completion_on");
+    if (note.trim()) input.note = note.trim();
+    else if (project.note) clearFields.push("note");
 
-    updateMutation.mutate({ projectId: project.id, version: project.version, input });
+    updateMutation.mutate(
+      { projectId: project.id, version: openedVersion, input },
+      { onSuccess: onClose },
+    );
   };
 
   return (
-    <div className="card" style={{ gridColumn: "1 / -1" }}>
-      <h2 className="card-heading">Standort</h2>
-      <form
-        onSubmit={handleSubmit}
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-          gap: "var(--space-3)",
-          alignItems: "end",
-        }}
-      >
+    <DetailPanel
+      title="Stammdaten"
+      subtitle="Name, Standort und Termine"
+      className="project-work-panel"
+      onClose={onClose}
+    >
+      <form onSubmit={handleSubmit} className="planning-form">
         <div className="form-field">
-          <label className="form-label" htmlFor="project-detail-region">
-            Bundesland
+          <label className="form-label" htmlFor="project-detail-name">
+            Name *
           </label>
-          <select
-            id="project-detail-region"
+          <input
+            id="project-detail-name"
             className="form-input"
-            value={regionCode}
-            onChange={(e) => setRegionCode(e.target.value)}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+            maxLength={160}
+          />
+        </div>
+        <fieldset>
+          <legend>Standort</legend>
+          <div className="form-field">
+            <label className="form-label" htmlFor="project-detail-region">
+              Bundesland
+            </label>
+            <select
+              id="project-detail-region"
+              className="form-input"
+              value={regionCode}
+              onChange={(e) => setRegionCode(e.target.value)}
+            >
+              <option value="">Keine Angabe</option>
+              {GERMAN_REGION_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="form-field">
+            <label className="form-label" htmlFor="project-detail-postal">
+              Postleitzahl
+            </label>
+            <input
+              id="project-detail-postal"
+              type="text"
+              inputMode="numeric"
+              className="form-input form-input--mono"
+              value={postalCode}
+              onChange={(e) => setPostalCode(e.target.value)}
+            />
+          </div>
+          <div className="form-field">
+            <label className="form-label" htmlFor="project-detail-municipality">
+              Gemeinde
+            </label>
+            <input
+              id="project-detail-municipality"
+              type="text"
+              className="form-input"
+              value={municipality}
+              onChange={(e) => setMunicipality(e.target.value)}
+            />
+          </div>
+          <p className="metric-hint">
+            Das Bundesland entscheidet, welche regionalen Förderprogramme geprüft werden.
+          </p>
+        </fieldset>
+        <fieldset>
+          <legend>Termine</legend>
+          <div className="planning-form__two">
+            <div className="form-field">
+              <label className="form-label" htmlFor="project-detail-start">
+                Geplanter Start
+              </label>
+              <input
+                id="project-detail-start"
+                type="date"
+                className="form-input"
+                value={plannedStart}
+                onChange={(e) => setPlannedStart(e.target.value)}
+              />
+            </div>
+            <div className="form-field">
+              <label className="form-label" htmlFor="project-detail-completion">
+                Geplanter Abschluss
+              </label>
+              <input
+                id="project-detail-completion"
+                type="date"
+                className="form-input"
+                value={plannedCompletion}
+                onChange={(e) => setPlannedCompletion(e.target.value)}
+                min={plannedStart || undefined}
+              />
+            </div>
+          </div>
+        </fieldset>
+        <div className="form-field">
+          <label className="form-label" htmlFor="project-detail-note">
+            Notiz
+          </label>
+          <textarea
+            id="project-detail-note"
+            className="form-input"
+            rows={3}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </div>
+        {updateMutation.isError && (
+          <p className="status-error" role="alert">
+            Stammdaten konnten nicht gespeichert werden. Lade den aktuellen Stand und versuche es
+            erneut.
+          </p>
+        )}
+        {versionChanged && (
+          <p className="status-error" role="alert">
+            Die Stammdaten wurden zwischenzeitlich geändert. Schließe die Maske und öffne den
+            aktuellen Stand erneut.
+          </p>
+        )}
+        <div className="planning-form__actions">
+          <button type="button" className="btn-secondary" onClick={onClose}>
+            Abbrechen
+          </button>
+          <button
+            type="submit"
+            className="btn-primary"
+            disabled={
+              !isDirty ||
+              versionChanged ||
+              !name.trim() ||
+              Boolean(plannedStart && plannedCompletion && plannedStart > plannedCompletion) ||
+              updateMutation.isPending
+            }
           >
-            <option value="">Keine Angabe</option>
-            {GERMAN_REGION_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+            {updateMutation.isPending ? "Wird gespeichert…" : "Speichern"}
+          </button>
         </div>
-        <div className="form-field">
-          <label className="form-label" htmlFor="project-detail-postal">
-            Postleitzahl
-          </label>
-          <input
-            id="project-detail-postal"
-            type="text"
-            inputMode="numeric"
-            className="form-input form-input--mono"
-            value={postalCode}
-            onChange={(e) => setPostalCode(e.target.value)}
-          />
-        </div>
-        <div className="form-field">
-          <label className="form-label" htmlFor="project-detail-municipality">
-            Gemeinde
-          </label>
-          <input
-            id="project-detail-municipality"
-            type="text"
-            className="form-input"
-            value={municipality}
-            onChange={(e) => setMunicipality(e.target.value)}
-          />
-        </div>
-        <button
-          type="submit"
-          className="btn-secondary"
-          disabled={!isDirty || updateMutation.isPending}
-          style={{ justifySelf: "start" }}
-        >
-          {updateMutation.isPending ? "Wird gespeichert..." : "Standort speichern"}
-        </button>
       </form>
-      {!project.region_code && (
-        <p className="metric-hint">
-          Ohne Bundesland findet der Fördercheck nur bundesweite Programme — Landesprogramme wie die
-          BayernLabo-Eigenwohnraumförderung oder das L-Bank-Programm Z15 bleiben unsichtbar.
-        </p>
-      )}
-      {updateMutation.isError && (
-        <p className="status-error" role="alert">
-          Standort konnte nicht gespeichert werden.
-        </p>
-      )}
-    </div>
+    </DetailPanel>
   );
 }
 
@@ -511,7 +765,7 @@ function CloneScenarioDialog({
   };
 
   return (
-    <Modal title="Szenario klonen" onClose={onClose}>
+    <DetailPanel title="Szenario klonen" className="project-work-panel" onClose={onClose}>
       <form
         onSubmit={handleClone}
         style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}
@@ -589,7 +843,7 @@ function CloneScenarioDialog({
           Leeres Szenario
         </button>
       </p>
-    </Modal>
+    </DetailPanel>
   );
 }
 

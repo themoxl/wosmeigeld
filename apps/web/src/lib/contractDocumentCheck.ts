@@ -20,11 +20,7 @@ export type CheckField =
   | "price_guarantee_until";
 
 export type CheckStatus =
-  | "match"
-  | "differs"
-  | "missing_in_document"
-  | "missing_in_contract"
-  | "unknown";
+  "match" | "differs" | "missing_in_document" | "missing_in_contract" | "unknown";
 
 export type CheckFindingCode =
   | "no_document"

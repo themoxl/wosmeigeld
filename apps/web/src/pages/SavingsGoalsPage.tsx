@@ -1,9 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { TransactionDrilldown } from "../components/analytics/TransactionDrilldown";
+import { TheaPromptButton } from "../components/thea/TheaPromptButton";
 import { useAuth } from "../auth/AuthProvider";
 import { useHousehold } from "../household/HouseholdProvider";
+import { useHouseholdDetailSearchParams } from "../hooks/useHouseholdDetailSearchParams";
 import { useFormatDate } from "../hooks/useProfile";
 import { createGoal, listGoals, updateGoal } from "../lib/api";
 import { formatMinorUnitsAsEuro, parseAmountToMinorUnits } from "../lib/money";
@@ -15,6 +17,7 @@ import type {
   SavingsGoalUpdateInput,
   SavingsPlanningMode,
 } from "../lib/types";
+import "./savingsGoalsPage.css";
 
 const GOAL_STATUS_LABELS: Record<GoalStatus, string> = {
   active: "Aktiv",
@@ -29,6 +32,7 @@ const GOAL_STATUS_CLASSES: Record<GoalStatus, string> = {
 };
 
 type GoalFilter = "current" | "active" | "reached" | "cancelled" | "all";
+const GOAL_DETAIL_KEYS = ["goal_id"] as const;
 type EditableGoalField = "name" | "starting_amount_minor" | "target_amount_minor";
 
 function amountDraft(value: number): string {
@@ -67,7 +71,59 @@ function planningModeOf(goal: SavingsGoal): SavingsPlanningMode {
   return goal.planning_mode ?? "target_date";
 }
 
+function isPlanned(goal: SavingsGoal): boolean {
+  return goal.status === "active" && (goal.include_in_planning ?? Boolean(goal.target_date));
+}
+
+function monthlyReserve(goal: SavingsGoal): number {
+  return isPlanned(goal)
+    ? (goal.effective_monthly_reserve_minor ?? goal.monthly_required_minor)
+    : 0;
+}
+
 export function SavingsGoalsPage({ embedded = false }: { embedded?: boolean }) {
+  const { selectedHouseholdId } = useHousehold();
+  if (!selectedHouseholdId) return null;
+  return <SavingsGoalsLinkWorkspace householdId={selectedHouseholdId} embedded={embedded} />;
+}
+
+function SavingsGoalsLinkWorkspace({
+  householdId,
+  embedded,
+}: {
+  householdId: string;
+  embedded: boolean;
+}) {
+  const [params, setParams] = useHouseholdDetailSearchParams(householdId, GOAL_DETAIL_KEYS);
+  return (
+    <SavingsGoalsWorkspace
+      key={householdId}
+      embedded={embedded}
+      linkedGoalId={params.get("goal_id")}
+      clearLink={() => {
+        if (!params.has("goal_id")) return;
+        setParams(
+          (current) => {
+            const next = new URLSearchParams(current);
+            next.delete("goal_id");
+            return next;
+          },
+          { replace: true },
+        );
+      }}
+    />
+  );
+}
+
+function SavingsGoalsWorkspace({
+  embedded,
+  linkedGoalId,
+  clearLink,
+}: {
+  embedded: boolean;
+  linkedGoalId: string | null;
+  clearLink: () => void;
+}) {
   const { session } = useAuth();
   const { selectedHouseholdId } = useHousehold();
   const queryClient = useQueryClient();
@@ -76,7 +132,17 @@ export function SavingsGoalsPage({ embedded = false }: { embedded?: boolean }) {
   const token = session?.access_token;
   const householdId = selectedHouseholdId ?? "";
 
-  const [filter, setFilter] = useState<GoalFilter>("current");
+  const [filter, setFilter] = useState<GoalFilter>(linkedGoalId ? "all" : "current");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [expandedGoalId, setExpandedGoalId] = useState<string | null>(linkedGoalId);
+  const [seenLink, setSeenLink] = useState(linkedGoalId);
+  if (seenLink !== linkedGoalId) {
+    setSeenLink(linkedGoalId);
+    if (linkedGoalId) {
+      setFilter("all");
+      setExpandedGoalId(linkedGoalId);
+    }
+  }
   const [drilldownGoal, setDrilldownGoal] = useState<SavingsGoal | null>(null);
   const [name, setName] = useState("");
   const [targetEuro, setTargetEuro] = useState("");
@@ -119,10 +185,18 @@ export function SavingsGoalsPage({ embedded = false }: { embedded?: boolean }) {
     (sum, goal) => sum + Math.max(goal.target_amount_minor - goal.current_amount_minor, 0),
     0,
   );
-  const reserveMinor = currentGoals.reduce(
-    (sum, goal) => sum + (goal.effective_monthly_reserve_minor ?? 0),
-    0,
-  );
+  const reserveMinor = currentGoals.reduce((sum, goal) => sum + monthlyReserve(goal), 0);
+
+  useEffect(() => {
+    if (createOpen) addNameRef.current?.focus();
+  }, [createOpen]);
+  useEffect(() => {
+    if (linkedGoalId && goals?.some((goal) => goal.id === linkedGoalId)) {
+      document
+        .getElementById(`goal-result-${linkedGoalId}`)
+        ?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [linkedGoalId, goals]);
 
   const clearRowError = (goalId: string) => {
     setRowValidationErrors((current) => {
@@ -145,6 +219,7 @@ export function SavingsGoalsPage({ embedded = false }: { embedded?: boolean }) {
       setMonthlyEuro("");
       setPriority(3);
       setAddValidationError("");
+      setFilter("current");
       addNameRef.current?.focus();
     },
   });
@@ -246,6 +321,8 @@ export function SavingsGoalsPage({ embedded = false }: { embedded?: boolean }) {
       return setAddValidationError("Zielbetrag ungültig");
     if (startingMinor == null || startingMinor < 0)
       return setAddValidationError("Startbetrag ungültig");
+    if (!Number.isInteger(priority) || priority < 1 || priority > 5)
+      return setAddValidationError("Priorität 1–5");
     if (planningMode === "target_date" && !targetDate && includeInPlanning) {
       return setAddValidationError("Für die Monatsplanung fehlt das Zieldatum");
     }
@@ -266,7 +343,9 @@ export function SavingsGoalsPage({ embedded = false }: { embedded?: boolean }) {
   };
 
   return (
-    <section className={`goals-page ${embedded ? "goals-page--embedded" : "page"}`}>
+    <section
+      className={`goals-page goal-compact-workspace ${embedded ? "goals-page--embedded" : "page"}`}
+    >
       {!embedded && (
         <div className="page-header">
           <div>
@@ -276,7 +355,10 @@ export function SavingsGoalsPage({ embedded = false }: { embedded?: boolean }) {
         </div>
       )}
 
-      <div className="metric-grid" aria-label="Kennzahlen der aktuellen Spartöpfe">
+      <div
+        className="metric-grid goal-metrics-strip"
+        aria-label="Kennzahlen der aktuellen Spartöpfe"
+      >
         <div className="card metric-card">
           <span className="metric-label">Zielsumme</span>
           <span className="metric-value">{formatMinorUnitsAsEuro(totalTargetMinor)}</span>
@@ -299,121 +381,150 @@ export function SavingsGoalsPage({ embedded = false }: { embedded?: boolean }) {
         </div>
       </div>
 
-      <form className="card savings-create-panel" onSubmit={handleCreate}>
-        <div className="goal-section-toolbar">
-          <div>
-            <h2 className="goal-section-title">Neuen Spartopf anlegen</h2>
-            <p className="goal-section-hint">Zieltermin oder festen Monatsbetrag wählen.</p>
-          </div>
-          <span className="status-badge status-badge--highlight">Kalkulatorisch</span>
+      <div className="goal-workspace-tools">
+        <div>
+          <h2 className="goal-workspace-title">Meine Spartöpfe</h2>
+          <p className="goal-workspace-hint">
+            Rücklagen sind Planwerte – es wird kein Geld automatisch überwiesen.
+          </p>
         </div>
-        <div className="savings-create-grid">
-          <label className="field-label">
-            Bezeichnung
-            <input
-              ref={addNameRef}
-              className="field-input"
-              aria-label="Neues Sparziel: Bezeichnung"
-              placeholder="z. B. Familienbesuch"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </label>
-          <label className="field-label">
-            Zielbetrag
-            <input
-              className="field-input goal-cell-input--mono"
-              inputMode="decimal"
-              aria-label="Neues Sparziel: Zielbetrag"
-              placeholder="1.500,00"
-              value={targetEuro}
-              onChange={(event) => setTargetEuro(event.target.value)}
-            />
-          </label>
-          <label className="field-label">
-            Bereits gespart
-            <input
-              className="field-input goal-cell-input--mono"
-              inputMode="decimal"
-              aria-label="Neues Sparziel: Startbetrag"
-              placeholder="0,00"
-              value={startingEuro}
-              onChange={(event) => setStartingEuro(event.target.value)}
-            />
-          </label>
-          <label className="field-label">
-            Planung
-            <select
-              className="field-input"
-              aria-label="Neues Sparziel: Planungsart"
-              value={planningMode}
-              onChange={(event) => setPlanningMode(event.target.value as SavingsPlanningMode)}
-            >
-              <option value="target_date">Zieltermin vorgeben</option>
-              <option value="monthly_amount">Monatsbetrag vorgeben</option>
-            </select>
-          </label>
-          {planningMode === "target_date" ? (
+        <div className="goal-workspace-actions">
+          <Link to="/sparziele/zuordnen" className="btn-secondary goal-assignment-link">
+            Buchungen zuordnen
+          </Link>
+          <button
+            className="btn-primary"
+            type="button"
+            aria-expanded={createOpen}
+            aria-controls={createOpen ? "new-saving-goal" : undefined}
+            disabled={!token || !householdId || createMutation.isPending}
+            onClick={() => setCreateOpen((open) => !open)}
+          >
+            {createOpen ? "Formular schließen" : "+ Neuer Spartopf"}
+          </button>
+        </div>
+      </div>
+      {createOpen && (
+        <form
+          id="new-saving-goal"
+          className="card savings-create-panel goal-create-compact"
+          onSubmit={handleCreate}
+        >
+          <div className="goal-section-toolbar">
+            <div>
+              <h2 className="goal-section-title">Neuen Spartopf anlegen</h2>
+              <p className="goal-section-hint">Zieltermin oder festen Monatsbetrag wählen.</p>
+            </div>
+            <span className="status-badge status-badge--highlight">Kalkulatorisch</span>
+          </div>
+          <div className="savings-create-grid">
             <label className="field-label">
-              Zieldatum
+              Bezeichnung
               <input
-                type="date"
-                className="field-input goal-cell-input--mono"
-                aria-label="Neues Sparziel: Zieldatum"
-                value={targetDate}
-                onChange={(event) => setTargetDate(event.target.value)}
+                ref={addNameRef}
+                className="field-input"
+                aria-label="Neues Sparziel: Bezeichnung"
+                placeholder="z. B. Familienbesuch"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
               />
             </label>
-          ) : (
             <label className="field-label">
-              Monatsbetrag
+              Zielbetrag
               <input
                 className="field-input goal-cell-input--mono"
                 inputMode="decimal"
-                aria-label="Neues Sparziel: Monatsbetrag"
-                placeholder="50,00"
-                value={monthlyEuro}
-                onChange={(event) => setMonthlyEuro(event.target.value)}
+                aria-label="Neues Sparziel: Zielbetrag"
+                placeholder="1.500,00"
+                value={targetEuro}
+                onChange={(event) => setTargetEuro(event.target.value)}
               />
             </label>
-          )}
-          <label className="field-label">
-            Priorität
-            <input
-              type="number"
-              min={1}
-              max={5}
-              className="field-input goal-cell-input--mono"
-              aria-label="Neues Sparziel: Priorität"
-              value={priority}
-              onChange={(event) => setPriority(Number(event.target.value))}
-            />
-          </label>
-        </div>
-        <div className="savings-create-footer">
-          <label className="planning-checkbox">
-            <input
-              type="checkbox"
-              checked={includeInPlanning}
-              onChange={(event) => setIncludeInPlanning(event.target.checked)}
-            />
-            Im Monatsplan berücksichtigen
-          </label>
-          <span
-            className="goal-save-state goal-save-state--error"
-            role={addValidationError ? "alert" : "status"}
-          >
-            {addValidationError || (createMutation.isError ? "Anlegen fehlgeschlagen" : "")}
-          </span>
-          <button
-            type="submit"
-            className="btn-primary goal-add-button"
-            disabled={createMutation.isPending}
-          >
-            {createMutation.isPending ? "Wird angelegt …" : "+ Hinzufügen"}
-          </button>
-        </div>
-      </form>
+            <label className="field-label">
+              Bereits gespart
+              <input
+                className="field-input goal-cell-input--mono"
+                inputMode="decimal"
+                aria-label="Neues Sparziel: Startbetrag"
+                placeholder="0,00"
+                value={startingEuro}
+                onChange={(event) => setStartingEuro(event.target.value)}
+              />
+            </label>
+            <label className="field-label">
+              Planung
+              <select
+                className="field-input"
+                aria-label="Neues Sparziel: Planungsart"
+                value={planningMode}
+                onChange={(event) => setPlanningMode(event.target.value as SavingsPlanningMode)}
+              >
+                <option value="target_date">Zieltermin vorgeben</option>
+                <option value="monthly_amount">Monatsbetrag vorgeben</option>
+              </select>
+            </label>
+            {planningMode === "target_date" ? (
+              <label className="field-label">
+                Zieldatum
+                <input
+                  type="date"
+                  className="field-input goal-cell-input--mono"
+                  aria-label="Neues Sparziel: Zieldatum"
+                  value={targetDate}
+                  onChange={(event) => setTargetDate(event.target.value)}
+                />
+              </label>
+            ) : (
+              <label className="field-label">
+                Monatsbetrag
+                <input
+                  className="field-input goal-cell-input--mono"
+                  inputMode="decimal"
+                  aria-label="Neues Sparziel: Monatsbetrag"
+                  placeholder="50,00"
+                  value={monthlyEuro}
+                  onChange={(event) => setMonthlyEuro(event.target.value)}
+                />
+              </label>
+            )}
+            <label className="field-label">
+              Priorität
+              <input
+                type="number"
+                min={1}
+                max={5}
+                className="field-input goal-cell-input--mono"
+                aria-label="Neues Sparziel: Priorität"
+                value={priority}
+                onChange={(event) => setPriority(Number(event.target.value))}
+              />
+            </label>
+          </div>
+          <div className="savings-create-footer">
+            <label className="planning-checkbox">
+              <input
+                type="checkbox"
+                checked={includeInPlanning}
+                onChange={(event) => setIncludeInPlanning(event.target.checked)}
+              />
+              Im Monatsplan berücksichtigen
+            </label>
+            <span
+              className="goal-save-state goal-save-state--error"
+              role={addValidationError ? "alert" : "status"}
+            >
+              {addValidationError || (createMutation.isError ? "Anlegen fehlgeschlagen" : "")}
+            </span>
+            <button
+              type="submit"
+              className="btn-primary goal-add-button"
+              disabled={createMutation.isPending}
+            >
+              {createMutation.isPending ? "Wird angelegt …" : "+ Hinzufügen"}
+            </button>
+          </div>
+        </form>
+      )}
 
       <div className="goal-filter-bar">
         <span className="goal-filter-label">Ansicht</span>
@@ -436,15 +547,16 @@ export function SavingsGoalsPage({ embedded = false }: { embedded?: boolean }) {
               type="button"
               className={`direction-btn ${filter === value ? "direction-btn--active" : ""}`}
               aria-pressed={filter === value}
-              onClick={() => setFilter(value)}
+              onClick={() => {
+                setFilter(value);
+                setExpandedGoalId(null);
+                clearLink();
+              }}
             >
               {label} ({filterCounts[value]})
             </button>
           ))}
         </div>
-        <Link to="/sparziele/zuordnen" className="btn-secondary goal-assignment-link">
-          Buchungen zuordnen
-        </Link>
       </div>
 
       {isLoading && <div className="card goal-table-message">Spartöpfe werden geladen …</div>}
@@ -466,257 +578,323 @@ export function SavingsGoalsPage({ embedded = false }: { embedded?: boolean }) {
           const mode = planningModeOf(goal);
           const isArchived = goal.status === "cancelled";
           const isReached = goal.status === "reached";
+          const expanded = expandedGoalId === goal.id;
           const rowIsSaving =
             updateMutation.isPending && updateMutation.variables?.goalId === goal.id;
           const rowHasError =
             updateMutation.isError && updateMutation.variables?.goalId === goal.id;
           const rowWasSaved =
             updateMutation.isSuccess && updateMutation.variables?.goalId === goal.id;
-          const planningIncluded = goal.include_in_planning ?? Boolean(goal.target_date);
-          const effectiveReserve =
-            goal.effective_monthly_reserve_minor ?? goal.monthly_required_minor;
-          const projectedDate = goal.projected_completion_date ?? goal.target_date;
+          const planningIncluded = isPlanned(goal);
+          const effectiveReserve = monthlyReserve(goal);
+          const projectedDate =
+            isArchived || isReached
+              ? null
+              : goal.projected_completion_date === undefined
+                ? goal.target_date
+                : goal.projected_completion_date;
           const priorityValue = goal.priority ?? 3;
+          const outstanding = Math.max(goal.target_amount_minor - goal.current_amount_minor, 0);
           const fieldProps = (original: string) => ({
             "data-original": original,
             onKeyDown: handleFieldKeyDown,
           });
           return (
             <article
+              id={`goal-result-${goal.id}`}
               key={goal.id}
-              className={`card savings-goal-card ${isArchived ? "savings-goal-card--archived" : ""}`}
+              className={`card goal-compact-row ${expanded ? "goal-compact-row--expanded" : ""} ${isArchived ? "goal-compact-row--archived" : ""}`}
             >
-              <header className="savings-goal-card__header">
-                {isArchived ? (
+              <div className="goal-compact-row__summary">
+                <div className="goal-compact-row__identity">
                   <h3>{goal.name}</h3>
-                ) : (
-                  <input
-                    className="goal-cell-input goal-cell-input--strong savings-goal-card__name"
-                    aria-label={`${goal.name}: Bezeichnung`}
-                    defaultValue={goal.name}
-                    onBlur={(event) => commitSimpleField(goal, "name", event.currentTarget.value)}
-                    {...fieldProps(goal.name)}
-                  />
-                )}
-                <div className="savings-goal-card__badges">
-                  {planningIncluded && !isArchived && !isReached && (
-                    <span className="status-badge status-badge--highlight">Kalkulatorisch</span>
-                  )}
-                  <span className={`status-badge ${GOAL_STATUS_CLASSES[goal.status]}`}>
-                    {GOAL_STATUS_LABELS[goal.status]}
+                  <div className="goal-compact-row__badges">
+                    <span className={`status-badge ${GOAL_STATUS_CLASSES[goal.status]}`}>
+                      {GOAL_STATUS_LABELS[goal.status]}
+                    </span>
+                    <span className="goal-row-meta">Priorität {priorityValue}</span>
+                  </div>
+                </div>
+
+                <div className="goal-compact-row__progress">
+                  <div className="goal-compact-row__amounts">
+                    <strong>{formatMinorUnitsAsEuro(goal.current_amount_minor)}</strong>
+                    <span>von {formatMinorUnitsAsEuro(goal.target_amount_minor)}</span>
+                  </div>
+                  <div className="goal-compact-row__progress-track">
+                    <div
+                      className="goal-progress"
+                      role="progressbar"
+                      aria-label={`${goal.name}: ${progress} Prozent erreicht`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={progress}
+                    >
+                      <span className="goal-progress__bar" style={{ width: `${progress}%` }} />
+                    </div>
+                    <strong>{progress} %</strong>
+                  </div>
+                  <span className="goal-row-meta">
+                    {isReached ? "Ziel erreicht" : `${formatMinorUnitsAsEuro(outstanding)} fehlen`}
                   </span>
                 </div>
-              </header>
 
-              <div className="savings-goal-card__money">
-                <label className="field-label">
-                  Startbetrag
-                  {isArchived ? (
-                    <span className="goal-money">
-                      {formatMinorUnitsAsEuro(goal.starting_amount_minor)}
-                    </span>
-                  ) : (
-                    <input
-                      className="goal-cell-input goal-cell-input--mono"
-                      inputMode="decimal"
-                      aria-label={`${goal.name}: Startbetrag`}
-                      defaultValue={amountDraft(goal.starting_amount_minor)}
-                      onBlur={(e) =>
-                        commitSimpleField(goal, "starting_amount_minor", e.currentTarget.value)
-                      }
-                      {...fieldProps(amountDraft(goal.starting_amount_minor))}
-                    />
-                  )}
-                </label>
-                <div className="field-label">
-                  Aktueller Stand
-                  <strong className="goal-money">
-                    {formatMinorUnitsAsEuro(goal.current_amount_minor)}
+                <div className="goal-compact-row__monthly">
+                  <span className="goal-row-meta">Monatliche Rücklage</span>
+                  <strong>{formatMinorUnitsAsEuro(effectiveReserve)}</strong>
+                  <span
+                    className={`goal-row-meta ${planningIncluded ? "goal-row-meta--planned" : ""}`}
+                  >
+                    {isArchived
+                      ? "Archiviert"
+                      : isReached
+                        ? "Abgeschlossen"
+                        : planningIncluded
+                          ? "Im Monatsplan"
+                          : "Nicht eingeplant"}
+                  </span>
+                </div>
+
+                <div className="goal-compact-row__projection">
+                  <span className="goal-row-meta">Erwartetes Ziel</span>
+                  <strong>
+                    {isArchived || isReached
+                      ? "–"
+                      : projectedDate
+                        ? formatDate(projectedDate)
+                        : "Plan fehlt"}
                   </strong>
-                  <span className="goal-cell-detail">
-                    davon Buchungen{" "}
-                    {formatMinorUnitsAsEuro(goal.current_amount_minor - goal.starting_amount_minor)}
+                  <span
+                    className={`goal-row-meta ${goal.planning_status === "overdue" ? "goal-row-meta--warning" : ""}`}
+                  >
+                    {isArchived || isReached
+                      ? "Kein offener Plan"
+                      : goal.planning_status === "overdue"
+                        ? "Termin abgelaufen"
+                        : mode === "target_date"
+                          ? "Zieltermin"
+                          : "Feste Monatsrate"}
                   </span>
                 </div>
-                <label className="field-label">
-                  Zielbetrag
-                  {isArchived ? (
-                    <span className="goal-money">
-                      {formatMinorUnitsAsEuro(goal.target_amount_minor)}
-                    </span>
-                  ) : (
-                    <input
-                      className="goal-cell-input goal-cell-input--mono"
-                      inputMode="decimal"
-                      aria-label={`${goal.name}: Zielbetrag`}
-                      defaultValue={amountDraft(goal.target_amount_minor)}
-                      onBlur={(e) =>
-                        commitSimpleField(goal, "target_amount_minor", e.currentTarget.value)
-                      }
-                      {...fieldProps(amountDraft(goal.target_amount_minor))}
-                    />
-                  )}
-                </label>
-              </div>
 
-              <div className="savings-goal-card__progress">
-                <div
-                  className="goal-progress"
-                  role="progressbar"
-                  aria-label={`${goal.name}: ${progress} Prozent erreicht`}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={progress}
-                >
-                  <span className="goal-progress__bar" style={{ width: `${progress}%` }} />
-                </div>
-                <strong>{progress} %</strong>
-                <span>
-                  {formatMinorUnitsAsEuro(
-                    Math.max(goal.target_amount_minor - goal.current_amount_minor, 0),
-                  )}{" "}
-                  fehlen
-                </span>
-              </div>
-
-              <div className="savings-goal-card__planning">
-                <label className="field-label">
-                  Planungsart
-                  <select
-                    className="goal-cell-input"
-                    aria-label={`${goal.name}: Planungsart`}
-                    value={mode}
-                    disabled={isArchived || isReached}
-                    onChange={(event) =>
-                      commitPlanningMode(goal, event.target.value as SavingsPlanningMode)
+                <div className="goal-compact-row__actions">
+                  <button
+                    type="button"
+                    className="goal-row-button goal-row-button--edit"
+                    aria-label={`Sparziel ${goal.name} ${isArchived ? "Details anzeigen" : "bearbeiten"}`}
+                    aria-expanded={expanded}
+                    aria-controls={expanded ? `goal-editor-${goal.id}` : undefined}
+                    onClick={() => {
+                      setExpandedGoalId(expanded ? null : goal.id);
+                      clearLink();
+                    }}
+                  >
+                    {expanded ? "Schließen" : isArchived ? "Details" : "Bearbeiten"}
+                  </button>
+                  <button
+                    type="button"
+                    className="goal-row-button"
+                    aria-label={`Buchungen für Sparziel ${goal.name} anzeigen`}
+                    onClick={() => setDrilldownGoal(goal)}
+                  >
+                    Buchungen
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      isArchived ? "btn-secondary goal-row-primary" : "goal-archive-button"
+                    }
+                    aria-label={`Sparziel ${goal.name} ${isArchived ? "wiederherstellen" : "archivieren"}`}
+                    disabled={rowIsSaving}
+                    onClick={() =>
+                      updateMutation.mutate({
+                        goalId: goal.id,
+                        patch: { status: isArchived ? "active" : "cancelled" },
+                      })
                     }
                   >
-                    <option value="target_date">Zieltermin vorgeben</option>
-                    <option value="monthly_amount">Monatsbetrag vorgeben</option>
-                  </select>
-                </label>
-                {mode === "target_date" ? (
-                  <label className="field-label">
-                    Zieldatum
-                    {isArchived ? (
-                      <span className="goal-date">
-                        {goal.target_date ? formatDate(goal.target_date) : "Kein Datum"}
-                      </span>
-                    ) : (
-                      <input
-                        type="date"
-                        className="goal-cell-input goal-cell-input--mono"
-                        aria-label={`${goal.name}: Zieldatum`}
-                        defaultValue={goal.target_date ?? ""}
-                        onBlur={(event) => commitTargetDate(goal, event.currentTarget.value)}
-                        {...fieldProps(goal.target_date ?? "")}
-                      />
-                    )}
-                  </label>
-                ) : (
-                  <label className="field-label">
-                    Monatsbetrag
-                    {isArchived ? (
-                      <span className="goal-money">
-                        {formatMinorUnitsAsEuro(goal.monthly_contribution_minor ?? 0)}
-                      </span>
-                    ) : (
-                      <input
-                        className="goal-cell-input goal-cell-input--mono"
-                        inputMode="decimal"
-                        aria-label={`${goal.name}: Monatsbetrag`}
-                        defaultValue={amountDraft(goal.monthly_contribution_minor ?? 0)}
-                        onBlur={(event) => commitMonthlyAmount(goal, event.currentTarget.value)}
-                        {...fieldProps(amountDraft(goal.monthly_contribution_minor ?? 0))}
-                      />
-                    )}
-                  </label>
-                )}
-                <label className="field-label">
-                  Priorität
-                  <input
-                    type="number"
-                    min={1}
-                    max={5}
-                    className="goal-cell-input goal-cell-input--mono"
-                    aria-label={`${goal.name}: Priorität`}
-                    defaultValue={priorityValue}
-                    disabled={isArchived}
-                    onBlur={(event) => {
-                      const value = Number(event.currentTarget.value);
-                      if (!Number.isInteger(value) || value < 1 || value > 5)
-                        return showRowError(goal.id, "Priorität 1–5");
-                      if (value !== priorityValue)
-                        updateMutation.mutate({ goalId: goal.id, patch: { priority: value } });
-                    }}
-                    {...fieldProps(String(priorityValue))}
-                  />
-                </label>
-                <label className="planning-checkbox planning-checkbox--card">
-                  <input
-                    type="checkbox"
-                    aria-label={`${goal.name}: Im Monatsplan berücksichtigen`}
-                    checked={planningIncluded && !isReached && !isArchived}
-                    disabled={isReached || isArchived}
-                    onChange={(event) => togglePlanning(goal, event.target.checked)}
-                  />
-                  Im Monatsplan berücksichtigen
-                </label>
-              </div>
-
-              <div className="savings-goal-card__result">
-                <div>
-                  <span>{isReached ? "Status" : "Monatliche Rücklage"}</span>
-                  <strong>
-                    {isReached ? "Ziel erreicht" : formatMinorUnitsAsEuro(effectiveReserve)}
-                  </strong>
+                    {isArchived ? "Wiederherstellen" : "Archivieren"}
+                  </button>
                 </div>
-                <div>
-                  <span>Erwartetes Ziel</span>
-                  <strong>
-                    {projectedDate ? formatDate(projectedDate) : "Plan unvollständig"}
-                  </strong>
-                </div>
-                <p>Kalkulatorischer Wert. Es wird keine Ausgabe oder Überweisung erzeugt.</p>
               </div>
-
-              <footer className="savings-goal-card__footer">
-                <span
-                  className={`goal-save-state ${rowValidationErrors[goal.id] || rowHasError ? "goal-save-state--error" : ""}`}
-                  role={rowValidationErrors[goal.id] || rowHasError ? "alert" : "status"}
-                >
-                  {rowValidationErrors[goal.id] ??
-                    (rowIsSaving
-                      ? "Speichert …"
-                      : rowHasError
-                        ? "Speichern fehlgeschlagen"
-                        : rowWasSaved
-                          ? "Gespeichert"
-                          : "")}
-                </span>
-                <button
-                  type="button"
-                  className="goal-row-button"
-                  aria-label={`Buchungen für Sparziel ${goal.name} anzeigen`}
-                  onClick={() => setDrilldownGoal(goal)}
-                >
-                  Buchungen
-                </button>
-                <button
-                  type="button"
-                  className={isArchived ? "btn-primary goal-row-primary" : "goal-archive-button"}
-                  aria-label={`Sparziel ${goal.name} ${isArchived ? "wiederherstellen" : "archivieren"}`}
-                  disabled={rowIsSaving}
-                  onClick={() =>
-                    updateMutation.mutate({
-                      goalId: goal.id,
-                      patch: { status: isArchived ? "active" : "cancelled" },
-                    })
-                  }
-                >
-                  {isArchived ? "Wiederherstellen" : "Archivieren"}
-                </button>
-              </footer>
+              {expanded && (
+                <div id={`goal-editor-${goal.id}`} className="goal-compact-editor">
+                  <div className="goal-compact-editor__heading">
+                    <h4>{isArchived ? "Spartopf-Details" : "Spartopf bearbeiten"}</h4>
+                    {!isArchived && (
+                      <span>Änderungen werden beim Verlassen eines Feldes gespeichert.</span>
+                    )}
+                  </div>
+                  <div className="goal-compact-editor__grid">
+                    {!isArchived && (
+                      <label className="field-label">
+                        Bezeichnung
+                        <input
+                          className="field-input"
+                          aria-label={`${goal.name}: Bezeichnung`}
+                          defaultValue={goal.name}
+                          onBlur={(event) =>
+                            commitSimpleField(goal, "name", event.currentTarget.value)
+                          }
+                          {...fieldProps(goal.name)}
+                        />
+                      </label>
+                    )}
+                    <label className="field-label">
+                      Startbetrag
+                      {isArchived ? (
+                        <span className="goal-money">
+                          {formatMinorUnitsAsEuro(goal.starting_amount_minor)}
+                        </span>
+                      ) : (
+                        <input
+                          className="field-input goal-cell-input--mono"
+                          inputMode="decimal"
+                          aria-label={`${goal.name}: Startbetrag`}
+                          defaultValue={amountDraft(goal.starting_amount_minor)}
+                          onBlur={(e) =>
+                            commitSimpleField(goal, "starting_amount_minor", e.currentTarget.value)
+                          }
+                          {...fieldProps(amountDraft(goal.starting_amount_minor))}
+                        />
+                      )}
+                    </label>
+                    <label className="field-label">
+                      Zielbetrag
+                      {isArchived ? (
+                        <span className="goal-money">
+                          {formatMinorUnitsAsEuro(goal.target_amount_minor)}
+                        </span>
+                      ) : (
+                        <input
+                          className="field-input goal-cell-input--mono"
+                          inputMode="decimal"
+                          aria-label={`${goal.name}: Zielbetrag`}
+                          defaultValue={amountDraft(goal.target_amount_minor)}
+                          onBlur={(e) =>
+                            commitSimpleField(goal, "target_amount_minor", e.currentTarget.value)
+                          }
+                          {...fieldProps(amountDraft(goal.target_amount_minor))}
+                        />
+                      )}
+                    </label>
+                    <label className="field-label">
+                      Planungsart
+                      <select
+                        className="field-input"
+                        aria-label={`${goal.name}: Planungsart`}
+                        value={mode}
+                        disabled={isArchived || isReached}
+                        onChange={(event) =>
+                          commitPlanningMode(goal, event.target.value as SavingsPlanningMode)
+                        }
+                      >
+                        <option value="target_date">Zieltermin vorgeben</option>
+                        <option value="monthly_amount">Monatsbetrag vorgeben</option>
+                      </select>
+                    </label>
+                    {mode === "target_date" ? (
+                      <label className="field-label">
+                        Zieldatum
+                        {isArchived ? (
+                          <span className="goal-date">
+                            {goal.target_date ? formatDate(goal.target_date) : "Kein Datum"}
+                          </span>
+                        ) : (
+                          <input
+                            type="date"
+                            className="field-input goal-cell-input--mono"
+                            aria-label={`${goal.name}: Zieldatum`}
+                            defaultValue={goal.target_date ?? ""}
+                            onBlur={(event) => commitTargetDate(goal, event.currentTarget.value)}
+                            {...fieldProps(goal.target_date ?? "")}
+                          />
+                        )}
+                      </label>
+                    ) : (
+                      <label className="field-label">
+                        Monatsbetrag
+                        {isArchived ? (
+                          <span className="goal-money">
+                            {formatMinorUnitsAsEuro(goal.monthly_contribution_minor ?? 0)}
+                          </span>
+                        ) : (
+                          <input
+                            className="field-input goal-cell-input--mono"
+                            inputMode="decimal"
+                            aria-label={`${goal.name}: Monatsbetrag`}
+                            defaultValue={amountDraft(goal.monthly_contribution_minor ?? 0)}
+                            onBlur={(event) => commitMonthlyAmount(goal, event.currentTarget.value)}
+                            {...fieldProps(amountDraft(goal.monthly_contribution_minor ?? 0))}
+                          />
+                        )}
+                      </label>
+                    )}
+                    <label className="field-label">
+                      Priorität
+                      <input
+                        type="number"
+                        min={1}
+                        max={5}
+                        className="field-input goal-cell-input--mono"
+                        aria-label={`${goal.name}: Priorität`}
+                        defaultValue={priorityValue}
+                        disabled={isArchived}
+                        onBlur={(event) => {
+                          const value = Number(event.currentTarget.value);
+                          if (!Number.isInteger(value) || value < 1 || value > 5)
+                            return showRowError(goal.id, "Priorität 1–5");
+                          if (value !== priorityValue)
+                            updateMutation.mutate({ goalId: goal.id, patch: { priority: value } });
+                        }}
+                        {...fieldProps(String(priorityValue))}
+                      />
+                    </label>
+                  </div>
+                  <div className="goal-compact-editor__foot">
+                    <label className="planning-checkbox">
+                      <input
+                        type="checkbox"
+                        aria-label={`${goal.name}: Im Monatsplan berücksichtigen`}
+                        checked={planningIncluded && !isReached && !isArchived}
+                        disabled={isReached || isArchived}
+                        onChange={(event) => togglePlanning(goal, event.target.checked)}
+                      />
+                      Im Monatsplan berücksichtigen
+                    </label>
+                    <span className="goal-row-meta">
+                      Zugeordnete Buchungen:{" "}
+                      {formatMinorUnitsAsEuro(
+                        goal.current_amount_minor - goal.starting_amount_minor,
+                      )}
+                    </span>
+                    {!isArchived && !isReached && (
+                      <TheaPromptButton
+                        question={`Analysiere den Spartopf „${goal.name}“ im aktuellen Haushalt: Wie ist der Fortschritt, welche Monatsrate ist nötig und welche Alternativen gibt es? Unterscheide echte Buchungen von kalkulatorischen Rücklagen. Erkläre deine Datengrundlage, ohne Buchungen, Planwerte oder Ziele zu ändern.`}
+                      >
+                        Spartopf mit Thea besprechen
+                      </TheaPromptButton>
+                    )}
+                  </div>
+                </div>
+              )}
+              {(rowValidationErrors[goal.id] || rowIsSaving || rowHasError || rowWasSaved) && (
+                <footer className="goal-compact-row__save">
+                  <span
+                    className={`goal-save-state ${rowValidationErrors[goal.id] || rowHasError ? "goal-save-state--error" : ""}`}
+                    role={rowValidationErrors[goal.id] || rowHasError ? "alert" : "status"}
+                  >
+                    {rowValidationErrors[goal.id] ??
+                      (rowIsSaving
+                        ? "Speichert …"
+                        : rowHasError
+                          ? "Speichern fehlgeschlagen"
+                          : rowWasSaved
+                            ? "Gespeichert"
+                            : "")}
+                  </span>
+                </footer>
+              )}
             </article>
           );
         })}

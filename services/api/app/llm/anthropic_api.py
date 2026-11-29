@@ -17,7 +17,7 @@ bleiben:
   der Gateway wertet sie mit derselben Funktion aus wie die von LM Studio.
 
 Bewusst die native Messages-API und nicht Anthropics OpenAI-kompatibler
-Zugang (den SIA und der Audit Companion benutzen): der ist laut Anthropic zum
+Zugang: der ist laut Anthropic zum
 Ausprobieren gedacht, kennt kein Prompt-Caching und keine erzwungene
 JSON-Ausgabe - beides zaehlt hier (Kategorisierung im Stapel, KI-Feld).
 

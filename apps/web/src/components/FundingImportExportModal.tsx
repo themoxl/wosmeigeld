@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { Modal } from "./Modal";
+import { DetailPanel } from "./DetailPanel";
 import {
   useExportFundingPrograms,
   useFundingPackages,
@@ -69,10 +69,16 @@ function downloadPackage(payload: FundingPackagePayload): void {
 interface FundingImportExportModalProps {
   onClose: () => void;
   programs: FundingProgramSummary[];
+  canEdit?: boolean;
 }
 
-export function FundingImportExportModal({ onClose, programs }: FundingImportExportModalProps) {
-  const [activeTab, setActiveTab] = useState<Tab>("packages");
+export function FundingImportExportModal({
+  onClose,
+  programs,
+  canEdit = true,
+}: FundingImportExportModalProps) {
+  const [requestedTab, setActiveTab] = useState<Tab>(canEdit ? "packages" : "export");
+  const activeTab = canEdit ? requestedTab : "export";
 
   const packagesQuery = useFundingPackages();
   const loadPackage = useLoadFundingPackage();
@@ -261,26 +267,34 @@ export function FundingImportExportModal({ onClose, programs }: FundingImportExp
   );
 
   return (
-    <Modal title="Förderprogramme importieren & exportieren" onClose={onClose}>
+    <DetailPanel
+      title={canEdit ? "Förderprogramme importieren & exportieren" : "Förderprogramme exportieren"}
+      className="project-work-panel"
+      onClose={onClose}
+    >
       <div className="fie-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "packages"}
-          className={`fie-tab ${activeTab === "packages" ? "fie-tab--active" : ""}`}
-          onClick={() => setActiveTab("packages")}
-        >
-          📦 Pakete
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "import"}
-          className={`fie-tab ${activeTab === "import" ? "fie-tab--active" : ""}`}
-          onClick={() => setActiveTab("import")}
-        >
-          📁 Importieren
-        </button>
+        {canEdit && (
+          <>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "packages"}
+              className={`fie-tab ${activeTab === "packages" ? "fie-tab--active" : ""}`}
+              onClick={() => setActiveTab("packages")}
+            >
+              📦 Pakete
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "import"}
+              className={`fie-tab ${activeTab === "import" ? "fie-tab--active" : ""}`}
+              onClick={() => setActiveTab("import")}
+            >
+              📁 Importieren
+            </button>
+          </>
+        )}
         <button
           type="button"
           role="tab"
@@ -500,6 +514,6 @@ export function FundingImportExportModal({ onClose, programs }: FundingImportExp
           </>
         )}
       </div>
-    </Modal>
+    </DetailPanel>
   );
 }

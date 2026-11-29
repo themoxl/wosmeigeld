@@ -1,8 +1,7 @@
-"""HTTP-API der gespeicherten Haushaltsszenarien
-(docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Stufe 7).
+"""HTTP-API der gespeicherten Haushaltsszenarien.
 
 `GET /scenarios/{id}/forecast` liefert absichtlich dieselbe Form wie
-`POST /forecast/simulate`. Das ist keine Bequemlichkeit, sondern Leitsatz 2:
+`POST /forecast/simulate`. Das ist keine Bequemlichkeit, sondern Grundsatz:
 es gibt genau einen Rechenkern, und ein gespeichertes Szenario ist nichts
 anderes als eine gespeicherte Aenderungsliste. Ein eigener Antworttyp haette
 die Oberflaeche gezwungen, zweimal dieselbe Auswertung zu schreiben.
@@ -206,7 +205,7 @@ async def get_scenario_forecast(
     ctx: HouseholdSession,
     include_savings: bool = Query(default=False),
 ) -> ForecastSimulationResponse:
-    """Ausdruecklich lesend: ein Szenario aendert niemals Echtdaten (Leitsatz 3)."""
+    """Ausdruecklich lesend: ein Szenario aendert niemals Echtdaten."""
     session, household_id = ctx
     try:
         return await household_scenario_service.build_scenario_forecast(

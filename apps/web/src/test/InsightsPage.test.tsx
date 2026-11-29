@@ -74,6 +74,16 @@ const report = {
       },
       ai_advice: null,
     },
+    {
+      key: "budget_overrun:cat-wohnen",
+      kind: "budget_overrun",
+      severity: "warning",
+      title: "Wohnen: 35,00 € über Plan",
+      detail: "Geplant waren im Juli 150,00 €, tatsächlich wurden es 185,00 €.",
+      amount_minor: 3500,
+      evidence: [{ label: "Ist", amount_minor: 18500 }],
+      ai_advice: null,
+    },
   ],
 };
 
@@ -101,7 +111,22 @@ const drilldownResult = {
   months_covered: 12,
 };
 
-function renderInsightsPage(aiReport?: Record<string, unknown>) {
+function renderInsightsPage({
+  aiReport,
+  holdAi,
+  mobile = false,
+}: {
+  aiReport?: Record<string, unknown>;
+  holdAi?: Promise<void>;
+  mobile?: boolean;
+} = {}) {
+  if (mobile) {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+  }
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     void init;
     const url = typeof input === "string" ? input : input.toString();
@@ -113,21 +138,26 @@ function renderInsightsPage(aiReport?: Record<string, unknown>) {
       return Promise.resolve({
         ok: true,
         status: 200,
-        json: () =>
-          Promise.resolve(
-            withAi && aiReport
-              ? aiReport
-              : withAi
-                ? {
-                    ...report,
-                    model_name: "test-model",
-                    insights: report.insights.map((item) => ({
-                      ...item,
-                      ai_advice: "Koch an zwei Abenden pro Woche selbst.",
-                    })),
-                  }
-                : report,
-          ),
+        json: async () => {
+          if (!withAi) return report;
+          await holdAi;
+          return (
+            aiReport ?? {
+              ...report,
+              monthly_income_minor: 100,
+              model_name: "test-model",
+              insights: report.insights
+                .map((item) => ({
+                  ...item,
+                  ai_advice:
+                    item.kind === "category_trend"
+                      ? "Koch an zwei Abenden pro Woche selbst."
+                      : "Prüfe den Dauerauftrag.",
+                }))
+                .reverse(),
+            }
+          );
+        },
       });
     }
     if (url.includes("/v1/analytics")) {
@@ -167,59 +197,87 @@ describe("InsightsPage", () => {
     expect(
       await screen.findByRole("heading", { name: "Restaurant: 125,00 € pro Monat mehr als sonst" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("12 Monate", { exact: false })).toBeInTheDocument();
-    expect(screen.getByText("125,00 € / Monat")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "12 Monate" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    const selected = screen.getByRole("article", { name: /Restaurant/ });
+    expect(within(selected).getByText("125,00 €")).toBeInTheDocument();
     expect(screen.getByText("Chance")).toBeInTheDocument();
 
     // Der teure Modelllauf startet nicht von selbst.
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes("with_ai=true"))).toBe(
       false,
     );
-    expect(screen.queryByText("KI-Rat")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Einschätzung anfordern" })).toBeInTheDocument();
   });
 
-  it("holt die KI-Formulierung erst auf Anforderung und lässt die Zahlen unverändert", async () => {
+  it("behält den Basisbericht beim Laden und ordnet Antworten nach Schlüssel zu", async () => {
     const user = userEvent.setup();
-    const fetchMock = renderInsightsPage();
+    let release = () => {};
+    const holdAi = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetchMock = renderInsightsPage({ holdAi });
 
     await screen.findByRole("heading", { name: /Restaurant/ });
-    await user.click(screen.getByRole("button", { name: "Von der KI kommentieren lassen" }));
+    await user.click(screen.getByRole("button", { name: "Einschätzung anfordern" }));
+    expect(await screen.findByText("Thea prüft die Empfehlungen …")).toBeInTheDocument();
+    expect(screen.getByText("6.900,00 €")).toBeInTheDocument();
+    expect(screen.getByText(/waren es im Schnitt/)).toBeInTheDocument();
+    release();
+    expect(await screen.findByText("Koch an zwei Abenden pro Woche selbst.")).toBeInTheDocument();
 
-    expect(await screen.findByText("KI-Rat")).toBeInTheDocument();
-    expect(screen.getByText("Koch an zwei Abenden pro Woche selbst.")).toBeInTheDocument();
-    // Dieselbe Kernzahl wie vorher - die Formulierung ist ein Zusatz, keine
-    // zweite Rechnung.
-    expect(screen.getByText("125,00 € / Monat")).toBeInTheDocument();
-    expect(fetchMock.mock.calls.some(([input]) => String(input).includes("with_ai=true"))).toBe(
-      true,
+    await user.click(screen.getByRole("button", { name: /Wohnen/ }));
+    const selected = screen.getByRole("article", { name: /Wohnen/ });
+    expect(within(selected).getByText("Prüfe den Dauerauftrag.")).toBeInTheDocument();
+    expect(screen.queryByText("Koch an zwei Abenden pro Woche selbst.")).not.toBeInTheDocument();
+    expect(screen.getByText("6.900,00 €")).toBeInTheDocument();
+    expect(within(selected).getByRole("link", { name: "Budget öffnen" })).toHaveAttribute(
+      "href",
+      "/budget",
+    );
+    expect(
+      fetchMock.mock.calls.filter(([input]) => String(input).includes("with_ai=true")),
+    ).toHaveLength(1);
+
+    await user.click(screen.getByRole("button", { name: "6 Monate" }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).includes("/v1/insights?months=6&with_ai=true"),
+        ),
+      ).toBe(true),
     );
   });
 
   it("benennt eine fehlende KI-Formulierung samt Grund statt sie still wegzulassen", async () => {
     const user = userEvent.setup();
     renderInsightsPage({
-      ...report,
-      model_name: null,
-      ai_warnings: [
-        {
-          code: "model_missing",
-          message:
-            "Das eingestellte Modell ist auf dem Modellserver nicht vorhanden. Es wird bewusst kein anderes ersatzweise verwendet.",
-          level: "fehler",
-        },
-      ],
+      aiReport: {
+        ...report,
+        model_name: null,
+        ai_warnings: [
+          {
+            code: "model_missing",
+            message:
+              "Das eingestellte Modell ist auf dem Modellserver nicht vorhanden. Es wird bewusst kein anderes ersatzweise verwendet.",
+            level: "fehler",
+          },
+        ],
+      },
     });
 
     await screen.findByRole("heading", { name: /Restaurant/ });
-    await user.click(screen.getByRole("button", { name: "Von der KI kommentieren lassen" }));
+    await user.click(screen.getByRole("button", { name: "Einschätzung anfordern" }));
 
-    const notice = await screen.findByText(/KI-Formulierung nicht verfügbar:/);
+    const notice = await screen.findByText(/Kommentar nicht verfügbar/);
     expect(notice).toHaveTextContent("Das eingestellte Modell ist auf dem Modellserver");
     expect(notice).toHaveTextContent("Modell in LM Studio laden.");
     expect(notice).not.toHaveTextContent("model_missing");
-    // Die gerechneten Empfehlungen bleiben vollstaendig stehen.
-    expect(screen.getByText("125,00 € / Monat")).toBeInTheDocument();
-    expect(screen.queryByText("KI-Rat")).not.toBeInTheDocument();
+    const selected = screen.getByRole("article", { name: /Restaurant/ });
+    expect(within(selected).getByText("125,00 €")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Erneut anfordern" })).toBeInTheDocument();
   });
 
   it("öffnet zu jeder Empfehlung die Buchungen dahinter", async () => {
@@ -230,7 +288,7 @@ describe("InsightsPage", () => {
     await user.click(screen.getByRole("button", { name: "Buchungen ansehen" }));
 
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Trattoria Roma")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Trattoria Roma")).toBeInTheDocument();
 
     await waitFor(() => {
       const call = fetchMock.mock.calls.find(([input]) => String(input).includes("/v1/analytics"));
@@ -248,5 +306,26 @@ describe("InsightsPage", () => {
       expect(JSON.stringify(body.where)).toContain("cat-restaurant");
       expect(JSON.stringify(body.where)).toContain("expense");
     });
+  });
+
+  it("öffnet mobil erst nach Auswahl und gibt beim Rückweg den Fokus zurück", async () => {
+    const user = userEvent.setup();
+    renderInsightsPage({ mobile: true });
+    const row = await screen.findByRole("button", { name: /Restaurant/ });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(row);
+    const dialog = screen.getByRole("dialog", { name: /Restaurant/ });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+
+    await user.click(within(dialog).getByRole("button", { name: "Buchungen ansehen" }));
+    const bookings = screen.getByRole("dialog", { name: /Restaurant/ });
+    expect(await within(bookings).findByText("Trattoria Roma")).toBeInTheDocument();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await user.keyboard("{Escape}");
+    const openBooks = screen.getByRole("button", { name: "Buchungen ansehen" });
+    expect(openBooks).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(row).toHaveFocus();
   });
 });

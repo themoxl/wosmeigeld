@@ -1,5 +1,4 @@
-// Die Abfragen hinter den Berichtsregistern (docs/ANALYSE-EXPLORER-PLAN.md,
-// Baustein E). Wortgleiche Portierung von
+// Die Abfragen hinter den Berichtsregistern. Wortgleiche Portierung von
 // apps/web/src/pages/reports/reportQueries.ts - absichtlich, denn beide
 // Oberflaechen sollen auf dieselbe Frage dieselbe Summe zeigen. Weicht eine
 // Seite hier ab (Transfers eingeschlossen, Nicht-Budgetkonten, anderes
@@ -9,11 +8,14 @@
 // laufenden Screen pruefbar.
 import type { AnalyticsFilterNode, AnalyticsQuery } from "../api/types";
 
+// "Ausgabe" = fachliche Cashflow-Rolle, nicht das Vorzeichen - dieselbe Regel
+// wie Cashflow-Zeile und Budget (ohne Umbuchungs- und nicht budgetierte
+// Kategorien, Erstattungen verrechnet).
 function expenseFilter(extra?: AnalyticsFilterNode): AnalyticsFilterNode {
-  const direction: AnalyticsFilterNode = {
-    condition: { field: "direction", op: "eq", value: "expense" },
+  const role: AnalyticsFilterNode = {
+    condition: { field: "cashflow_role", op: "eq", value: "expense" },
   };
-  return extra ? { all_of: [direction, extra] } : direction;
+  return extra ? { all_of: [role, extra] } : role;
 }
 
 /**

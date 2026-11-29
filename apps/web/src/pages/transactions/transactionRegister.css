@@ -1,0 +1,45 @@
+.transactions-page {
+  min-width: 0;
+  container: transaction-register / inline-size;
+}
+
+.transaction-register-table .txn-th--payeeNote,
+.transaction-register-table .txn-td--payeeNote {
+  width: 12rem;
+}
+
+.transaction-register-table .txn-th--reimbursement,
+.transaction-register-table .txn-td--reimbursement {
+  width: 8rem;
+}
+
+.transaction-register-table .cell-button--note {
+  min-width: 0;
+}
+
+.transactions-page .register-scope-note {
+  max-width: 66ch;
+}
+
+.transaction-register-scroll:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+@container transaction-register (max-width: 34rem) {
+  .transactions-page .register-controls {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container transaction-register (max-width: 21rem) {
+  .transactions-page .register-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .transactions-page .register-controls .register-account-filter {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+  }
+}

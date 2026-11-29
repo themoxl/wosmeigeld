@@ -215,13 +215,7 @@ function GroupDetailRows({ query, row }: { query: AnalyticsQuery; row: Analytics
   if (error) return <p className="status-error">Die Buchungen konnten nicht geladen werden.</p>;
   if (!data) return null;
 
-  return (
-    <TransactionTable
-      result={data}
-      onRowClick={() => undefined}
-      emptyText="Keine Einzelbuchungen in dieser Gruppe."
-    />
-  );
+  return <TransactionTable result={data} emptyText="Keine Einzelbuchungen in dieser Gruppe." />;
 }
 
 function renderMeasure(node: GroupNode, column: AnalyticsColumn) {

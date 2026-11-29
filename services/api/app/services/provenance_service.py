@@ -1,6 +1,6 @@
 """Herkunft einer Kategoriezuordnung schreiben und lesen.
 
-Hintergrund (docs/ANALYSE-EXPLORER-PLAN.md, Baustein A): `transaction_splits`
+Hintergrund: `transaction_splits`
 trug bis Migration 0008 keine Information darueber, wie die Kategorie
 zustande kam. Der Regeltreffer beim Import wurde berechnet und sofort
 verworfen, die KI schrieb nur in `classification_decisions`, und die manuellen

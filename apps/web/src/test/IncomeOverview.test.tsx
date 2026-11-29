@@ -1,5 +1,5 @@
 /**
- * Einnahmenauswertung nach Person und Art (Plan Stufe 6).
+ * Einnahmenauswertung nach Person und Art.
  *
  * Geprueft wird gegen den Tabellen-Fallback: in jsdom liefert
  * `detectCanvasSupport()` false, jedes Diagramm faellt auf seine Tabelle

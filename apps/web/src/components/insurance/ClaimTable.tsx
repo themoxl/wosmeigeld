@@ -1,5 +1,5 @@
 /**
- * Register "Schäden" (docs/VERSICHERUNGEN-PLAN.md, 2.3 Punkt 7 und 4.8; P5).
+ * Register "Schäden".
  *
  * **Dieses Register modelliert kein Geld - aber ein Schaden hat Zahlungen.**
  * Die Tabelle nennt deshalb zwei Betraege nebeneinander: was gefordert wurde
@@ -7,21 +7,21 @@
  * haeufigsten Fall - Kuerzung, Selbstbeteiligung, Abschlag plus Restzahlung -
  * gar nicht darstellen und saehe trotzdem wie eine Aussage aus.
  *
- * **Das Register holt seinen Bestand selbst.** Wie die vier P4-Register haengt
- * es an keiner Datenanbindung von aussen: `TabPanel` baut es erst, wenn es
+ * **Das Register holt seinen Bestand selbst.** Wie die Register Personen,
+ * Objekte, Kennzeichen und Deckung haengt es an keiner Datenanbindung von aussen: `TabPanel` baut es erst, wenn es
  * gewaehlt ist, und dann laedt es die Vorgaenge dieser Police. Der Weg ueber
  * durchgereichte Eigenschaften haette die Vorgaenge jeder geoeffneten Police
  * geladen, auch wenn niemand sie ansieht.
  *
  * **Gesundheit steht hier nicht.** Ein Vorgang auf einer gesundheitsnahen
- * Police wird von einem Trigger abgewiesen (Leitsatz 2); das Register wird
+ * Police wird von einem Trigger abgewiesen; das Register wird
  * deshalb an solchen Policen gar nicht erst registriert - `PolicyDetail`
  * entscheidet das. Sollte der Server dennoch mit
  * `insurance_claim_health_scoped` antworten, verweist das Formular auf die
  * Erstattungsseite statt den Rohtext des Fehlers zu zeigen.
  */
 
-import { useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../auth/AuthProvider";
@@ -43,6 +43,8 @@ import {
   type InsurancePolicy,
 } from "../../lib/insuranceApi";
 import { ClaimDetailModal } from "./ClaimDetailModal";
+import { focusInsuranceSection } from "./recordFocus";
+import "./insuranceRecordDetail.css";
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Unbekannter Fehler";
@@ -76,18 +78,16 @@ export interface ClaimTableProps {
   /** Ankertag fuer die Vorbelegung des Schadentages. Als Eigenschaft, damit
    *  das Register pruefbar bleibt. */
   today?: Date;
-  /** Deep-Link "?claim_id=": dieser Vorgang ist beim Oeffnen schon offen. */
-  linkedClaimId?: string | null;
-  /** Der verlinkte Vorgang wurde geschlossen - die Route raeumt die URL auf. */
-  onLinkedClaimClose?: () => void;
+  onOpenClaim?: (claim: Pick<InsuranceClaim, "id" | "title">) => void;
+  createRequest?: number;
 }
 
 export function ClaimTable({
   policy,
   canEdit,
   today,
-  linkedClaimId = null,
-  onLinkedClaimClose,
+  onOpenClaim,
+  createRequest = 0,
 }: ClaimTableProps) {
   const { accessToken } = useAuth();
   const { selectedHouseholdId } = useHousehold();
@@ -98,14 +98,27 @@ export function ClaimTable({
   const householdId = selectedHouseholdId as string;
   const enabled = Boolean(accessToken && selectedHouseholdId);
 
-  const [openClaimId, setOpenClaimId] = useState<string | null>(linkedClaimId);
-  // Ein neuer Verweis bei schon offenem Register oeffnet seinen Vorgang.
-  const [seenLinkedClaimId, setSeenLinkedClaimId] = useState(linkedClaimId);
-  if (linkedClaimId !== seenLinkedClaimId) {
-    setSeenLinkedClaimId(linkedClaimId);
-    if (linkedClaimId) setOpenClaimId(linkedClaimId);
+  const [openClaimId, setOpenClaimId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(createRequest > 0);
+  const [seenRequest, setSeenRequest] = useState(createRequest);
+  if (seenRequest !== createRequest) {
+    setSeenRequest(createRequest);
+    setFormOpen(true);
   }
-  const [formOpen, setFormOpen] = useState(false);
+
+  const createButtonRef = useRef<HTMLButtonElement>(null);
+  const returnToCreateButton = useRef(false);
+  useLayoutEffect(() => {
+    if (!formOpen && returnToCreateButton.current) {
+      createButtonRef.current?.focus();
+      returnToCreateButton.current = false;
+    }
+  }, [formOpen]);
+
+  const openClaim = (claim: Pick<InsuranceClaim, "id" | "title">) => {
+    if (onOpenClaim) onOpenClaim(claim);
+    else setOpenClaimId(claim.id);
+  };
 
   const claimsQuery = useQuery({
     queryKey: insuranceClaimsQueryKey(householdId, policy.id),
@@ -120,7 +133,7 @@ export function ClaimTable({
       setFormOpen(false);
       // Direkt in den Vorgang: der naechste Schritt ist immer derselbe -
       // melden, Stand erfassen, Zahlungen zuordnen.
-      setOpenClaimId(claim.id);
+      openClaim(claim);
     },
   });
 
@@ -129,11 +142,34 @@ export function ClaimTable({
 
   return (
     <section className="insurance-panel" aria-labelledby="insurance-claims-title">
-      <h3 id="insurance-claims-title">Schäden und Vorgänge</h3>
-      <p className="card-body">
-        Was passiert ist, was gefordert wurde und was davon reguliert ist. Zahlungen hängen an den
-        Buchungen des Kontos – dieses Register führt keinen zweiten Geldbestand.
-      </p>
+      <header className="insurance-claim-list-heading">
+        <h3 id="insurance-claims-title">Schäden und Vorgänge</h3>
+        {canEdit && !formOpen && (
+          <button
+            ref={createButtonRef}
+            type="button"
+            className="btn-primary"
+            onClick={() => setFormOpen(true)}
+          >
+            Vorgang erfassen
+          </button>
+        )}
+      </header>
+
+      {canEdit && formOpen && (
+        <ClaimForm
+          policy={policy}
+          today={today}
+          busy={create.isPending}
+          error={create.error}
+          focusRequest={createRequest}
+          onCancel={() => {
+            returnToCreateButton.current = true;
+            setFormOpen(false);
+          }}
+          onSubmit={(input) => create.mutate(input)}
+        />
+      )}
 
       {claimsQuery.error && (
         <p className="insurance-error" role="alert">
@@ -143,26 +179,22 @@ export function ClaimTable({
       {claimsQuery.isLoading && <p className="card-body">Die Vorgänge werden geladen …</p>}
 
       {!claimsQuery.isLoading && !claimsQuery.error && claims.length === 0 && (
-        <p className="insurance-empty-note">
-          An dieser Police ist kein Vorgang erfasst. Ein Vorgang lohnt sich ab dem Tag der Meldung:
-          an ihm hängen die Rückmeldefrist, das Sonderkündigungsrecht nach dem Schaden und die
-          Zuordnung der Zahlungen.
-        </p>
+        <p className="insurance-empty-note">Keine Vorgänge erfasst.</p>
       )}
 
       {claims.length > 0 && (
         <>
           <div
-            className="insurance-table-scroll"
+            className="insurance-table-scroll insurance-claim-list"
             role="region"
             aria-label="Vorgänge dieser Police"
             tabIndex={0}
           >
-            <table className="txn-table insurance-table">
-              <thead>
-                <tr>
-                  <th className="txn-th">Schadentag</th>
+            <table className="txn-table insurance-table" role="table">
+              <thead role="rowgroup">
+                <tr role="row">
                   <th className="txn-th">Vorgang</th>
+                  <th className="txn-th">Schadentag</th>
                   <th className="txn-th">Nummer</th>
                   <th className="txn-th">Stand</th>
                   <th className="txn-th">Gefordert</th>
@@ -170,25 +202,36 @@ export function ClaimTable({
                   <th className="txn-th">Aktion</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {claims.map((claim) => {
                   const outstanding = claimOutstandingMinor(claim);
                   return (
                     <tr
                       key={claim.id}
+                      role="row"
                       className={openClaimId === claim.id ? "insurance-row--selected" : undefined}
                     >
-                      <td className="txn-td">{formatDate(claim.occurred_on)}</td>
-                      <td className="txn-td">
+                      <td className="txn-td insurance-claim-title-cell" role="cell">
                         <span className="insurance-entity-title">{claim.title}</span>
                         {claim.location && (
                           <span className="insurance-kv-origin">{claim.location}</span>
                         )}
                       </td>
-                      <td className="txn-td insurance-policy-number">
-                        {claim.claim_number ?? "nicht erfasst"}
+                      <td className="txn-td" role="cell">
+                        <span className="insurance-claim-cell-label" aria-hidden="true">
+                          Schadentag
+                        </span>
+                        {formatDate(claim.occurred_on)}
                       </td>
-                      <td className="txn-td">
+                      <td className="txn-td" role="cell">
+                        <span className="insurance-claim-cell-label" aria-hidden="true">
+                          Vorgangsnummer
+                        </span>
+                        <span className="insurance-policy-number">
+                          {claim.claim_number ?? "nicht erfasst"}
+                        </span>
+                      </td>
+                      <td className="txn-td insurance-claim-status-cell" role="cell">
                         <span className="insurance-claim-status">
                           {CLAIM_STATUS_LABEL[claim.status]}
                         </span>
@@ -204,8 +247,16 @@ export function ClaimTable({
                           <span className="insurance-claim-chip">Sonderkündigung offen</span>
                         )}
                       </td>
-                      <td className="txn-td">{formatMinorUnitsAsEuro(claim.claimed_minor)}</td>
-                      <td className="txn-td">
+                      <td className="txn-td" role="cell">
+                        <span className="insurance-claim-cell-label" aria-hidden="true">
+                          Gefordert
+                        </span>
+                        {formatMinorUnitsAsEuro(claim.claimed_minor)}
+                      </td>
+                      <td className="txn-td" role="cell">
+                        <span className="insurance-claim-cell-label" aria-hidden="true">
+                          Reguliert
+                        </span>
                         {formatMinorUnitsAsEuro(claim.settled_minor)}
                         {outstanding > 0 && claim.status !== "withdrawn" && (
                           <span className="insurance-kv-origin">
@@ -213,11 +264,11 @@ export function ClaimTable({
                           </span>
                         )}
                       </td>
-                      <td className="txn-td">
+                      <td className="txn-td insurance-claim-action-cell" role="cell">
                         <button
                           type="button"
                           className="btn-secondary"
-                          onClick={() => setOpenClaimId(claim.id)}
+                          onClick={() => openClaim(claim)}
                         >
                           Vorgang öffnen
                         </button>
@@ -228,31 +279,16 @@ export function ClaimTable({
               </tbody>
             </table>
           </div>
-          <p className="insurance-note">
-            {openCount === 0
-              ? "Kein Vorgang ist mehr offen."
-              : `${openCount} ${openCount === 1 ? "Vorgang ist" : "Vorgänge sind"} noch offen. Der Nachtlauf meldet einen Vorgang ohne Rückmeldung nach 30 Tagen – er ändert ihn nicht.`}
-          </p>
+          {openCount > 0 && (
+            <details className="insurance-record-disclosure insurance-record-disclosure--quiet">
+              <summary>Nachfassen · {openCount} offen</summary>
+              <p className="insurance-note">
+                Die Erinnerung meldet Vorgänge ohne Rückmeldung nach 30 Tagen. Der Stand ändert sich
+                dabei nicht.
+              </p>
+            </details>
+          )}
         </>
-      )}
-
-      {canEdit && !formOpen && (
-        <div className="insurance-action-row">
-          <button type="button" className="btn-primary" onClick={() => setFormOpen(true)}>
-            Vorgang erfassen
-          </button>
-        </div>
-      )}
-
-      {canEdit && formOpen && (
-        <ClaimForm
-          policy={policy}
-          today={today}
-          busy={create.isPending}
-          error={create.error}
-          onCancel={() => setFormOpen(false)}
-          onSubmit={(input) => create.mutate(input)}
-        />
       )}
 
       {openClaimId && (
@@ -262,10 +298,7 @@ export function ClaimTable({
           policy={policy}
           canEdit={canEdit}
           today={today}
-          onClose={() => {
-            setOpenClaimId(null);
-            if (linkedClaimId && openClaimId === linkedClaimId) onLinkedClaimClose?.();
-          }}
+          onClose={() => setOpenClaimId(null)}
         />
       )}
     </section>
@@ -285,6 +318,7 @@ function ClaimForm({
   today,
   busy,
   error,
+  focusRequest,
   onCancel,
   onSubmit,
 }: {
@@ -292,6 +326,7 @@ function ClaimForm({
   today?: Date;
   busy: boolean;
   error: unknown;
+  focusRequest: number;
   onCancel: () => void;
   onSubmit: (input: ClaimCreateInput) => void;
 }) {
@@ -303,6 +338,13 @@ function ClaimForm({
   const [claimed, setClaimed] = useState("");
   const [location, setLocation] = useState("");
   const [problems, setProblems] = useState<string[]>([]);
+
+  const formRef = useRef<HTMLFormElement>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    const form = formRef.current;
+    if (form) focusInsuranceSection(form, titleRef.current);
+  }, [focusRequest]);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -338,13 +380,21 @@ function ClaimForm({
   };
 
   return (
-    <form className="insurance-action-card" onSubmit={handleSubmit}>
-      <h4 className="insurance-panel-subtitle">Vorgang erfassen</h4>
+    <form
+      ref={formRef}
+      className="insurance-action-card"
+      aria-labelledby="insurance-claim-create-title"
+      onSubmit={handleSubmit}
+    >
+      <h4 className="insurance-panel-subtitle" id="insurance-claim-create-title">
+        Vorgang erfassen
+      </h4>
 
       <div className="insurance-action-row">
         <label className="insurance-field">
           <span>Was ist passiert</span>
           <input
+            ref={titleRef}
             type="text"
             className="form-input"
             placeholder="Leitungswasser Bad"
@@ -400,12 +450,13 @@ function ClaimForm({
         </label>
       </div>
 
-      <p className="insurance-form-help">
-        Das Sonderkündigungsrecht nach einem Schaden beginnt mit dem Schadentag, nicht mit der
-        Meldung – deshalb ist der Schadentag Pflicht und das Meldedatum nicht. Welche Norm den
-        Fristanker stellt, entscheidet die Sparte „{policy.line_label}“; das Werkzeug setzt sie
-        nicht selbst.
-      </p>
+      <details className="insurance-record-disclosure insurance-record-disclosure--quiet">
+        <summary>Warum der Schadentag zählt</summary>
+        <p className="insurance-form-help">
+          Das Sonderkündigungsrecht nach einem Schaden beginnt mit dem Schadentag. Das Meldedatum
+          ist optional. Die Sparte „{policy.line_label}“ bestimmt die Grundlage der Frist.
+        </p>
+      </details>
 
       {problems.length > 0 && (
         <ul className="insurance-error" role="alert">

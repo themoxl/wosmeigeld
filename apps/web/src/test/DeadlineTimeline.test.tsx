@@ -189,23 +189,25 @@ describe("DeadlineTimeline – bestätigt gegen angenommen", () => {
 
     // Unterschieden wird in der FORM, nicht nur in der Farbe: eigene Klasse,
     // Fragezeichen am Namen - und der Countdown haengt allein am bestaetigten
-    // Termin (Leitsatz 1).
+    // Termin.
     expect(bestaetigt).toHaveClass("insurance-tl-mark--confirmed");
     expect(angenommen).toHaveClass("insurance-tl-mark--assumed");
     expect(within(bestaetigt).getByText("Hausrat")).toBeInTheDocument();
     expect(within(angenommen).getByText("Kfz-Haftpflicht ?")).toBeInTheDocument();
     expect(within(bestaetigt).getByText("noch 47 Tage")).toBeInTheDocument();
+    expect(bestaetigt).toHaveAttribute(
+      "aria-description",
+      "Empfohlen bis 20.09.2026 · noch 47 Tage",
+    );
     expect(within(angenommen).queryByText(/noch \d+ Tage/)).not.toBeInTheDocument();
     expect(within(angenommen).queryByText(/Tage/)).not.toBeInTheDocument();
   });
 
   it("sagt im Kopf und in der Legende, was die blasse Marke bedeutet", () => {
     renderLeiste([police({ deadline: frist({ certainty: "assumed" }) })]);
-    expect(
-      screen.getByText("Angenommene Termine stehen blass und ohne Countdown"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("angenommen – Fragezeichen statt Countdown")).toBeInTheDocument();
-    expect(screen.getByText("bestätigte Frist, mit Countdown")).toBeInTheDocument();
+    expect(screen.getByText("Countdown bis zum empfohlenen Handlungsdatum")).toBeInTheDocument();
+    expect(screen.getByText("Angenommen")).toBeInTheDocument();
+    expect(screen.getByText("Bestätigt")).toBeInTheDocument();
   });
 
   it("faerbt den Countdown nach Restzeit und benennt eine verstrichene Frist", () => {
@@ -278,7 +280,6 @@ describe("DeadlineTimeline – was nicht auf die Achse gehört", () => {
     expect(zeile).toHaveTextContent("Rechtsschutz");
     expect(zeile).toHaveTextContent("Privathaftpflicht");
     expect(zeile).toHaveTextContent("Zahnzusatz");
-    expect(zeile).toHaveTextContent("Sie stehen nicht auf der Achse, weil eine Angabe fehlt");
   });
 
   it("haelt eine nicht berechenbare Frist auch dann von der Achse fern, wenn ein Datum mitkommt", () => {
@@ -315,7 +316,7 @@ describe("DeadlineTimeline – was nicht auf die Achse gehört", () => {
       }),
     ]);
     const zeile = hinweis(/1 Police ohne berechenbare Frist/);
-    expect(zeile).toHaveTextContent("Sie steht nicht auf der Achse");
+    expect(zeile).toHaveTextContent("Rechtsschutz");
   });
 
   it("meldet auch eine Frist ohne Fristende als nicht berechenbar, nicht als Vertragsende", () => {
@@ -435,7 +436,7 @@ describe("DeadlineTimeline – was nicht auf die Achse gehört", () => {
   it("sagt bei leerer Achse, dass kein Termin da ist, statt nur leer zu sein", () => {
     renderLeiste([police({ deadline: ohneFrist() })]);
     expect(
-      screen.getByText("In den nächsten zwölf Monaten liegt kein berechenbarer Termin."),
+      screen.getByText("Keine berechenbare Frist in den nächsten zwölf Monaten."),
     ).toBeInTheDocument();
   });
 

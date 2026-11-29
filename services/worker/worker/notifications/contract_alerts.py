@@ -1,5 +1,4 @@
-"""Push-Benachrichtigungen zu Vertragsereignissen (Phase 4 des Vertragsplans,
-docs/VERTRAEGE-FIXKOSTEN-PLAN.md Abschnitt 11).
+"""Push-Benachrichtigungen zu Vertragsereignissen.
 
 Drei Typen, ein Lauf. Getrennte Actors waeren drei Fehlerquellen fuer eine
 einzige Abfrage: alle drei lesen dieselbe Tabelle, teilen denselben
@@ -26,7 +25,7 @@ Tatsache genau eine Zeile, und fuer die Fristerinnerung sichert
 `contract_events_term_ending_uniq` (Migration 0015) schon das Entstehen eines
 zweiten Ereignisses zu (Vertrag, Termin, Stufe) ab.
 
-Architekturregel (Architekturplan Abschnitt 13): KEINE Betraege im Push-Text.
+Architekturregel: KEINE Betraege im Push-Text.
 Ein Sperrbildschirm ist kein vertraulicher Ort; der genaue Betrag steht im
 Vertrag selbst, auf den die Nachricht routet.
 """
@@ -45,7 +44,7 @@ from worker.notifications.push import PushMessage, send_expo_push_batch
 logger = logging.getLogger(__name__)
 
 # Aelteres bleibt liegen. Ohne diese Grenze loeste der allererste Lauf nach dem
-# Deployment einen Schwall ueber die gesamte seit Phase 2 geschriebene
+# Deployment einen Schwall ueber die gesamte bis dahin geschriebene
 # Ereignishistorie aus - alle diese Zeilen haben notified_at is null, weil sie
 # bisher niemand gelesen hat.
 _MAX_EVENT_AGE_DAYS: Final = 14
@@ -85,7 +84,7 @@ _TEXT_BY_KIND: Final[dict[str, tuple[str, str]]] = {
 #
 # Das Vorzeichen kommt aus `payload->>'delta_minor'` (neu minus alt, geschrieben
 # in contract_matching_service._hit_outcome). Der Betrag selbst bleibt wie
-# gehabt draussen - Architekturplan Abschnitt 13.
+# gehabt draussen (Architekturregel oben).
 _PRICE_CHANGE_BODY_BY_SIGN: Final[dict[str, str]] = {
     "up": "{label} kostet ab sofort mehr.",
     "down": "{label} kostet ab sofort weniger.",

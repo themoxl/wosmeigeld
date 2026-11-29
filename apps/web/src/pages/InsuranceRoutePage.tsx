@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider";
+import { NewInsurancePolicyForm } from "../components/insurance/NewInsurancePolicyForm";
+import { TheaDraftContext } from "../components/thea/theaDraftContext";
 import { useHousehold } from "../household/HouseholdProvider";
 import { useInvalidateContracts } from "../hooks/useContracts";
 import { ApiError } from "../lib/api";
@@ -84,11 +86,12 @@ function isNotFound(error: unknown): boolean {
  * Uebernahme-Vorschau einen Kandidaten. Deshalb haengt hinter jeder Mutation
  * dieselbe vollstaendige Invalidierung - eine vergessene liesse eine erledigte
  * Aufgabe stehen. Verknuepfte Vertraege werden mitinvalidiert, weil die
- * bestaetigte Frist den Kuendigungstermin des Vertrags aendert (Plan 5.6).
+ * bestaetigte Frist den Kuendigungstermin des Vertrags aendert.
  */
 export function InsuranceRoutePage() {
   const { accessToken } = useAuth();
   const { selectedHouseholdId, selectedHousehold } = useHousehold();
+  const askThea = useContext(TheaDraftContext);
   const queryClient = useQueryClient();
   const invalidateContracts = useInvalidateContracts();
   const [selectedPolicyId, setSelectedPolicyId] = useState<string | null>(null);
@@ -98,18 +101,43 @@ export function InsuranceRoutePage() {
   // Schliessen ohne neuen Verlaufseintrag - "Zurück" fuehrt dann dorthin,
   // woher der Verweis kam.
   const [searchParams, setSearchParams] = useSearchParams();
-  const linkedPolicyId = searchParams.get("policy_id");
-  const linkedClaimId = searchParams.get("claim_id");
-  const clearLink = () =>
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        next.delete("policy_id");
-        next.delete("claim_id");
-        return next;
-      },
-      { replace: true },
-    );
+  const search = searchParams.toString();
+  const [scope, setScope] = useState({
+    householdId: selectedHouseholdId,
+    ignoredSearch: null as string | null,
+  });
+  const scopeChanged = scope.householdId !== selectedHouseholdId;
+  if (scopeChanged) {
+    setScope({
+      householdId: selectedHouseholdId,
+      ignoredSearch: scope.householdId ? search : scope.ignoredSearch,
+    });
+    setSelectedPolicyId(null);
+  }
+
+  const rawPolicyId = searchParams.get("policy_id");
+  const rawClaimId = searchParams.get("claim_id");
+  const staleLink = scope.ignoredSearch === search && Boolean(rawPolicyId || rawClaimId);
+  const linkedPolicyId = scopeChanged || staleLink ? null : rawPolicyId;
+  const linkedClaimId = scopeChanged || staleLink ? null : rawClaimId;
+
+  const clearLink = useCallback(
+    () =>
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.delete("policy_id");
+          next.delete("claim_id");
+          return next;
+        },
+        { replace: true },
+      ),
+    [setSearchParams],
+  );
+
+  useEffect(() => {
+    if (staleLink) clearLink();
+  }, [clearLink, staleLink]);
 
   const token = accessToken as string;
   const householdId = selectedHouseholdId as string;
@@ -134,7 +162,9 @@ export function InsuranceRoutePage() {
     retry: false,
   });
   const claimPolicyId = linkedClaimId ? (linkedClaimQuery.data?.policy_id ?? null) : null;
-  const effectivePolicyId = (linkedClaimId ? claimPolicyId : linkedPolicyId) ?? selectedPolicyId;
+  const effectivePolicyId = scopeChanged
+    ? null
+    : ((linkedClaimId ? claimPolicyId : linkedPolicyId) ?? selectedPolicyId);
   const tasksQuery = useQuery({
     queryKey: insuranceTasksQueryKey(householdId),
     queryFn: () => listInsuranceTasks(token, householdId),
@@ -179,7 +209,7 @@ export function InsuranceRoutePage() {
     staleTime: 5 * 60 * 1000,
   });
 
-  /* ---- Beitraege (P3) -----------------------------------------------------
+  /* ---- Beitraege ----------------------------------------------------------
    *
    * Beide Abfragen haengen an der geoeffneten Police und laufen deshalb erst,
    * wenn eine offen ist. Die Anpassungsschreiben werden auch gebraucht, wenn
@@ -200,13 +230,13 @@ export function InsuranceRoutePage() {
     retry: false,
   });
 
-  /* ---- Bedarfsabgleich (P6) ----------------------------------------------
+  /* ---- Bedarfsabgleich ---------------------------------------------------
    *
    * Vier Abfragen, alle mit `retry: false`. Der Grund ist derselbe wie bei den
-   * Einstellungen und wiegt hier schwerer: solange die P6-Endpunkte auf einem
+   * Einstellungen und wiegt hier schwerer: solange diese Endpunkte auf einem
    * Server fehlen, antworten sie mit 404, und drei Wiederholungen je Abfrage
    * verzoegern nur die ehrliche Aussage "hier ist noch nichts eingerichtet".
-   * Die Befunde selbst werden bei jedem Aufruf frisch gerechnet (Plan 4.9),
+   * Die Befunde selbst werden bei jedem Aufruf frisch gerechnet,
    * deshalb keine lange Haltbarkeit - gespeichert ist nur die Entscheidung.
    */
   const needsProfileQuery = useQuery({
@@ -236,7 +266,7 @@ export function InsuranceRoutePage() {
 
   /** Alle Abfragen dieses Moduls. Die Liste steht in `insuranceApi`, weil
    *  inzwischen zwei Stellen schreiben - Seite und Beitragsregister - und zwei
-   *  Listen genau so lange gleich laufen, bis eine Phase einen Schluessel
+   *  Listen genau so lange gleich laufen, bis jemand einen Schluessel
    *  dazulegt. Die Vertraege haengen an ihrem eigenen Invalidierer. */
   const invalidateInsurance = () =>
     invalidateInsuranceQueries(queryClient, householdId).then(() => {
@@ -283,7 +313,7 @@ export function InsuranceRoutePage() {
     mutationFn: (vars: { policyId: string; input: ConfirmLineInput }) =>
       confirmLine(token, householdId, vars.policyId, vars.input),
     // Der Zwecktext haengt an der Sparte und ist nach der Zuordnung ein
-    // anderer. Er wird seit P4 zentral mitinvalidiert (`insuranceApi`), weil
+    // anderer. Er wird inzwischen zentral mitinvalidiert (`insuranceApi`), weil
     // ihn nicht mehr nur die Sparte aendert: erfasste Deckungsbausteine
     // kippen `coverage_source` auf `policy` und damit die Aussage der Karte.
     // Zwei Stellen mit derselben Aufgabe waeren genau die, von der eine
@@ -339,7 +369,7 @@ export function InsuranceRoutePage() {
    * geaenderte Profilangabe und eine weggelegte Regel aendern die Befunde, aber
    * weder eine Police noch eine Frist noch einen Vertrag. Umgekehrt gilt das
    * nicht - `invalidateInsuranceQueries` zieht die Befunde mit, weil eine neue
-   * Police sie tatsaechlich kippt (Plan, `insuranceApi`).
+   * Police sie tatsaechlich kippt (`insuranceApi`).
    */
   const invalidateNeeds = () => invalidateNeedsQueries(queryClient, householdId);
 
@@ -381,6 +411,10 @@ export function InsuranceRoutePage() {
     void tasksQuery.refetch();
     void summaryQuery.refetch();
     void backfillPreviewQuery.refetch();
+    void needsProfileQuery.refetch();
+    void needsCompletenessQuery.refetch();
+    void needsCheckQuery.refetch();
+    void duplicatesQuery.refetch();
   };
 
   const loading = policiesQuery.isLoading || tasksQuery.isLoading || summaryQuery.isLoading;
@@ -440,7 +474,7 @@ export function InsuranceRoutePage() {
   /* ---- Buendel des Bedarfsabgleichs ---------------------------------------
    *
    * Der 404-Fall wird ausdruecklich vom Fehlerfall getrennt. Fehlt der
-   * Endpunkt, ist auf diesem Server P6 nicht eingerichtet - das ist ein
+   * Endpunkt, ist der Bedarfsabgleich hier nicht eingerichtet - das ist ein
    * Ausbaustand und bekommt einen Satz, keine Fehlerfarbe. Alles andere ist ein
    * echter Fehler und wird als solcher gezeigt (`isNeedsEndpointMissing`).
    */
@@ -456,7 +490,8 @@ export function InsuranceRoutePage() {
     completeness: needsCompletenessQuery.data ?? null,
     check: needsCheckQuery.data ?? null,
     duplicates: duplicatesQuery.data ?? [],
-    loading: needsProfileQuery.isLoading || needsCheckQuery.isLoading,
+    loading:
+      needsProfileQuery.isLoading || needsCompletenessQuery.isLoading || needsCheckQuery.isLoading,
     error: needsError && !needsUnavailable ? errorMessage(needsError) : null,
     unavailable: needsUnavailable,
     // Getrennte Kanäle: ein gemeinsames `saving` liess einen einzigen
@@ -488,6 +523,7 @@ export function InsuranceRoutePage() {
 
   return (
     <InsurancePage
+      key={selectedHouseholdId}
       policies={policies}
       tasks={tasksQuery.data ?? []}
       summary={summaryQuery.data ?? null}
@@ -497,9 +533,32 @@ export function InsuranceRoutePage() {
       error={firstError ? errorMessage(firstError) : null}
       onReload={reload}
       canEdit={canEdit}
+      renderCreatePolicy={
+        enabled && canEdit
+          ? (onClose, initialLineKey) => (
+              <NewInsurancePolicyForm
+                key={initialLineKey ?? "new"}
+                initialLineKey={initialLineKey}
+                token={token}
+                householdId={householdId}
+                policies={policies}
+                lines={linesQuery.data ?? []}
+                linesLoading={linesQuery.isLoading}
+                linesError={linesQuery.isError}
+                onReloadLines={() => void linesQuery.refetch()}
+                onCreated={(policy) => {
+                  onClose();
+                  selectPolicy(policy.id);
+                }}
+                onClose={onClose}
+              />
+            )
+          : undefined
+      }
       selectedPolicyId={effectivePolicyId}
       onSelectPolicy={selectPolicy}
       linkedClaimId={linkedClaimId && policyKnown(claimPolicyId) ? linkedClaimId : null}
+      linkedClaimTitle={linkedClaimQuery.data?.title}
       onLinkedClaimClose={closeLinkedClaim}
       linkNotice={linkNotice}
       onDismissLinkNotice={clearLink}
@@ -522,6 +581,7 @@ export function InsuranceRoutePage() {
       onSaveSettings={(input) => settings.mutate(input)}
       premiumRegister={premiumRegister}
       needs={needs}
+      onAskThea={askThea ?? undefined}
     />
   );
 }

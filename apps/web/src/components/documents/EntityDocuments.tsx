@@ -58,7 +58,9 @@ export function EntityDocuments({
     queryFn: () => listDocuments(token, householdId, { entityType, entityId, limit: 50 }),
     enabled,
     refetchInterval: (query) =>
-      query.state.data?.items.some((item) => item.status === "pending" || item.status === "processing")
+      query.state.data?.items?.some(
+        (item) => item.status === "pending" || item.status === "processing",
+      )
         ? 3_000
         : false,
   });
@@ -131,7 +133,11 @@ export function EntityDocuments({
             onUploaded={() => void invalidateAfterChange()}
           />
           {linking ? (
-            <div className="entity-documents-link" role="group" aria-label="Vorhandenes Dokument verknüpfen">
+            <div
+              className="entity-documents-link"
+              role="group"
+              aria-label="Vorhandenes Dokument verknüpfen"
+            >
               <label className="documents-field-input">
                 <span>Vorhandenes Dokument suchen</span>
                 <input

@@ -3,6 +3,7 @@ app.assistant.runner.execute_run; der Wiederherstellungsjob beendet verwaiste
 Laeufe mit ihrer Abschlusszeile und loescht Chats jenseits der Aufbewahrung.
 """
 
+import asyncio
 import json
 import uuid
 from collections.abc import Iterator
@@ -13,8 +14,9 @@ import pytest
 from app.assistant.events import MemoryBus, set_event_bus
 from app.assistant.runner import RunResult
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
-from worker.ai.task_processor import drain_household_queue, recover_stale_tasks
+from worker.ai.task_processor import AILane, _claim_next, drain_household_queue, recover_stale_tasks
 from worker.db import get_session_factory
 
 
@@ -133,7 +135,7 @@ async def test_assistant_tasks_are_run_by_the_assistant_runner(
     )
     with patch("app.assistant.runner.execute_run", AsyncMock(return_value=result)) as runner:
         async with get_session_factory()() as session:
-            await drain_household_queue(session, uuid.UUID(ids["household"]))
+            await drain_household_queue(session, uuid.UUID(ids["household"]), lane="interactive")
     assert runner.await_count == 1
     assert runner.await_args is not None
     assert runner.await_args.args == (uuid.UUID(ids["run"]),)
@@ -242,8 +244,62 @@ async def test_waiting_questions_learn_their_new_queue_position(bus: MemoryBus) 
         id=ids["run"],
     )
     assert [event["seq"] for event in events] == [1, 2]
-    assert events[-1]["payload"]["queue_position"] == 1
-    assert bus.published[-1][1]["queue_position"] == 1
+    # Ein laufender Hintergrund-Task blockiert Thea nicht mehr.
+    assert events[-1]["payload"]["queue_position"] == 0
+    assert bus.published[-1][1]["queue_position"] == 0
+
+
+async def test_interactive_and_background_lanes_can_claim_concurrently_in_fifo_order(
+    bus: MemoryBus,
+) -> None:
+    from app.assistant.store import queue_position
+
+    ids = await _chat_with_run()
+    household = uuid.UUID(ids["household"])
+    tasks = {name: str(uuid.uuid4()) for name in ("background", "next_background", "next_chat")}
+    for task_id, task_type in (
+        (tasks["background"], "category_suggestions"),
+        (tasks["next_chat"], "assistant_chat"),
+        (tasks["next_background"], "contract_duplicate_crosscheck"),
+    ):
+        await _execute(
+            "insert into ai_tasks (id, household_id, task_type, route_path) "
+            "values (:id, :h, :type, '/test')",
+            id=task_id,
+            h=str(household),
+            type=task_type,
+        )
+
+    async with get_session_factory()() as session:
+        assert await queue_position(session, household, uuid.UUID(tasks["next_chat"])) == 1
+        assert await queue_position(session, household, uuid.UUID(tasks["next_background"])) == 1
+
+    # Zwei getrennte Sessions koennen je eine laufende Aufgabe beanspruchen.
+    async def claim(lane: AILane) -> tuple[str, str | None]:
+        async with get_session_factory()() as session:
+            state, task = await _claim_next(session, household, lane=lane)
+            return state, str(task.id) if task else None
+
+    assert await asyncio.gather(claim("interactive"), claim("background")) == [
+        ("claimed", ids["task"]),
+        ("claimed", tasks["background"]),
+    ]
+    assert await claim("interactive") == ("busy", None)
+    assert await claim("background") == ("busy", None)
+
+    # Auch ein direkter, fehlerhafter Claim kann die Datenbankregel nicht umgehen.
+    for task_id in (tasks["next_chat"], tasks["next_background"]):
+        with pytest.raises(IntegrityError):
+            await _execute("update ai_tasks set status = 'running' where id = :id", id=task_id)
+
+    # Die andere Spur darf weiterlaufen, waehrend die freie Spur fortgesetzt wird.
+    await _execute("update ai_tasks set status = 'completed' where id = :id", id=ids["task"])
+    async with get_session_factory()() as session:
+        idle = await recover_stale_tasks(session)
+    assert (household, "interactive") in idle
+    assert (household, "background") not in idle
+    assert await claim("interactive") == ("claimed", tasks["next_chat"])
+    assert await claim("background") == ("busy", None)
 
 
 async def test_chats_beyond_the_retention_are_deleted(bus: MemoryBus) -> None:

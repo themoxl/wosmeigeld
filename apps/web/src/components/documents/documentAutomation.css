@@ -1,0 +1,112 @@
+.document-automation {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.document-automation p,
+.document-automation ul {
+  margin: 0;
+}
+
+.document-automation-bar,
+.document-automation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.document-automation-bar > strong {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--space-1);
+  flex: 1;
+}
+
+.document-automation-rules,
+.document-automation-matches {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.document-automation-rules > li,
+.document-automation-matches > li {
+  min-width: 0;
+  border-bottom: 1px solid var(--color-border);
+  padding: var(--space-2) 0;
+}
+
+.document-automation-rules > li,
+.document-automation-form,
+.document-automation-preview {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.document-automation-rule-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.document-automation-rule-text small {
+  flex-basis: 100%;
+  color: var(--color-text-secondary);
+}
+
+.document-automation-form,
+.document-automation-preview,
+.document-automation-confirm {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2);
+}
+
+.document-automation-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+  gap: var(--space-2);
+}
+
+.document-automation-form input,
+.document-automation-form select {
+  min-width: 0;
+}
+
+.document-automation-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.document-automation-confirm > span {
+  flex-basis: 100%;
+}
+
+.document-automation-matches {
+  max-height: 20rem;
+  overflow: auto;
+}
+
+.document-automation-matches label {
+  display: flex;
+  align-items: start;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.document-automation-matches label > span {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.document-automation-matches small {
+  color: var(--color-text-secondary);
+}

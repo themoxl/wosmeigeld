@@ -1,4 +1,4 @@
-"""DB-Orchestrierung fuer Tilgungsplaene (Plan 7.3). Reine Rechenlogik lebt in
+"""DB-Orchestrierung fuer Tilgungsplaene. Reine Rechenlogik lebt in
 `debt_calculation_service.py`; dieser Dienst laedt/schreibt Zeilen und baut
 die Bruecke zwischen `debt_plans` (+ Kindtabellen) und `DebtPlanInput`.
 Gemeinsames Modell fuer Projektdarlehen (`project_financing_source_id`) und

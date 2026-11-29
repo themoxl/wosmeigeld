@@ -4,8 +4,7 @@ import { useHousehold } from "../household/HouseholdProvider";
 import { getAnalyticsFacets, getAnalyticsFields, runAnalyticsQuery } from "../lib/api";
 import type { AnalyticsQuery, AnalyticsResult, FacetResult, FieldCatalog } from "../lib/types";
 
-// Zugriff auf den Analyse-Abfragevertrag (docs/ANALYSE-EXPLORER-PLAN.md,
-// Baustein B). Der Query-Key traegt die vollstaendige Abfrage - damit
+// Zugriff auf den Analyse-Abfragevertrag. Der Query-Key traegt die vollstaendige Abfrage - damit
 // cachet React Query je Filterkombination und ein Zurueckspringen auf einen
 // vorherigen Filterstand kostet keinen Serverabruf.
 

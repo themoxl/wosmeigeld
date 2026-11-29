@@ -1,8 +1,8 @@
-"""KI-Feld: Chat zu den eigenen Finanzen (docs/KI-FELD-SCHNITTSTELLE.md).
+"""KI-Feld: Chat zu den eigenen Finanzen.
 
 Chats sind privat fuer ihren Verfasser (404 fuer fremde), Betrachter duerfen
-fragen (E6) - deshalb get_household_session, nicht require_household_editor.
-Jede Frage ist eine Aufgabe der KI-Warteschlange (E4); ausgefuehrt wird sie
+fragen - deshalb get_household_session, nicht require_household_editor.
+Jede Frage ist eine Aufgabe der KI-Warteschlange; ausgefuehrt wird sie
 im Worker (app/assistant/runner.py), live verfolgt ueber den NDJSON-Strom.
 """
 
@@ -20,6 +20,7 @@ from fastapi import (
     Response,
     status,
 )
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -50,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 # Die sys.path-Kopplung zu services/worker steht in
 # app/services/worker_dispatch.py - der Import oben loest sie mit aus.
-from worker.actors import drain_ai_task_queue as drain_queue_actor  # noqa: E402
+from worker.actors import drain_interactive_ai_task_queue as drain_queue_actor  # noqa: E402
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
@@ -67,11 +68,11 @@ def _http(error: service.AssistantError) -> HTTPException:
     )
 
 
-def _wake(household_id: UUID) -> None:
+async def _wake(household_id: UUID) -> None:
     """Weckt die Warteschlange des Haushalts (Muster aus routes/ai_tasks.py).
     Scheitert das, rollt die Anfrage zurueck - keine Frage ohne Verarbeitung."""
     try:
-        drain_queue_actor.send(str(household_id))
+        await run_in_threadpool(drain_queue_actor.send, str(household_id))
     except Exception as exc:
         logger.exception("KI-Warteschlange konnte nicht geweckt werden")
         raise HTTPException(
@@ -86,7 +87,7 @@ def _wake(household_id: UUID) -> None:
 def _publish_later(
     background: BackgroundTasks, bus: EventBus, items: list[tuple[str, Event]]
 ) -> None:
-    """Erst nach dem Commit der Anfrage veroeffentlichen (Regel 5): die
+    """Erst nach dem Commit der Anfrage veroeffentlichen: die
     Hintergrundaufgabe laeuft nach dem Ende der Abhaengigkeit."""
 
     async def publish() -> None:
@@ -181,7 +182,7 @@ async def send_message(
     except service.AssistantError as exc:
         raise _http(exc) from exc
     if outcome.wake:
-        _wake(household_id)
+        await _wake(household_id)
     else:
         response.status_code = status.HTTP_200_OK
     return SendResponse(**outcome.body)
@@ -198,7 +199,7 @@ async def compact_chat(
         )
     except service.AssistantError as exc:
         raise _http(exc) from exc
-    _wake(household_id)
+    await _wake(household_id)
     return CompactResponse(**outcome.body)
 
 
@@ -245,7 +246,7 @@ async def retry_run(
         )
     except service.AssistantError as exc:
         raise _http(exc) from exc
-    _wake(household_id)
+    await _wake(household_id)
     return SendResponse(**outcome.body)
 
 

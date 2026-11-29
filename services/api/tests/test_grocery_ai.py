@@ -195,7 +195,7 @@ def test_suggestions_report_unavailable_model_as_503(
 async def test_a_model_failure_is_a_named_error_not_an_empty_list(
     household_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Befund K2: frueher wurde jeder Modellfehler zu HTTP 200 mit
+    """Frueher wurde jeder Modellfehler zu HTTP 200 mit
     ingredients=[] - fuer den Nutzer "das Modell kennt das Gericht nicht".
     Jetzt 503 mit dem Grund des Kerns, und der Aufruf steht in llm_calls (die
     Fehlerantwort wird zurueckgegeben, damit das Protokoll nicht mit
@@ -492,7 +492,7 @@ def test_week_plan_needs_a_catalog(
 async def test_week_plan_model_failure_is_named_not_an_empty_plan(
     household_headers: dict[str, str], meal_week_id: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Befund K2: ein Modellfehler war ein Plan mit meals=[] und model_name -
+    """Frueher war ein Modellfehler ein Plan mit meals=[] und model_name -
     also "nichts passt". Jetzt 503 mit Grund."""
     _catalog(household_headers)
     _stub_model(monkeypatch, server_error(500, "Modell abgestuerzt"))

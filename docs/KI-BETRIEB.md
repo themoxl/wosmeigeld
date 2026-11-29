@@ -8,18 +8,18 @@ Vertrags- und Dublettenprüfungen.
 
 Dieses Dokument beschreibt, womit die KI laufen kann, was das für Hardware und
 Datenschutz bedeutet und was ohne KI geht. Es ergänzt Leitplanke 6 in
-[`docs/THEA.md`](THEA.md): *Funktioniert ohne CUDA und ohne KI.*
+[`docs/THEA.md`](THEA.md): _Funktioniert ohne CUDA und ohne KI._
 
 ## 1. Betriebsarten im Überblick
 
-| Betriebsart | Womit | Einschätzung |
-|---|---|---|
-| NVIDIA-Grafikkarte | LM Studio oder Ollama (CUDA) auf demselben oder einem anderen Rechner im Heimnetz | Schnellste lokale Variante. Die Laufzeitanzeige zeigt Speicher und Auslastung der Karte, wenn das Modell auf dem Rechner der API läuft. |
-| Apple Silicon (M1 bis M4) | LM Studio (MLX oder llama.cpp mit Metal) oder Ollama (Metal) | Gut geeignet für einen Haushalt. Der gemeinsame Arbeitsspeicher bestimmt die mögliche Modellgröße. |
-| Nur CPU (NAS, Mini-PC, älterer Rechner) | Ollama oder llama.cpp mit kleinen Modellen | Funktioniert, ist aber langsam. Für Hintergrundaufträge (Kategorisierung, Dokumente) brauchbar, für Thea-Antworten meist zäh. |
-| Cloud-Dienst, OpenAI-kompatibel | OpenAI, Mistral, OpenRouter, Groq oder jeder andere Dienst mit `/v1/chat/completions` und API-Schlüssel | Keine eigene Hardware nötig, Kosten je Aufruf. Haushalts- und Gesundheitsdaten verlassen das Heimnetz (Abschnitt 5). |
-| Anthropic (Claude) | Messages-API mit API-Schlüssel | Wie Cloud-Dienst; eigener Anbieter in den Einstellungen. |
-| Ohne KI | Einstellungen › KI › „KI in diesem Haushalt verwenden“ aus | Alles außer den unten genannten KI-Funktionen läuft unverändert (Abschnitt 6). |
+| Betriebsart                             | Womit                                                                                                   | Einschätzung                                                                                                                            |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| NVIDIA-Grafikkarte                      | LM Studio oder Ollama (CUDA) auf demselben oder einem anderen Rechner im Heimnetz                       | Schnellste lokale Variante. Die Laufzeitanzeige zeigt Speicher und Auslastung der Karte, wenn das Modell auf dem Rechner der API läuft. |
+| Apple Silicon (M1 bis M4)               | LM Studio (MLX oder llama.cpp mit Metal) oder Ollama (Metal)                                            | Gut geeignet für einen Haushalt. Der gemeinsame Arbeitsspeicher bestimmt die mögliche Modellgröße.                                      |
+| Nur CPU (NAS, Mini-PC, älterer Rechner) | Ollama oder llama.cpp mit kleinen Modellen                                                              | Funktioniert, ist aber langsam. Für Hintergrundaufträge (Kategorisierung, Dokumente) brauchbar, für Thea-Antworten meist zäh.           |
+| Cloud-Dienst, OpenAI-kompatibel         | OpenAI, Mistral, OpenRouter, Groq oder jeder andere Dienst mit `/v1/chat/completions` und API-Schlüssel | Keine eigene Hardware nötig, Kosten je Aufruf. Haushalts- und Gesundheitsdaten verlassen das Heimnetz (Abschnitt 5).                    |
+| Anthropic (Claude)                      | Messages-API mit API-Schlüssel                                                                          | Wie Cloud-Dienst; eigener Anbieter in den Einstellungen.                                                                                |
+| Ohne KI                                 | Einstellungen › KI › „KI in diesem Haushalt verwenden“ aus                                              | Alles außer den unten genannten KI-Funktionen läuft unverändert (Abschnitt 6).                                                          |
 
 Es gibt keinen stillen Wechsel zwischen Anbietern. Der Haushalt wählt einen,
 und nur der wird angesprochen. Fällt er aus, scheitert der Aufruf mit
@@ -31,12 +31,12 @@ Für Kategorisierung und Thea eignen sich Modelle, die Werkzeugaufrufe und
 strukturierte Ausgabe (JSON-Schema) beherrschen, etwa aus den Familien
 Qwen3 und Gemma. Grobe Orientierung:
 
-| Verfügbarer Speicher (VRAM bzw. gemeinsamer Speicher) | Modellklasse (4-Bit-quantisiert) |
-|---|---|
-| 8 GB | 4B (z. B. Qwen3 4B, Gemma 4B) |
-| 12 bis 16 GB | 8B (z. B. Qwen3 8B) |
-| 24 GB | 14B (z. B. Qwen3 14B) |
-| 32 GB und mehr | größere Modelle und Mixture-of-Experts-Modelle |
+| Verfügbarer Speicher (VRAM bzw. gemeinsamer Speicher) | Modellklasse (4-Bit-quantisiert)               |
+| ----------------------------------------------------- | ---------------------------------------------- |
+| 8 GB                                                  | 4B (z. B. Qwen3 4B, Gemma 4B)                  |
+| 12 bis 16 GB                                          | 8B (z. B. Qwen3 8B)                            |
+| 24 GB                                                 | 14B (z. B. Qwen3 14B)                          |
+| 32 GB und mehr                                        | größere Modelle und Mixture-of-Experts-Modelle |
 
 Neben den Gewichten braucht das Kontextfenster Speicher. Ein großes Fenster
 kann deshalb an derselben Hardware scheitern wie ein großes Modell. Kleinere
@@ -85,14 +85,14 @@ Bildmodell meldet. Bei allen anderen Anbietern liest die Texterkennung
 - Vorlage **Eigener Server oder Cloud-Dienst (OpenAI-kompatibel)**, dazu die
   Basis-URL des Dienstes, zum Beispiel:
 
-  | Dienst | Basis-URL |
-  |---|---|
-  | OpenAI | `https://api.openai.com/v1` |
-  | Mistral | `https://api.mistral.ai/v1` |
-  | OpenRouter | `https://openrouter.ai/api/v1` |
-  | Groq | `https://api.groq.com/openai/v1` |
-  | vLLM im Heimnetz | `http://<rechner>:8000/v1` |
-  | llama.cpp-Server im Heimnetz | `http://<rechner>:8080/v1` |
+  | Dienst                       | Basis-URL                        |
+  | ---------------------------- | -------------------------------- |
+  | OpenAI                       | `https://api.openai.com/v1`      |
+  | Mistral                      | `https://api.mistral.ai/v1`      |
+  | OpenRouter                   | `https://openrouter.ai/api/v1`   |
+  | Groq                         | `https://api.groq.com/openai/v1` |
+  | vLLM im Heimnetz             | `http://<rechner>:8000/v1`       |
+  | llama.cpp-Server im Heimnetz | `http://<rechner>:8080/v1`       |
 
 - Ein **API-Schlüssel** ist freiwillig. Verlangt der Dienst einen, wird er
   unter derselben Vorlage hinterlegt (nur der Owner). Er wird verschlüsselt
@@ -121,7 +121,7 @@ Heimserver, das Modell auf einem Rechner mit Grafikkarte oder Apple Silicon,
 der nicht immer eingeschaltet ist.
 
 - In wosmeigeld die Adresse des Modellrechners im Heimnetz eintragen, etwa
-  `http://192.168.178.40:1234/v1` (LM Studio) oder
+  `http://192.168.0.20:1234/v1` (LM Studio) oder
   `http://ki-rechner:11434/v1` (Ollama). Private Adressen und Rechnernamen im
   Heimnetz gelten als „im Heimnetz“ – es ist keine Bestätigung nötig.
 - Die Laufzeitanzeige zeigt dann keine Grafikkarte: die Karte des NAS sagt
@@ -130,8 +130,12 @@ der nicht immer eingeschaltet ist.
   (`GET /v1/ai/availability` → `unreachable`, siehe
   [`docs/THEA.md`](THEA.md), Abschnitt 4.6). Die übrige App arbeitet normal
   weiter.
-- **KI-Aufträge** (Kategorisierung, Dokumentauswertung, Prüfungen) stehen in
-  der KI-Warteschlange und werden nacheinander abgearbeitet. Ist der
+- **KI-Aufträge** (Kategorisierung, Gesundheitsdokumentauswertung, Prüfungen)
+  stehen in der Hintergrund-KI-Warteschlange und werden je Haushalt
+  nacheinander abgearbeitet. Thea nutzt eine eigene interaktive Warteschlange,
+  damit Fragen nicht auf den Abschluss eines langen Batch-Auftrags warten
+  müssen. Die tatsächliche Parallelität der Modellaufrufe hängt jedoch auch
+  von der Kapazität des Modellservers ab. Ist der
   Modellrechner aus, wenn ein Auftrag an der Reihe ist, endet dieser Auftrag
   mit „nicht erreichbar“ und lässt sich später über „Erneut versuchen“ wieder
   einreihen. Was ohne Modell geht, passiert trotzdem: bekannte Empfänger werden
@@ -151,11 +155,11 @@ Stand dieses Dokuments sind das rund 5.200 Zeichen Systemauftrag und rund
 3 Zeichen je Token sind das etwa 8.200 Token, bevor die erste Frage gestellt
 ist; mit gemessenen 4 Zeichen je Token etwa 6.200.
 
-| Kontextfenster | Für Thea |
-|---|---|
-| 8.192 | reicht nicht – Systemauftrag und Werkzeuge allein füllen das Fenster samt Reserve |
-| 16.384 | möglich; Platz für einige Tausend Token Verlauf und Werkzeugergebnisse, es wird früh verdichtet |
-| 32.768 und mehr | empfohlen |
+| Kontextfenster  | Für Thea                                                                                        |
+| --------------- | ----------------------------------------------------------------------------------------------- |
+| 8.192           | reicht nicht – Systemauftrag und Werkzeuge allein füllen das Fenster samt Reserve               |
+| 16.384          | möglich; Platz für einige Tausend Token Verlauf und Werkzeugergebnisse, es wird früh verdichtet |
+| 32.768 und mehr | empfohlen                                                                                       |
 
 Die Kategorisierung braucht deutlich weniger: ihr Auftrag besteht aus der
 Kategorienliste und einer Buchung. Ein Vorabtest prüft vor jedem Lauf, ob die
@@ -213,10 +217,10 @@ unabhängig. Ausgeschaltet spricht wosmeigeld keinen Modellserver an.
 
 ## 7. Häufige Meldungen
 
-| Meldung | Bedeutung und Abhilfe |
-|---|---|
-| Kontextfenster unbekannt | Der Server meldet kein geladenes Fenster (Modell nicht geladen, Ollama hat es entladen, Cloud-Dienst ohne Angabe). Modell laden oder „Kontext höchstens“ setzen. |
-| Kein Modell ausgewählt | Bei Anthropic und bei Diensten außerhalb des Heimnetzes wählt wosmeigeld kein Modell selbst. |
-| Kein lesbarer API-Schlüssel / Schlüssel abgelehnt | Der Dienst verweigert die Modellliste (HTTP 401/403). Schlüssel hinterlegen bzw. erneuern. |
-| Keine Werte einer NVIDIA-Grafikkarte | Normal ohne NVIDIA-Karte (Apple Silicon, CPU) oder wenn das Modell auf einem anderen Rechner läuft. Kein Fehler. |
-| Modellverwaltung von LM Studio nicht verfügbar | „In LM Studio laden“ geht nur mit LM Studio. Bei Ollama und Cloud-Diensten wird im Server selbst geladen. |
+| Meldung                                           | Bedeutung und Abhilfe                                                                                                                                            |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Kontextfenster unbekannt                          | Der Server meldet kein geladenes Fenster (Modell nicht geladen, Ollama hat es entladen, Cloud-Dienst ohne Angabe). Modell laden oder „Kontext höchstens“ setzen. |
+| Kein Modell ausgewählt                            | Bei Anthropic und bei Diensten außerhalb des Heimnetzes wählt wosmeigeld kein Modell selbst.                                                                     |
+| Kein lesbarer API-Schlüssel / Schlüssel abgelehnt | Der Dienst verweigert die Modellliste (HTTP 401/403). Schlüssel hinterlegen bzw. erneuern.                                                                       |
+| Keine Werte einer NVIDIA-Grafikkarte              | Normal ohne NVIDIA-Karte (Apple Silicon, CPU) oder wenn das Modell auf einem anderen Rechner läuft. Kein Fehler.                                                 |
+| Modellverwaltung von LM Studio nicht verfügbar    | „In LM Studio laden“ geht nur mit LM Studio. Bei Ollama und Cloud-Diensten wird im Server selbst geladen.                                                        |

@@ -10,8 +10,7 @@ type Props = PropsWithChildren<{
 }>;
 
 /**
- * Gemeinsame Sheet-Huelle fuer Sortierdialoge (Redesign-Plan Abschnitt 3
- * und 5).
+ * Gemeinsame Sheet-Huelle fuer Sortierdialoge.
  *
  * Anders als FilterSheet braucht Sortieren keine feste Fusszeile: eine
  * Auswahl (typischerweise per OptionList in `children`) gilt sofort, der

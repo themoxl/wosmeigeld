@@ -13,10 +13,10 @@ import type {
 } from "../../lib/types";
 
 /**
- * Register "Betragsverlauf" des Vertragsdialogs (Plan 19.7).
+ * Register "Betragsverlauf" des Vertragsdialogs.
  *
- * Bis hierher zeigte der Verlauf nur Betrag und Zeitraum je Stufe. Beim
- * Festnetzvertrag aus 19.1 heisst das: zwei Zeilen, beide beginnend am Tag der
+ * Bis hierher zeigte der Verlauf nur Betrag und Zeitraum je Stufe. Bei
+ * einem typischen Festnetzvertrag hiess das: zwei Zeilen, beide beginnend am Tag der
  * Datenuebernahme, eine davon mit einem Zeitraum der Laenge null - und nichts
  * daran verraet, dass keine einzige Buchung diese Preise stuetzt. Genau das ist
  * der Unterschied, den dieses Register macht: jede Stufe laesst sich

@@ -1,8 +1,7 @@
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { elevation, MIN_TOUCH, radii, space, typeScale, useTheme } from "../theme";
 
-// Gemeinsamer Segmented Control, Gestaltung nach
-// docs/mobile_redesign_showcase.html (".segmented-tabs"): eine gerahmte
+// Gemeinsamer Segmented Control im Handy-Designsystem: eine gerahmte
 // Schiene, in der nur das GEWAEHLTE Segment als erhabene Flaeche sitzt.
 // Anders als bei einzelnen Umschaltknoepfen sieht man dadurch auf einen Blick,
 // dass sich die Optionen gegenseitig ausschliessen. Der umschliessende

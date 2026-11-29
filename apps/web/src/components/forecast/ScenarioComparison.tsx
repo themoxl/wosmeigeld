@@ -5,7 +5,7 @@ import { formatMinorUnitsAsEuro } from "../../lib/money";
 import { monthNameShort } from "../../lib/dates";
 import type { ScenarioComparisonEntry } from "../../lib/types";
 
-// Vergleich mehrerer gespeicherter Szenarien (Plan Stufe 7).
+// Vergleich mehrerer gespeicherter Szenarien.
 //
 // Alle Linien teilen sich den Haushaltshorizont statt ihres eigenen: vier
 // Verlaeufe in einem Diagramm brauchen eine gemeinsame Zeitachse, sonst
@@ -125,16 +125,16 @@ export function ScenarioComparison({
               <td className="txn-td txn-td--amount">
                 {eur(base.metrics.average_monthly_surplus_minor)}
               </td>
-              <td className="txn-td txn-td--amount">{percent(base.metrics.savings_rate_percent)}</td>
+              <td className="txn-td txn-td--amount">
+                {percent(base.metrics.savings_rate_percent)}
+              </td>
               <td className="txn-td txn-td--amount">
                 {percent(base.metrics.fixed_cost_ratio_percent)}
               </td>
               <td className="txn-td txn-td--amount">
                 {eur(base.metrics.balance_in_24_months_minor)}
               </td>
-              <td className="txn-td">
-                {baseHasShortfall ? "▲ vorhanden" : "keiner"}
-              </td>
+              <td className="txn-td">{baseHasShortfall ? "▲ vorhanden" : "keiner"}</td>
             </tr>
             {entries.map((entry) => {
               const m = entry.simulation.metrics;
@@ -147,9 +147,7 @@ export function ScenarioComparison({
                   </td>
                   <td className="txn-td txn-td--amount">{percent(m.savings_rate_percent)}</td>
                   <td className="txn-td txn-td--amount">{percent(m.fixed_cost_ratio_percent)}</td>
-                  <td className="txn-td txn-td--amount">
-                    {eur(m.balance_in_24_months_minor)}
-                  </td>
+                  <td className="txn-td txn-td--amount">{eur(m.balance_in_24_months_minor)}</td>
                   <td
                     className={`txn-td ${solved ? "transaction-amount--positive" : m.first_negative_on ? "transaction-amount--negative" : ""}`}
                   >

@@ -1,8 +1,8 @@
-"""Kritischer Abnahmetest fuer Phase 1 (Architekturplan Abschnitt 17):
-"zwei Testhaushalte koennen gegenseitig keinerlei Daten lesen".
+"""Kritischer Isolationstest: "zwei Testhaushalte koennen gegenseitig keinerlei
+Daten lesen".
 
-Dazu die Rollen-Gates und die Fehlerabbildung (Abschnitt 5, Punkt 5:
-"API-Endpunkte pruefen Rolle und Operation zusaetzlich"): ein `viewer` bekommt
+Dazu die Rollen-Gates und die Fehlerabbildung ("API-Endpunkte pruefen Rolle
+und Operation zusaetzlich"): ein `viewer` bekommt
 auf schreibenden Endpunkten ein 403 - weder einen 500 aus einer
 durchgereichten RLS-Ablehnung noch, schlimmer, ein stilles 204, das das
 Frontend als erfolgreiche Loeschung rendert.
@@ -98,7 +98,7 @@ def test_two_households_cannot_read_each_others_data(
     assert tx_response.status_code == 201
 
     # Nutzer B versucht mit SEINEM Token Haushalt As Kontext zu setzen - muss
-    # an der API-eigenen Mitgliedschaftspruefung scheitern (Abschnitt 5, Punkt 5).
+    # an der API-eigenen Mitgliedschaftspruefung scheitern.
     response = client.get(
         "/v1/accounts",
         headers={**_auth_headers(user_b_token), "X-Household-Id": household_a["id"]},
@@ -131,7 +131,7 @@ def test_two_households_cannot_read_each_others_data(
 async def test_rls_blocks_cross_household_at_db_level_even_if_api_check_is_bypassed(
     client: TestClient, user_a_token: str, user_b_token: str
 ) -> None:
-    """Zweite Schutzschicht (Abschnitt 5): simuliert eine fehlerhafte oder
+    """Zweite Schutzschicht: simuliert eine fehlerhafte oder
     uebersprungene API-Pruefung und beweist, dass RLS allein - unabhaengig
     von der Python-Logik in app/auth/dependencies.py - den Zugriff blockt."""
     household_a = client.post(

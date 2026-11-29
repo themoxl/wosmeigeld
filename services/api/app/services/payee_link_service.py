@@ -1,6 +1,6 @@
 """Verknuepfung von Buchungen mit dem Empfaenger-Stammsatz (`payees`).
 
-docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Abschnitt 19.2. Befund aus einem migrierten
+Befund aus einem migrierten
 Bestand: `transactions.payee_id` ist dort in saemtlichen Buchungen leer.
 Weder der Importpfad (`import_service.commit_single_row`) noch die Handanlage
 (`routes/transactions.create_transaction`) hat den Bankempfaenger jemals gegen
@@ -52,7 +52,7 @@ bewusst in Kauf genommene Preis einer ausdruecklichen Nutzeraussage.
 **3. Eine gesetzte `payee_id` gewinnt immer.** Kein Schreibpfad hier
 ueberschreibt eine vorhandene Zuordnung: der Import nimmt zuerst
 `action_payee_id` der Regel, der Nachtragslauf filtert auf `payee_id is null`.
-Eine Zuordnung des Nutzers schlaegt die Automatik (Plan 19.6, Leitsatz 5).
+Eine Zuordnung des Nutzers schlaegt die Automatik.
 
 Wie `contract_matching_service` laeuft das Modul in zwei Umgebungen: im
 API-Prozess als `authenticated` mit RLS und im Nachtragsskript als `postgres`
@@ -198,7 +198,7 @@ def resolve_payee(index: PayeeIndex, label: str | None) -> PayeeResolution:
     Reihenfolge: Alias vor Name. Ein Alias ist eine ausdrueckliche Aussage
     ("dieser Banktext bedeutet diesen Empfaenger"), ein Namenstreffer nur eine
     Uebereinstimmung der Schreibweise - und eine ausdrueckliche Zuordnung
-    schlaegt die Automatik (Plan 19.6, Leitsatz 5).
+    schlaegt die Automatik.
 
     Trifft ein Schluessel mehrere Empfaenger, wird NICHT verknuepft. Ein
     geratener Empfaenger waere hier schlimmer als gar keiner: er wuerde den

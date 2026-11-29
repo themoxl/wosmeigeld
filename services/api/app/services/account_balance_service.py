@@ -1,8 +1,8 @@
-"""Gemeinsamer Kontostand-Dienst (Plan 1.1/11.3): extrahiert die bisher
+"""Gemeinsamer Kontostand-Dienst: extrahiert die bisher
 doppelt gepflegte Formel `opening_balance_minor + Summe nicht archivierter
 Transaktionen` aus `goal_service.fetch_net_worth_report` und
 `routes/accounts.reconcile_account` in einen einzigen Dienst. Nettovermoegen,
-Vorhaben-Liquiditaetsvorschlaege (P2) und Kontoabstimmung lesen ab jetzt
+Vorhaben-Liquiditaetsvorschlaege und Kontoabstimmung lesen ab jetzt
 denselben Code, keine zweite Wahrheit."""
 
 from dataclasses import dataclass
@@ -65,8 +65,7 @@ async def fetch_account_balances_as_of(
 
     Fuer die Liquiditaetsvorschau ist die Stichtagsgrenze zwingend: ohne sie
     steckte jede vorgemerkte Buchung schon im Startsaldo und zaehlte als
-    Forecast-Flow ein zweites Mal (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md,
-    Abschnitt 4.1).
+    Forecast-Flow ein zweites Mal.
 
     `account_ids=None` bedeutet "alle Konten"; eine leere Liste liefert
     entsprechend nichts.

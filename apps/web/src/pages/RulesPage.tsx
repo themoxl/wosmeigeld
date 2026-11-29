@@ -20,8 +20,10 @@ import type {
   RuleApplyResult,
 } from "../lib/types";
 import { Modal } from "../components/Modal";
+import { DetailPanel } from "../components/DetailPanel";
 import { CategoryPicker } from "../components/CategoryPicker";
 import { RuleImportExportModal } from "../components/RuleImportExportModal";
+import "./ruleEditor.css";
 
 /** Minor Units als reinen Eingabewert ("1234,50") ohne Waehrungszeichen. */
 function minorToInputValue(minor: number | null | undefined): string {
@@ -102,6 +104,13 @@ export function RulesPage() {
   const [matchAmountMode, setMatchAmountMode] = useState<"inside" | "outside">("inside");
   const [showAdvancedOptions, setShowAdvancedOptions] = useState<boolean>(false);
   const [showRegexHelp, setShowRegexHelp] = useState<boolean>(false);
+  const editorScope = JSON.stringify([session?.user?.id, householdId]);
+  const [seenEditorScope, setSeenEditorScope] = useState(editorScope);
+  if (seenEditorScope !== editorScope) {
+    setSeenEditorScope(editorScope);
+    setIsModalOpen(false);
+    setEditingRule(null);
+  }
 
   // Rueckwirkender Lauf: gesetzt, solange der Dialog fuer genau eine Regel
   // offen ist. Das Ergebnis der letzten Vorschau bzw. Anwendung haengt daran.
@@ -289,12 +298,14 @@ export function RulesPage() {
   };
 
   const handleOpenCreate = () => {
+    if (createMutation.isPending || updateMutation.isPending) return;
     setEditingRule(null);
     resetForm();
     setIsModalOpen(true);
   };
 
   const handleOpenEdit = (rule: ClassificationRule) => {
+    if (createMutation.isPending || updateMutation.isPending) return;
     setEditingRule(rule);
     setName(rule.name);
     setPriority(rule.priority);
@@ -379,19 +390,15 @@ export function RulesPage() {
   const isSaving = createMutation.isPending || updateMutation.isPending;
 
   return (
-    <section className="page">
-      <div className="page-header">
-        <div>
-          <h1 className="page-heading">Klassifikationsregeln</h1>
-          <p className="placeholder-note">
-            Automatische Regel-Engine zur Zuweisung von Kategorien für eingehende Buchungen.
-          </p>
-        </div>
-        <div style={{ display: "flex", gap: "var(--space-3)" }}>
+    <section className="page rules-page">
+      <header className="page-header rules-page-header">
+        <h1 className="page-heading">Regeln</h1>
+        <div className="rules-page-actions">
           <button
             type="button"
-            className="btn-outline"
+            className="btn-secondary"
             onClick={openApplyAllDialog}
+            aria-label="Alle Regeln auf Bestand anwenden"
             disabled={!rules || rules.length === 0}
             title={
               !rules || rules.length === 0
@@ -399,16 +406,16 @@ export function RulesPage() {
                 : undefined
             }
           >
-            ▶ Alle Regeln auf Bestand anwenden
+            Auf Bestand anwenden
           </button>
-          <button type="button" className="btn-outline" onClick={() => setShowImportExport(true)}>
-            📦 Import / Export
+          <button type="button" className="btn-secondary" onClick={() => setShowImportExport(true)}>
+            Import / Export
           </button>
           <button type="button" className="btn-primary" onClick={handleOpenCreate}>
-            + Neue Regel
+            Neue Regel
           </button>
         </div>
-      </div>
+      </header>
 
       {isLoading && <p className="placeholder-note">Lade Regeln...</p>}
 
@@ -436,16 +443,21 @@ export function RulesPage() {
       )}
 
       {!isLoading && rules && rules.length > 0 && (
-        <div className="txn-table-wrapper">
+        <div
+          className="txn-table-wrapper rules-register"
+          role="region"
+          aria-label="Regelregister"
+          tabIndex={0}
+        >
           <table className="txn-table">
             <thead>
               <tr>
                 <th className="txn-th">Prio</th>
                 <th className="txn-th">Name</th>
-                <th className="txn-th">Empfänger-Muster</th>
-                <th className="txn-th">Verwendungszweck-Muster</th>
-                <th className="txn-th">Betragsgrenzen</th>
-                <th className="txn-th">Zielkategorie</th>
+                <th className="txn-th">Empfänger</th>
+                <th className="txn-th">Verwendungszweck</th>
+                <th className="txn-th">Betrag</th>
+                <th className="txn-th">Kategorie</th>
                 <th className="txn-th">Quelle</th>
                 <th className="txn-th" style={{ textAlign: "right" }}>
                   Aktionen
@@ -569,7 +581,7 @@ export function RulesPage() {
                     </span>
                   </td>
                   <td className="txn-td" style={{ textAlign: "right" }}>
-                    <div className="actions-cell" style={{ justifyContent: "flex-end" }}>
+                    <div className="actions-cell rules-row-actions">
                       <button
                         type="button"
                         className="btn-secondary"
@@ -582,7 +594,7 @@ export function RulesPage() {
                         }
                         aria-label={`Regel ${rule.name} auf Bestand anwenden`}
                       >
-                        Auf Bestand anwenden
+                        Anwenden
                       </button>
                       <button
                         type="button"
@@ -924,17 +936,19 @@ export function RulesPage() {
       )}
 
       {isModalOpen && (
-        <Modal
+        <DetailPanel
           title={
             editingRule ? `Regel bearbeiten: ${editingRule.name}` : "Neue Klassifikationsregel"
           }
+          className="rule-editor-panel"
+          size="wide"
           onClose={closeModal}
         >
           <form
             onSubmit={handleSubmitRule}
             style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}
           >
-            <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: "var(--space-3)" }}>
+            <div className="rule-editor-fields rule-editor-fields--name">
               <div className="form-field">
                 <label className="form-label" htmlFor="rule-name">
                   Name *
@@ -1141,26 +1155,19 @@ export function RulesPage() {
             {/* Erweiterte Optionen Toggler */}
             <button
               type="button"
-              className="btn-secondary"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "8px",
-                padding: "8px 12px",
-                fontSize: "13px",
-                marginTop: "4px",
-              }}
+              className="btn-secondary rule-editor-options"
+              aria-expanded={showAdvancedOptions}
+              aria-controls="rule-advanced-options"
               onClick={() => setShowAdvancedOptions(!showAdvancedOptions)}
             >
-              {showAdvancedOptions
-                ? "▲ Erweiterte Filter & Beträge ausblenden"
-                : "▼ Erweiterte Filter & Beträge anzeigen (Ausschlüsse, Betragsspannen)"}
+              Filter und Beträge
+              <span aria-hidden="true">{showAdvancedOptions ? "▲" : "▼"}</span>
             </button>
 
             {/* Ausklappbarer Bereich fuer erweiterte Optionen */}
             {showAdvancedOptions && (
               <div
+                id="rule-advanced-options"
                 className="card"
                 style={{
                   padding: "var(--space-3)",
@@ -1182,9 +1189,7 @@ export function RulesPage() {
                 </div>
 
                 {/* Ausschluss-Felder */}
-                <div
-                  style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}
-                >
+                <div className="rule-editor-fields">
                   <div className="form-field">
                     <label
                       className="form-label"
@@ -1246,9 +1251,7 @@ export function RulesPage() {
                   </select>
                 </div>
 
-                <div
-                  style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}
-                >
+                <div className="rule-editor-fields">
                   <div className="form-field">
                     <label
                       className="form-label"
@@ -1340,7 +1343,7 @@ export function RulesPage() {
               </button>
             </div>
           </form>
-        </Modal>
+        </DetailPanel>
       )}
       {showImportExport && (
         <RuleImportExportModal

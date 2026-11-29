@@ -1,7 +1,6 @@
 import type { AccountType } from "../api/types";
 
-// Deutsche Anzeige-Labels fuer die 8 erlaubten Kontotypen (siehe
-// FINANZ_APP_ARCHITEKTURPLAN.md Abschnitt 6.2 und Auftrag).
+// Deutsche Anzeige-Labels fuer die 8 erlaubten Kontotypen.
 export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   checking: "Girokonto",
   credit_card: "Kreditkarte",

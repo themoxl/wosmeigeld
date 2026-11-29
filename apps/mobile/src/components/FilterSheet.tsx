@@ -17,8 +17,7 @@ type Props = PropsWithChildren<{
 }>;
 
 /**
- * Gemeinsame Sheet-Huelle fuer Filterdialoge (Redesign-Plan Abschnitt 3
- * und 5). Baut auf SheetModal auf und ergaenzt nur die feste Fusszeile mit
+ * Gemeinsame Sheet-Huelle fuer Filterdialoge. Baut auf SheetModal auf und ergaenzt nur die feste Fusszeile mit
  * "Zuruecksetzen" und "Anwenden".
  *
  * Welche Filteroptionen es gibt (Monat, Konto, Kategorie, Richtung, ...)

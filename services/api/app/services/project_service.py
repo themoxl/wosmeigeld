@@ -1,12 +1,12 @@
 """DB-Orchestrierung fuer Vorhaben, Szenarien, Kostenplan, Finanzierung und
-Haushaltswirkung (Plan 7.1-7.4).
+Haushaltswirkung.
 
 Reine Rechenlogik lebt in `project_calculation_service.py` (Kosten),
 `debt_calculation_service.py`/`debt_plan_service.py` (Tilgung) und
 `household_cashflow_service.py` (Monats-Cashflow/Leistbarkeit); dieser Dienst
 laedt/schreibt Zeilen, prueft Statusmatrix/Konkurrenz/Haushaltsgrenzen und
-schreibt Audit-Ereignisse. Foerderung (P3) und Ist-Kosten-Zuordnung (P4)
-folgen in spaeteren Phasen.
+schreibt Audit-Ereignisse. Die Foerderung liegt in
+`funding_catalog_service.py`.
 """
 
 import hashlib
@@ -125,7 +125,7 @@ COST_ACTUAL_NOT_FOUND: Final = "cost_actual_not_found"
 # Meldung des Triggers check_project_cost_actuals_no_overbooking()
 # (supabase/migrations/0001_schema.sql): verhindert, dass eine Buchung ueber
 # ihren eigenen Betrag hinaus auf Projektpositionen alloziert wird, auch bei
-# zwei gleichzeitigen Zuordnungsversuchen (Plan 4.6/P4-Abnahme).
+# zwei gleichzeitigen Zuordnungsversuchen.
 _CHECK_VIOLATION_SQLSTATE: Final = "23514"
 _OVERBOOKING_MESSAGE_MARKER: Final = "project_cost_actuals: Zuordnung ueberschreitet Buchungsbetrag"
 ACTUALS_OVERBOOKING: Final = "actuals_overbooking"
@@ -157,15 +157,15 @@ _ALLOWED_TRANSITIONS: Final[dict[str, set[str]]] = {
     "archived": {"idea"},
 }
 
-# Uebersicht/Berichte (Plan 11.7/P5): "aktiv" heisst hier noch nicht
+# Uebersicht/Berichte: "aktiv" heisst hier noch nicht
 # abgeschlossen, storniert oder archiviert - dieselbe Grundidee wie die
-# Eigenkapitalreservierung in 11.1 ("nicht archivierter Projekte"), hier
+# Eigenkapitalreservierung ("nicht archivierter Projekte"), hier
 # zusaetzlich um completed/cancelled verengt, weil ein beendetes oder
 # storniertes Vorhaben keine offene Zahlung, Luecke oder Warnung mehr
 # beitraegt.
 _DASHBOARD_ACTIVE_STATUSES: Final[tuple[str, ...]] = ("idea", "planning", "approved", "active")
 
-# Rangfolge fuer "wichtigste Warnung" (Plan 11.7): je kleiner der Index,
+# Rangfolge fuer "wichtigste Warnung": je kleiner der Index,
 # desto dringlicher. equity_overallocated/secured_funding_gap/
 # goal_protection_breached sind echte Deckungs- bzw. Datenintegritaetsrisiken,
 # liquidity_reserve_breached betrifft den Haushalt insgesamt, funding_gap ist
@@ -648,7 +648,7 @@ async def clone_scenario(
 ) -> ProjectScenario:
     """Kopiert Kostenabschnitte/-positionen/Zeitplan, Finanzierungsquellen
     (inkl. Darlehen mit allen vier Kindkollektionen), Haushaltsannahmen,
-    Folgekosten und Zielannahmen in ein neues Szenario (Plan 3.3). Ein
+    Folgekosten und Zielannahmen in ein neues Szenario. Ein
     Verzoegerungsstress verschiebt Datumsfelder um `stress_delay_months`
     Monate und die monatsindizierten Darlehensfelder um dieselbe Anzahl
     Monate."""
@@ -1397,8 +1397,8 @@ _COST_ITEM_COLUMNS = (
 async def _actuals_by_item(
     session: AsyncSession, household_id: UUID, scenario_id: UUID
 ) -> dict[Any, int]:
-    """Ist-Summe je Kostenposition, ohne archivierte Buchungen (Plan 4.6/
-    P4-Abnahme: "Archivierung entfernt sie aus Ist ohne Linkverlust" - der
+    """Ist-Summe je Kostenposition, ohne archivierte Buchungen
+    (Archivierung entfernt sie aus Ist ohne Linkverlust - der
     Zuordnungssatz bleibt in project_cost_actuals stehen, zaehlt aber nicht
     mehr mit). Gemeinsam genutzt von _cost_item_inputs (Rechenkern) und
     list_cost_items (Anzeige je Position), damit die Archiv-Regel nur an
@@ -1569,7 +1569,7 @@ async def update_cost_item(
         changes[field] = None
     # Eine manuelle Bearbeitung des Schaetzwerts beendet die KI-Provenienz -
     # ohne diesen Rueckfall wuerde eine laengst ueberschriebene Zahl weiter
-    # als "KI-Schaetzung" angezeigt (Plan 13.8 "kein unbelegter KI-Text").
+    # als "KI-Schaetzung" angezeigt (kein unbelegter KI-Text).
     if "estimate_manual_minor" in changes and before.estimate_source == "ai":
         changes["estimate_source"] = "manual"
         changes["ai_operation_id"] = None
@@ -1645,7 +1645,7 @@ async def replace_cost_schedule(
 
 
 # ---------------------------------------------------------------------------
-# Ist-Kosten-Zuordnung (Plan 4.6/7.2/P4)
+# Ist-Kosten-Zuordnung
 #
 # Der Ueberbuchungsschutz (nie mehr als den Buchungsbetrag alloziert) lebt
 # bewusst als DB-Trigger (check_project_cost_actuals_no_overbooking,
@@ -1787,12 +1787,12 @@ async def list_transaction_candidates(
     date_to: date | None = None,
     limit: int = 50,
 ) -> list[TransactionCandidate]:
-    """Buchungen mit noch verfuegbarem Zuordnungsbetrag (Plan 7.2).
+    """Buchungen mit noch verfuegbarem Zuordnungsbetrag.
 
     "Verfuegbar" heisst: abs(Buchungsbetrag) minus die Summe aller bereits
     existierenden Ist-Zuordnungen zu dieser Buchung ist noch groesser null.
-    Eine Buchung kann so auf mehrere Positionen verteilt werden (Plan-
-    Abnahme), taucht aber nicht mehr auf, sobald sie voll alloziert ist.
+    Eine Buchung kann so auf mehrere Positionen verteilt werden,
+    taucht aber nicht mehr auf, sobald sie voll alloziert ist.
     Archivierte Buchungen sind keine Kandidaten fuer NEUE Zuordnungen."""
     conditions = ["t.household_id = :household_id", "t.is_archived = false"]
     params: dict[str, Any] = {"household_id": str(household_id), "limit": limit}
@@ -1853,8 +1853,8 @@ async def bulk_assign_actuals(
     user_id: UUID,
     payload: BulkAssignActualsRequest,
 ) -> BulkAssignActualsResult:
-    """Mehrfachallokation in einer einzigen DB-Transaktion (Plan 7.2: "max.
-    500, atomare Betragspruefung") - verletzt eine Zeile den Ueberbuchungs-
+    """Mehrfachallokation in einer einzigen DB-Transaktion (max.
+    500, atomare Betragspruefung) - verletzt eine Zeile den Ueberbuchungs-
     schutz, scheitert die gesamte Anfrage und keine der 500 Zeilen wird
     uebernommen, statt einen teilweise angewendeten Batch zu hinterlassen."""
     await require_project(session, household_id, project_id)
@@ -2123,7 +2123,7 @@ async def convert_wishlist_to_project(
 
 
 # ---------------------------------------------------------------------------
-# Finanzierungsquellen (Plan 4.7/7.3)
+# Finanzierungsquellen
 # ---------------------------------------------------------------------------
 
 _FINANCING_SOURCE_COLUMNS = (
@@ -2589,7 +2589,7 @@ async def get_equity_availability(
     session: AsyncSession, household_id: UUID, project_id: UUID
 ) -> EquityAvailability:
     """Kontostaende minus Reservierungen aus ALLEN ausgewaehlten/aktiven Szenarien
-    anderer, nicht archivierter Projekte (Plan 8.5) -- ein Konto darf nicht in
+    anderer, nicht archivierter Projekte -- ein Konto darf nicht in
     zwei Vorhaben gleichzeitig als volles Eigenkapital gelten."""
     balances = await fetch_current_account_balances(session, household_id)
     reserved_rows = await session.execute(
@@ -2627,17 +2627,17 @@ async def get_equity_availability(
 
 
 # ---------------------------------------------------------------------------
-# Haushaltsannahmen (Plan 4.9/7.4)
+# Haushaltsannahmen
 # ---------------------------------------------------------------------------
 
 
 async def suggest_cashflow_assumptions(
     session: AsyncSession, household_id: UUID, project_id: UUID, lookback_months: int = 12
 ) -> CashflowSuggestion:
-    """Read-only Vorschlag aus der Buchungshistorie (Plan 5.8): Median der
+    """Read-only Vorschlag aus der Buchungshistorie: Median der
     letzten `lookback_months` vollstaendigen Monate. Der unvollstaendige
-    aktuelle Monat wird ausgeschlossen; Projekt-Istkosten sind in P2 noch
-    nirgends verbucht und beeinflussen die Historie daher noch nicht."""
+    aktuelle Monat wird ausgeschlossen; Projekt-Istkosten werden dabei nicht
+    gesondert herausgerechnet."""
     balances = await fetch_current_account_balances(session, household_id)
     starting_liquidity = sum(
         b.balance_minor
@@ -2793,7 +2793,7 @@ async def require_scenario_by_id(
 
 
 # ---------------------------------------------------------------------------
-# Folgekosten (Plan 4.9)
+# Folgekosten
 # ---------------------------------------------------------------------------
 
 _RECURRING_IMPACT_COLUMNS = (
@@ -2893,7 +2893,7 @@ async def delete_recurring_impact(
 
 
 # ---------------------------------------------------------------------------
-# Zielwirkung (Plan 4.9/5.9)
+# Zielwirkung
 # ---------------------------------------------------------------------------
 
 
@@ -3065,7 +3065,7 @@ def _simulate_goal_reach(
     withdrawal_amount: int = 0,
 ) -> int | None:
     """Ausgangsstand, optionale Entnahme, danach Baseline- bzw. ab
-    `project_start_month` Projekt-Beitrag (Plan 5.9). Liefert `None`, wenn das
+    `project_start_month` Projekt-Beitrag. Liefert `None`, wenn das
     Ziel unter diesen Annahmen nicht erreichbar ist -- kein erfundenes Datum."""
     if current_amount >= target_amount:
         return 0
@@ -3088,7 +3088,7 @@ def _simulate_goal_reach(
 
 
 # ---------------------------------------------------------------------------
-# Finanzierungsluecke, Leistbarkeit, Zeitreihe (Plan 5.7/5.8)
+# Finanzierungsluecke, Leistbarkeit, Zeitreihe
 # ---------------------------------------------------------------------------
 
 
@@ -3340,7 +3340,7 @@ async def get_timeline(
 
 
 # ---------------------------------------------------------------------------
-# Uebersicht und Berichte (Plan 11.7/P5)
+# Uebersicht und Berichte
 # ---------------------------------------------------------------------------
 
 
@@ -3406,7 +3406,7 @@ async def _next_scheduled_payment(
 async def get_dashboard_summary(
     session: AsyncSession, household_id: UUID
 ) -> ProjectDashboardSummary:
-    """Uebersichtskarte fuer das Dashboard (Plan 11.7): Anzahl aktiver
+    """Uebersichtskarte fuer das Dashboard: Anzahl aktiver
     Vorhaben, naechste grosse Zahlung, gesicherte Luecke, wichtigste Warnung.
 
     Jede Zahl kommt unveraendert aus derselben Funktion, die auch die
@@ -3426,7 +3426,7 @@ async def get_dashboard_summary(
         )
         # Ein negativer/ueberdeckter Gap bei Projekt A darf die offene Luecke
         # von Projekt B nicht rechnerisch ausgleichen - gesicherte Mittel
-        # sind je Szenario zweckgebunden (Plan 11.1).
+        # sind je Szenario zweckgebunden.
         if summary.funding_gap.secured_gap_minor > 0:
             total_secured_gap_minor += summary.funding_gap.secured_gap_minor
         for code in summary.warnings:
@@ -3474,8 +3474,8 @@ async def _financing_cost_for_scenario(
                 session, household_id, plan_row.id
             )
         except HTTPException:
-            # Unvollstaendiger Tilgungsplan (z. B. keine Ratephase hinterlegt,
-            # Plan 4.5) zaehlt hier als 0 Finanzierungskosten statt den ganzen
+            # Unvollstaendiger Tilgungsplan (z. B. keine Ratephase hinterlegt)
+            # zaehlt hier als 0 Finanzierungskosten statt den ganzen
             # Bericht abzubrechen; die Luecke bleibt im Vorhaben selbst ueber
             # dessen eigene Warnungen sichtbar.
             continue
@@ -3490,7 +3490,7 @@ async def _financing_cost_for_scenario(
 async def get_reports_overview(
     session: AsyncSession, household_id: UUID
 ) -> list[ProjectReportRow]:
-    """Vorhaben-Berichtsregister (Plan 11.7): Forecast/Ist/Abweichung und
+    """Vorhaben-Berichtsregister: Forecast/Ist/Abweichung und
     Finanzierungskosten je aktivem Vorhaben mit ausgewaehltem Szenario.
 
     Eigener, vom Analyse-Explorer und vom Cashflow-Istbericht getrennter
@@ -3527,7 +3527,7 @@ async def get_reports_overview(
 
 
 # ---------------------------------------------------------------------------
-# Projektabschluss (Plan 7.4)
+# Projektabschluss
 # ---------------------------------------------------------------------------
 
 

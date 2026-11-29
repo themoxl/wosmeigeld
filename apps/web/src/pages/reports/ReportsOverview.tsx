@@ -5,9 +5,11 @@ import type { AnalyticsQuery, AnalyticsResult, CashflowTrendResponse } from "../
 import { ReportLimitNotice, ReportMonthlyTable } from "./ReportMonthlyTable";
 import {
   pivotMonthlyResult,
+  reconciliationPivot,
   reportMonth,
   type MonthlyPivot,
   type MonthlyPivotRow,
+  type ReconciliationRow,
 } from "./reportPivots";
 
 type OpenDrilldown = (title: string, query: AnalyticsQuery) => void;
@@ -105,6 +107,25 @@ function cashflowPivot(trend: CashflowTrendResponse, today: Date): MonthlyPivot 
   };
 }
 
+type RowsQueryBuilder = Parameters<typeof ReportsOverview>[0]["rowsQuery"];
+
+/** Drilldown einer Ueberleitungszeile - dieselbe Auswahl wie ihr Betrag. */
+function bridgeQuery(
+  row: ReconciliationRow,
+  from_date: string,
+  to_date: string,
+  rowsQuery: RowsQueryBuilder,
+): AnalyticsQuery {
+  if (row.kind === "debits") return rowsQuery({ from_date, to_date, direction: "expense" });
+  if (row.kind === "expense") return rowsQuery({ from_date, to_date, cashflowRole: "expense" });
+  const category = { field: "category", value: row.id, from_date, to_date };
+  if (row.reason === "refund")
+    return rowsQuery({ ...category, direction: "income", cashflowRole: "expense" });
+  if (row.reason === "income")
+    return rowsQuery({ ...category, direction: "expense", cashflowRole: "income" });
+  return rowsQuery({ ...category, direction: "expense" });
+}
+
 export function ReportsOverview({
   trend,
   trendLoading,
@@ -112,6 +133,9 @@ export function ReportsOverview({
   groups,
   groupsLoading,
   groupsError,
+  reconciliation,
+  reconciliationLoading = false,
+  reconciliationError = false,
   onOpen,
   rowsQuery,
 }: {
@@ -121,6 +145,9 @@ export function ReportsOverview({
   groups?: AnalyticsResult;
   groupsLoading: boolean;
   groupsError: boolean;
+  reconciliation?: AnalyticsResult;
+  reconciliationLoading?: boolean;
+  reconciliationError?: boolean;
   onOpen: OpenDrilldown;
   rowsQuery: (spec: {
     field?: string | null;
@@ -136,6 +163,10 @@ export function ReportsOverview({
   const groupPivot = useMemo(
     () => (groups ? pivotMonthlyResult(groups, "category_group", undefined, today) : null),
     [groups, today],
+  );
+  const bridge = useMemo(
+    () => (reconciliation ? reconciliationPivot(reconciliation, today) : null),
+    [reconciliation, today],
   );
   const completeMonths = (trend?.months ?? []).filter(
     (entry) => !(entry.year === today.getFullYear() && entry.month === today.getMonth() + 1),
@@ -225,11 +256,7 @@ export function ReportsOverview({
 
       <section className="report-ledger-section" aria-labelledby="cashflow-ledger-title">
         <div className="report-section-heading">
-          <div>
-            <p className="report-eyebrow">Monat für Monat</p>
-            <h2 id="cashflow-ledger-title">Cashflow-Kontrollbuch</h2>
-          </div>
-          <p>Exakte Werte; ein Klick öffnet die Buchungen dieses Monats.</p>
+          <h2 id="cashflow-ledger-title">Cashflow nach Monat</h2>
         </div>
         <ReportMonthlyTable
           pivot={pivot}
@@ -255,11 +282,7 @@ export function ReportsOverview({
 
       <section className="report-ledger-section" aria-labelledby="drivers-ledger-title">
         <div className="report-section-heading">
-          <div>
-            <p className="report-eyebrow">Ausgabentreiber</p>
-            <h2 id="drivers-ledger-title">Kategoriegruppen nach Monat</h2>
-          </div>
-          <p>Die größten Treiber je Monat, ohne verdeckte Chart-Werte.</p>
+          <h2 id="drivers-ledger-title">Kategoriegruppen nach Monat</h2>
         </div>
         {groupsLoading && !groups ? (
           <p className="report-state">Ausgabentreiber werden geladen…</p>
@@ -285,7 +308,7 @@ export function ReportsOverview({
                     value: row.id,
                     from_date: month.from,
                     to_date: month.to,
-                    direction: "expense",
+                    cashflowRole: "expense",
                   }),
                 )
               }
@@ -293,6 +316,48 @@ export function ReportsOverview({
           </>
         ) : groups && !groupsLoading && !groupsError ? (
           <p className="report-state">Keine Ausgaben im gewählten Zeitraum.</p>
+        ) : null}
+      </section>
+
+      <section className="report-ledger-section" aria-labelledby="bridge-ledger-title">
+        <div className="report-section-heading">
+          <h2 id="bridge-ledger-title">Von Abbuchungen zu Ausgaben</h2>
+          <p>
+            Nicht jede Abbuchung ist eine Ausgabe. Umbuchungs- und nicht budgetierte Kategorien
+            zählen nicht, Erstattungen werden verrechnet – wie im Budget und in der Ausgabenzeile
+            oben.
+          </p>
+        </div>
+        {reconciliationLoading && !reconciliation ? (
+          <p className="report-state">Überleitung wird geladen…</p>
+        ) : null}
+        {reconciliationError ? (
+          <p className="report-state report-state--error">
+            Die Überleitung konnte nicht geladen werden.
+          </p>
+        ) : null}
+        {reconciliation && bridge && !bridge.empty ? (
+          <>
+            <ReportLimitNotice result={reconciliation} />
+            <ReportMonthlyTable
+              pivot={bridge}
+              labelHeader="Überleitung"
+              showCount={false}
+              showFooter={false}
+              tone="signed"
+              ariaLabel="Überleitung von allen Abbuchungen zu den Ausgaben"
+              onCellClick={(row, month) =>
+                onOpen(
+                  `${row.label} · ${month.label}`,
+                  bridgeQuery(row as ReconciliationRow, month.from, month.to, rowsQuery),
+                )
+              }
+            />
+          </>
+        ) : bridge?.empty && !reconciliationLoading && !reconciliationError ? (
+          <p className="report-state">
+            Im Zeitraum zählt jede Abbuchung als Ausgabe – es gibt nichts überzuleiten.
+          </p>
         ) : null}
       </section>
     </div>

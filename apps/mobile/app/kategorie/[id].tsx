@@ -88,7 +88,7 @@ export default function KategorieBearbeitenScreen() {
   }
 
   // Nach der ersten fachlichen Referenz darf die Art nicht mehr still
-  // gewechselt werden (Plan, "Kategorieformular").
+  // gewechselt werden.
   const lockDefaultType = (found?.category.usage?.total ?? 0) > 0;
 
   async function handleSubmit() {

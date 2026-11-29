@@ -1,7 +1,7 @@
 """Lokale PDF-/OCR-Lesung mit pruefbarer Wortgeometrie.
 
-Wie im Audit Companion: Textebene je Seite beurteilen, sonst Tesseract TSV,
-unsichere Ausschnitte hoeher aufgeloest nachlesen. Dokumenttext bleibt im
+Vorgehen: Textebene je Seite beurteilen, sonst Tesseract TSV, unsichere
+Ausschnitte hoeher aufgeloest nachlesen. Dokumenttext bleibt im
 Speicher; nach aussen gehen nur Seitenqualitaet und Fundstellen erlaubter Felder.
 """
 
@@ -346,7 +346,8 @@ def field_locations(value: Any, key: str, pages: list[PageReading]) -> list[dict
 
 
 def render_image(content: bytes, number: int,
-                 clip: tuple[float, float, float, float] | None = None) -> bytes:
+                 clip: tuple[float, float, float, float] | None = None,
+                 *, max_edge: int = 2000) -> bytes:
     """Begrenztes Seiten-/Ausschnittsbild fuer Viewer und optionale Bildlesung."""
     with PDF.open(stream=content, filetype="pdf") as document:
         page = document[number - 1]
@@ -355,6 +356,6 @@ def render_image(content: bytes, number: int,
             area = PDF.Rect(clip[0] * page.cropbox.width, clip[1] * page.cropbox.height,
                              clip[2] * page.cropbox.width, clip[3] * page.cropbox.height)
             area = area * page.rotation_matrix & page.rect
-        zoom = min(2.0, 2000 / max(area.width, area.height, 1))
+        zoom = min(2.0, max_edge / max(area.width, area.height, 1))
         return bytes(page.get_pixmap(matrix=PDF.Matrix(zoom, zoom), clip=area,
                                      alpha=False).tobytes("png"))

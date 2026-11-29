@@ -12,10 +12,10 @@ import { formatMinorUnitsAsEuro } from "../../lib/money";
 import type { ContractIncomeKind } from "../../lib/types";
 import "./IncomeOverview.css";
 
-// Einnahmen nach Person und Art (Plan Stufe 6).
+// Einnahmen nach Person und Art.
 //
 // Sitzt in der Einnahmenansicht der Vertragsseite und nicht auf einer eigenen
-// Seite: eine Einnahmequelle IST ein Vertrag (Abschnitt 3), eine zweite
+// Seite: eine Einnahmequelle IST ein Vertrag, eine zweite
 // Verwaltung daneben waere Doppelarbeit. Was hier dazukommt, ist die
 // Auswertung - nicht das Pflegen.
 
@@ -46,8 +46,7 @@ export function IncomeOverview({ canEdit }: { canEdit: boolean }) {
   // Eine unerwartete Antwort darf die Vertragsseite nicht mitreissen: die
   // Auswertung ist eine Zugabe, nicht die Hauptsache dieser Seite.
   const raw = summaryQuery.data;
-  const summary =
-    raw && Array.isArray(raw.trend) && Array.isArray(raw.by_person) ? raw : null;
+  const summary = raw && Array.isArray(raw.trend) && Array.isArray(raw.by_person) ? raw : null;
   const people = Array.isArray(peopleQuery.data) ? peopleQuery.data : [];
 
   const submitNew = () => {

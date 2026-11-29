@@ -1,5 +1,4 @@
-// NDJSON-Leser fuer den Strom eines KI-Laufs (docs/KI-FELD-SCHNITTSTELLE.md,
-// Abschnitt "Strom").
+// NDJSON-Leser fuer den Strom eines KI-Laufs.
 //
 // Rein und ohne React: `open` liefert die Antwort (in der App
 // openAssistantRunStream, im Test ein gefaelschter ReadableStream), jedes

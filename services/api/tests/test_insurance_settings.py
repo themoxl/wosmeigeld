@@ -1,8 +1,8 @@
-"""Benachrichtigungseinstellungen des Versicherungsmoduls (P2).
+"""Benachrichtigungseinstellungen des Versicherungsmoduls.
 
 Der naechtliche Lauf liest `insurance_settings.lead_days` und
 `notify_deadline` (services/worker/worker/notifications/insurance_alerts.py).
-Bis zu dieser Abnahme gab es keinen Endpunkt dazu: die Spalten standen auf
+Frueher gab es keinen Endpunkt dazu: die Spalten standen auf
 ihrer Voreinstellung, die Weboberflaeche rief `/v1/insurance/settings` ins
 Leere und zeigte dauerhaft "konnte nicht geladen werden". Geprueft wird
 deshalb nicht nur das Speichern, sondern auch, dass ein Haushalt ohne Zeile

@@ -1,4 +1,4 @@
-"""Die fuenf Vorschau-Push-Typen aus Stufe 5d gegen ein echtes lokales
+"""Die fuenf Vorschau-Push-Typen gegen ein echtes lokales
 Supabase-Postgres.
 
 Der Schwerpunkt liegt auf der einen Regel, die diesen Lauf traegt: **Push nur
@@ -78,7 +78,7 @@ async def _create_household(
 
     Die frische Buchung ist kein Beiwerk: ohne sie ist der juengste Umsatz
     aelter als 14 Tage, die Datenqualitaet faellt auf 'insufficient' und die
-    Vorschau schweigt zur Kontolage (Leitsatz 6).
+    Vorschau schweigt zur Kontolage.
     """
     household_id = str(uuid.uuid4())
     user_id = str(uuid.uuid4())
@@ -272,7 +272,7 @@ async def _state(household_id: str) -> dict[str, Any] | None:
 
 def _pushes_for(messages: list[PushMessage], token: str) -> list[PushMessage]:
     """Der Lauf arbeitet haushaltuebergreifend; die Nutzlast traegt bewusst
-    keine Haushalts-ID (Architekturplan Abschnitt 13). Zugeordnet wird deshalb
+    keine Haushalts-ID. Zugeordnet wird deshalb
     ueber den Geraetetoken."""
     return [message for message in messages if message["to"] == token]
 
@@ -317,7 +317,7 @@ def _batch(*kinds: str, label: str | None = None) -> ForecastAlertBatch:
 
 
 def test_push_texts_name_the_situation_but_never_a_number() -> None:
-    """Architekturregel (Architekturplan Abschnitt 13): keine Betraege,
+    """Architekturregel: keine Betraege,
     Prozentsaetze oder Fristdaten im Push-Text. Ein Sperrbildschirm ist kein
     vertraulicher Ort - der Text nennt die Lage, die Zahl steht in der
     Vorschau."""
@@ -635,7 +635,7 @@ async def test_a_missing_expense_is_none_of_this_runs_business(
 async def test_stale_data_silences_the_balance_and_warns_about_the_ground(
     captured_pushes: list[PushMessage],
 ) -> None:
-    """Leitsatz 6: eine Prognose auf veralteten Daten ist eine Luege. Statt vor
+    """Grundsatz: eine Prognose auf veralteten Daten ist eine Luege. Statt vor
     einem gerechneten Engpass wird vor der Grundlage gewarnt - und die
     unbelastbaren Zahlen werden gar nicht erst gemerkt, damit die Meldung nach
     dem Auffrischen der Daten nicht verschluckt wird."""

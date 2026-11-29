@@ -15,7 +15,7 @@ import { leading, space, typeScale, useTheme } from "../../src/theme";
 import { ACCOUNT_TYPE_OPTIONS } from "../../src/utils/accountType";
 import { parseAmountToMinorUnits } from "../../src/utils/money";
 
-// Formular zum Anlegen eines Kontos (Auftrag Punkt 5): Name, Kontotyp aus den
+// Formular zum Anlegen eines Kontos: Name, Kontotyp aus den
 // 8 erlaubten Werten, optional Institut und Startsaldo.
 export default function NeuesKontoScreen() {
   const theme = useTheme();

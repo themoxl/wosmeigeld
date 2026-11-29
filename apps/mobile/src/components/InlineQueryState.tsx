@@ -21,7 +21,7 @@ type Props = {
 
 /**
  * Kompakter, wiederverwendbarer Lade-/Leer-/Fehlerzustand fuer Abschnitte
- * innerhalb eines Screens (Designsystem Abschnitt 8, Regel 6).
+ * innerhalb eines Screens.
  *
  * Die drei Zustaende sind absichtlich unterschiedlich laut: Skelette in der
  * Innenkachelfarbe deuten nur an, dass gleich etwas kommt; "keine Daten" ist

@@ -17,8 +17,8 @@ import { ScreenContainer } from "../src/components/ScreenContainer";
 import { Card, DataRow, Money } from "../src/components/ui";
 import { radii, space, typeScale, useTheme } from "../src/theme";
 
-// Rueckwirkende Sparziel-Zuordnung (Architekturplan 6.7, Option (c) neben
-// der direkten Zuordnung am Split in app/buchung/[id].tsx): bereits gebuchte
+// Rueckwirkende Sparziel-Zuordnung (neben der direkten Zuordnung am Split in
+// app/buchung/[id].tsx): bereits gebuchte
 // Transaktionen ohne Sparziel-Zuordnung nachtraeglich einem Sparziel
 // zuweisen. Anders als die Review-Inbox mit Mehrfachauswahl, da hier
 // haeufig viele alte Buchungen auf einmal zugeordnet werden.

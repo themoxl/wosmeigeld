@@ -1,5 +1,9 @@
 FROM python:3.12-slim AS base
 
+# Versionsnummer des Release (release.yml); ohne Angabe gilt die Datei VERSION.
+ARG WOSMEIGELD_VERSION=
+ENV WOSMEIGELD_BUILD_VERSION=$WOSMEIGELD_VERSION
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
@@ -17,6 +21,7 @@ RUN groupadd --system app && useradd --system --gid app app
 COPY services/api/requirements.txt ./
 RUN pip install -r requirements.txt
 
+COPY VERSION /app/VERSION
 COPY services/api/app ./app
 COPY services/api/alembic.ini ./
 COPY services/api/alembic ./alembic
@@ -30,4 +35,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)" || exit 1
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers \"${API_WORKERS:-1}\""]

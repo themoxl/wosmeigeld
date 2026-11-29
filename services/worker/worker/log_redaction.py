@@ -1,8 +1,7 @@
 import re
 
 # Gehalten identisch zu services/api/app/core/log_redaction.py, siehe dort
-# fuer die Begruendung (Architekturplan Abschnitt 16, docs/SICHERHEIT.md
-# Punkt 7). Bewusst dupliziert statt als gemeinsames Package - kleiner,
+# fuer die Begruendung. Bewusst dupliziert statt als gemeinsames Package - kleiner,
 # stabiler Code, der sich selten aendert.
 
 _IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b")

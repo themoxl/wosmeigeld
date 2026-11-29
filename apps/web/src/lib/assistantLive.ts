@@ -1,9 +1,9 @@
 // Live-Zustand eines laufenden KI-Laufs, gebaut aus den Strom-Ereignissen
 // (lib/assistantStream.ts). Rein: jede Funktion liefert einen neuen Zustand.
 //
-// Der Denktext existiert nur hier - der Server speichert ihn nie
-// (docs/KI-BUDGET-UND-KI-FELD-PLAN.md, E6). Nach `done` gilt die gespeicherte
-// Nachricht; dieser Zustand zeigt nur, was bis dahin passiert.
+// Der Denktext existiert nur hier - der Server speichert ihn nie. Nach `done`
+// gilt die gespeicherte Nachricht; dieser Zustand zeigt nur, was bis dahin
+// passiert.
 
 import type {
   AssistantLink,
@@ -62,7 +62,7 @@ export interface LiveRunState {
   tools: LiveTool[];
   events: RunEvent[];
   meter: ContextMeter | null;
-  /** Thea: Vorschlagskarten aus den Zeilen proposal/proposal_state (4.3) */
+  /** Thea: Vorschlagskarten aus den Zeilen proposal/proposal_state (docs/THEA.md 4.3) */
   proposals: AssistantProposal[];
   lastSeq: number | null;
   connection: LiveConnection;

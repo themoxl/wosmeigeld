@@ -1,11 +1,11 @@
 """Haushaltsweiter Reparaturlauf fuer Legacy-Vertraege.
 
-docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Abschnitt 19.9 (P5.1b). Ausloeser: die
+Ausloeser: die
 Uebernahme aus `recurring_rules`/`subscriptions` (0001_schema.sql) setzt
 `source='confirmed'` anhand des Notiz-Praefixes, ruft aber keinen
 Anwendungsservice auf - migrierte Vertraege bleiben ohne `contract_key` und
 ohne `first_seen_date`/`last_seen_date` stehen. Damit kann weder die
-schluesselbewusste Duplikaterkennung (Abschnitt 19.8) greifen noch die
+schluesselbewusste Duplikaterkennung greifen noch die
 Detailseite einen Verlauf zeigen.
 
 Arbeitsweise als Kohorte pro Haushalt (nicht Vertrag fuer Vertrag): alle
@@ -23,14 +23,15 @@ Vertrag mit passendem Betrag) schreibt etwas. Bilden mehrere Legacy-Zeilen
 zusammen genau eine kanonische Reihe (der Referenzfall: 49,95 EUR und
 39,95 EUR sind zwei Legacy-Zeilen, aber eine Preistreppe), werden beide
 einzeln angereichert und zusaetzlich als Merge-Vorschlag gemeldet - die
-eigentliche Zusammenfuehrung bleibt eine bewusste Nutzeraktion (Leitsatz 3).
+eigentliche Zusammenfuehrung bleibt eine bewusste Nutzeraktion.
 Nach der Anreicherung tragen beide denselben `contract_key`, wodurch sie die
-schluesselbewusste Duplikaterkennung (P5.1a) danach von selbst als starken
+schluesselbewusste Duplikaterkennung danach von selbst als starken
 Beleg auf der Vertraege-Seite anzeigt.
 
 Idempotent: eine bereits anreicherte Zeile hat `first_seen_date is not null`
 und faellt beim naechsten Lauf aus der Auswahl heraus. Ein manuell gesetzter
-Schluessel (`contract_key_source = 'manual'`) wird nie angefasst (Leitsatz 5).
+Schluessel (`contract_key_source = 'manual'`) wird nie angefasst - eine Angabe
+des Nutzers schlaegt die Automatik.
 
 Buendelung (der Grund fuer die Umstellung)
 ------------------------------------------
@@ -54,8 +55,8 @@ Krankenversicherung" bleiben deshalb getrennt, ebenso "MaxEnergy GmbH" und
 Erkennung wird hier bewusst NICHT verwendet - sie wuerde zwei Anbieter mit
 aehnlichem Namen zusammenziehen.
 
-Weil die Buendelung damit lockerer ist als zuvor, muessen die Trennmerkmale aus
-Abschnitt 19.9 Punkt 3 zusammenpassen, bevor eine Zuordnung entsteht: Konto,
+Weil die Buendelung damit lockerer ist als zuvor, muessen die Trennmerkmale
+zusammenpassen, bevor eine Zuordnung entsteht: Konto,
 Richtung, Frequenz, Faelligkeitstag, Vertragsschluessel und Betrag. Vorher
 wurden davon nur Richtung und Betrag geprueft.
 
@@ -97,7 +98,7 @@ from app.services.contract_matching_service import (
 )
 
 # Deckungsgleich mit dem rueckwirkenden Erstlauf beim Bestaetigen eines
-# Vertrags (contract_service Abschnitt 5.5): "hoechstens 36 Monate rueckwaerts".
+# Vertrags (contract_service): hoechstens 36 Monate rueckwaerts.
 _REPAIR_MONTHS_BACK: Final = 36
 
 # `payees` wird mitgelesen, weil die Erkennung ihren Anbieternamen aus
@@ -169,7 +170,7 @@ class AmbiguousContract:
 
 @dataclass(frozen=True)
 class SkippedContract:
-    """Wegen manueller Hoheit uebersprungen (Abschnitt 19.9: das Ergebnis muss
+    """Wegen manueller Hoheit uebersprungen (das Ergebnis muss
     nennen, WELCHE Vertraege uebersprungen wurden, nicht nur wie viele)."""
 
     contract_id: UUID
@@ -258,7 +259,7 @@ def _pick_bucket(row: LegacyContractRow, available: dict[str, list[ContractCandi
 
 
 # ---------------------------------------------------------------------------
-# Trennmerkmale (Abschnitt 19.9 Punkt 3)
+# Trennmerkmale
 # ---------------------------------------------------------------------------
 
 # Reihenfolge = Rang: je weiter hinten, desto weiter ist der Kandidat gekommen.
@@ -346,8 +347,8 @@ def _account_matches(row: LegacyContractRow, candidate: ContractCandidate) -> bo
 def _key_conflict(row: LegacyContractRow, candidate: ContractCandidate) -> bool:
     """Zwei VERSCHIEDENE vorhandene Schluessel schliessen einander aus.
 
-    Dieselbe Regel wie bei den schluesselbewussten Duplikatvorschlaegen
-    (Abschnitt 19.8). Normalisiert wird auf beiden Seiten, sonst scheitert eine
+    Dieselbe Regel wie bei den schluesselbewussten Duplikatvorschlaegen.
+    Normalisiert wird auf beiden Seiten, sonst scheitert eine
     Mandatsreferenz an ihrer eigenen Schreibweise mit Bindestrich.
     """
     left = normalize_purpose(row.contract_key)
@@ -552,7 +553,7 @@ async def _analyze(
             # Der Fall bleibt offen (`unmatched_amount_steps`). Ihn zu loesen
             # heisst, vorher zu pruefen, ob die Stufen ueberhaupt eine Treppe
             # DESSELBEN Vertrags sind - nicht, die Eindeutigkeitsregel zu
-            # lockern. Bis dahin gilt Leitsatz 3: lieber kein Treffer als ein
+            # lockern. Bis dahin gilt: lieber kein Treffer als ein
             # falscher.
             if any(item is None for item in step_matches) or len(per_row) != len(steps):
                 # Keine saubere 1:1-Zuordnung. Festhalten, WORAN es lag: eine
@@ -610,8 +611,8 @@ async def _analyze(
     # Getrennt gezaehlt, weil nicht jede zugeordnete Zahlungsreihe einen
     # Vertragsschluessel hat (Streamingdienste ohne Mandatsreferenz: kein
     # verwertbares Muster im Zweck). Der Zeitraum wird dort ergaenzt, ein
-    # Schluessel nicht - und genau diese Differenz nennt Abschnitt 19.9, indem
-    # er beide Kennzahlen einzeln verlangt.
+    # Schluessel nicht - genau diese Differenz zeigen die beiden einzeln
+    # gefuehrten Kennzahlen.
     plan.keys_enriched = len(
         {item.contract_id for item in plan.enriched_contracts if item.contract_key}
     )

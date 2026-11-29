@@ -96,8 +96,7 @@ import type {
 } from "../lib/types";
 
 /**
- * Datenzugriff fuer Vorhaben & Grossinvestitionen
- * (docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md, P1).
+ * Datenzugriff fuer Vorhaben & Grossinvestitionen.
  *
  * Caches: `["projects", householdId]` die Liste, je Vorhaben Kopf/Szenarien/
  * Kostenplan getrennt. Jede Mutation invalidiert das betroffene Vorhaben (und
@@ -495,7 +494,7 @@ export function useApplyCostAiSuggestions() {
 }
 
 // ---------------------------------------------------------------------------
-// Finanzierung, Annahmen, Zielwirkung, Abschluss (P2)
+// Finanzierung, Annahmen, Zielwirkung, Abschluss
 // ---------------------------------------------------------------------------
 
 const financingSourcesQueryKey = (householdId: string, scenarioId: string) =>

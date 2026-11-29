@@ -1,0 +1,71 @@
+.insurance-policy-form,
+.insurance-policy-form__fields,
+.insurance-policy-form__extra,
+.insurance-policy-form__row {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-3);
+}
+
+.insurance-policy-form__fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.insurance-policy-form__row {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+}
+
+.insurance-policy-form .form-field,
+.insurance-policy-form .form-input {
+  min-width: 0;
+}
+
+.insurance-policy-form .form-input {
+  width: 100%;
+  min-height: 38px;
+}
+
+.insurance-policy-form__extra {
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.insurance-policy-form__extra .insurance-note,
+.insurance-policy-form__fields > .insurance-note {
+  margin: 0;
+}
+
+.insurance-policy-form__contact {
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-primary);
+}
+
+.insurance-policy-form__contact > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.insurance-policy-form__contact[open] {
+  padding-bottom: var(--space-2);
+}
+
+.insurance-policy-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+@media (pointer: coarse), (max-width: 600px) {
+  .insurance-policy-form .form-input,
+  .insurance-policy-form button,
+  .insurance-policy-form__contact > summary {
+    min-height: 44px;
+  }
+
+  .insurance-policy-form .form-input {
+    font-size: 16px;
+  }
+}

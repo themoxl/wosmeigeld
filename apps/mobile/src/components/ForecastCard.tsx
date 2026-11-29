@@ -16,8 +16,7 @@ import { describeForecastVerdict, type ForecastTone } from "../utils/forecastPre
 import { Badge, Card, CardLabel, Money, TrendChart, type TrendPoint } from "./ui";
 
 /**
- * Die eine Finanzbotschaft auf "Heute"
- * (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Abschnitt 9). Sie ERSETZT die
+ * Die eine Finanzbotschaft auf "Heute". Sie ERSETZT die
  * Fixkostenquote, statt sie zu ergaenzen: der Screen ist ausdruecklich auf
  * genau eine Aussage ausgelegt (Kommentar in app/(tabs)/index.tsx), und
  * "Wieviel Prozent gehen fuer Fixkosten weg" beantwortet eine andere Frage als
@@ -48,7 +47,7 @@ export function ForecastCard() {
   const forecast = forecastQuery.data;
   if (forecastQuery.isError || !forecast) {
     // Kein halber Verlauf und keine "0 EUR"-Ersatzaussage: eine Vorschau, die
-    // nicht gerechnet werden konnte, hat keine Zahl (Plan 8.3).
+    // nicht gerechnet werden konnte, hat keine Zahl.
     return (
       <Card>
         <CardLabel>Vorschau</CardLabel>

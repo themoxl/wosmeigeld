@@ -1,0 +1,62 @@
+.recipe-document-import__search,
+.recipe-document-import__identity,
+.recipe-document-import__ingredient {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.recipe-document-import__identity {
+  grid-template-columns: minmax(120px, 1fr) minmax(80px, 120px);
+}
+
+.recipe-document-import__ingredient {
+  grid-template-columns: minmax(100px, 1fr) minmax(60px, 120px) minmax(60px, 120px) auto;
+}
+
+.recipe-document-import__draft {
+  border-top: 1px solid var(--color-border);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+
+.recipe-document-import__draft fieldset {
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.recipe-document-import__draft h4 {
+  margin: 12px 0 8px;
+  font-size: 0.875rem;
+}
+
+.recipe-document-import__draft textarea {
+  resize: vertical;
+  margin-bottom: 4px;
+}
+
+.recipe-document-import__draft fieldset > .btn-secondary {
+  margin-bottom: 12px;
+}
+
+.recipe-document-import input[aria-invalid="true"] {
+  border-color: var(--color-warning);
+}
+
+@media (max-width: 520px) {
+  .recipe-document-import__ingredient {
+    grid-template-columns: minmax(60px, 1fr) minmax(60px, 1fr) auto;
+  }
+
+  .recipe-document-import__ingredient > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .recipe-document-import__search {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -4,7 +4,7 @@ Gemeinsam fuer API (services/api) und Worker (services/worker, ueber
 PYTHONPATH). Importiert NIE app.api, app.services oder fastapi - geprueft von
 tests/test_llm_kern_grenze.py.
 
-Leitlinien (docs/KI-BUDGET-UND-KI-FELD-PLAN.md):
+Leitlinien:
 * Kein festes Budget: jedes Antwortbudget kommt aus dem GELADENEN Fenster und
   dem Reserveanteil der Haushaltseinstellung (budget.py, window.py).
 * Keine KI-Parameter im Code, auch nicht als Rueckfall: Vorgaben stehen nur

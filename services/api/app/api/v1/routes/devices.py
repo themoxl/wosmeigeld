@@ -1,4 +1,4 @@
-"""Geraeteregistrierung fuer Push-Benachrichtigungen (Phase 9).
+"""Geraeteregistrierung fuer Push-Benachrichtigungen.
 
 Nutzer-skopiert statt haushaltsskopiert (siehe supabase/migrations/0001_schema.sql,
 Tabelle device_push_tokens): ein Geraet gehoert zu einer Person, nicht zu

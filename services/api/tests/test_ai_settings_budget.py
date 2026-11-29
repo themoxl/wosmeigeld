@@ -159,7 +159,7 @@ def test_a_value_can_be_set_and_reset_to_the_schema_default(headers: dict[str, s
 
 
 def test_chat_retention_is_a_setting_with_its_schema_default(headers: dict[str, str]) -> None:
-    """Aufbewahrung der Chats des KI-Felds (E6): Vorgabe 90 Tage nur im
+    """Aufbewahrung der Chats des KI-Felds: Vorgabe 90 Tage nur im
     Schema, Bereich wie der CHECK (1 bis 3650), Zuruecksetzen auf die
     Spaltenvorgabe."""
     body = client.get("/v1/ai/settings", headers=headers).json()

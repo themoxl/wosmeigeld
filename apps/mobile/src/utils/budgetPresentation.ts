@@ -3,8 +3,8 @@ import { BUDGET_REMAINING_LABEL, formatReimbursementSurplus } from "./financeLab
 import { formatMinorUnits } from "./money";
 
 // Reine, unabhaengig testbare Aufbereitung der Budget-Zahlen fuer die
-// kompakte Zusammenfassung, die Gruppenzeilen und die Kategoriezeilen
-// (docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt 6 "Seite Budget"). Der Screen
+// kompakte Zusammenfassung, die Gruppenzeilen und die Kategoriezeilen der
+// Budgetseite. Der Screen
 // selbst bleibt dadurch auf Layout beschraenkt - die fachliche Umrechnung
 // (Plan + Uebertrag, Fortschritt, Erstattungsueberschuss) steht hier einmal
 // statt mehrfach im JSX.
@@ -60,7 +60,7 @@ export interface BudgetOverviewDisplay {
 }
 
 /**
- * Kompakte Budgetzusammenfassung (Redesign-Plan Abschnitt 6): ersetzt die
+ * Kompakte Budgetzusammenfassung: ersetzt die
  * bisherige Vier-Spalten-"Übersicht"-Karte. `total_spent_minor` enthaelt
  * bereits die unkategorisierten Ausgaben (budget_service.py-Invariante
  * total_spent = sum(group.total_spent) + uncategorized_spent).
@@ -106,8 +106,7 @@ export interface GroupDisplay {
  *
  * `total_spent_minor` ist dieselbe Groesse wie `spent_minor` je Kategorie,
  * nur aufsummiert - ein negativer Wert ist deshalb genauso ein
- * Erstattungsueberschuss und kein negativer Einkauf (Redesign-Plan
- * Abschnitt 2), auch auf Gruppenebene.
+ * Erstattungsueberschuss und kein negativer Einkauf, auch auf Gruppenebene.
  */
 export function describeExpenseGroup(
   group: Pick<

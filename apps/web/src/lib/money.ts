@@ -1,4 +1,4 @@
-// Architekturplan Abschnitt 2: Geldwerte sind IMMER Ganzzahlen in Cent
+// Geldwerte sind IMMER Ganzzahlen in Cent
 // (Minor Units), niemals Float. Diese Datei ist die einzige Stelle, an der
 // Text aus einem Eingabefeld in Minor Units umgerechnet wird bzw. Minor
 // Units fuer die Anzeige formatiert werden.

@@ -11,7 +11,7 @@ import type {
   ForecastVariableBasis,
 } from "../../lib/types";
 
-// Einrichtung der Vorschau (Plan Stufe 5b).
+// Einrichtung der Vorschau.
 //
 // Die Vorschau darf nicht wortlos mit schlechten Eingaben erscheinen: ohne
 // Kontenauswahl, ohne gepflegte Einnahmen und ohne geprueftes Jahresraster
@@ -179,7 +179,11 @@ export function ForecastSetup({
               {BASIS_OPTIONS.map((option) => (
                 <label
                   key={option.value}
-                  className={basis === option.value ? "forecast-choice forecast-choice--active" : "forecast-choice"}
+                  className={
+                    basis === option.value
+                      ? "forecast-choice forecast-choice--active"
+                      : "forecast-choice"
+                  }
                 >
                   <input
                     type="radio"

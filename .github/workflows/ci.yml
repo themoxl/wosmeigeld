@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Auch als Baustein des Release-Ablaufs (release.yml): Images entstehen
+  # nur, wenn genau diese Pruefungen gruen sind.
+  workflow_call:
 
 jobs:
   api:
@@ -11,9 +14,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Auf 2.x festgelegt: die 3er-Reihe lehnt supabase/config.toml ab
+      # ([inbucket] gibt es dort nicht mehr).
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 2.122.1
       # tests/test_household_isolation.py braucht ein echtes lokales
       # Supabase (Auth + RLS) - siehe services/api/tests/conftest.py fuer
       # die erwarteten Standard-Ports/-Zugangsdaten.
@@ -44,9 +49,11 @@ jobs:
         working-directory: services/worker
     steps:
       - uses: actions/checkout@v4
+      # Auf 2.x festgelegt: die 3er-Reihe lehnt supabase/config.toml ab
+      # ([inbucket] gibt es dort nicht mehr).
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 2.122.1
       # Ein Teil der Worker-Tests spricht - wie die API-Tests - gegen ein
       # echtes lokales Supabase (Importlauf, Dokumentauswertung, Ablage).
       # Ohne diesen Schritt scheitert pytest reihenweise an
@@ -98,7 +105,7 @@ jobs:
     name: apps/web E2E (Playwright)
     runs-on: ubuntu-latest
     # Erster Playwright-Lauf ueberhaupt in diesem Repo - laeuft vorerst nur
-    # informativ mit, bis er sich als stabil erwiesen hat (siehe Plan).
+    # informativ mit, bis er sich als stabil erwiesen hat.
     continue-on-error: true
     # app.main importiert transitiv app.api.v1.routes.imports -> worker.actors,
     # dessen setup_broker() im uvicorn-Prozess den echten Redis-Broker
@@ -129,9 +136,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Auf 2.x festgelegt: die 3er-Reihe lehnt supabase/config.toml ab
+      # ([inbucket] gibt es dort nicht mehr).
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 2.122.1
       # Playwright-Tests brauchen ein echtes lokales Supabase (Auth + RLS) -
       # es gibt keinen sinnvollen Fake fuer den Login-Flow, siehe "api"-Job.
       - working-directory: supabase

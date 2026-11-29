@@ -1,4 +1,4 @@
-"""Evaluationssuite fuer die KI-Kategorisierung (Architekturplan Abschnitt 15).
+"""Evaluationssuite fuer die KI-Kategorisierung.
 
 Anders als die Mechanik-Tests in test_ai_classifier_logic.py misst diese Suite
 eine TREFFERQUOTE: sie schickt einen festen, versionierten Datensatz mit
@@ -22,8 +22,7 @@ WICHTIG zur Aussagekraft: Datensatz v1 misst gegen die alte, grobe Taxonomie
 (sechs Sammelkategorien inklusive 'Freizeit' und 'Sonstiges'). Er schuetzt
 weiterhin die MECHANIK - Prompt-Bau, Maskierung, Schema, Mapping -, ist aber
 KEIN Qualitaetsmassstab fuer das deutsche Standardpaket mit 50 Kategorien.
-Dessen Trefferquote muss mit einem eigenen Datensatz (v2) neu gemessen werden;
-siehe docs/KI-KATEGORISIERUNG.md."""
+Dessen Trefferquote muss mit einem eigenen Datensatz (v2) neu gemessen werden."""
 
 import json
 import re
@@ -102,9 +101,9 @@ _MODEL_LEXICON: list[tuple[str, str]] = [
     ("lohn", "Einkommen"),
 ]
 
-# Antwort des Fake-Modells, wenn kein Lexikoneintrag greift. Seit
-# Lieferabschnitt 5 ist das no_match und nicht mehr die Sammelkategorie
-# 'Sonstiges': genau dieses Ausweichen verbietet Leitplanke 8. Fuer die
+# Antwort des Fake-Modells, wenn kein Lexikoneintrag greift. Inzwischen ist
+# das no_match und nicht mehr die Sammelkategorie 'Sonstiges': genau dieses
+# Ausweichen ist verboten ("KI darf vorschlagen, nicht erfinden"). Fuer die
 # Trefferquote aendert das nichts - ein Fehltreffer bleibt ein Fehltreffer -,
 # aber der Datensatz misst jetzt den Vertrag, der wirklich gilt.
 _FALLBACK_ANSWER = NO_MATCH
@@ -122,9 +121,9 @@ def _load_dataset() -> dict[str, Any]:
 DATASET = _load_dataset()
 CATEGORY_ID_BY_NAME = {c["name"]: c["id"] for c in DATASET["categories"]}
 VALID_CAT_IDS = {c["id"] for c in DATASET["categories"]}
-# Kandidatenform des Prompts seit Lieferabschnitt 5: voller Pfad statt Name +
-# Gruppe. Der Datensatz kennt keine semantischen Schluessel/Synonyme - er
-# stammt aus der alten Taxonomie (siehe Moduldoc).
+# Aktuelle Kandidatenform des Prompts: voller Pfad statt Name + Gruppe. Der
+# Datensatz kennt keine semantischen Schluessel/Synonyme - er stammt aus der
+# alten Taxonomie (siehe Moduldoc).
 CATEGORIES: list[dict[str, Any]] = [
     {"id": c["id"], "path": f"{c['group']} · {c['name']}"} for c in DATASET["categories"]
 ]
@@ -369,7 +368,7 @@ async def test_evaluation_is_not_trivially_perfect() -> None:
 @pytest.mark.asyncio
 async def test_evaluation_never_emits_unknown_category() -> None:
     """Invariante ueber den gesamten Datensatz: kein Ergebnis ausserhalb der
-    erlaubten Kategorien (Abschnitt 8.3)."""
+    erlaubten Kategorien."""
     for structured in (True, False):
         report = await _run_evaluation(structured=structured)
         assert len(report.emitted_ids) == len(DATASET["cases"])
@@ -379,8 +378,9 @@ async def test_evaluation_never_emits_unknown_category() -> None:
 
 @pytest.mark.asyncio
 async def test_unmatched_cases_end_as_no_match_instead_of_a_catch_all() -> None:
-    """Leitplanke 8 im Datensatzmassstab: was das Modell nicht kennt, landet
-    ohne Kategorie in der Pruefung - nicht in einer Sammelkategorie."""
+    """Vorschlagen statt erfinden, im Datensatzmassstab: was das Modell nicht
+    kennt, landet ohne Kategorie in der Pruefung - nicht in einer
+    Sammelkategorie."""
     report = await _run_evaluation(structured=True)
     no_match_count = sum(1 for code in report.reason_codes if code == NO_MATCH_REASON_CODE)
     assert no_match_count > 0, "Datensatz enthaelt keinen Fall ausserhalb des Lexikons mehr."

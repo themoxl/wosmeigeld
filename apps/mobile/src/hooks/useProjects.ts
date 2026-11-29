@@ -25,8 +25,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { useHousehold } from "../household/HouseholdProvider";
 
 /**
- * Vorhaben & Grossinvestitionen auf Mobile
- * (docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md, Abschnitt 9, P5).
+ * Vorhaben & Grossinvestitionen auf Mobile.
  *
  * Bewusst nur Lese-Hooks plus die drei erlaubten Schreibaktionen (Vorhaben
  * anlegen, Kostenposition als bezahlt markieren, Banktransaktion zuordnen).

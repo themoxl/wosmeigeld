@@ -1,13 +1,11 @@
 # Finanzplaner Mobile
 
-Expo/React-Native-App (iOS und Android) fuer den Finanzplaner. Siehe
-`FINANZ_APP_ARCHITEKTURPLAN.md` Abschnitt 11 fuer die verbindliche
-Spezifikation von Navigation und Kernablaeufen. Aktueller Stand: Phase 1
-(Auth, Haushalt und Datenbank) - Login/Registrierung, Haushalts-Onboarding
-und -Auswahl, Konten- und Buchungsverwaltung.
+Expo/React-Native-App (iOS und Android) fuer den Finanzplaner:
+Login/Registrierung, Haushalts-Onboarding und -Auswahl, Konten- und
+Buchungsverwaltung, Budget, Berichte, Vertraege und die weiteren Bereiche
+unter Mehr.
 
-Die Bottom Tabs sind seit der Umsetzung von `docs/mobile_redesign_showcase.html`
-in dieser Reihenfolge fest: **Heute**, **Berichte**, **Budget**, **Vertraege**
+Die Bottom Tabs sind seit dem Redesign in dieser Reihenfolge fest: **Heute**, **Berichte**, **Budget**, **Vertraege**
 und **Mehr**. Buchungen sind kein Tab mehr - die Liste ist im Alltag passiv,
 Berichte beantworten dagegen die Frage, wegen der man die App oeffnet. Die
 Route `/buchungen` bleibt unveraendert und ist ueber den Konten-Strip auf
@@ -76,19 +74,18 @@ ankommt. Ohne gesetzte Variable greift der Fallback `http://localhost:8882`
 **Wichtig bei Tests auf einem echten Geraet:** `localhost` zeigt dort auf das
 Geraet selbst, nicht auf den Entwicklungsrechner. In dem Fall
 `EXPO_PUBLIC_API_BASE_URL` auf die IP des Entwicklungsrechners im lokalen
-Netz setzen, z. B. `http://192.168.1.23:8882`, und die lokale API mit
+Netz setzen, z. B. `http://192.168.0.10:8882`, und die lokale API mit
 `docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile local-db up` aus dem Repo-Root starten.
 
 Der "Heute"-Tab zeigt den Systemstatus (`GET /v1/system/health`) fuer `api`,
 `database`, `redis`, `worker`, `storage` und `lm_studio` an - das ist die
-sichtbare Demonstration, dass sich die App mit der lokalen API verbindet
-(Abnahmekriterium Phase 0).
+sichtbare Demonstration, dass sich die App mit der lokalen API verbindet.
 
-## Auth und Haushalt (Phase 1)
+## Auth und Haushalt
 
 Anmeldung/Registrierung laufen **client-seitig direkt gegen Supabase Auth**,
-nicht ueber die eigene API (Architekturplan Abschnitt 2: "JWT wird durch die
-BFF-API validiert", nicht dort ausgestellt). Dafuer wird zusaetzlich
+nicht ueber die eigene API: der JWT wird von der BFF-API validiert, nicht dort
+ausgestellt. Dafuer wird zusaetzlich
 `EXPO_PUBLIC_SUPABASE_URL` / `EXPO_PUBLIC_SUPABASE_ANON_KEY` aus der
 Repo-Root-`.env` gelesen (siehe `src/auth/supabase.ts`, Fallback auf die
 lokalen `supabase start`-Demo-Werte aus `.env.example`, falls die Variablen
@@ -109,10 +106,10 @@ fehlen).
 - `app/_layout.tsx` schuetzt alle Routen: nicht angemeldete Nutzer werden zu
   `app/login.tsx` umgeleitet, angemeldete Nutzer ohne Haushalt zu
   `app/onboarding.tsx`.
-- `src/auth/tokenStore.ts` (der duenne `expo-secure-store`-Wrapper aus Phase 0) bleibt bewusst ungenutzt: `supabase-js` uebernimmt die
+- `src/auth/tokenStore.ts` (der duenne `expo-secure-store`-Wrapper) bleibt bewusst ungenutzt: `supabase-js` uebernimmt die
   Session-Persistenz vollstaendig selbst ueber den AsyncStorage-Adapter
   oben. Die Datei bleibt als vorbereiteter, sicherer Speicherplatz fuer
-  Phase 9 (biometrischer App-Lock) erhalten, in der ein kurzlebiger
+  den biometrischen App-Lock erhalten, in dem ein kurzlebiger
   Entsperr-Status/PIN-Hash abgelegt werden koennte - nicht die
   Supabase-Session selbst.
 - `src/api/client.ts` - authentifizierter Fetch-Helfer (`Authorization:
@@ -124,12 +121,11 @@ Konten (Mehr -> Konten) und Buchungen (Tab "Buchungen") sind vollstaendig an
 diese Endpunkte angebunden, inklusive Anlegeformular fuer Konten
 (`app/mehr/konten-neu.tsx`). Geldbetraege werden aus Texteingaben ueber
 `src/utils/money.ts#parseAmountToMinorUnits` in Cent-Ganzzahlen umgerechnet
-(kein `parseFloat(...) * 100`, siehe Architekturplan Abschnitt 2 "niemals
-Float").
+(kein `parseFloat(...) * 100` - Geldbetraege niemals als Float).
 
 ## Buchungen: Import statt manuelle Neuanlage
 
-Seit dem Redesign (`docs/MOBILE-APP-REDESIGN-PLAN.md` Abschnitt 5) gibt es in
+Seit dem Redesign gibt es in
 der Mobile-App keinen Weg mehr, eine Buchung manuell anzulegen. Der Button
 "+ Neue Buchung" und alle Empty-State-Hinweise auf manuelle Erfassung sind aus
 UI und Accessibility-Tree entfernt; der kanonische Zufluss neuer Buchungen ist
@@ -188,10 +184,7 @@ src/
 
 ## Designsystem
 
-Verbindlich beschrieben in **`docs/MOBILE-DESIGNSYSTEM.md`**; die
-gestalterische Absicht steht in `docs/mobile_redesign_showcase.html`.
-
-Kurz: die App hat seit der Umsetzung des Showcase ein **eigenes**, mobil
+Die App hat seit dem Redesign ein **eigenes**, mobil
 gedachtes Designsystem in `src/theme/` (dunkel als Gestaltungsabsicht, hell
 gleichwertig unterstuetzt, grosse Radien, leuchtende Statusfarben, Inter und
 JetBrains Mono). `@finanzplaner/design-tokens` bleibt der Web-App vorbehalten -
@@ -222,7 +215,7 @@ apps/mobile/scripts/build-apk.ps1 -Clean
 
 Danach genuegt wieder der Lauf ohne `-Clean`.
 
-## Offene Punkte / spaetere Phasen
+## Offene Punkte
 
 - `expo-secure-store` (`src/auth/tokenStore.ts`) bleibt bewusst ungenutzt,
   siehe Abschnitt "Auth und Haushalt" oben.

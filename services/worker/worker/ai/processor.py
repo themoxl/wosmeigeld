@@ -10,8 +10,7 @@ Vorschlaege, die der Nutzer erst per /commit bestaetigt) schreibt
 Klassifikation direkt den finalen Seiteneffekt - Teil-Durabilitaet ist hier
 also korrekt, nicht riskant.
 
-Der Lauf schreibt zusaetzlich zwei Felder, von denen die Oberflaeche abhaengt
-(siehe docs/KI-FINANZASSISTENT-PLAN.md, Ausbaustufe 0):
+Der Lauf schreibt zusaetzlich zwei Felder, von denen die Oberflaeche abhaengt:
   * `heartbeat_at` nach jeder Buchung - nur daran erkennt die API einen
     haengenden Lauf und gibt den Haushalt fuer einen Neustart wieder frei;
   * `current_stage` als grobe Stufe des Laufs.
@@ -390,8 +389,8 @@ async def process_classification_run(
                 ai_task_id,
             )
             # "Kein passender Treffer" ist seit dem no_match-Vertrag eine
-            # richtige Antwort und kein Fehler (Kategorisierungsplan,
-            # Leitplanke 8: "KI darf vorschlagen, nicht erfinden"). Wuerde sie
+            # richtige Antwort und kein Fehler ("KI darf vorschlagen, nicht
+            # erfinden"). Wuerde sie
             # als error_count gezaehlt, sabotierte ein sauber arbeitendes
             # Modell die eigene Laufstatistik - und der Nutzer bekaeme fuer
             # korrektes Verhalten eine Fehlermeldung angezeigt. Ein echter

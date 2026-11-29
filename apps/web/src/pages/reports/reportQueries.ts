@@ -24,11 +24,48 @@ export function getVariableCosts(
   });
 }
 
+/**
+ * "Ausgabe" in allen Berichtstabellen = fachliche Cashflow-Rolle, NICHT das
+ * Vorzeichen. Dieselbe Regel wie Cashflow-Zeile und Budgetseite: ohne
+ * Umbuchungs- und nicht budgetierte Kategorien, Erstattungen verrechnet.
+ * Mit `direction = expense` ergaeben die Gruppen eine hoehere Summe als die
+ * Ausgabenzeile direkt darueber - dieselbe Frage, zwei Antworten.
+ */
 function expenseFilter(extra?: AnalyticsFilterNode): AnalyticsFilterNode {
-  const direction: AnalyticsFilterNode = {
-    condition: { field: "direction", op: "eq", value: "expense" },
+  const role: AnalyticsFilterNode = {
+    condition: { field: "cashflow_role", op: "eq", value: "expense" },
   };
-  return extra ? { all_of: [direction, extra] } : direction;
+  return extra ? { all_of: [role, extra] } : role;
+}
+
+/**
+ * Ueberleitung "alle Abbuchungen -> Ausgaben laut Cashflow". Liefert jede
+ * Abbuchung und jede Gutschrift mit Ausgabenrolle (= Erstattung), aufgeteilt
+ * nach Kategorie, Kategorietyp, Vorzeichen und Cashflow-Rolle. Daraus ergibt
+ * sich je Monat: Abbuchungen - Abbuchungen ohne Ausgabenrolle + Erstattungen
+ * = Cashflow-Ausgabe (abgesichert in tests/test_analytics.py).
+ */
+export function expenseReconciliationQuery(months: number): AnalyticsQuery {
+  return {
+    ...reportBaseQuery(months),
+    group_by: [
+      { field: "category" },
+      { field: "category_type" },
+      { field: "direction" },
+      { field: "cashflow_role" },
+      { field: "date", granularity: "month" },
+    ],
+    measures: [
+      { field: "amount", aggregate: "sum" },
+      { field: "amount", aggregate: "count" },
+    ],
+    where: {
+      any_of: [
+        { condition: { field: "direction", op: "eq", value: "expense" } },
+        { condition: { field: "cashflow_role", op: "eq", value: "expense" } },
+      ],
+    },
+  };
 }
 
 export function reportBaseQuery(months: number): AnalyticsQuery {

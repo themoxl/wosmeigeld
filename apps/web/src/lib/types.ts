@@ -26,16 +26,16 @@ export type HouseholdMember = components["schemas"]["HouseholdMember"];
 export type HouseholdInvite = components["schemas"]["HouseholdInvite"];
 export type HouseholdInvitePreview = components["schemas"]["HouseholdInvitePreview"];
 
-// Abschnitt 6.2 des Architekturplans: die acht erlaubten Kontotypen.
+// Die acht erlaubten Kontotypen.
 export type AccountType = components["schemas"]["AccountCreate"]["account_type"];
 
 export type Account = components["schemas"]["Account"];
 export type AccountCreateInput = components["schemas"]["AccountCreate"];
-// Phase 2: Konto bearbeiten/schliessen (PATCH /v1/accounts/{id}) - alle
+// Konto bearbeiten/schliessen (PATCH /v1/accounts/{id}) - alle
 // Felder optional, nur gesetzte Felder werden serverseitig aktualisiert.
 export type AccountUpdateInput = components["schemas"]["AccountUpdate"];
 
-// Phase 2: Kontoabstimmung (Abschnitt 6.2/10.3).
+// Kontoabstimmung.
 export type ReconcileInput = components["schemas"]["ReconcileInput"];
 export type Reconciliation = components["schemas"]["Reconciliation"];
 
@@ -47,7 +47,7 @@ export type DefaultCategoryType = "income" | "expense" | "transfer";
 export type BudgetBucket = "needs" | "wants" | "savings";
 
 // HANDKORREKTUR (siehe Kopfkommentar): Mit der Kategorienverwaltung
-// (docs/KATEGORISIERUNGSPLAN.md) liefert GET /v1/categories zusaetzlich
+// liefert GET /v1/categories zusaetzlich
 // Symbol, Farbe, Sortierung, Synonyme, Beschreibung, semantic_key und
 // version - der durchsuchbare Picker braucht diese Felder. Die generierten
 // Schemas kennen sie noch nicht; die Quelle der Wahrheit ist bis zur
@@ -112,7 +112,7 @@ export type SplitProvenance = components["schemas"]["SplitProvenance"];
 export type ImportOrigin = components["schemas"]["ImportOrigin"];
 export type CategorySource = SplitProvenance["category_source"];
 
-// Analyse-Abfragevertrag (docs/ANALYSE-EXPLORER-PLAN.md, Baustein B).
+// Analyse-Abfragevertrag.
 // Explorer, Diagramme, Drilldown und Berichte erzeugen dieselbe Struktur.
 export type AnalyticsQuery = components["schemas"]["AnalyticsQuery"];
 export type AnalyticsResult = components["schemas"]["AnalyticsResult"];
@@ -176,7 +176,7 @@ export interface ListTransactionsParams {
 }
 
 // ---------------------------------------------------------------------------
-// Phase 3: Importplattform (CSV, XLSX, MT940, CAMT, PayPal)
+// Importplattform (CSV, XLSX, MT940, CAMT, PayPal)
 // ---------------------------------------------------------------------------
 
 export type ImportFormat = components["schemas"]["MappingProfile"]["bank_format"];
@@ -221,7 +221,7 @@ export type ImportMappingSuggestion = components["schemas"]["ImportMappingSugges
 export type MappingSuggestionReason = ImportMappingSuggestion["reason"];
 
 // ---------------------------------------------------------------------------
-// Phase 4: Regelengine, Review-Inbox & Fixkosten
+// Regelengine, Review-Inbox & Fixkosten
 // ---------------------------------------------------------------------------
 
 // HANDKORREKTUR (siehe Kopfkommentar): Das Backend liefert seit der Korrektur
@@ -287,7 +287,7 @@ export type ContractDuplicateSuggestionsResponse =
   components["schemas"]["ContractDuplicateSuggestionsResponse"];
 export type ContractDuplicateCandidate = components["schemas"]["ContractDuplicateCandidate"];
 
-// POST /v1/contracts/ai-crosscheck (Plan 19.11): das lokale Sprachmodell
+// POST /v1/contracts/ai-crosscheck: das lokale Sprachmodell
 // beurteilt Vertragspaare, die deterministisch nicht entscheidbar sind. Das
 // Antwortschema kennt bewusst KEIN Konfidenz-/Prozentfeld - `gehoert_zusammen`
 // plus `begruendung` sind ein Pruefvorschlag, keine Tatsache, und `quelle:"ai"`
@@ -302,7 +302,7 @@ export type ContractAICrosscheckSkipReason = ContractAICrosscheckSkip["grund"];
 
 // HANDKORREKTUR (siehe Kopfkommentar): Belege je Preisstufe, freie Buchungen,
 // Zuordnungsvorschau, Neuberechnung und die Buchungspruefung durch das
-// Sprachmodell (Plan 19.7/19.11). Die zwoelf Schemata stehen bereits in
+// Sprachmodell. Die zwoelf Schemata stehen bereits in
 // services/api/app/schemas/contract.py, aber noch nicht in
 // packages/contracts/src/generated/api-types.ts - diese Datei wird aus dem
 // OpenAPI-Schema erzeugt und gehoert einem anderen Arbeitsstrang.
@@ -530,7 +530,7 @@ export type BulkResolveBookedDuplicatesResult =
   components["schemas"]["BulkResolveBookedDuplicatesResult"];
 export type ReviewItemTransfer = components["schemas"]["ReviewItemTransfer"];
 export type ReviewItemContractEndedCheck = components["schemas"]["ReviewItemContractEndedCheck"];
-// Rueckfrage bei erheblich geaendertem Betrag (Plan 19.11). Anker ist das
+// Rueckfrage bei erheblich geaendertem Betrag. Anker ist das
 // EREIGNIS, nicht der Vertrag: ein Vertrag kann mehrere unbestaetigte
 // Preisstufen tragen. `delta_minor`/`delta_pct` sind vorzeichenbehaftet -
 // negativ heisst guenstiger geworden, und genau dieser Fall (ein Festnetz-
@@ -546,7 +546,7 @@ export type ReviewItemRecurring = components["schemas"]["ReviewItemRecurring"];
 export type ReviewRecurringTransaction = components["schemas"]["ReviewRecurringTransaction"];
 export type ReviewRecurringDetail = components["schemas"]["ReviewRecurringDetail"];
 
-// Erkennung v2 (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Abschnitt 6). Zwei
+// Erkennung v2. Zwei
 // Unterschiede zum abgeloesten ReviewItemRecurring sind bedeutungstragend:
 // `amount_minor` ist wie in `contracts` IMMER positiv (Richtung in
 // `direction`), waehrend das alte `expected_amount_minor` negativ war - und
@@ -633,7 +633,7 @@ export type ReviewCorrectInput =
   | components["schemas"]["CorrectTransfer"];
 
 // ---------------------------------------------------------------------------
-// Phase 5: Budgetkern & Dashboard
+// Budgetkern & Dashboard
 // ---------------------------------------------------------------------------
 
 export type RolloverRule = components["schemas"]["CategoryBudgetStatus"]["rollover_rule"];
@@ -707,7 +707,7 @@ export type FixedCostsMonthData = components["schemas"]["FixedCostsMonthData"];
 export type FixedCostsTrendResponse = components["schemas"]["FixedCostsTrendResponse"];
 
 // ---------------------------------------------------------------------------
-// Phase 6: Lokale KI / LM Studio Integration
+// Lokale KI / LM Studio Integration
 // ---------------------------------------------------------------------------
 
 export type AIHealthResponse = components["schemas"]["AIHealthResponse"];
@@ -728,7 +728,7 @@ export type AIProviderInfo = components["schemas"]["AIProviderInfo"];
 export type AIKeyStatus = components["schemas"]["AIKeyStatus"];
 export type AIKeyInput = components["schemas"]["AIKeyInput"];
 export type ProviderId = AIProviderInfo["id"];
-// Relatives KI-Budget (docs/KI-BUDGET-UND-KI-FELD-PLAN.md, Etappe 1): wirksames
+// Relatives KI-Budget: wirksames
 // Fenster, Messung Zeichen/Token und benannte Befunde aus GET /v1/ai/health.
 export type AIWarning = components["schemas"]["AIWarning"];
 export type AIWindowInfo = components["schemas"]["AIWindowInfo"];
@@ -757,7 +757,7 @@ export type ClassificationRun = components["schemas"]["ClassificationRun"];
 export type ClassificationRunStatus = ClassificationRun["status"];
 
 // ---------------------------------------------------------------------------
-// Phase 7: Sparziele, Wunschliste, Kaufampel, Vermögen, Schulden & Nettovermögen
+// Sparziele, Wunschliste, Kaufampel, Vermögen, Schulden & Nettovermögen
 // ---------------------------------------------------------------------------
 
 export type GoalStatus = components["schemas"]["SavingsGoalResponse"]["status"];
@@ -797,14 +797,14 @@ export interface AssetValuation {
 
 export type NetWorthReportResponse = components["schemas"]["NetWorthReportResponse"];
 
-// Rueckwirkende Sparziel-Zuordnung (Architekturplan 6.7, Option (c) neben
-// der direkten Zuordnung am Split via TransactionSplit.goal_id).
+// Rueckwirkende Sparziel-Zuordnung (neben der direkten Zuordnung am Split via
+// TransactionSplit.goal_id).
 export type UnassignedGoalSplitCandidate = components["schemas"]["UnassignedGoalSplitCandidate"];
 export type BulkAssignGoalInput = components["schemas"]["BulkAssignGoalInput"];
 export type BulkAssignGoalResult = components["schemas"]["BulkAssignGoalResult"];
 
 // ---------------------------------------------------------------------------
-// Phase 8: Lebensmittelplanung (Essensplan, Einkaufsliste, Wochenbudget)
+// Lebensmittelplanung (Essensplan, Einkaufsliste, Wochenbudget)
 // ---------------------------------------------------------------------------
 
 // app/schemas/grocery.py und app/schemas/groceries.py fuehren beide ein
@@ -959,7 +959,7 @@ export type CostScheduleReplaceInput = components["schemas"]["CostScheduleReplac
 export type WishlistConvertResponse = components["schemas"]["WishlistConvertResponse"];
 
 // ---------------------------------------------------------------------------
-// Vorhaben: KI-Kostenschaetzung (Nachtrag zum Plan nach P0-P5)
+// Vorhaben: KI-Kostenschaetzung
 // ---------------------------------------------------------------------------
 
 export type CostAiSuggestionRequest = components["schemas"]["CostAiSuggestionRequest"];
@@ -971,7 +971,7 @@ export type CostAiSuggestionApplyInput = components["schemas"]["CostAiSuggestion
 export type CostAiSuggestionResult = components["schemas"]["CostAiSuggestionResult"];
 
 // ---------------------------------------------------------------------------
-// Vorhaben & Grossinvestitionen (P2: Finanzierung, Darlehen, Annahmen, Abschluss)
+// Vorhaben & Grossinvestitionen: Finanzierung, Darlehen, Annahmen, Abschluss
 // ---------------------------------------------------------------------------
 
 export type FinancingSource = components["schemas"]["FinancingSource"];
@@ -1030,7 +1030,7 @@ export type CompletionPreview = components["schemas"]["CompletionPreview"];
 export type CompletionApplyResponse = components["schemas"]["CompletionApplyResponse"];
 
 // ---------------------------------------------------------------------------
-// Vorhaben & Grossinvestitionen (P3: Dynamischer Foerderkatalog)
+// Vorhaben & Grossinvestitionen: Dynamischer Foerderkatalog
 // ---------------------------------------------------------------------------
 
 export type EligibilityProfile = components["schemas"]["EligibilityProfile"];
@@ -1059,7 +1059,7 @@ export type CombinationResultSchema = components["schemas"]["CombinationResultSc
 export type AdoptMatchRequest = components["schemas"]["AdoptMatchRequest"];
 export type AdoptMatchResponse = components["schemas"]["AdoptMatchResponse"];
 
-// Foerderkatalog-Import/-Export (docs/FOERDERKATALOG-IMPORT-PLAN.md, S3/S4)
+// Foerderkatalog-Import/-Export
 export type FundingPackageMeta = components["schemas"]["FundingPackageMeta"];
 export type FundingPackagePayload = components["schemas"]["FundingPackagePayload"];
 export type PortableFundingProgram = components["schemas"]["PortableFundingProgram"];
@@ -1071,7 +1071,7 @@ export type FundingImportResult = components["schemas"]["FundingImportResult"];
 export type FundingExportRequest = components["schemas"]["FundingExportRequest"];
 
 // ---------------------------------------------------------------------------
-// Vorhaben & Grossinvestitionen (P4: Istkosten-Zuordnung, Import/Export)
+// Vorhaben & Grossinvestitionen: Istkosten-Zuordnung, Import/Export
 // ---------------------------------------------------------------------------
 
 export type CostActual = components["schemas"]["CostActual"];
@@ -1104,7 +1104,7 @@ export interface CostImportRowResolution {
 export type CostImportApplyResult = components["schemas"]["CostImportApplyResult"];
 
 // ---------------------------------------------------------------------------
-// Vorhaben & Grossinvestitionen (P5: Uebersicht und Berichte, Plan 11.7)
+// Vorhaben & Grossinvestitionen: Uebersicht und Berichte
 // ---------------------------------------------------------------------------
 
 export type ProjectDashboardSummary = components["schemas"]["ProjectDashboardSummary"];
@@ -1212,7 +1212,7 @@ export interface RuleExportInput {
 }
 
 // ---------------------------------------------------------------------------
-// Liquiditaetsvorschau (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md)
+// Liquiditaetsvorschau
 // ---------------------------------------------------------------------------
 
 export type ForecastResponse = components["schemas"]["ForecastResponse"];
@@ -1240,7 +1240,7 @@ export type ForecastVariableBasis = ForecastSettings["variable_basis"];
 export type ForecastChangeType = ForecastChange["change_type"];
 
 // ---------------------------------------------------------------------------
-// Personen und Einnahmenauswertung (Plan Stufe 6)
+// Personen und Einnahmenauswertung
 // ---------------------------------------------------------------------------
 
 export type Person = components["schemas"]["Person"];
@@ -1253,7 +1253,7 @@ export type ContractIncomeTrendPoint = components["schemas"]["ContractIncomeTren
 export type ContractIncomeKind = NonNullable<ContractIncomeKindBucket["income_kind"]>;
 
 // ---------------------------------------------------------------------------
-// Gespeicherte Haushaltsszenarien (Plan Stufe 7)
+// Gespeicherte Haushaltsszenarien
 // ---------------------------------------------------------------------------
 
 export type HouseholdScenario = components["schemas"]["HouseholdScenario"];

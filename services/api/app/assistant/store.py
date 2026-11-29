@@ -4,7 +4,7 @@ Gemeinsam fuer API (RLS-Sitzung des Nutzers) und Worker (ohne RLS): jede
 Abfrage filtert deshalb ausdruecklich nach household_id und, wo es um Chats
 geht, nach created_by - RLS ist die zweite Schicht, nicht die einzige.
 
-Formen wie in docs/KI-FELD-SCHNITTSTELLE.md; alles JSON-faehig (Zeitstempel
+Alles JSON-faehig (Zeitstempel
 als ISO-Text), damit dieselben Dicts in Stromzeilen und Antworten passen.
 """
 
@@ -488,16 +488,19 @@ def is_final(event: Event) -> bool:
 
 
 async def queue_position(session: AsyncSession, household_id: UUID, ai_task_id: UUID) -> int:
-    """Wie viele Aufgaben des Haushalts vor dieser dran sind (0 = laeuft
-    sofort): wartende mit kleinerer queue_order plus eine laufende."""
+    """Wie viele Aufgaben derselben Spur vor dieser dran sind (0 = kein
+    Vorgang davor): wartende mit kleinerer queue_order plus eine laufende."""
     row = (
         await session.execute(
             text(
                 "select t.status, "
                 "(select count(*) from ai_tasks q where q.household_id = t.household_id "
-                " and q.status = 'queued' and q.queue_order < t.queue_order) as ahead, "
+                " and q.status = 'queued' and not q.cancel_requested "
+                " and (q.task_type = 'assistant_chat') = (t.task_type = 'assistant_chat') "
+                " and q.queue_order < t.queue_order) as ahead, "
                 "exists (select 1 from ai_tasks r where r.household_id = t.household_id "
-                " and r.status = 'running' and r.id <> t.id) as busy "
+                " and r.status = 'running' and r.id <> t.id "
+                " and (r.task_type = 'assistant_chat') = (t.task_type = 'assistant_chat')) as busy "
                 "from ai_tasks t where t.id = :id and t.household_id = :h"
             ),
             {"id": str(ai_task_id), "h": str(household_id)},

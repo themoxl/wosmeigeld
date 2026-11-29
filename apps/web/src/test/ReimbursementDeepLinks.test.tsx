@@ -333,7 +333,7 @@ describe("Erstattungen: Deep-Links und Kette", () => {
     await user.click(within(dialog).getByRole("tab", { name: "Überblick" }));
     expect(within(dialog).getByText("6 Prüfpunkte")).toBeInTheDocument();
 
-    await user.click(within(dialog).getByRole("button", { name: "Vorgang schließen" }));
+    await user.click(within(dialog).getByRole("button", { name: "Schließen" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(currentLocation()).toBe("/erstattungen");
   });
@@ -341,9 +341,7 @@ describe("Erstattungen: Deep-Links und Kette", () => {
   it("öffnet mit ?document_id= den Beleg in der Dokumentablage", async () => {
     renderAt("/erstattungen?document_id=document-anna");
 
-    expect(
-      await screen.findByRole("complementary", { name: "Dokument anna-rechnung.pdf" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "anna-rechnung.pdf" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /^Dokumente/ })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -371,9 +369,7 @@ describe("Erstattungen: Deep-Links und Kette", () => {
 
   it("meldet auch einen unbekannten Beleg dezent", async () => {
     renderAt("/erstattungen?document_id=weg");
-    expect(
-      await screen.findByText(/Der verlinkte Beleg wurde nicht gefunden/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Der verlinkte Beleg wurde nicht gefunden/)).toBeInTheDocument();
   });
 
   it("führt von der Zahl in der Kette zur markierten Stelle im Beleg", async () => {
@@ -397,13 +393,20 @@ describe("Erstattungen: Deep-Links und Kette", () => {
 
     await user.click(within(viewer).getByRole("button", { name: "In der Ablage prüfen" }));
 
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Praxis am Park" })).not.toBeInTheDocument();
     expect(currentLocation()).toBe("/erstattungen?document_id=document-anna");
-    const inspector = await screen.findByRole("complementary", {
-      name: "Dokument anna-rechnung.pdf",
+    const inspector = await screen.findByRole("dialog", {
+      name: "anna-rechnung.pdf",
     });
     // Der Beleg oeffnet gleich mit der Fundstelle des Rechnungsbetrags.
-    expect(await within(inspector).findByText("Seite 2 von 2")).toBeInTheDocument();
-    expect(within(inspector).getByLabelText("Fundstelle im Original")).toBeInTheDocument();
+    const original = within(inspector).getByRole("region", { name: "Originaldokument" });
+    expect(await within(original).findByText("Seite 2 von 2")).toBeInTheDocument();
+    expect(within(original).getByLabelText("Fundstelle im Original")).toBeInTheDocument();
+
+    await user.click(within(inspector).getByRole("button", { name: "Zurück zum Vorgang" }));
+    const restored = await screen.findByRole("dialog", { name: "Praxis am Park" });
+    const restoredEvidence = within(restored).getByRole("region", { name: /^Fundstelle:/ });
+    expect(within(restoredEvidence).getByText("Seite 2 von 2")).toBeInTheDocument();
+    expect(currentLocation()).toBe("/erstattungen?case_id=case-anna");
   });
 });

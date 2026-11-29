@@ -1,6 +1,6 @@
 import type { Queue, QueueConflict, QueueEntry } from "./queueTypes";
 
-// Phase 9 (Offline-Write-Queue): reine Funktionen auf dem Queue-Zustand.
+// Offline-Write-Queue: reine Funktionen auf dem Queue-Zustand.
 // Bewusst ohne Storage-/Netzwerkzugriff, damit das Zusammenspiel aus
 // Kompaktierung, Backoff und Konfliktbehandlung ohne Mocks testbar bleibt
 // (siehe queueReducer.test.ts).

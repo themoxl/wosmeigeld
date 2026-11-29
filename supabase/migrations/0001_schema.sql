@@ -41,9 +41,8 @@
 -- Ehemals: 0001_init.sql
 -- ---------------------------------------------------------------------------
 -- ============================================================================
--- Finanzplaner — Phase 1 Baseline (Supabase/Postgres)
--- Auth, Haushalt und Datenbank. Siehe FINANZ_APP_ARCHITEKTURPLAN.md
--- Abschnitt 6 (Fachliches Datenmodell) und Abschnitt 17 (Phase 1).
+-- Finanzplaner — Baseline (Supabase/Postgres)
+-- Auth, Haushalt und fachliches Datenmodell.
 --
 -- Anwenden: 1) 0001_init.sql  2) 0002_rls.sql
 -- Konvention uebernommen aus einem frueheren Supabase-Projekt (0001/0002-Split).
@@ -58,7 +57,7 @@ create type account_type as enum (
 create type transaction_status as enum ('pending', 'booked', 'reconciled');
 create type transaction_source as enum ('manual', 'import', 'bank_sync');
 
--- ---------- 6.1 Identitaet und Haushalt ------------------------------------
+-- ---------- Identitaet und Haushalt ----------------------------------------
 
 create table profiles (
   user_id       uuid primary key references auth.users(id) on delete cascade,
@@ -70,7 +69,7 @@ create table profiles (
   created_at    timestamptz not null default now()
 );
 
--- Push-Benachrichtigungen (Phase 9): Geraeteregistrierung fuer Expo Push.
+-- Push-Benachrichtigungen: Geraeteregistrierung fuer Expo Push.
 -- Nutzer-skopiert statt Haushalts-skopiert, da ein Geraet zu einer Person
 -- gehoert, nicht zu einem einzelnen aktiven Haushalts-Request-Kontext (siehe
 -- current_household_id()/RLS unten bei den uebrigen Tabellen). Der Worker
@@ -118,7 +117,7 @@ create table household_members (
 create index household_members_user_idx
   on household_members (user_id, household_id) where status = 'active';
 
--- ---------- 6.2 Konten ------------------------------------------------------
+-- ---------- Konten ----------------------------------------------------------
 
 create table accounts (
   id                    uuid primary key default gen_random_uuid(),
@@ -148,7 +147,7 @@ create table account_balance_snapshots (
   unique (account_id, as_of_date, source)
 );
 
--- ---------- 6.3 Haendler und Kategorien -------------------------------------
+-- ---------- Haendler und Kategorien -----------------------------------------
 
 create table category_groups (
   id            uuid primary key default gen_random_uuid(),
@@ -197,10 +196,10 @@ create table payee_aliases (
   unique (household_id, raw_label)
 );
 
--- ---------- 6.4 Buchungen (Basisbuchungen fuer Phase 1) --------------------
+-- ---------- Buchungen (Basisbuchungen) --------------------------------------
 -- Splits, Transferverknuepfung und Abstimmung mit vollem UI-Funktionsumfang
--- folgen in Phase 2 (Buchungsregister). Die Tabellen existieren bereits ab
--- Phase 1, damit das Modell von Anfang an kanonisch ist (Abschnitt 6.4:
+-- kommen mit dem Buchungsregister. Die Tabellen existieren bereits hier,
+-- damit das Modell von Anfang an kanonisch ist (Grundsatz:
 -- "Ausgaben = kategorisierte Ausgabensplits").
 
 create table transactions (
@@ -243,12 +242,12 @@ create index transaction_splits_transaction_idx on transaction_splits (transacti
 -- ============================================================================
 -- Haushaltskontext
 -- ============================================================================
--- Die API validiert die Mitgliedschaft selbst (Abschnitt 5, Punkt 5) und
+-- Die API validiert die Mitgliedschaft selbst (erste Schutzschicht) und
 -- setzt danach den Haushaltskontext explizit als Session-GUC
 -- (`SET LOCAL app.household_id = ...`), zusaetzlich zu den von PostgREST
 -- bekannten `request.jwt.claims` (fuer auth.uid()/auth.role()), die die API
 -- beim direkten Verbindungsaufbau nachbildet. RLS prueft die Mitgliedschaft
--- serverseitig erneut (zweite Schutzschicht, Abschnitt 5).
+-- serverseitig erneut (zweite Schutzschicht).
 
 create or replace function current_household_id()
 returns uuid
@@ -309,7 +308,7 @@ alter table transaction_splits        alter column household_id set default curr
 -- Bootstrap: Haushalt anlegen
 -- ============================================================================
 -- Legt den Haushalt und die Owner-Mitgliedschaft atomar an und seedet die
--- Standard-Kategoriegruppen aus Abschnitt 6.3 ("Beispiele"), damit eine
+-- Standard-Kategoriegruppen, damit eine
 -- manuelle Buchung sofort moeglich ist, ohne dass Nutzer zuerst ein
 -- Kategorienschema von Hand aufbauen muessen.
 create or replace function create_household(p_name text)
@@ -366,7 +365,7 @@ end $$;
 -- Ehemals: 0002_rls.sql
 -- ---------------------------------------------------------------------------
 -- ============================================================================
--- Finanzplaner — Row Level Security fuer Phase 1
+-- Finanzplaner — Row Level Security (Baseline)
 -- Nach 0001_init.sql anwenden. Ohne gueltigen Haushaltskontext
 -- (app.household_id, siehe current_household_id() in 0001_init.sql) ist kein
 -- Fachdatenzugriff moeglich; der Kontext waehlt nur, die aktive
@@ -521,9 +520,8 @@ alter default privileges in schema public
 -- Ehemals: 0003_transfers_reconciliation.sql
 -- ---------------------------------------------------------------------------
 -- ============================================================================
--- Finanzplaner — Phase 2 (Buchungsregister): Transferverknuepfung und
--- Kontoabstimmung. Siehe FINANZ_APP_ARCHITEKTURPLAN.md Abschnitt 6.4
--- (transfer_links, reconciliations) und Abschnitt 17, Phase 2.
+-- Finanzplaner — Buchungsregister: Transferverknuepfung und
+-- Kontoabstimmung (transfer_links, reconciliations).
 -- ============================================================================
 
 create table transfer_links (
@@ -581,9 +579,8 @@ grant select, insert, update, delete on transfer_links, reconciliations to authe
 -- Ehemals: 0004_imports.sql
 -- ---------------------------------------------------------------------------
 -- ============================================================================
--- Finanzplaner — Phase 3 (Importplattform): Importlaeufe, Staging-Zeilen,
--- Mapping-Profile. Siehe FINANZ_APP_ARCHITEKTURPLAN.md Abschnitt 6.10 und
--- Abschnitt 7 (Importarchitektur).
+-- Finanzplaner — Importplattform: Importlaeufe, Staging-Zeilen,
+-- Mapping-Profile.
 -- ============================================================================
 
 create table import_mapping_profiles (
@@ -676,7 +673,7 @@ alter table import_runs             alter column household_id set default curren
 alter table import_rows             alter column household_id set default current_household_id();
 
 -- Buchungen, die aus einem Import entstanden sind, tragen die Herkunft und
--- den Dublettenschluessel (Abschnitt 7.4) direkt an der Buchung, damit
+-- den Dublettenschluessel direkt an der Buchung, damit
 -- Folgeimporte ohne Blick in import_rows dagegen pruefen koennen.
 alter table transactions add column import_run_id uuid references import_runs(id) on delete set null;
 alter table transactions add column external_reference text;
@@ -716,10 +713,10 @@ grant select, insert, update, delete
 -- Ehemals: 0005_rules_and_budgets.sql
 -- ---------------------------------------------------------------------------
 -- ============================================================================
--- Finanzplaner — Migration 0005: Regelengine, Fixkosten & Budgetkern (Phase 4 & 5)
+-- Finanzplaner — Migration 0005: Regelengine, Fixkosten & Budgetkern
 -- ============================================================================
 
--- ---------- Phase 4: Klassifikationsregeln -----------------------------------
+-- ---------- Klassifikationsregeln -------------------------------------------
 
 create table classification_rules (
   id                      uuid primary key default gen_random_uuid(),
@@ -758,7 +755,7 @@ alter table classification_rules drop constraint if exists classification_rules_
 alter table classification_rules add constraint classification_rules_amount_mode_check
   check (match_amount_mode in ('inside', 'outside'));
 
--- ---------- Phase 4: Wiederkehrende Regelmaessige Zahlungen & Abonnements ---
+-- ---------- Wiederkehrende Regelmaessige Zahlungen & Abonnements ------------
 
 create table recurring_rules (
   id                     uuid primary key default gen_random_uuid(),
@@ -773,7 +770,7 @@ create table recurring_rules (
   tolerance_amount_minor bigint not null default 0,
   is_active              boolean not null default true,
   note                   text,
-  -- Phase 9: Dedup fuer die "Fixkosten in Kuerze"-Push-Benachrichtigung -
+  -- Dedup fuer die "Fixkosten in Kuerze"-Push-Benachrichtigung -
   -- verhindert taegliches erneutes Benachrichtigen fuer dasselbe faellige
   -- Vorkommen (siehe services/worker/worker/notifications/due_recurring.py).
   notified_at            timestamptz,
@@ -800,7 +797,7 @@ create table subscriptions (
 );
 create index subscriptions_household_idx on subscriptions (household_id) where is_active;
 
--- ---------- Phase 5: Budgetkern ----------------------------------------------
+-- ---------- Budgetkern ------------------------------------------------------
 
 create table budgets (
   id           uuid primary key default gen_random_uuid(),
@@ -892,7 +889,7 @@ grant select, insert, update, delete on classification_rules, recurring_rules, s
 -- Ehemals: 0006_ai_and_jobs.sql
 -- ---------------------------------------------------------------------------
 -- ============================================================================
--- Finanzplaner — Migration 0006: Lokale KI, Modell-Call-Logs & AI Decisions (Phase 6)
+-- Finanzplaner — Migration 0006: Lokale KI, Modell-Call-Logs & AI Decisions
 -- ============================================================================
 
 create table classification_decisions (
@@ -961,7 +958,7 @@ grant select, insert, update, delete on classification_decisions, llm_calls, ai_
 -- Ehemals: 0007_goals_wishlist_assets.sql
 -- ---------------------------------------------------------------------------
 -- ============================================================================
--- Finanzplaner — Migration 0007: Sparziele, Wunschliste, Vermögen & Schulden (Phase 7)
+-- Finanzplaner — Migration 0007: Sparziele, Wunschliste, Vermögen & Schulden
 -- ============================================================================
 
 create table savings_goals (
@@ -984,7 +981,7 @@ create table savings_goals (
 );
 create index savings_goals_household_idx on savings_goals (household_id, status);
 comment on column savings_goals.starting_amount_minor is
-  'Startbetrag vor Beginn der split-basierten Nachverfolgung (Architekturplan 6.7). '
+  'Startbetrag vor Beginn der split-basierten Nachverfolgung. '
   'Der laufende Stand (current_amount_minor in der API) wird berechnet als '
   'starting_amount_minor + Summe der amount_minor aller transaction_splits mit '
   'goal_id = diesem Sparziel (ohne archivierte Buchungen).';
@@ -1090,16 +1087,15 @@ create policy assets_and_debts_write on assets_and_debts for all to authenticate
 grant select, insert, update, delete on savings_goals, wishlist_items, assets_and_debts to authenticated;
 
 -- ---------------------------------------------------------------------------
--- Vorhaben & Grossinvestitionen (P0): Datenmodell
+-- Vorhaben & Grossinvestitionen: Datenmodell
 -- ---------------------------------------------------------------------------
 -- ============================================================================
--- Finanzplaner -- Vorhaben & Grossinvestitionen, Phase P0 (Finanzmathematisches
--- Fundament und Schema). Grundlage: docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md.
--- P0 legt laut Abschnitt 16 "alle Kern-/Katalogtabellen" auf einmal an, damit
--- spaetere Phasen (P1-P5: Web/Mobile-UI, Foerderkatalog-Import, Ist-Kosten,
--- Excel-Import) keine weiteren Schemabrueche mehr brauchen. Fachliche API-
--- Routen und Oberflaechen folgen erst in P1+; hier entsteht ausschliesslich
--- das Datenmodell samt RLS, zusammengesetzten Fremdschluesseln und Backfill.
+-- Finanzplaner -- Vorhaben & Grossinvestitionen (Finanzmathematisches
+-- Fundament und Schema). Dieser Block legt alle Kern- und Katalogtabellen
+-- auf einmal an, damit die darauf aufbauenden Teile (Web/Mobile-UI,
+-- Foerderkatalog-Import, Ist-Kosten, Excel-Import) keine weiteren
+-- Schemabrueche brauchen. Hier entsteht ausschliesslich das Datenmodell
+-- samt RLS, zusammengesetzten Fremdschluesseln und Backfill.
 -- ============================================================================
 
 -- ---------- 0. Zusammengesetzte Eindeutigkeit an bestehenden Tabellen -------
@@ -1107,7 +1103,7 @@ grant select, insert, update, delete on savings_goals, wishlist_items, assets_an
 -- den neuen Vorhaben-Tabellen heraus referenziert (Eigenkapitalquelle,
 -- Sparziel-Zweckbindung, Asset-Verkauf, Ist-Kosten-Zuordnung). Damit eine
 -- fremde UUID niemals als Referenz durchgeht, brauchen sie denselben
--- zusammengesetzten Unique-Index wie categories/category_groups (Plan 4.14).
+-- zusammengesetzten Unique-Index wie categories/category_groups.
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'accounts_id_household_uniq') then
@@ -1150,7 +1146,7 @@ $$;
 -- Zuerst angelegt, weil project_financing_sources spaeter darauf verweist.
 -- Gleiches Muster wie contract_provider_templates: RLS erlaubt select fuer
 -- authenticated, insert/update/delete wird explizit entzogen -- geschrieben
--- wird ausschliesslich per Migration/Worker-Serviceverbindung (Plan 13.5).
+-- wird ausschliesslich per Migration/Worker-Serviceverbindung.
 
 -- `household_id is null` = kuratierter Katalog: gehoert dem Code, fuer jeden
 -- lesbar, fuer niemanden schreibbar (die RLS-Policy weiter unten kann fuer NULL
@@ -1227,8 +1223,8 @@ alter table funding_program_versions add column if not exists household_id uuid
 create index if not exists funding_program_versions_program_idx
   on funding_program_versions (program_id, retrieved_at desc);
 comment on table funding_program_versions is
-  'Unveraenderlich: eine veroeffentlichte Version wird nie in-place geaendert '
-  '(Plan 4.11). Neue Quelldaten erzeugen immer eine neue Zeile.';
+  'Unveraenderlich: eine veroeffentlichte Version wird nie in-place geaendert. '
+  'Neue Quelldaten erzeugen immer eine neue Zeile.';
 
 create table if not exists funding_catalog_runs (
   id                   uuid primary key default gen_random_uuid(),
@@ -1412,7 +1408,7 @@ comment on column project_scenarios.source_scenario_id is
   'Einfache (nicht zusammengesetzte) Selbstreferenz: welches Szenario beim '
   'Klonen/Stresstest die Quelle war. Gleicher Haushalt/gleiches Projekt wird '
   'vom Service geprueft (project_service.clone_scenario), nicht von der DB --'
-  ' analog zur Zykluspruefung bei Prozentpositionen (Plan 4.4).';
+  ' analog zur Zykluspruefung bei Prozentpositionen.';
 
 create index if not exists project_scenarios_project_idx
   on project_scenarios (project_id, status);
@@ -1425,7 +1421,7 @@ create trigger project_scenarios_bump_version
   for each row execute function bump_project_version();
 
 -- ---------- 5. project_cost_sections / project_cost_items -------------------
--- Bewusst nur zwei Hierarchieebenen (Plan 4.3): eine tiefere Struktur wuerde
+-- Bewusst nur zwei Hierarchieebenen: eine tiefere Struktur wuerde
 -- Bauprojektmanagement nachbauen.
 
 create table if not exists project_cost_sections (
@@ -1526,7 +1522,7 @@ comment on column project_cost_items.percentage_basis_item_id is
   'Nur bei percentage_basis=item gesetzt. Prozentpositionen duerfen nicht '
   'Basis anderer Prozentpositionen sein -- der azyklische Graph wird vom '
   'Service geprueft (project_calculation_service), nicht per DB-Constraint '
-  '(Plan 4.4: "Der Service prueft einen azyklischen Graphen").';
+  '("Der Service prueft einen azyklischen Graphen").';
 create index if not exists project_cost_items_scenario_idx on project_cost_items (scenario_id, sort_order);
 create index if not exists project_cost_items_section_idx on project_cost_items (section_id, sort_order);
 create unique index if not exists project_cost_items_semantic_key_uniq
@@ -1580,7 +1576,7 @@ create table if not exists project_cost_actuals (
   )
 );
 comment on column project_cost_actuals.amount_minor is
-  'Positiv = Kosten, negativ = Erstattung (Plan 4.6). Projekt-Istkosten '
+  'Positiv = Kosten, negativ = Erstattung. Projekt-Istkosten '
   'haengen bewusst an transaction_id, nicht an einer Split-ID: Splits werden '
   'beim Bearbeiten einer Buchung geloescht und neu angelegt.';
 create unique index if not exists project_cost_actuals_txn_item_uniq
@@ -1631,7 +1627,7 @@ create table if not exists project_financing_sources (
 );
 comment on column project_financing_sources.savings_goal_id is
   'Nur eine optionale Zweckbindungskennzeichnung -- zaehlt NICHT als '
-  'zusaetzliche Quelle (Plan 4.7, Leitsatz 2). Das Geld liegt bereits auf '
+  'zusaetzliche Quelle. Das Geld liegt bereits auf '
   'account_id; das Sparziel darf niemals ein zweites Mal als Eigenkapital '
   'gezaehlt werden.';
 create index if not exists project_financing_sources_scenario_idx
@@ -1693,7 +1689,7 @@ create table if not exists debt_plans (
 );
 comment on column debt_plans.repayment_free_months is
   'Tilgungsfrei: Zinsen werden gezahlt, Kapital nicht getilgt. Nicht zu '
-  'verwechseln mit payment_free_months (Plan 4.8) -- beide Begriffe duerfen '
+  'verwechseln mit payment_free_months -- beide Begriffe duerfen '
   'im UI nie gemeinsam als "tilgungsfrei" beschriftet werden.';
 comment on column debt_plans.payment_free_months is
   'Zahlungsfrei: kein Cash-Abfluss; Zinsen werden je nach '
@@ -1790,7 +1786,7 @@ create table if not exists project_cashflow_assumptions (
 );
 comment on column project_cashflow_assumptions.starting_liquidity_minor is
   'Vom Nutzer bestaetigter Kontostand zum Szenario-Stichtag, abzueglich '
-  'bereits ausgewaehlter Reservierungen anderer Projekte (Plan 4.9). Getrennt '
+  'bereits ausgewaehlter Reservierungen anderer Projekte. Getrennt '
   'von monthly_living_costs_minor, damit Miete/Kreditrate/Sparrate nicht '
   'unbemerkt doppelt hineingerechnet werden.';
 
@@ -1819,7 +1815,7 @@ create table if not exists project_recurring_impacts (
 );
 comment on column project_recurring_impacts.confidence is
   'speculative ist standardmaessig NICHT in der konservativen Leistbarkeit '
-  'enthalten (Plan 5.8) -- include_in_affordability steuert das explizit.';
+  'enthalten -- include_in_affordability steuert das explizit.';
 create index if not exists project_recurring_impacts_scenario_idx on project_recurring_impacts (scenario_id);
 
 drop trigger if exists project_recurring_impacts_bump_version on project_recurring_impacts;
@@ -1861,7 +1857,7 @@ create table if not exists project_eligibility_profiles (
     on delete cascade on update cascade deferrable initially deferred
 );
 comment on table project_eligibility_profiles is
-  'Private Foerderkriterien-Eingaben, 1:1 zum Projekt (Plan 4.10). facts wird '
+  'Private Foerderkriterien-Eingaben, 1:1 zum Projekt. facts wird '
   'von versionierten Pydantic-Modellen validiert, nicht als beliebiges JSON '
   'akzeptiert. Verlaesst die Installation nie an Anbieter oder ein LLM.';
 
@@ -1943,7 +1939,7 @@ create table if not exists project_calculation_snapshots (
 );
 comment on table project_calculation_snapshots is
   'Unveraenderlicher Entscheidungsstand beim Auswaehlen/Bestaetigen eines '
-  'Szenarios (Plan 4.12), kein Cache. Liveberechnungen selbst werden nicht '
+  'Szenarios, kein Cache. Liveberechnungen selbst werden nicht '
   'gespeichert.';
 create index if not exists project_calculation_snapshots_scenario_idx
   on project_calculation_snapshots (scenario_id, created_at desc);
@@ -2134,11 +2130,11 @@ grant select, insert, update, delete on
 -- ---------- 11. Legacy-Schulden: Backfill nach debt_plans -------------------
 -- Jede bestehende Schuldzeile bekommt einen einfachen aktiven Tilgungsplan,
 -- damit debt_plans ab sofort die alleinige Rechengrundlage fuer Restschuld-
--- verlaeufe ist (Plan 14.2). Idempotent ueber unique(asset_debt_id): ein
+-- verlaeufe ist. Idempotent ueber unique(asset_debt_id): ein
 -- zweiter Lauf der Migration legt keinen zweiten Plan an. Es wird keine reale
 -- Zinsbindung/Abrufhistorie erfunden; ohne monthly_payment_minor > 0 bekommt
 -- der Plan eine konservative 360-Monats-Fallback-Laufzeit statt einer
--- erratenen Rate. debt_plan_service (P2) markiert den Nutzer-Bestaetigungs-
+-- erratenen Rate. debt_plan_service markiert den Nutzer-Bestaetigungs-
 -- bedarf ueber rate_kind='assumed' der uebernommenen Ratephase.
 insert into debt_plans (
   household_id, asset_debt_id, name, currency, status,
@@ -2181,9 +2177,9 @@ where not exists (
   select 1 from debt_rate_periods rp where rp.debt_plan_id = dp.id
 );
 
--- ---------- 12. Vorhaben & Grossinvestitionen (P1): Vorlagen und Wunsch-Link
+-- ---------- 12. Vorhaben & Grossinvestitionen: Vorlagen und Wunsch-Link
 
--- wishlist_items.converted_project_id (Plan 11.2): "Wunsch umwandeln" setzt
+-- wishlist_items.converted_project_id: "Wunsch umwandeln" setzt
 -- diese Spalte statt den Wunsch zu loeschen; ein wiederholter Aufruf der
 -- Konvertierung ist damit idempotent (project_service.convert_wishlist_to_project).
 alter table wishlist_items add column if not exists converted_project_id uuid;
@@ -2193,7 +2189,7 @@ alter table wishlist_items add constraint wishlist_items_converted_project_house
   foreign key (converted_project_id, household_id) references major_projects (id, household_id)
   on update cascade deferrable initially deferred;
 
--- Vier Start-Vorlagen aus Plan 2.3. Kategorien/Rechenarten, keine behaupteten
+-- Vier Start-Vorlagen. Kategorien/Rechenarten, keine behaupteten
 -- Marktpreise: jede Position startet mit calculation_mode='fixed' und
 -- estimate_manual_minor=0, der Nutzer traegt reale Zahlen ein.
 insert into project_template_versions
@@ -2210,19 +2206,19 @@ on conflict (semantic_key, version) do update
       template_json = excluded.template_json,
       is_released = excluded.is_released;
 
--- ---------- 13. Vorhaben & Grossinvestitionen (P3): Kuratierte Foerderprogramme
+-- ---------- 13. Vorhaben & Grossinvestitionen: Kuratierte Foerderprogramme
 --
 -- Vier von Hand recherchierte und mit `normalization_status` ehrlich markierte
--- Programme (Plan 6.5), NICHT aus dem `FoerderdatenbankXmlAdapter` importiert
+-- Programme, NICHT aus dem `FoerderdatenbankXmlAdapter` importiert
 -- (der ist als Schnittstelle vorbereitet, siehe funding_import_service.py,
 -- aber ohne verifizierten Zugriff auf den echten Open-Data-Feed nicht live
 -- geschaltet). Stand der recherchierten Eckdaten: 2026-08-04, Quellen unten je
 -- Programm. Programme mit unvollstaendig recherchierten Detailregeln (Bayern-
 -- Labo, L-Bank) stehen bewusst auf 'rules_partial' statt 'rules_complete' und
 -- tragen einen `manual_check` fuer die Einkommensgrenze, statt eine erfundene
--- Zahl als Kriterium zu verwenden -- konsistent mit Plan 6.2: "Nicht abbildbare
--- Regeln werden zu `manual_check`". Vor Produktivbetrieb erneut gegen die
--- offiziellen Quellen zu pruefen (Plan 6.5); `review_due_at` erzwingt das ueber
+-- Zahl als Kriterium zu verwenden -- konsistent mit dem Grundsatz "Nicht
+-- abbildbare Regeln werden zu `manual_check`". Vor Produktivbetrieb erneut gegen
+-- die offiziellen Quellen zu pruefen; `review_due_at` erzwingt das ueber
 -- den Rechenkern (nach Ablauf faellt der Treffer auf `unknown` zurueck).
 insert into funding_programs
   (semantic_key, provider_key, provider_name, program_code, title, country_code, scope,
@@ -2250,7 +2246,7 @@ on conflict (semantic_key) where household_id is null do update
 -- Wohneigentums, bis 35 Jahre Laufzeit, bis 5 Jahre tilgungsfrei. Quelle:
 -- https://www.kfw.de/inlandsfoerderung/Privatpersonen/Neubau/F%C3%B6rderprodukte/Wohneigentumsprogramm-(124)/
 -- (recherchiert 2026-08-04, effektiver Jahreszins dort taeglich aktualisiert
--- und deshalb bewusst NICHT als "aktuell" fest verdrahtet, Plan 6.5).
+-- und deshalb bewusst NICHT als "aktuell" fest verdrahtet).
 insert into funding_program_versions
   (program_id, source_version, valid_from, review_due_at, benefit_type, applicant_types,
    project_types, criteria_json, benefit_json, loan_terms_json, source_url,
@@ -2263,7 +2259,7 @@ select
   cast('{"type": "loan_fixed", "amount_minor": 10000000}' as jsonb),
   cast('{"max_term_months": 420, "max_repayment_free_months": 60, "note": '
        '"Effektiver Jahreszins wird taeglich von der KfW aktualisiert, hier '
-       'nicht fest hinterlegt (Plan 6.5)."}' as jsonb),
+       'nicht fest hinterlegt."}' as jsonb),
   'https://www.kfw.de/inlandsfoerderung/Privatpersonen/Neubau/F%C3%B6rderprodukte/Wohneigentumsprogramm-(124)/',
   'curated-2026-08-04', 'Recherchestand, keine amtliche Lizenz', 'rules_complete'
 from funding_programs where household_id is null and semantic_key = 'kfw_124_wohneigentumsprogramm'
@@ -2272,7 +2268,7 @@ on conflict (program_id, source_version, source_content_hash) do update
       loan_terms_json = excluded.loan_terms_json, review_due_at = excluded.review_due_at;
 
 -- KfW 300: Einkommensgrenze 90.000 EUR (1 Kind) + 10.000 EUR je weiterem Kind
--- (linear_threshold - Plan-6.2-Musterbeispiel trifft hier exakt zu), Darlehen
+-- (linear_threshold - das Musterbeispiel trifft hier exakt zu), Darlehen
 -- gestuft nach Kinderzahl. Die Stufenbetraege sind eine vereinfachte Naeherung
 -- (1-2 Kinder: 170.000 EUR, 3-4: 220.000 EUR, ab 5: 270.000 EUR) - das echte
 -- Merkblatt unterscheidet zusaetzlich nach Effizienzhaus-Standard (Standard
@@ -2378,11 +2374,11 @@ on conflict (program_id, source_version, source_content_hash) do update
   set criteria_json = excluded.criteria_json, benefit_json = excluded.benefit_json,
       loan_terms_json = excluded.loan_terms_json, review_due_at = excluded.review_due_at;
 
--- ---------- 14. Vorhaben & Grossinvestitionen (P4): Kostenimport und --------
+-- ---------- 14. Vorhaben & Grossinvestitionen: Kostenimport und -------------
 -- ---------- Ueberbuchungsschutz fuer Ist-Zuordnungen ------------------------
 --
 -- project_cost_import_profiles: haushaltsgebundenes Spalten-Mapping fuer den
--- Excel-/CSV-Kostenplanimport (Plan 10.1), analog zu import_mapping_profiles
+-- Excel-/CSV-Kostenplanimport, analog zu import_mapping_profiles
 -- fuer Bankimporte, aber bewusst eine eigene Tabelle: das Zielschema
 -- (Kostenpositionen, nicht Buchungen) und die erlaubten Formate sind
 -- unterschiedlich, eine gemeinsame Tabelle wuerde die Formatliste beider
@@ -2399,8 +2395,8 @@ create table if not exists project_cost_import_profiles (
   unique (household_id, name)
 );
 
--- project_cost_import_applies: Idempotenz-Ledger fuer Apply-Aufrufe (Plan
--- 10.2, Schritt 5 "Apply mit request_id und Preview-Fingerprint"). Ein
+-- project_cost_import_applies: Idempotenz-Ledger fuer Apply-Aufrufe
+-- ("Apply mit request_id und Preview-Fingerprint"). Ein
 -- wiederholter Aufruf mit derselben request_id (z. B. nach Netzwerk-Timeout)
 -- liefert das gespeicherte Ergebnis erneut, statt den Import doppelt
 -- anzuwenden. Der Fingerprint wird zusaetzlich mitgefuehrt, damit ein Client
@@ -2453,7 +2449,7 @@ grant select, insert, update, delete on
   project_cost_import_profiles, project_cost_import_applies
   to authenticated;
 
--- Ueberbuchungsschutz (Plan 4.6/P4-Abnahme): eine Buchung darf nie ueber
+-- Ueberbuchungsschutz: eine Buchung darf nie ueber
 -- ihren Betrag hinaus auf Projektpositionen alloziert werden - auch nicht
 -- durch zwei gleichzeitige Zuordnungsversuche. Der `for update`-Rowlock auf
 -- die referenzierte Buchung serialisiert konkurrierende Trigger-Laeufe fuer
@@ -2480,7 +2476,7 @@ begin
 
   -- Einzelne Zeile darf fuer sich genommen nie groesser sein als der
   -- Buchungsbetrag (unabhaengig vom Vorzeichen) - sonst koennte eine einzelne
-  -- "Erstattung" (negativer amount_minor, Plan 4.6) unbegrenzt gross werden,
+  -- "Erstattung" (negativer amount_minor) unbegrenzt gross werden,
   -- da die Summenpruefung unten nur nach oben (zu viel Kosten alloziert)
   -- greift, nicht nach unten.
   if abs(new.amount_minor) > abs(txn_amount_minor) then
@@ -2516,8 +2512,7 @@ create trigger project_cost_actuals_no_overbooking
 
 -- ---------- 15. Vorhaben & Grossinvestitionen: KI-Kostenschaetzung ----------
 --
--- Auf Nutzerwunsch nach Abschluss von P0-P5 (kein eigener Plan-Abschnitt,
--- siehe Nachtrag in VORHABEN-GROSSINVESTITIONEN-PLAN.md): eine Freitext-
+-- Nachtraeglich auf Nutzerwunsch ergaenzt: eine Freitext-
 -- Beschreibung des Vorhabens laesst das lokale KI-Modell Schaetzwerte fuer
 -- die VORHANDENEN Kostenpositionen des Szenarios vorschlagen (aus der
 -- Vorlage oder manuell angelegt) - keine neuen Positionen/Abschnitte, das
@@ -2800,11 +2795,10 @@ create policy classification_runs_write on classification_runs for all to authen
 grant select, insert, update, delete on classification_runs to authenticated;
 
 -- ---------------------------------------------------------------------------
--- Phase 8: Lebensmittelplanung
+-- Lebensmittelplanung
 -- ---------------------------------------------------------------------------
 -- ============================================================================
--- Finanzplaner — Phase 8: Essensplan, Einkaufsliste, Wochenbudget. Siehe
--- FINANZ_APP_ARCHITEKTURPLAN.md Abschnitt 6.8 und Abschnitt 17, Phase 8.
+-- Finanzplaner — Lebensmittelplanung: Essensplan, Einkaufsliste, Wochenbudget.
 --
 -- Plan- und Istkosten werden getrennt ausgewiesen: shopping_items.actual_price_minor
 -- ist eine rein manuelle Notiz und wird nie mit verknuepften Transaktionen
@@ -3090,9 +3084,9 @@ grant select, insert, update, delete on
 -- Ehemals: 0002_audit_log.sql
 -- ---------------------------------------------------------------------------
 -- ============================================================================
--- Finanzplaner — Migration 0002: Audit-Log & Regelversionierung (Phase 4)
+-- Finanzplaner — Migration 0002: Audit-Log & Regelversionierung
 -- ============================================================================
--- Erfuellt das Phase-4-Abnahmekriterium "Regelaenderungen sind auditierbar".
+-- Erfuellt die Anforderung "Regelaenderungen sind auditierbar".
 -- Bewusst rein additiv und idempotent formuliert (IF NOT EXISTS / DROP ...
 -- IF EXISTS), damit ein erneuter Lauf gegen eine bereits migrierte Datenbank
 -- nicht scheitert.
@@ -3204,7 +3198,7 @@ grant select, insert on audit_log to authenticated;
 -- Ehemals: 0003_ai_capabilities.sql
 -- ---------------------------------------------------------------------------
 -- ============================================================================
--- Finanzplaner — Migration 0003: Persistierte Modell-Faehigkeiten (Phase 6)
+-- Finanzplaner — Migration 0003: Persistierte Modell-Faehigkeiten
 -- ============================================================================
 -- Additiv zum konsolidierten Basisschema. Bis hierher war nirgends
 -- gespeichert, OB ein lokal geladenes Modell strukturierte Ausgabe
@@ -3312,7 +3306,7 @@ grant select, insert, update, delete on ai_model_measurements to authenticated;
 -- ---------------------------------------------------------------------------
 -- Ehemals: 0004_transaction_versioning.sql
 -- ---------------------------------------------------------------------------
--- Phase 9: Optimistische Nebenlaeufigkeitskontrolle fuer Buchungen.
+-- Optimistische Nebenlaeufigkeitskontrolle fuer Buchungen.
 --
 -- Warum eine eigene version-Spalte und nicht updated_at als ETag?
 --   1. now() ist innerhalb einer Transaktion konstant. Zwei aufeinander
@@ -3389,7 +3383,7 @@ create trigger transactions_bump_version
 -- ============================================================================
 -- assets_and_debts.current_value_minor wurde bisher beim PATCH in-place
 -- ueberschrieben - die vorherige Bewertung war danach unwiederbringlich
--- verloren. Fuer den Nettovermoegensverlauf (Architekturplan 6.7) braucht es
+-- verloren. Fuer den Nettovermoegensverlauf braucht es
 -- aber eine nachvollziehbare Historie je Position.
 --
 -- Additiv und idempotent: erneutes Anwenden darf nicht scheitern.
@@ -3437,8 +3431,8 @@ where not exists (
 -- ---------------------------------------------------------------------------
 -- Ehemals: 0006_ai_run_recovery.sql
 -- ---------------------------------------------------------------------------
--- KI-Finanzassistent, Ausbaustufe 0: einen laufenden KI-Lauf nach Navigation,
--- Reload oder App-Neustart wiederfinden (siehe docs/KI-FINANZASSISTENT-PLAN.md).
+-- KI-Finanzassistent: einen laufenden KI-Lauf nach Navigation,
+-- Reload oder App-Neustart wiederfinden.
 --
 -- Bisher lebte die Run-ID ausschliesslich im lokalen React-State der
 -- Review-Seite. Der Dramatiq-Worker lief zwar weiter, die neu geladene
@@ -3514,11 +3508,10 @@ create index if not exists classification_runs_household_status_idx
 -- Ehemals: 0007_category_management.sql
 -- ---------------------------------------------------------------------------
 -- ============================================================================
--- Finanzplaner — Migration 0007: Kategorienverwaltung (docs/KATEGORISIERUNGSPLAN.md)
+-- Finanzplaner — Migration 0007: Kategorienverwaltung
 -- ============================================================================
--- Liefert Abschnitt 0 des Kategorisierungsplans ("Integritaet und historische
--- Korrektheit") plus die Struktur fuer Standardpaket, Operationsvorschauen und
--- Merge-Tombstones.
+-- Liefert Integritaet und historische Korrektheit der Kategorien plus die
+-- Struktur fuer Standardpaket, Operationsvorschauen und Merge-Tombstones.
 --
 -- Bewusst rein additiv und idempotent formuliert (IF NOT EXISTS / DROP ...
 -- IF EXISTS), damit die Datei mehrfach gegen eine bereits migrierte Datenbank
@@ -3531,7 +3524,7 @@ create index if not exists classification_runs_household_status_idx
 -- 1. Namensnormalisierung
 -- ============================================================================
 -- Duplikaterkennung und Suche behandeln Gross-/Kleinschreibung, Umlaute und
--- Mehrfachleerzeichen gleichwertig (Plan: "Kategorieformular / Validierung").
+-- Mehrfachleerzeichen gleichwertig.
 -- IMMUTABLE, weil die Funktion in partiellen Unique-Indizes verwendet wird.
 
 create or replace function category_normalize_name(p_name text)
@@ -3559,7 +3552,7 @@ alter table category_groups
   add column if not exists updated_at       timestamptz not null default now(),
   add column if not exists version          int not null default 1,
   -- Gruppen tragen wie Kategorien Symbol und Farbe: die Verwaltungsansicht und
-  -- der Suchpicker stellen Gruppenkarten dar (Plan: "Zieloberflaeche"), und die
+  -- der Suchpicker stellen Gruppenkarten dar, und die
   -- Vorlagentabelle category_group_templates fuehrt beide Felder bereits.
   add column if not exists icon             text,
   add column if not exists color            text,
@@ -3585,7 +3578,7 @@ alter table categories
 -- Bestandsdaten stammen aus dem hartcodierten Seed von create_household() bzw.
 -- aus Nutzeranlagen ohne Herkunftsinformation. Sie werden als 'legacy'
 -- markiert, damit ein spaeteres Standardpaket-Upgrade sie nicht stillschweigend
--- als eigene Standardkategorie umdeutet (Plan: "Versioniertes Standardpaket").
+-- als eigene Standardkategorie umdeutet.
 update category_groups set origin = 'legacy' where origin = 'user' and taxonomy_version is null;
 update categories       set origin = 'legacy' where origin = 'user' and taxonomy_version is null;
 
@@ -3609,8 +3602,8 @@ comment on column categories.merged_into_category_id is
   'Ziel kanonisiert werden koennen.';
 
 comment on column categories.synonyms is
-  'Zusaetzliche Suchbegriffe fuer den Kategoriepicker (Plan: "Eine gemeinsame, '
-  'durchsuchbare Kategorieauswahl"). Keine fachliche Bedeutung darueber hinaus.';
+  'Zusaetzliche Suchbegriffe fuer den durchsuchbaren Kategoriepicker. '
+  'Keine fachliche Bedeutung darueber hinaus.';
 
 -- ---------- Aktive Eindeutigkeit statt case-sensitiver Constraints ----------
 -- Die bisherigen Constraints waren case-sensitiv und verhinderten, dass ein
@@ -3719,7 +3712,7 @@ alter table categories add constraint categories_group_household_fkey
 
 -- Vor dem Umbau pruefen, ob Bestandsdaten ueberhaupt haushaltsrein sind.
 -- Verdaechtige Zeilen werden nicht automatisch umgehaengt, sondern die
--- Migration bricht ab (Plan: "bricht bei einem Treffer ab").
+-- Migration bricht beim ersten Treffer ab.
 do $$
 declare
   v_offenders bigint := 0;
@@ -3827,7 +3820,7 @@ end $$;
 -- ---------- Kein Hard-Delete ueber die Anwendungsrolle ----------------------
 -- Die RLS-Policies sind "for all" und wuerden ein DELETE zulassen. Das
 -- Tabellenrecht wird deshalb explizit entzogen; API und UI bieten ohnehin
--- keinen Hard-Delete-Endpunkt an (Plan: "Es gibt kein hartes Loeschen").
+-- keinen Hard-Delete-Endpunkt an (es gibt kein hartes Loeschen).
 revoke delete on categories from authenticated;
 revoke delete on category_groups from authenticated;
 
@@ -4462,8 +4455,8 @@ comment on column audit_log.correlation_id is
 -- ============================================================================
 -- 8. Bestandshaushalte: Taxonomiezeile nachziehen
 -- ============================================================================
--- Bestandshaushalte behalten ihre Legacy-Kategorien (Plan: "Die heutigen sechs
--- groben Legacy-Kategorien bleiben erhalten"). Sie bekommen hier nur die
+-- Bestandshaushalte behalten ihre sechs groben Legacy-Kategorien. Sie
+-- bekommen hier nur die
 -- Buchhaltungszeile, damit revision/Paketstand ab sofort verfolgt werden.
 
 insert into household_category_taxonomy (household_id, taxonomy_version, revision)
@@ -4474,9 +4467,9 @@ on conflict (household_id) do nothing;
 -- ---------------------------------------------------------------------------
 -- Ehemals: 0008_analytics_provenance.sql
 -- ---------------------------------------------------------------------------
--- Analyse-Ausbau, Lieferabschnitt 0: Herkunft und Bankrohtext an der Buchung.
+-- Analyse-Ausbau: Herkunft und Bankrohtext an der Buchung.
 --
--- Ausgangslage (siehe docs/ANALYSE-EXPLORER-PLAN.md, Baustein A):
+-- Ausgangslage:
 --   1. transactions hatte kein Feld fuer den Verwendungszweck. Der Zweck der
 --      Bank landete in note und wurde dort von action_note einer greifenden
 --      Regel ueberschrieben (import_service.commit_single_row). Danach existierte
@@ -4541,7 +4534,7 @@ comment on column transaction_splits.category_matched_on is
 comment on column transaction_splits.category_decision_id is
   'Verweis auf den KI-Entscheid, der diese Kategorie geliefert hat. Bleibt als '
   'historischer Nachweis bestehen, auch wenn spaeter ein Proposal-Lifecycle '
-  '(KI-FINANZASSISTENT-PLAN.md, Ausbaustufe 1) danebentritt.';
+  'danebentritt.';
 
 create index if not exists transaction_splits_category_source_idx
   on transaction_splits (household_id, category_source);
@@ -4581,7 +4574,7 @@ where category_id is not null
 -- ---------------------------------------------------------------------------
 -- Ehemals: 0009_analytics_indexes.sql
 -- ---------------------------------------------------------------------------
--- Analyse-Ausbau, Lieferabschnitt 1: Indizes fuer den Abfragevertrag.
+-- Analyse-Ausbau: Indizes fuer den Abfragevertrag.
 --
 -- Jede Auswertung geht ueber transaction_splits JOIN transactions JOIN
 -- accounts (siehe app/services/analytics_service.py). Die Baseline hat dafuer
@@ -4631,11 +4624,10 @@ create index if not exists transactions_note_trgm_idx
 -- ============================================================================
 -- 0010: Steuerrelevanz, Standardpaket v2 und KI-Kategorievorschlaege
 -- ============================================================================
--- Drei zusammenhaengende Ergaenzungen zu docs/KATEGORISIERUNGSPLAN.md:
+-- Drei zusammenhaengende Ergaenzungen der Kategorienverwaltung:
 --
 -- 1. `is_tax_deductible` macht Steuerrelevanz zu einer getrennten Dimension
---    (Planentscheidung "Steuerrelevanz als getrennte Dimension statt als
---    normale Ausgabenkategorie"). Ein Software-Abo bleibt damit fachlich ein
+--    statt einer normalen Ausgabenkategorie. Ein Software-Abo bleibt damit fachlich ein
 --    Software-Abo, unabhaengig davon, ob es beruflich absetzbar ist.
 -- 2. Standardpaket v2 schliesst die Luecke, die im Alltag am haeufigsten
 --    auffaellt: beruflich genutzte Software und KI-Dienste, Arbeitsmittel,
@@ -5186,8 +5178,8 @@ comment on column ai_household_settings.presence_penalty is
 -- ============================================================================
 -- Relatives KI-Budget: Fenster, Antwortreserve, Startwerte der Messung
 -- ============================================================================
--- docs/KI-BUDGET-UND-KI-FELD-PLAN.md, Etappe 1: "Kein festes Budget mehr,
--- sondern Budget anhand eines relativen Satzes." Jeder Modellaufruf bekommt
+-- Kein festes Budget mehr, sondern Budget anhand eines relativen Satzes.
+-- Jeder Modellaufruf bekommt
 -- sein Antwortbudget aus dem tatsaechlich GELADENEN Kontextfenster:
 --
 --   W = min(geladenes Fenster, context_cap_tokens)
@@ -5202,15 +5194,15 @@ comment on column ai_household_settings.presence_penalty is
 --
 --   context_cap_tokens      "Kontext hoechstens": NULL = das geladene Fenster
 --                           gilt allein. Getrennt von context_length (Fenster
---                           beim Laden in LM Studio) - verschiedene Dinge (E7).
+--                           beim Laden in LM Studio) - verschiedene Dinge.
 --   answer_reserve_share    Anteil des Fensters, der fuer Antwort und Denken
 --                           frei bleiben muss.
 --   result_page_share       Anteil des Fensters fuer EINE Seite eines
---                           Werkzeugergebnisses (KI-Feld, Etappe 2).
+--                           Werkzeugergebnisses (KI-Feld).
 --   run_time_limit_minutes  Laufzeit eines mehrstufigen KI-Laufs.
 --   start_chars_per_token   Zeichen je Token, bis die erste Messung eines
 --                           Modells vorliegt (ai_model_measurements).
---   start_estimate_error    Schaetzabstand bis zur ersten Messung (E3).
+--   start_estimate_error    Schaetzabstand bis zur ersten Messung.
 --   context_line_enabled    Kontextzeile "[Kontext: E von W Token belegt ...]"
 --                           im KI-Feld.
 alter table ai_household_settings
@@ -5333,7 +5325,7 @@ alter table audit_log add constraint audit_log_action_check
 -- Ehemals: 0014_contracts.sql
 -- ---------------------------------------------------------------------------
 -- ============================================================================
--- 0014: Vertragsobjekt (Phase 1 aus docs/VERTRAEGE-FIXKOSTEN-PLAN.md)
+-- 0014: Vertragsobjekt
 -- ============================================================================
 -- Bisher gab es zwei unverbundene Toepfe fuer wiederkehrende Zahlungen:
 -- recurring_rules (0001) und subscriptions (0001). Beide kannten nur GET und
@@ -5650,7 +5642,7 @@ grant select, insert, update on contract_settings to authenticated;
 
 comment on table contracts is
   'Vertraege, Abonnements und wiederkehrende Zahlungen. Loest recurring_rules '
-  'und subscriptions ab. Siehe docs/VERTRAEGE-FIXKOSTEN-PLAN.md.';
+  'und subscriptions ab.';
 comment on column contracts.amount_minor is
   'Sollbetrag, IMMER positiv. Die Richtung steht in direction. Damit sind '
   'Summenbildung und Einfaerbung eindeutig; die frueheren recurring_rules '
@@ -5803,10 +5795,10 @@ create trigger contracts_reject_archived_category
 
 -- ============================================================================
 -- Ehemals: 0015_contract_intelligence.sql
--- Vertragsintelligenz (Phase 4 aus docs/VERTRAEGE-FIXKOSTEN-PLAN.md)
+-- Vertragsintelligenz
 -- ============================================================================
--- Phase 1 bis 3 haben Vertraege erkannt, abgeglichen und fortgeschrieben.
--- Phase 4 beantwortet die Fragen, die danach kommen:
+-- Die bisherigen Bloecke erkennen Vertraege, gleichen sie ab und schreiben
+-- sie fort. Dieser Block beantwortet die Fragen, die danach kommen:
 --
 --   * "Bis wann muss ich kuendigen?"  -> starts_on + renewal_term_months
 --     machen den letzten Kuendigungstermin ueberhaupt erst berechenbar,
@@ -6107,7 +6099,7 @@ grant select, insert, update, delete on contract_scenario_items to authenticated
 
 comment on table contract_cost_targets is
   'Angestrebte Fixkosten je Haushalt. Genau eine Zeile - ein zweites Ziel waere '
-  'kein Ziel mehr. Siehe docs/VERTRAEGE-FIXKOSTEN-PLAN.md.';
+  'kein Ziel mehr.';
 comment on column contract_cost_targets.target_ratio_percent is
   'Leitgroesse: angestrebter Anteil der Fixkosten an den Einnahmen. Bezugsgroesse '
   'ist dieselbe wie bei der Fixkostenquote im Budget (gebuchte Einnahmen, '
@@ -6258,15 +6250,14 @@ on conflict (semantic_key) do update
       is_active                 = true;
 
 -- ============================================================================
--- Vertraege Phase 5: reversible Zusammenfuehrung, manuelle Zuordnung,
--- schluesselbewusste Duplikaterkennung (docs/VERTRAEGE-FIXKOSTEN-PLAN.md,
--- Abschnitt 19).
+-- Vertraege: reversible Zusammenfuehrung, manuelle Zuordnung,
+-- schluesselbewusste Duplikaterkennung.
 -- ============================================================================
 -- Ausloeser: drei Legacy-Zeilen desselben Anbieters, wo eigentlich zwei
 -- Vertraege stehen (Mobilfunk getrennt, Festnetz mit einer Preissenkung
 -- unterjaehrig). Der bisherige Merge loescht
 -- Quellvertraege hart - eine falsch bestaetigte Zusammenfuehrung war bislang
--- nicht vollstaendig rueckgaengig zu machen (Abschnitt 19.5).
+-- nicht vollstaendig rueckgaengig zu machen.
 
 -- ---------- 1. contracts: weiche Zusammenfuehrung statt Loeschen -----------
 alter table contracts add column if not exists merged_into_id uuid
@@ -6348,8 +6339,8 @@ create index if not exists contract_merge_operations_source_idx
 -- statt eines einzelnen Feld-Deltas: die Preistreppe wird beim Zusammen-
 -- fuehren komplett neu aufgebaut (jede Stufe kann valid_to/delta_minor
 -- aendern, nicht nur die verschobenen), ein feldweises Delta muesste also
--- ohnehin jede Zeile vollstaendig mitfuehren. JSON-Snapshots sind laut Plan
--- (Abschnitt 19.7) die zulaessige Alternative zum reinen Delta und
+-- ohnehin jede Zeile vollstaendig mitfuehren. JSON-Snapshots sind die
+-- zulaessige Alternative zum reinen Delta und
 -- unterliegen denselben RLS-/Audit-/Aufbewahrungsregeln wie die Originaldaten.
 create table if not exists contract_merge_changes (
   id                uuid primary key default gen_random_uuid(),
@@ -6370,8 +6361,7 @@ create index if not exists contract_merge_changes_operation_idx
   on contract_merge_changes (household_id, operation_id, entity_type);
 
 -- ---------- 4. contract_assignment_overrides: manuelle Buchungszuordnung ---
--- Eigene Tabelle statt eines Feldes an contract_occurrences (Abschnitt 19.7,
--- "contract_occurrences oder in einer separaten Tabelle"): Occurrences werden
+-- Eigene Tabelle statt eines Feldes an contract_occurrences: Occurrences werden
 -- bei jedem Abgleich und beim Zusammenfuehren geloescht/neu angelegt, ein
 -- Override muss das ueberleben, um wirklich verbindlich zu sein.
 create table if not exists contract_assignment_overrides (
@@ -6396,8 +6386,7 @@ create index if not exists contract_assignment_overrides_contract_idx
 comment on table contract_assignment_overrides is
   'Bindende manuelle Buchungszuordnung. Erkennung, Reparaturlauf und Rescan '
   'duerfen eine hier vorhandene Zeile nicht ueberschreiben oder entfernen - '
-  'nur eine erneute ausdrueckliche Nutzeraktion darf das (Plan Abschnitt 19.6, '
-  'Leitsatz 5).';
+  'nur eine erneute ausdrueckliche Nutzeraktion darf das.';
 
 -- ---------- 5. Row Level Security und Grants --------------------------------
 alter table contract_merge_operations enable row level security;
@@ -6471,8 +6460,8 @@ alter table audit_log add constraint audit_log_action_check
 
 -- ---------- 8. contract_detection_service: Nachtrag zur Vorlagen-Erkennung -
 -- transaction_splits.provenance kennt bereits 'contract' (Migration 0015).
--- Kein Schemaeingriff noetig fuer die schluesselbewussten Duplikatvorschlaege
--- aus Abschnitt 19.8 - sie lesen ausschliesslich contracts.contract_key
+-- Kein Schemaeingriff noetig fuer die schluesselbewussten Duplikatvorschlaege:
+-- sie lesen ausschliesslich contracts.contract_key
 -- (bereits vorhanden) und contract_events.kind='dismissed' (bereits vorhanden).
 
 -- ============================================================================
@@ -6540,13 +6529,13 @@ create index if not exists transaction_splits_category_id_idx on transaction_spl
 create index if not exists transfer_links_household_idx on transfer_links (household_id);
 
 -- ============================================================================
--- Persistente, haushaltsweit serielle KI-Aufgaben
+-- Persistente KI-Aufgaben: interaktive und Hintergrund-Spur
 -- ============================================================================
 -- Die bisherigen KI-Einstiegspunkte hatten unterschiedliche Lebenszyklen:
 -- Klassifikation lief im Worker, Kategorien- und Vertragspruefungen dagegen im
 -- HTTP-Request. ai_tasks ist die gemeinsame, geraeteuebergreifende
--- Warteschlange. Genau eine Zeile je Haushalt darf laufen; wartende Aufgaben
--- bleiben in der Reihenfolge ihrer monotonen queue_order erhalten.
+-- Warteschlange. Je Haushalt darf eine Thea-Frage und eine Hintergrund-Aufgabe
+-- gleichzeitig laufen. Jede Spur behaelt die monotone queue_order bei.
 
 create sequence if not exists ai_tasks_queue_order_seq;
 
@@ -6559,7 +6548,9 @@ create table if not exists ai_tasks (
                              'transaction_classification',
                              'contract_duplicate_crosscheck',
                              'contract_transaction_check',
-                             'project_cost_estimate'
+                             'project_cost_estimate',
+                             'health_document_extraction',
+                             'assistant_chat'
                            )),
   status                   text not null default 'queued' check (status in (
                              'queued', 'running', 'awaiting_confirmation',
@@ -6590,16 +6581,16 @@ create table if not exists ai_tasks (
   updated_at               timestamptz not null default now()
 );
 
--- Der Kostenvorschlag lief frueher synchron am globalen KI-Status vorbei.
--- Als normaler Queue-Typ bleibt er nun bei Navigation/Reload sichtbar und
--- traegt denselben Ereignis- und Fehlerverlauf wie alle anderen KI-Aufgaben.
+-- Einheitlicher Stand der Queue-Typen auch fuer bestehende Datenbanken.
 alter table ai_tasks drop constraint if exists ai_tasks_task_type_check;
 alter table ai_tasks add constraint ai_tasks_task_type_check check (task_type in (
   'category_suggestions',
   'transaction_classification',
   'contract_duplicate_crosscheck',
   'contract_transaction_check',
-  'project_cost_estimate'
+  'project_cost_estimate',
+  'health_document_extraction',
+  'assistant_chat'
 ));
 -- Additiv fuer die bereits laufende Entwicklungsdatenbank: Zeitpunkt der
 -- Abbruchbitte. `updated_at` taugt dafuer nicht - jeder Fortschrittsschritt
@@ -6633,12 +6624,19 @@ alter table project_cost_ai_operations
 
 create unique index if not exists ai_tasks_request_id_uniq
   on ai_tasks (household_id, request_id) where request_id is not null;
-create unique index if not exists ai_tasks_one_running_uniq
-  on ai_tasks (household_id) where status = 'running';
--- Ein Doppelklick soll keine zwei identischen Modelllaeufe erzeugen. Andere
--- Aufgabentypen duerfen gleichzeitig warten und werden danach seriell bedient.
-create unique index if not exists ai_tasks_one_open_type_uniq
-  on ai_tasks (household_id, task_type) where status in ('queued', 'running');
+-- Je Spur bleibt die bisherige serielle Verarbeitung erhalten. Zuerst die
+-- neue Absicherung aufbauen, dann den alten haushaltsweiten Index entfernen.
+create unique index if not exists ai_tasks_one_running_interactive_uniq
+  on ai_tasks (household_id) where status = 'running' and task_type = 'assistant_chat';
+create unique index if not exists ai_tasks_one_running_background_uniq
+  on ai_tasks (household_id) where status = 'running' and task_type <> 'assistant_chat';
+drop index if exists ai_tasks_one_running_uniq;
+-- Ein Doppelklick soll keine zwei identischen Hintergrundlaeufe erzeugen.
+-- Thea-Fragen duerfen sich dagegen einreihen; dort sichert request_id die Idempotenz.
+drop index if exists ai_tasks_one_open_type_uniq;
+create unique index ai_tasks_one_open_type_uniq
+  on ai_tasks (household_id, task_type)
+  where status in ('queued', 'running') and task_type <> 'assistant_chat';
 create index if not exists ai_tasks_household_queue_idx
   on ai_tasks (household_id, status, queue_order);
 create index if not exists ai_tasks_household_created_idx
@@ -7048,7 +7046,7 @@ comment on column llm_calls.reasoning_sent is
 -- ============================================================================
 -- Mobile-Redesign: stabiles Paging fuer GET /v1/transactions/page
 -- ============================================================================
--- docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt 5 "Daten/API": die neue mobile
+-- Die neue mobile
 -- Buchungsliste blaettert per Keyset-Cursor statt Offset (app/api/v1/routes/
 -- transactions.py::list_transactions_page). Fuer die Standard- und
 -- haeufigste Sortierung (sort=date_desc, "Neueste zuerst") muss der Index
@@ -7300,16 +7298,9 @@ create constraint trigger reserve_movements_validate_batch
 -- Versicherungsentscheidung und Bankgutschrift sind getrennte Tatsachen. Ein
 -- einzelnes `abgerechnet`-Boolean kann diese Zustaende nicht abbilden.
 --
--- Steht bewusst am Dateiende, nicht thematisch weiter oben. Zwei
--- Reihenfolgebedingungen erzwingen das:
---   * Die zusammengesetzten Fremdschluessel auf transactions(id, household_id)
---     brauchen transactions_id_household_uniq - das entsteht erst im DO-Block
---     weiter oben in dieser Datei.
---   * Der ai_tasks-Aufgabentyp `health_document_extraction` muss NACH dem
---     Block stehen, der ai_tasks_task_type_check mit fuenf Werten neu setzt.
---     Stuende er davor, verschwaende der Wert still: ai_tasks enthaelt keine
---     Zeile dieses Typs, das add constraint scheitert also nicht, und der
---     Fehler faellt erst beim naechsten Dokumentupload auf.
+-- Reihenfolgebedingung: Die zusammengesetzten Fremdschluessel auf
+-- transactions(id, household_id) brauchen transactions_id_household_uniq,
+-- das erst im DO-Block weiter oben in dieser Datei entsteht.
 -- ============================================================================
 
 create table if not exists health_insured_persons (
@@ -7726,18 +7717,9 @@ to authenticated;
 grant select, insert on health_case_events to authenticated;
 grant usage, select on sequence health_case_events_id_seq to authenticated;
 
--- Die bestehende, haushaltsweit serielle KI-Warteschlange verarbeitet auch
+-- Die Hintergrund-Spur der KI-Warteschlange verarbeitet auch
 -- Dokumente. Im Task-Input steht ausschliesslich die Dokument-ID; PDF-Bytes
 -- und OCR-Text werden nie in Postgres/Redis-Taskdaten dupliziert.
-alter table ai_tasks drop constraint if exists ai_tasks_task_type_check;
-alter table ai_tasks add constraint ai_tasks_task_type_check check (task_type in (
-  'category_suggestions',
-  'transaction_classification',
-  'contract_duplicate_crosscheck',
-  'contract_transaction_check',
-  'project_cost_estimate',
-  'health_document_extraction'
-));
 
 -- In einer vollstaendigen Supabase-Installation wird der private Bucket per
 -- Migration angelegt. Schlanke Profile ohne Storage-Dienst ueberspringen
@@ -7748,8 +7730,8 @@ alter table ai_tasks add constraint ai_tasks_task_type_check check (task_type in
 -- Image supabase/postgres bringt ein `storage`-Schema samt `buckets` schon
 -- mit, aber in einem Rohzustand - die Spalten `public`, `file_size_limit` und
 -- `allowed_mime_types` traegt erst der Storage-Dienst beim ersten Start nach.
--- Wer Postgres aus diesem Image ohne Storage betreibt (siehe
--- infra/nas/README.md), hat also eine Tabelle, die es zu geben scheint und
+-- Wer Postgres aus diesem Image ohne Storage betreibt (etwa im
+-- NAS-Betrieb), hat also eine Tabelle, die es zu geben scheint und
 -- doch nicht passt. `to_regclass` allein greift dort daneben und das
 -- Einspielen des Schemas bricht auf der letzten Meile ab mit
 --   ERROR: column "public" of relation "buckets" does not exist
@@ -7903,8 +7885,7 @@ create policy transaction_reimbursement_marks_write
 
 grant select, insert, update, delete on transaction_reimbursement_marks to authenticated;
 
--- Regelebene der Erstattungsfaehigkeit (docs/ERSTATTUNGSFAEHIGKEIT-PLAN.md,
--- Abschnitt 6). Die Trefferbedingungen bleiben unveraendert - eine Regel
+-- Regelebene der Erstattungsfaehigkeit. Die Trefferbedingungen bleiben unveraendert - eine Regel
 -- entscheidet jetzt zusaetzlich, ob eine getroffene Buchung erstattungsfaehig
 -- ist und wie viel zurueckerwartet wird.
 --
@@ -7943,7 +7924,7 @@ create index if not exists classification_rules_reimbursable_idx
 -- ============================================================================
 -- Ehemals: 0016_forecast.sql
 -- ============================================================================
--- Liquiditaetsvorschau (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Stufe 1).
+-- Liquiditaetsvorschau.
 -- Die Vorschau selbst speichert NICHTS: sie ist eine reine Ableitung aus
 -- Konten, Vertraegen, Budget und Ruecklagen. Persistiert werden nur zwei
 -- Dinge, die der Nutzer entscheidet und die nirgends sonst hergeleitet werden
@@ -7970,8 +7951,7 @@ create table if not exists forecast_settings (
   -- Sicherheitspuffer: der Betrag, unter den der Kontostand nicht fallen soll.
   safety_buffer_minor     bigint not null default 0 check (safety_buffer_minor >= 0),
   -- Woher der variable Monatsansatz kommt. 'max' ist konservativ und fuer eine
-  -- Warnfunktion richtig; die endgueltige Wahl faellt gegen echte Zahlen
-  -- (Plan Abschnitt 16.1).
+  -- Warnfunktion richtig; die endgueltige Wahl faellt gegen echte Zahlen.
   variable_basis          text not null default 'max'
                             check (variable_basis in ('budget', 'history', 'max')),
   variable_lookback_months int not null default 6
@@ -8002,16 +7982,15 @@ comment on column forecast_settings.variable_basis is
   'budget = nur Budgetplan, history = nur Durchschnitt der Historie, '
   'max = der groessere der beiden Werte (konservativ).';
 
--- ---------- Benachrichtigungen zur Vorschau (Plan Stufe 5d) -----------------
--- Push nur bei ZUSTANDSWECHSEL, nie als wiederkehrende Zusammenfassung
--- (Plan Abschnitt 9, letzter Punkt). Die Vorschau selbst speichert weiterhin
--- nichts (Leitsatz 1) - gemerkt wird ausschliesslich der zuletzt GEMELDETE
+-- ---------- Benachrichtigungen zur Vorschau ----------------------------------
+-- Push nur bei ZUSTANDSWECHSEL, nie als wiederkehrende Zusammenfassung.
+-- Die Vorschau selbst speichert weiterhin nichts - gemerkt wird ausschliesslich der zuletzt GEMELDETE
 -- Zustand, denn ohne ihn liesse sich ein Wechsel gar nicht feststellen: der
 -- Lauf rechnet die Vorschau jede Nacht neu und wuesste sonst nicht, ob "unter
 -- Puffer" neu ist oder seit sechs Wochen so steht.
 --
 -- Die drei Schalter gehoeren zu forecast_settings und nicht in eine eigene
--- Tabelle - Vorbild contract_settings.notify_* (Vertragsplan Phase 4).
+-- Tabelle - Vorbild contract_settings.notify_*.
 
 alter table forecast_settings
   add column if not exists notify_shortfall      boolean not null default true,
@@ -8077,13 +8056,13 @@ comment on table forecast_alert_state is
 
 
 -- =============================================================================
--- Versicherungen, Phase P1: Policenregister (docs/VERSICHERUNGEN-PLAN.md)
+-- Versicherungen: Policenregister
 -- =============================================================================
 -- Vier Tabellen, nicht sechzehn: insurance_lines und insurance_coverage_keys
 -- (global, Migrationsgut), insurance_policies (das Fachobjekt) und
 -- insurance_settings. Personen, Objekte, Deckungen, Beitragsanpassungen,
--- Schaeden und Bedarfsabgleich entstehen erst in spaeteren Phasen und stehen
--- bewusst NICHT hier.
+-- Schaeden und Bedarfsabgleich entstehen erst in den folgenden Bloecken und
+-- stehen bewusst NICHT hier.
 --
 -- Leitsatz des Moduls: dieser Teil modelliert kein Geld. Der Beitrag lebt in
 -- contracts; an der Police steht hoechstens ein Informationsbetrag eines
@@ -8096,7 +8075,7 @@ comment on table forecast_alert_state is
 -- fremde Vertrags-UUID strukturell nicht durchgeht. Der zusammengesetzte
 -- Unique fehlte an contracts als einziger der referenzierten Tabellen
 -- (accounts/savings_goals/assets_and_debts/transactions haben ihn seit dem
--- Vorhaben-Modul, 0001_schema.sql:1111-1125).
+-- Vorhaben-Modul, siehe weiter oben).
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'contracts_id_household_uniq') then
@@ -8118,13 +8097,13 @@ create table if not exists insurance_lines (
                           'mobility','retirement','legal','other')),
   gdv_sparte            text check (gdv_sparte is null or gdv_sparte ~ '^[0-9]{3}$'),
   label                 text not null check (length(btrim(label)) between 1 and 80),
-  -- Der Kern des Auftrags: ein Satz in der Liste, mehrere im Detail. Beide
+  -- Der Kern des Katalogs: ein Satz in der Liste, mehrere im Detail. Beide
   -- Felder beschreiben die SPARTE, nie die konkrete Police des Nutzers, und
   -- sie bewerten nicht.
   purpose_short         text not null check (length(btrim(purpose_short)) between 10 and 200),
   purpose_long          text not null check (length(btrim(purpose_long)) between 10 and 1200),
   -- Bewusst "typically": die Spalten sagen etwas ueber die Sparte, nicht ueber
-  -- die Police. Sobald Deckungsbausteine erfasst sind (P4), ueberschreibt die
+  -- die Police. Sobald Deckungsbausteine erfasst sind, ueberschreibt die
   -- Police sie - dann wechselt auch die Beschriftung in der Oberflaeche.
   typically_covers      text[] not null default '{}',
   typically_not_covers  text[] not null default '{}',
@@ -8132,8 +8111,8 @@ create table if not exists insurance_lines (
   -- diese Spalte waere die wichtigste Zeile des Seeds - jede uebernommene
   -- Police startet auf ihr - nur mit erfundenen Pflichtwerten einfuegbar.
   is_placeholder        boolean not null default false,
-  -- Bedarfsstufe S0..S4, NICHT mit dem Phasenbuchstaben P: die Schreibweise
-  -- waere zeichengleich mit den Phasennamen des Plans.
+  -- Bedarfsstufe S0..S4 (S wie Stufe), bewusst ein eigener Buchstabe, damit
+  -- sie nicht mit anderen Kuerzeln verwechselt wird.
   need_tier             text check (need_tier in ('S0','S1','S2','S3','S4')),
   need_reason           text,
   -- Ohne Pruefdatum veraltet eine Wertung still. Die Oberflaeche zeigt es an.
@@ -8280,9 +8259,9 @@ create table if not exists insurance_policies (
   premium_payer             text check (premium_payer in
                               ('employer','self_payroll','partner','other')),
   premium_payer_note        text check (length(premium_payer_note) <= 200),
-  -- Anteil dieser Police am Vertragsbeitrag, in Basispunkten. Wirksam erst ab
-  -- P4 (Buendel); bis dahin traegt jede Police 10000 und der Trigger ist
-  -- trivial erfuellt.
+  -- Anteil dieser Police am Vertragsbeitrag, in Basispunkten. Wirksam erst mit
+  -- den Buendeln (Block "Beteiligte, Objekte, Deckungsbausteine"); bis dahin
+  -- traegt jede Police 10000 und der Trigger ist trivial erfuellt.
   premium_share_bp          int not null default 10000
                               check (premium_share_bp between 1 and 10000),
 
@@ -8306,7 +8285,8 @@ create table if not exists insurance_policies (
   purpose_note              text check (length(purpose_note) <= 2000),
 
   -- KEIN parent_policy_id in diesem Block. Die Buendelhierarchie entsteht
-  -- vollstaendig in P4. Wer diesen Block kopiert, baut kein Buendel - genau
+  -- vollstaendig im Buendel-Nachtrag weiter unten. Wer diesen Block kopiert,
+  -- baut kein Buendel - genau
   -- das ist beabsichtigt.
 
   -- Gesellschaftswechsel mit Historienmitnahme. Ohne diese Felder bricht die
@@ -8366,7 +8346,8 @@ create table if not exists insurance_policies (
   main_due_confirmed_by     uuid references auth.users(id) on delete set null,
   -- DEFAULT 'none', NICHT 'term_end': der CHECK weiter unten verlangt bei
   -- 'term_end' ein main_due_on. Mit dem Default 'term_end' waere jede Police
-  -- ohne Hauptfaelligkeit unspeicherbar - also genau die, die P1 verspricht.
+  -- ohne Hauptfaelligkeit unspeicherbar - also genau die, die das Register
+  -- ausdruecklich erlaubt.
   notice_anchor             text not null default 'none' check (notice_anchor in
                               ('term_end','main_due','period_end','fixed_date',
                                'month_end','per_event','none')),
@@ -8421,7 +8402,8 @@ create table if not exists insurance_policies (
   attrs                     jsonb not null default '{}'::jsonb,
 
   -- Gesundheitsschutz: serverseitig aus insurance_lines.risk_field gesetzt,
-  -- nie vom Client. Traegt ab P4 die zusaetzliche RLS-Bedingung.
+  -- nie vom Client. Traegt ab dem Buendel-Nachtrag die zusaetzliche
+  -- RLS-Bedingung.
   is_health_scoped          boolean not null default false,
 
   data_source               text not null default 'manual' check (data_source in
@@ -8509,7 +8491,7 @@ create table if not exists insurance_policies (
   constraint insurance_policies_event_known_pair
     check ((event_known_on is null) = (event_known_reason is null)),
 
-  -- Nur predecessor_policy_id - parent_policy_id existiert in P1 nicht.
+  -- Nur predecessor_policy_id - parent_policy_id existiert hier noch nicht.
   constraint insurance_policies_self_reference
     check (predecessor_policy_id is distinct from id)
 );
@@ -8528,8 +8510,8 @@ create index if not exists insurance_policies_predecessor_idx
 create index if not exists insurance_policies_deadline_idx
   on insurance_policies (household_id, main_due_on)
   where status in ('active','suspended','paid_up','dormant','cancelled');
--- P1-FASSUNG: ohne parent_policy_id-Bedingung, weil es bis P4 keine
--- Kindpolicen gibt. Eine zweite Police mit derselben Nummer beim selben
+-- ERSTFASSUNG: ohne parent_policy_id-Bedingung, weil es bis zum
+-- Buendel-Nachtrag keine Kindpolicen gibt. Eine zweite Police mit derselben Nummer beim selben
 -- Versicherer wird bis dahin mit 409 abgewiesen.
 create unique index if not exists insurance_policies_number_uniq
   on insurance_policies (household_id, lower(insurer_name), policy_number_norm)
@@ -8628,7 +8610,7 @@ begin
   end if;
 
   -- (d) Buendelanteile duerfen den Vertragsbeitrag nicht ueberschreiten.
-  --     Wirksam erst ab P4; bis dahin traegt jede Police 10000 bp und die
+  --     Wirksam erst mit den Buendeln; bis dahin traegt jede Police 10000 bp und die
   --     Summe ist trivial erfuellt. Bewusst "<= 10000" statt "= 10000":
   --     sonst waere das Anlegen einer einzelnen Police ein Sonderfall. Der
   --     nicht zugeordnete Rest ist sichtbar, nicht verboten.
@@ -8654,9 +8636,9 @@ create trigger insurance_policies_validate
   for each row execute function validate_insurance_policy();
 
 -- ---------- 6. RLS und Grants -----------------------------------------------
--- P1-FASSUNG ohne Gesundheitsbedingung: in P1 gibt es keine Personenbezuege,
--- also niemanden, gegen den eine solche Bedingung pruefen koennte. Sie kommt
--- geschlossen mit P4 nach.
+-- ERSTFASSUNG ohne Gesundheitsbedingung: hier gibt es noch keine
+-- Personenbezuege, also niemanden, gegen den eine solche Bedingung pruefen
+-- koennte. Sie kommt geschlossen mit dem Buendel-Nachtrag nach.
 alter table insurance_policies enable row level security;
 
 drop policy if exists insurance_policies_read on insurance_policies;
@@ -8795,7 +8777,7 @@ on conflict (coverage_key) do update set
   updated_at = now();
 
 -- ---------- 10. Seed: Kernkatalog der Sparten (Welle K) ----------------------
--- Fuenfzehn Sparten, nicht zweiundfuenfzig. Die erste Phase soll nicht daran
+-- Fuenfzehn Sparten, nicht zweiundfuenfzig. Das Register soll nicht daran
 -- haengen, dass der ganze Katalog redaktionell fertig ist; die uebrigen
 -- Sparten kommen in spaeteren Wellen nach.
 --
@@ -9000,10 +8982,10 @@ on conflict (line_key) do update set
 -- ---------------------------------------------------------------------------
 -- Ehemals: 0017_household_people.sql
 --
--- Stufe 6 des Liquiditaetsplans: Einnahmen nach Person und Art.
+-- Liquiditaetsvorschau: Einnahmen nach Person und Art.
 --
--- Warum eine Tabelle und kein Freitextfeld an `contracts`: der Zweck der Stufe
--- ist das Gruppieren. "Anna", "anna" und "Anna M." waeren als Freitext drei
+-- Warum eine Tabelle und kein Freitextfeld an `contracts`: der Zweck ist das
+-- Gruppieren. "Anna", "anna" und "Anna M." waeren als Freitext drei
 -- Personen, und die Gruppierung damit wertlos. Der Partialindex weiter unten
 -- macht die Namensgleichheit zur Regel statt zur Hoffnung.
 --
@@ -9050,7 +9032,7 @@ create policy household_people_write on household_people for all to authenticate
               and can_edit_household());
 
 -- Einnahmeart und Person haengen an `contracts`, nicht an einer 1:1-Tabelle:
--- eine Einnahmequelle IST ein Vertrag (Plan Abschnitt 3), und zwei Spalten
+-- eine Einnahmequelle IST ein Vertrag, und zwei Spalten
 -- rechtfertigen keinen zweiten Datensatz je Zeile.
 alter table contracts add column if not exists income_kind text;
 alter table contracts add column if not exists person_id uuid;
@@ -9082,14 +9064,14 @@ create index if not exists contracts_person_idx
 -- ---------------------------------------------------------------------------
 -- Ehemals: 0018_household_scenarios.sql
 --
--- Stufe 7 des Liquiditaetsplans: gespeicherte Haushaltsszenarien.
+-- Liquiditaetsvorschau: gespeicherte Haushaltsszenarien.
 --
 -- Diese Tabellen sind ab jetzt das KANONISCHE Szenariosystem des Haushalts.
 -- `contract_scenarios`/`contract_scenario_items` (cancel/reduce auf Vertraege)
 -- gehen darin auf und werden weiter unten uebernommen - sonst stuende
 -- "Netflix kuendigen" in zwei Systemen, moeglicherweise mit zwei Betraegen.
--- Diese Uebernahme ist Voraussetzung der Stufe, kein spaeteres Aufraeumen
--- (Plan Abschnitt 11).
+-- Diese Uebernahme ist Voraussetzung der Szenarien, kein spaeteres
+-- Aufraeumen.
 --
 -- Kein `as_of_date` wie bei `project_scenarios`: ein Haushaltsszenario rechnet
 -- immer ab heute. Ein eingefrorener Stichtag hiesse, dass ein halbes Jahr
@@ -9279,7 +9261,7 @@ where not exists (
   where hsc.scenario_id = hs.id and hsc.target_contract_id = csi.contract_id
 );
 
--- Nachtrag zu Stufe 6/7: `ForecastChange` traegt seit der Personenzuordnung ein
+-- Nachtrag zu Personen und Szenarien: `ForecastChange` traegt seit der Personenzuordnung ein
 -- optionales `person_id`. Ohne dieselbe Spalte hier ginge es beim Speichern
 -- eines Szenarios verloren, und der Steuerklassenhinweis fiele stumm auf
 -- "andere Person" zurueck - eine Verschlechterung, die niemand bemerkt haette.
@@ -9303,10 +9285,10 @@ end $$;
 
 
 -- =============================================================================
--- Versicherungen, Phase P3: Beitragsanpassungen (docs/VERSICHERUNGEN-PLAN.md 4.7)
+-- Versicherungen: Beitragsanpassungen
 -- =============================================================================
--- EINE Tabelle. Personen, Objekte, Deckungen (P4), Schaeden (P5) und der
--- Bedarfsabgleich (P6) stehen weiterhin bewusst nicht hier - eine Tabelle
+-- EINE Tabelle. Personen, Objekte, Deckungen, Schaeden und der
+-- Bedarfsabgleich stehen weiterhin bewusst nicht hier - eine Tabelle
 -- entsteht mit dem Endpunkt, der aus ihr liest.
 --
 -- Warum eine eigene Tabelle und nicht zwei Spalten an contract_amount_history:
@@ -9413,7 +9395,7 @@ create table if not exists insurance_premium_notices (
   created_at                timestamptz not null default now(),
   updated_at                timestamptz not null default now(),
 
-  -- Ausfuehrungsvertrag Punkt 4: jede haushaltsgebundene Tabelle traegt
+  -- Konvention: jede haushaltsgebundene Tabelle traegt
   -- unique (id, household_id), auch dort, wo heute kein zusammengesetzter
   -- Fremdschluessel darauf zeigt.
   unique (id, household_id),
@@ -9454,7 +9436,7 @@ create trigger insurance_premium_notices_bump_version
   before update on insurance_premium_notices
   for each row execute function bump_insurance_version();
 
--- Standardmuster (Plan 4.14): lesen darf jedes Mitglied, schreiben nur mit
+-- Standardmuster: lesen darf jedes Mitglied, schreiben nur mit
 -- Editorrecht. Ohne enable row level security waere die Tabelle wegen
 -- "alter default privileges" haushaltsuebergreifend les- und schreibbar - und
 -- das fiele in keinem Test auf, der nur einen Haushalt kennt.
@@ -9498,8 +9480,7 @@ comment on column insurance_premium_notices.special_termination_until is
 
 
 -- =============================================================================
--- Versicherungen, Phase P4: Beteiligte, Objekte, Deckungsbausteine
--- (docs/VERSICHERUNGEN-PLAN.md 4.3 P4-Nachtrag, 4.4 bis 4.6, 3.9, 3.10, 4.14)
+-- Versicherungen: Beteiligte, Objekte, Deckungsbausteine
 -- =============================================================================
 -- Die Reihenfolge in diesem Block ist nicht beliebig:
 --   1. insurance_policy_persons steht ganz vorn, weil
@@ -9508,7 +9489,7 @@ comment on column insurance_premium_notices.special_termination_until is
 --      insurance_policies, weil die Policy sie aufruft. Eine Policy, die eine
 --      nicht existierende Funktion nennt, laesst sich gar nicht erst anlegen -
 --      der Fehler faellt hier also sofort auf und nicht erst beim ersten Lesen.
---   3. Der P4-Nachtrag zu insurance_policies steht als GESCHLOSSENER Block
+--   3. Der Buendel-Nachtrag zu insurance_policies steht als GESCHLOSSENER Block
 --      beieinander: Spalte, Fremdschluessel, CHECK-Ersetzung, Indexwechsel,
 --      Triggerzweig und RLS-Verschaerfung haengen sachlich zusammen.
 --
@@ -9546,7 +9527,7 @@ create table if not exists insurance_policy_persons (
   valid_to          date,
   note              text,
   created_at        timestamptz not null default now(),
-  -- Ausfuehrungsvertrag Punkt 4: jede haushaltsgebundene Tabelle traegt
+  -- Konvention: jede haushaltsgebundene Tabelle traegt
   -- unique (id, household_id), auch ohne heutigen Fremdschluessel darauf.
   unique (id, household_id),
   unique (household_id, policy_id, insured_person_id, role),
@@ -9585,7 +9566,7 @@ create policy insurance_policy_persons_write on insurance_policy_persons
 grant select, insert, update, delete on insurance_policy_persons to authenticated;
 
 -- ---------- 12. insured_person_label: ein Name, keine Zeile -----------------
--- ENTSCHEIDUNG (Plan 4.4): eine FUNKTION, ausdruecklich weder Spalte noch View.
+-- ENTSCHEIDUNG: eine FUNKTION, ausdruecklich weder Spalte noch View.
 --
 --   * Eine Spalte an insurance_policy_persons waere eine Kopie des Namens und
 --     damit eine zweite Wahrheit: eine Umbenennung im Erstattungsmodul ginge
@@ -9601,7 +9582,7 @@ grant select, insert, update, delete on insurance_policy_persons to authenticate
 --   * Die Funktion exponiert genau EIN Feld, an genau einer Stelle (der
 --     SELECT-Liste des Versicherungsdienstes), und laesst
 --     health_can_access_person buchstaeblich unveraendert - das ist
---     Abnahmekriterium der Phase.
+--     eine harte Anforderung.
 --
 -- Sie gibt null zurueck, wenn die Person nicht zum aktuellen Haushalt gehoert.
 -- Damit ist sie zugleich die Existenzpruefung des Dienstes: "kein Name" und
@@ -9629,7 +9610,7 @@ $$;
 --   1. KEIN Personenbezug -> sichtbar. Eine PKV-Police ohne benannte Person
 --      enthaelt kein Personendatum; sie zu verbergen naehme dem Haushalt die
 --      Uebersicht, ohne irgendetwas zu schuetzen. Genau diese Regel macht die
---      P1-Fassung der Policy fuer den P1-Bestand gleichwertig.
+--      Erstfassung der Policy fuer den Bestand ohne Personen gleichwertig.
 --   2. MINDESTENS EINE zugaengliche Person genuegt. Bei "alle" waere eine
 --      Familienpolice fuer jeden unsichtbar, sobald ein Beteiligter fremd ist;
 --      der Nutzer sieht die Police, deren Personen er ohnehin kennt.
@@ -9660,10 +9641,10 @@ as $$
 $$;
 
 -- ===================================================================
--- 14. P4-NACHTRAG zu insurance_policies (Plan 4.3, geschlossener Block)
+-- 14. BUENDEL-NACHTRAG zu insurance_policies (geschlossener Block)
 -- ===================================================================
 
--- (1) Buendelpolice (3.9): Kasko unter Kfz-Haftpflicht, Elementar unter
+-- (1) Buendelpolice: Kasko unter Kfz-Haftpflicht, Elementar unter
 --     Wohngebaeude. Nur EINE Ebene - eine Kindpolice hat selbst kein Kind.
 alter table insurance_policies add column if not exists parent_policy_id uuid;
 
@@ -9696,7 +9677,7 @@ create unique index insurance_policies_number_uniq
     and status <> 'entered_in_error';
 
 -- (4) Fachtrigger, als Ganzes neu gesetzt. Die Zweige (a) bis (d) sind
---     wortgleich zur P1-Fassung; neu ist ausschliesslich (e).
+--     wortgleich zur Erstfassung; neu ist ausschliesslich (e).
 create or replace function validate_insurance_policy() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare
@@ -9769,7 +9750,7 @@ begin
   end if;
 
   -- (d) Buendelanteile duerfen den Vertragsbeitrag nicht ueberschreiten.
-  --     Ab P4 wirksam, weil erst jetzt zwei Policen an einem Vertrag haengen
+  --     Ab hier wirksam, weil erst jetzt zwei Policen an einem Vertrag haengen
   --     koennen. Bewusst "<= 10000" statt "= 10000": sonst waere das Anlegen
   --     einer einzelnen Police ein Sonderfall. Der nicht zugeordnete Rest ist
   --     sichtbar, nicht verboten.
@@ -9786,7 +9767,7 @@ begin
     end if;
   end if;
 
-  -- (e) P4: genau EINE Buendelebene, kein Baum. Ohne diese Pruefung waere
+  -- (e) Genau EINE Buendelebene, kein Baum. Ohne diese Pruefung waere
   --     "Wurzelpolice" im Nummern-Index oben nicht mehr bestimmbar - der
   --     Index laesst genau die Zeilen mit parent_policy_id is null zu, und
   --     ein Enkel truege dieselbe Nummer wie sein Grossvater, ohne dass ihn
@@ -9799,8 +9780,8 @@ begin
       raise exception using errcode = '23514',
         message = 'INSURANCE_POLICY_NESTING_TOO_DEEP';
     end if;
-    -- Dieselbe Regel abwaerts gelesen. Der Plan schreibt nur die
-    -- Aufwaertspruefung vor; ohne die Gegenrichtung entstuende dieselbe
+    -- Dieselbe Regel abwaerts gelesen. Die Aufwaertspruefung allein
+    -- genuegt nicht: ohne die Gegenrichtung entstuende dieselbe
     -- zweite Ebene ueber den Umweg "eine Wurzel mit Kindern bekommt
     -- nachtraeglich selbst einen Elternteil".
     if exists (
@@ -9887,7 +9868,7 @@ create table if not exists insured_objects (
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now(),
   unique (id, household_id),
-  -- SPALTENWEISE, siehe 4.3: ohne '(asset_id)' faellt auch household_id auf
+  -- SPALTENWEISE: ohne '(asset_id)' faellt auch household_id auf
   -- null und das Loeschen einer Vermoegenszeile scheitert an not null.
   foreign key (asset_id, household_id)
     references assets_and_debts(id, household_id) on delete set null (asset_id)
@@ -9936,7 +9917,7 @@ create table if not exists insured_object_registrations (
   unique (id, household_id),
   foreign key (insured_object_id, household_id)
     references insured_objects(id, household_id) on delete cascade,
-  -- SPALTENWEISE set null, siehe Ausfuehrungsvertrag 4a: eine geloeschte
+  -- SPALTENWEISE set null: eine geloeschte
   -- Person darf die Historienzeile nicht mitnehmen, aber auch nicht deren
   -- household_id auf null ziehen.
   foreign key (keeper_person_id, household_id)
@@ -10074,8 +10055,8 @@ comment on table insurance_coverages is
   'beschreibt sie ihren Deckungsumfang selbst - die Oberflaeche wechselt dann '
   'von "Typischerweise enthalten" auf "In dieser Police enthalten".';
 
--- ---------- 20. Seed: Spartenkatalog, Welle 2 (Plan 3.10) --------------------
--- Achtzehn Zeilen. Sie kommen mit P4 und nicht frueher, weil sie saemtlich
+-- ---------- 20. Seed: Spartenkatalog, Welle 2 ------------------------------
+-- Achtzehn Zeilen. Sie kommen erst mit diesem Block, weil sie saemtlich
 -- entweder ein Objekt verlangen (requires_object_kind) oder die
 -- Einzelpolicenform eines Bausteins sind - beides gibt es erst mit diesem
 -- Block.
@@ -10206,7 +10187,7 @@ insert into insurance_lines (
    'term_end', 'statute', 3, null, null, null, null, 'kuendigungsfrist', 'none', 'vvg40',
    '{policy_number,main_due_on,tariff_name,deductible_minor,waiting_period_days}', '{}', 'pet', 250),
 
-  -- --- Einzelpolicenform der Bausteine (Plan 3.9, Ausnahmefall) ------------
+  -- --- Einzelpolicenform der Bausteine (Ausnahmefall) -----------------------
   -- Regelfall ist der Baustein an der Hauptpolice. Diese sechs Zeilen sind
   -- fuer die echte eigenstaendige Police mit eigener Scheinnummer beim
   -- moeglicherweise anderen Versicherer - der Fall existiert, ist aber die
@@ -10306,16 +10287,15 @@ on conflict (line_key) do update set
   updated_at = now();
 
 -- =============================================================================
--- Versicherungen, Phase P5: Schaden- und Leistungsfaelle
--- (docs/VERSICHERUNGEN-PLAN.md 4.8, 4.10 P5-Block, 9.1, 3.12 Pruefung 3)
+-- Versicherungen: Schaden- und Leistungsfaelle
 -- =============================================================================
 -- Drei Saetze erklaeren fast jede Entscheidung in diesem Block:
 --
 -- 1. GESUNDHEIT BLEIBT BEIM ERSTATTUNGSMODUL. Krankheitskosten laufen ueber
 --    health_expense_cases mit Traegersplit; ein Vorgang auf einer Police mit
 --    is_health_scoped = true wird hier per Trigger abgewiesen. Zwei
---    Vorgangsmodelle fuer dieselbe Sache waeren die Zweitwahrheit, die dieser
---    Plan ueberall vermeidet.
+--    Vorgangsmodelle fuer dieselbe Sache waeren die Zweitwahrheit, die das
+--    Modul ueberall vermeidet.
 -- 2. AUCH HIER ENTSTEHT KEIN GELD. claimed_minor und settled_minor sind der
 --    Inhalt einer Abrechnung. Eine Zahlung ist erst dann eine Zahlung, wenn sie
 --    an einer Buchung haengt - und der Weg dorthin ist derselbe wie im
@@ -10363,7 +10343,7 @@ create table if not exists insurance_claims (
   next_action_due   date,
 
   -- ------------------------------------------------------------------
-  -- SONDERKUENDIGUNGSRECHT NACH DEM VERSICHERUNGSFALL (3.12, Pruefung 3)
+  -- SONDERKUENDIGUNGSRECHT NACH DEM VERSICHERUNGSFALL
   --
   -- decided_on bleibt das fachliche Datum der Versichererentscheidung - fuer
   -- Historie und Auswertung - und VERLIERT die Fristfunktion. Die Regel
@@ -10394,7 +10374,7 @@ create table if not exists insurance_claims (
                       ('transaction','manual')),
   negotiations_closed_transaction_id uuid,   -- Zahlungseingang
   -- Ein Datum ohne sichtbare Herkunft ist in diesem Feld eine Behauptung,
-  -- keine Information. Dieselbe Haltung wie main_due_source in 4.3.
+  -- keine Information. Dieselbe Haltung wie insurance_policies.main_due_source.
   negotiations_closed_certainty text not null default 'unbekannt'
                       check (negotiations_closed_certainty in
                         ('belegt','abgeleitet','geschaetzt','unbekannt')),
@@ -10423,7 +10403,7 @@ create table if not exists insurance_claims (
   created_at        timestamptz not null default now(),
   updated_at        timestamptz not null default now(),
   unique (id, household_id),
-  -- SPALTENWEISE, siehe 4.3: ohne '(policy_id)' faellt beim Loeschen einer
+  -- SPALTENWEISE: ohne '(policy_id)' faellt beim Loeschen einer
   -- Police auch household_id auf null und die Zeile ist unrettbar.
   foreign key (policy_id, household_id)
     references insurance_policies(id, household_id) on delete set null (policy_id),
@@ -10450,11 +10430,11 @@ create table if not exists insurance_claims (
          or negotiations_closed_on is not null)
 );
 
--- Arbeitsvorrat des Nachtlaufs (8.2 Punkt 5): offene Vorgaenge nach Faelligkeit.
+-- Arbeitsvorrat des Nachtlaufs: offene Vorgaenge nach Faelligkeit.
 create index if not exists insurance_claims_open_idx
   on insurance_claims (household_id, next_action_due)
   where status not in ('paid','closed','withdrawn');
--- Arbeitsvorrat des Nachtlaufs (8.2 Punkt 2b) und des Insights
+-- Arbeitsvorrat des Nachtlaufs und des Insights
 -- insurance_special_termination: alles, was noch laufen kann.
 create index if not exists insurance_claims_termination_idx
   on insurance_claims (household_id, special_termination_state, special_termination_until)
@@ -10479,7 +10459,7 @@ begin
       from insurance_policies
      where id = new.policy_id and household_id = new.household_id;
     if coalesce(v_health, false) then
-      -- Formatstring und "using message" schliessen einander aus, siehe 4.3.
+      -- Formatstring und "using message" schliessen einander aus.
       -- Der Verweis auf /v1/reimbursements steht in der API-Uebersetzung des
       -- Codes; die Meldung selbst bleibt maschinenlesbar.
       raise exception using errcode = '23514',
@@ -10543,7 +10523,7 @@ create table if not exists insurance_claim_payments (
   unique (id, household_id),
   foreign key (claim_id, household_id)
     references insurance_claims(id, household_id) on delete cascade,
-  -- SPALTENWEISE, siehe 4.3.
+  -- SPALTENWEISE: set null nur fuer transaction_id, household_id bleibt.
   foreign key (transaction_id, household_id)
     references transactions(id, household_id) on delete set null (transaction_id)
 );
@@ -10652,13 +10632,13 @@ grant usage, select on sequence insurance_claim_events_id_seq to authenticated;
 -- zwei Objekte ohne Beziehung. Eine Spalte behebt das; nullable, weil
 -- Beihilfestellen keine Police haben. Bestehende Zahler bleiben unveraendert
 -- bei null - das Erstattungsmodul funktioniert unveraendert weiter, auch wenn
--- nie eine Police angelegt wird (9.1).
+-- nie eine Police angelegt wird.
 alter table reimbursement_payers add column if not exists policy_id uuid;
 alter table reimbursement_payers drop constraint if exists reimbursement_payers_policy_fk;
 alter table reimbursement_payers add constraint reimbursement_payers_policy_fk
   foreign key (policy_id, household_id)
   references insurance_policies(id, household_id)
-  -- SPALTENWEISE, siehe 4.3: sonst faellt beim Loeschen einer Police auch
+  -- SPALTENWEISE: sonst faellt beim Loeschen einer Police auch
   -- reimbursement_payers.household_id auf null - und die Zeile ist unrettbar.
   on delete set null (policy_id);
 create index if not exists reimbursement_payers_policy_idx
@@ -10667,10 +10647,10 @@ create index if not exists reimbursement_payers_policy_idx
 -- ---------- 25. Katalogkorrektur: Kfz-Haftpflicht ist Paragraph 111 ---------
 -- Der Seed der Welle K traegt fuer motor_liability 'vvg_92'. Das ist falsch:
 -- Paragraph 92 VVG steht in der Sachversicherung, fuer die Haftpflicht gilt
--- Paragraph 111 VVG mit anderem Anker (3.12 Pruefung 3, dort ausdruecklich fuer
+-- Paragraph 111 VVG mit anderem Anker (ausdruecklich auch fuer
 -- motor_liability). Ohne die Korrektur lieferten Kfz-Haftpflicht und Kasko aus
 -- demselben Unfall denselben Anker - der Referenzfall "zwei Fristen aus einem
--- Unfall" (13.1) waere nicht erreichbar. Als UPDATE und nicht im Seed, weil
+-- Unfall" waere nicht erreichbar. Als UPDATE und nicht im Seed, weil
 -- Schemaaenderungen ans Ende der Datei gehoeren; der Lauf konvergiert dadurch
 -- auch bei wiederholtem Einspielen.
 update insurance_lines set default_claim_termination_basis = 'vvg_111', updated_at = now()
@@ -10691,8 +10671,8 @@ comment on column insurance_claims.negotiations_closed_on is
   'die Angabe fehlt.';
 
 comment on column insurance_claims.decided_on is
-  'Fachliches Datum der Versichererentscheidung. Hat KEINE Fristfunktion mehr '
-  '(3.12 Pruefung 3); bei termination_basis = vvg_111 ist es der Vorschlag fuer '
+  'Fachliches Datum der Versichererentscheidung. Hat KEINE Fristfunktion mehr; '
+  'bei termination_basis = vvg_111 ist es der Vorschlag fuer '
   'negotiations_closed_on, geschrieben wird es dort erst nach Bestaetigung.';
 
 comment on column insurance_claims.special_termination_state is
@@ -10719,7 +10699,7 @@ comment on table insurance_claim_events is
   'sie liest keine fertigen Saetze.';
 
 comment on column reimbursement_payers.policy_id is
-  'Erstattungsbruecke (9.1): derselbe Versicherer existiert genau einmal - als '
+  'Erstattungsbruecke: derselbe Versicherer existiert genau einmal - als '
   'Police mit Beitrag und Fristen, und hier als Zahler, der auf sie zeigt. '
   'Nullable, weil Beihilfestellen keine Police haben; bestehende Zahler bleiben '
   'unveraendert bei null.';
@@ -10727,7 +10707,7 @@ comment on column reimbursement_payers.policy_id is
 
 
 -- ============================================================================
--- BEDARFSABGLEICH UND DECKUNGSLUECKEN (Plan 4.9 und 10, Phase P6)
+-- BEDARFSABGLEICH UND DECKUNGSLUECKEN
 -- ============================================================================
 -- Drei Tabellen und eine Spalte. Sie tragen ausschliesslich ANGABEN und
 -- ENTSCHEIDUNGEN - kein Befund wird gespeichert. Die Befunde rechnet
@@ -10740,7 +10720,7 @@ comment on column reimbursement_payers.policy_id is
 -- in den Tabellen: JEDES Angabefeld ist NULLBAR und hat KEINEN Default.
 -- "Nicht beantwortet" muss von "nein" unterscheidbar bleiben - sonst erzeugt
 -- eine nie gestellte Frage eine Luecke, die es womoeglich gar nicht gibt. Der
--- Entwurf in 4.9 fuehrte has_oil_tank, side_business und volunteering als
+-- erste Entwurf fuehrte has_oil_tank, side_business und volunteering als
 -- "not null default false"; das ist genau die Verwechslung, gegen die der Rest
 -- des Moduls gebaut ist ("ich weiss es nicht" ist ein Ergebniszustand, kein
 -- Fehler), und wird hier bewusst abweichend umgesetzt. Der Auswerter liefert
@@ -10782,7 +10762,7 @@ create table if not exists insurance_needs_profile (
   has_drone             boolean,
   has_hunting_license   boolean,
   has_boat              boolean,
-  -- Wiedervorlage "Schutz erneut pruefen" (Nachtlauf 8.2, Schritt 4).
+  -- Wiedervorlage "Schutz erneut pruefen" (Nachtlauf).
   last_checked_on       date,
   version               int not null default 1,
   created_at            timestamptz not null default now(),
@@ -11023,7 +11003,7 @@ create table if not exists household_documents (
   -- abgeloeste. Verschwindet die alte, bleibt die neue stehen.
   supersedes_id      uuid,
   -- Vom Worker aus den Seitentexten geschrieben; search_vector setzt daraus,
-  -- aus Titel, Dateiname und Notiz der Trigger zusammen.
+  -- aus Titel, Dateiname, Notiz und Tags der Trigger zusammen.
   content_vector     tsvector,
   search_vector      tsvector,
   processed_at       timestamptz,
@@ -11035,8 +11015,23 @@ create table if not exists household_documents (
   foreign key (supersedes_id, household_id)
     references household_documents(id, household_id) on delete set null (supersedes_id)
 );
+-- Schlagwoerter gehoeren zur Dokumentzeile und unterliegen derselben RLS.
+-- Additiv, damit auch ein bereits vorhandener Bestand leere Tags erhaelt.
+alter table household_documents
+  add column if not exists tags varchar(48)[] not null default '{}'
+    check (
+      cardinality(tags) <= 20
+      and case when coalesce(array_ndims(tags), 1) = 1 then array_position(tags, null) is null
+        else false end
+    );
+-- Eingang/Ablage ist eine bewusste Nutzerentscheidung, kein Ergebnis der OCR.
+-- Bestehende Dokumente bleiben im Eingang, bis sie wirklich abgelegt wurden.
+-- NULL ist auch beim Einspielen aelterer Sicherungen ein gueltiger Zustand.
+alter table household_documents add column if not exists filed_at timestamptz;
 create index if not exists household_documents_list_idx
   on household_documents (household_id, created_at desc);
+create index if not exists household_documents_inbox_idx
+  on household_documents (household_id, created_at desc) where filed_at is null;
 create index if not exists household_documents_sha256_idx
   on household_documents (household_id, sha256);
 create index if not exists household_documents_type_idx
@@ -11056,14 +11051,26 @@ language plpgsql
 set search_path = public
 as $$
 begin
+  if tg_op = 'UPDATE' then
+    new.updated_at := now();
+    -- Ablegen, Statuswechsel oder eine Notiz-unabhaengige Aenderung darf nicht
+    -- fuer jedes Dokument erneut den kompletten Suchvektor zusammensetzen.
+    if old.search_vector is not null
+       and new.title is not distinct from old.title
+       and new.original_filename is not distinct from old.original_filename
+       and new.notes is not distinct from old.notes
+       and new.tags is not distinct from old.tags
+       and new.content_vector is not distinct from old.content_vector then
+      new.search_vector := old.search_vector;
+      return new;
+    end if;
+  end if;
   new.search_vector :=
        setweight(to_tsvector('german', coalesce(new.title, '')), 'A')
     || setweight(to_tsvector('german', coalesce(new.original_filename, '')), 'B')
     || setweight(to_tsvector('german', coalesce(new.notes, '')), 'B')
+    || setweight(to_tsvector('german', array_to_string(new.tags, ' ')), 'B')
     || coalesce(new.content_vector, ''::tsvector);
-  if tg_op = 'UPDATE' then
-    new.updated_at := now();
-  end if;
   return new;
 end
 $$;
@@ -11096,6 +11103,53 @@ create table if not exists household_document_pages (
     references household_documents(id, household_id) on delete cascade
 );
 
+-- Seitenbezogene Wissenssuche: GIN statt wiederholtem Volltext-Scan.
+create index if not exists household_document_pages_text_idx
+  on household_document_pages using gin (to_tsvector('german', text));
+-- Der zusammengesetzte Schluessel bindet abgeleitete Embeddings strikt an
+-- dieselbe Seite, dasselbe Dokument und denselben Haushalt.
+create unique index if not exists household_document_pages_scope_idx
+  on household_document_pages (id, document_id, household_id);
+
+-- Optionale lokale Vektoren. Nur nach ausdruecklichem Indexieren durch
+-- einen Editor; kein pgvector-Zwang fuer vorhandene Installationen.
+create table if not exists household_document_passage_embeddings (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references households(id) on delete cascade
+                  default current_household_id(),
+  document_id   uuid not null,
+  page_id       uuid not null,
+  page_digest   text not null check (length(page_digest) = 32),
+  model_key     text not null check (length(model_key) = 64),
+  chunk_start   int not null check (chunk_start >= 0),
+  chunk_end     int not null check (chunk_end > chunk_start and chunk_end <= 20000
+                                   and chunk_end - chunk_start <= 1500),
+  embedding     real[] not null check (cardinality(embedding) between 8 and 4096),
+  created_at    timestamptz not null default now(),
+  unique (page_id, model_key, chunk_start),
+  foreign key (page_id, document_id, household_id)
+    references household_document_pages(id, document_id, household_id) on delete cascade
+);
+create index if not exists household_document_passage_embeddings_scope_idx
+  on household_document_passage_embeddings (household_id, model_key, page_id);
+create index if not exists household_document_passage_embeddings_recent_idx
+  on household_document_passage_embeddings (household_id, model_key, created_at desc, id);
+alter table household_document_passage_embeddings enable row level security;
+drop policy if exists household_document_passage_embeddings_read
+  on household_document_passage_embeddings;
+create policy household_document_passage_embeddings_read on household_document_passage_embeddings
+  for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists household_document_passage_embeddings_write
+  on household_document_passage_embeddings;
+create policy household_document_passage_embeddings_write on household_document_passage_embeddings
+  for all to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and can_edit_household())
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and can_edit_household());
+grant select, insert, update, delete on household_document_passage_embeddings to authenticated;
+
 -- Verknuepfungen zu den Fachobjekten. Bewusst ohne Fremdschluessel auf die
 -- Zieltabellen (eine Spalte, sieben Ziele); die API prueft das Ziel beim
 -- Anlegen, und die Aufraeumtrigger weiter unten entfernen eine Verknuepfung,
@@ -11109,7 +11163,7 @@ create table if not exists household_document_links (
   document_id   uuid not null,
   entity_type   text not null check (entity_type in (
                   'contract', 'transaction', 'insurance_policy', 'insurance_claim',
-                  'asset', 'project', 'debt')),
+                  'asset', 'project', 'debt', 'dish', 'funding_program_version')),
   entity_id     uuid not null,
   role          text check (role is null or length(btrim(role)) between 1 and 60),
   created_by    uuid references auth.users(id) on delete set null default auth.uid(),
@@ -11118,8 +11172,342 @@ create table if not exists household_document_links (
   foreign key (document_id, household_id)
     references household_documents(id, household_id) on delete cascade
 );
+
+-- Erinnerungen werden manuell angelegt oder aus OCR-Fundstellen ausdruecklich
+-- bestaetigt. Der Vorschlag allein erzeugt keinen Datensatz und keinen Versand.
+create table if not exists household_document_reminders (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references households(id) on delete cascade
+                  default current_household_id(),
+  document_id   uuid not null,
+  title         text not null check (length(btrim(title)) between 1 and 160),
+  kind          text not null check (kind in ('payment', 'cancellation', 'warranty',
+                  'validity', 'submission', 'other')),
+  due_on        date not null,
+  status        text not null default 'open' check (status in ('open', 'done', 'dismissed')),
+  note          text check (length(note) <= 500),
+  source        text not null default 'manual' check (source in ('manual', 'ocr')),
+  source_page   integer check (source_page between 1 and 500),
+  source_quote  text check (length(source_quote) between 1 and 220),
+  proposal_key  text check (proposal_key ~ '^[0-9a-f]{64}$'),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  foreign key (document_id, household_id)
+    references household_documents(id, household_id) on delete cascade,
+  check ((source = 'manual' and source_page is null and source_quote is null and proposal_key is null)
+      or (source = 'ocr' and source_page is not null and source_quote is not null and proposal_key is not null))
+);
+create unique index if not exists household_document_reminders_ocr_unique
+  on household_document_reminders (document_id, kind, due_on) where source = 'ocr';
+create index if not exists household_document_reminders_due_idx
+  on household_document_reminders (household_id, due_on) where status = 'open';
+create index if not exists household_document_reminders_document_idx
+  on household_document_reminders (household_id, document_id, due_on);
+alter table household_document_reminders enable row level security;
+drop policy if exists household_document_reminders_read on household_document_reminders;
+create policy household_document_reminders_read on household_document_reminders
+  for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists household_document_reminders_write on household_document_reminders;
+create policy household_document_reminders_write on household_document_reminders
+  for all to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and can_edit_household())
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and can_edit_household());
+grant select, insert, update, delete on household_document_reminders to authenticated;
+-- Bestehende Installationen behalten alle bisherigen Verknuepfungsarten;
+-- lediglich die CHECK-Liste wird um die beiden Fachobjekte erweitert.
+alter table household_document_links drop constraint if exists household_document_links_entity_type_check;
+alter table household_document_links add constraint household_document_links_entity_type_check
+  check (entity_type in ('contract', 'transaction', 'insurance_policy', 'insurance_claim',
+                        'asset', 'project', 'debt', 'dish', 'funding_program_version'));
 create index if not exists household_document_links_entity_idx
   on household_document_links (household_id, entity_type, entity_id);
+-- Eine globale Katalogversion kann in mehreren Haushalten verknuepft sein.
+create index if not exists household_document_links_funding_version_idx
+  on household_document_links (entity_id, household_id) where entity_type = 'funding_program_version';
+
+-- Virtuelle Sammlungen: Eine Datei bleibt ein einziges Haushaltsdokument.
+-- Manuelle Sammlungen referenzieren Dokumente, intelligente Sammlungen
+-- zeigen dynamisch die Schnittmenge der gespeicherten Filter.
+create table if not exists household_document_collections (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references households(id) on delete cascade
+                  default current_household_id(),
+  name          text not null check (length(btrim(name)) between 1 and 120),
+  description   text check (length(description) <= 1000),
+  kind          text not null check (kind in ('manual', 'smart')),
+  tag           text check (length(btrim(tag)) between 1 and 48),
+  doc_type      text check (doc_type in (
+                  'contract', 'price_change', 'policy', 'invoice', 'receipt',
+                  'statement', 'tax', 'payslip', 'utility_bill', 'other')),
+  query         text check (length(btrim(query)) between 1 and 200),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  unique (id, household_id, kind),
+  check ((kind = 'manual' and tag is null and doc_type is null and query is null)
+      or (kind = 'smart' and (tag is not null or doc_type is not null or query is not null)))
+);
+create index if not exists household_document_collections_list_idx
+  on household_document_collections (household_id, lower(name), id);
+
+create table if not exists household_document_collection_members (
+  id              uuid primary key default gen_random_uuid(),
+  household_id    uuid not null references households(id) on delete cascade
+                    default current_household_id(),
+  collection_id   uuid not null,
+  document_id     uuid not null,
+  -- Zusammengesetzter FK erzwingt auch bei direkten DB-Zugriffen, dass
+  -- eine explizite Mitgliedschaft nur in einer manuellen Sammlung liegt.
+  collection_kind text not null default 'manual' check (collection_kind = 'manual'),
+  created_at      timestamptz not null default now(),
+  unique (collection_id, document_id),
+  foreign key (collection_id, household_id, collection_kind)
+    references household_document_collections(id, household_id, kind) on delete cascade,
+  foreign key (document_id, household_id)
+    references household_documents(id, household_id) on delete cascade
+);
+create index if not exists household_document_collection_members_document_idx
+  on household_document_collection_members (household_id, document_id);
+
+alter table household_document_collections enable row level security;
+alter table household_document_collection_members enable row level security;
+
+drop policy if exists household_document_collections_read on household_document_collections;
+create policy household_document_collections_read on household_document_collections
+  for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists household_document_collections_write on household_document_collections;
+create policy household_document_collections_write on household_document_collections
+  for all to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and can_edit_household())
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and can_edit_household());
+
+drop policy if exists household_document_collection_members_read on household_document_collection_members;
+create policy household_document_collection_members_read on household_document_collection_members
+  for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists household_document_collection_members_write on household_document_collection_members;
+create policy household_document_collection_members_write on household_document_collection_members
+  for all to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and can_edit_household())
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and can_edit_household());
+
+grant select, insert, update, delete on
+  household_document_collections, household_document_collection_members to authenticated;
+revoke all on household_document_collections, household_document_collection_members from anon;
+
+-- Anfuegende DMS-Historie. Nur die DB-Trigger schreiben; die Anwendungsrolle
+-- kann weder Ereignisse/Urheber erfinden noch bestehende Historie aendern.
+-- Keine FK auf das Dokument oder den Benutzer: ein spaeteres Loeschen darf
+-- dessen Verlauf nicht entfernen. Haushaltloeschung behaelt ihre Kaskade.
+create table if not exists household_document_history (
+  id             uuid primary key default gen_random_uuid(),
+  household_id   uuid not null references households(id) on delete cascade,
+  document_id    uuid not null,
+  actor_user_id  uuid,
+  event          text not null check (event in (
+                   'document_created', 'document_updated', 'document_deleted',
+                   'link_added', 'link_removed', 'link_changed',
+                   'collection_added', 'collection_removed', 'collection_changed',
+                   'reminder_created', 'reminder_updated', 'reminder_deleted')),
+  facts          jsonb not null default '{}'::jsonb check (
+                   jsonb_typeof(facts) = 'object' and octet_length(facts::text) <= 4096),
+  created_at     timestamptz not null default clock_timestamp()
+);
+create index if not exists household_document_history_document_idx
+  on household_document_history (household_id, document_id, created_at desc, id desc);
+alter table household_document_history enable row level security;
+drop policy if exists household_document_history_read on household_document_history;
+create policy household_document_history_read on household_document_history
+  for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+revoke all on household_document_history from public, anon, authenticated;
+grant select on household_document_history to authenticated;
+
+-- Ausschliesslich explizit aufgefuehrte, kleine Metadaten: keine Dateiinhalte,
+-- Text-/OCR-Felder, Suchvektoren, Dateinamen, Namen, Notizen oder Zugangsdaten.
+-- Eine Notiz-/Titelaenderung wird nur durch ihren Feldnamen protokolliert.
+create or replace function household_document_history_capture()
+returns trigger language plpgsql security definer set search_path = public, pg_temp
+as $$
+declare
+  hh uuid;
+  doc uuid;
+  operation text;
+  fields text[];
+  details jsonb := '{}'::jsonb;
+begin
+  if tg_table_name = 'household_documents' then
+    if tg_op = 'DELETE' then
+      hh := old.household_id; doc := old.id; operation := 'document_deleted';
+      details := jsonb_build_object('status_before', old.status,
+                   'filed_before', old.filed_at is not null);
+    elsif tg_op = 'INSERT' then
+      hh := new.household_id; doc := new.id; operation := 'document_created';
+      details := jsonb_build_object('status_after', new.status,
+                   'filed_after', new.filed_at is not null, 'doc_type_after', new.doc_type);
+    else
+      hh := new.household_id; doc := new.id; operation := 'document_updated';
+      fields := array_remove(array[
+        case when old.title is distinct from new.title then 'title' end,
+        case when old.doc_type is distinct from new.doc_type then 'doc_type' end,
+        case when old.doc_type_source is distinct from new.doc_type_source then 'doc_type_source' end,
+        case when old.document_date is distinct from new.document_date then 'document_date' end,
+        case when old.notes is distinct from new.notes then 'notes' end,
+        case when old.tags is distinct from new.tags then 'tags' end,
+        case when old.supersedes_id is distinct from new.supersedes_id then 'supersedes_id' end,
+        case when old.status is distinct from new.status then 'status' end,
+        case when old.filed_at is distinct from new.filed_at then 'filed_at' end
+      ], null);
+      if cardinality(fields) = 0 then return null; end if;
+      details := jsonb_build_object('fields', fields,
+        'status_before', case when old.status is distinct from new.status then old.status end,
+        'status_after', case when old.status is distinct from new.status then new.status end,
+        'filed_before', case when old.filed_at is distinct from new.filed_at then old.filed_at is not null end,
+        'filed_after', case when old.filed_at is distinct from new.filed_at then new.filed_at is not null end,
+        'doc_type_before', case when old.doc_type is distinct from new.doc_type then old.doc_type end,
+        'doc_type_after', case when old.doc_type is distinct from new.doc_type then new.doc_type end,
+        'date_before', case when old.document_date is distinct from new.document_date then old.document_date end,
+        'date_after', case when old.document_date is distinct from new.document_date then new.document_date end);
+    end if;
+  elsif tg_table_name = 'household_document_links' then
+    if tg_op = 'DELETE' then
+      hh := old.household_id; doc := old.document_id; operation := 'link_removed';
+      details := jsonb_build_object('target_type', old.entity_type, 'target_id', old.entity_id);
+    elsif tg_op = 'INSERT' then
+      hh := new.household_id; doc := new.document_id; operation := 'link_added';
+      details := jsonb_build_object('target_type', new.entity_type, 'target_id', new.entity_id);
+    else
+      if old.entity_type is not distinct from new.entity_type
+         and old.entity_id is not distinct from new.entity_id
+         and old.role is not distinct from new.role then return null; end if;
+      hh := new.household_id; doc := new.document_id; operation := 'link_changed';
+      details := jsonb_build_object('target_type', new.entity_type, 'target_id', new.entity_id,
+                   'previous_target_type', old.entity_type, 'previous_target_id', old.entity_id,
+                   'fields', array_remove(array[case when old.role is distinct from new.role then 'role' end], null));
+    end if;
+  elsif tg_table_name = 'household_document_collection_members' then
+    if tg_op = 'DELETE' then
+      hh := old.household_id; doc := old.document_id; operation := 'collection_removed';
+      details := jsonb_build_object('collection_id', old.collection_id);
+    elsif tg_op = 'INSERT' then
+      hh := new.household_id; doc := new.document_id; operation := 'collection_added';
+      details := jsonb_build_object('collection_id', new.collection_id);
+    else
+      if old.collection_id is not distinct from new.collection_id then return null; end if;
+      hh := new.household_id; doc := new.document_id; operation := 'collection_changed';
+      details := jsonb_build_object('collection_id', new.collection_id,
+                   'previous_collection_id', old.collection_id);
+    end if;
+  elsif tg_table_name = 'household_document_reminders' then
+    if tg_op = 'DELETE' then
+      hh := old.household_id; doc := old.document_id; operation := 'reminder_deleted';
+      details := jsonb_build_object('reminder_id', old.id, 'reminder_kind', old.kind,
+                   'date_before', old.due_on, 'status_before', old.status);
+    elsif tg_op = 'INSERT' then
+      hh := new.household_id; doc := new.document_id; operation := 'reminder_created';
+      details := jsonb_build_object('reminder_id', new.id, 'reminder_kind', new.kind,
+                   'date_after', new.due_on, 'status_after', new.status);
+    else
+      fields := array_remove(array[
+        case when old.title is distinct from new.title then 'title' end,
+        case when old.kind is distinct from new.kind then 'kind' end,
+        case when old.due_on is distinct from new.due_on then 'due_on' end,
+        case when old.status is distinct from new.status then 'status' end,
+        case when old.note is distinct from new.note then 'notes' end
+      ], null);
+      if cardinality(fields) = 0 then return null; end if;
+      hh := new.household_id; doc := new.document_id; operation := 'reminder_updated';
+      details := jsonb_build_object('reminder_id', new.id, 'reminder_kind', new.kind,
+        'fields', fields,
+        'date_before', case when old.due_on is distinct from new.due_on then old.due_on end,
+        'date_after', case when old.due_on is distinct from new.due_on then new.due_on end,
+        'status_before', case when old.status is distinct from new.status then old.status end,
+        'status_after', case when old.status is distinct from new.status then new.status end);
+    end if;
+  else
+    return null;
+  end if;
+
+  -- Kaskaden nach Haushaltloeschung duerfen keine neue FK-Zeile erzeugen.
+  if not exists (select 1 from public.households where id = hh) then return null; end if;
+  -- Das geloeschte Dokument hat bereits sein eigenes Ereignis. Kind-Kaskaden
+  -- muessen insbesondere beim Wiederherstellen nicht mehrfach protokolliert werden.
+  if tg_table_name <> 'household_documents' and not exists (
+    select 1 from public.household_documents where id = doc and household_id = hh
+  ) then return null; end if;
+
+  insert into public.household_document_history
+    (household_id, document_id, actor_user_id, event, facts)
+  values (hh, doc, auth.uid(), operation, jsonb_strip_nulls(details));
+  return null;
+end
+$$;
+revoke all on function household_document_history_capture() from public, anon, authenticated;
+
+drop trigger if exists household_documents_history on household_documents;
+create trigger household_documents_history after insert or update or delete on household_documents
+  for each row execute function household_document_history_capture();
+drop trigger if exists household_document_links_history on household_document_links;
+create trigger household_document_links_history after insert or update or delete on household_document_links
+  for each row execute function household_document_history_capture();
+drop trigger if exists household_document_members_history on household_document_collection_members;
+create trigger household_document_members_history after insert or update or delete on household_document_collection_members
+  for each row execute function household_document_history_capture();
+drop trigger if exists household_document_reminders_history on household_document_reminders;
+create trigger household_document_reminders_history after insert or update or delete on household_document_reminders
+  for each row execute function household_document_history_capture();
+
+-- Explizit gemerkte Ablageregeln. Eine Regel erzeugt nur Vorschlaege;
+-- Stapel-Aenderungen verlangen eine aktuelle Vorschau und Bestaetigung.
+create table if not exists household_document_automation_rules (
+  id             uuid primary key default gen_random_uuid(),
+  household_id   uuid not null references households(id) on delete cascade
+                   default current_household_id(),
+  name           text not null check (length(btrim(name)) between 1 and 120),
+  active         boolean not null default true,
+  match_doc_type text check (match_doc_type in (
+                   'contract', 'price_change', 'policy', 'invoice', 'receipt',
+                   'statement', 'tax', 'payslip', 'utility_bill', 'other')),
+  match_tag      text check (length(btrim(match_tag)) between 1 and 48),
+  match_text     text check (length(btrim(match_text)) between 1 and 160),
+  collection_id  uuid,
+  collection_kind text not null default 'manual' check (collection_kind = 'manual'),
+  add_tags       varchar(48)[] not null default '{}' check (
+                   cardinality(add_tags) <= 20 and coalesce(array_ndims(add_tags), 1) = 1
+                   and case when coalesce(array_ndims(add_tags), 1) = 1
+                            then array_position(add_tags, null) is null else false end),
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now(),
+  check (match_doc_type is not null or match_tag is not null or match_text is not null),
+  check (collection_id is not null or cardinality(add_tags) > 0),
+  foreign key (collection_id, household_id, collection_kind)
+    references household_document_collections(id, household_id, kind) on delete cascade
+);
+create unique index if not exists household_document_automation_rules_name_idx
+  on household_document_automation_rules(household_id, lower(btrim(name)));
+create index if not exists household_document_automation_rules_active_idx
+  on household_document_automation_rules(household_id, collection_id) where active;
+alter table household_document_automation_rules enable row level security;
+drop policy if exists household_document_automation_rules_read on household_document_automation_rules;
+create policy household_document_automation_rules_read on household_document_automation_rules
+  for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists household_document_automation_rules_write on household_document_automation_rules;
+create policy household_document_automation_rules_write on household_document_automation_rules
+  for all to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and can_edit_household())
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and can_edit_household());
+grant select, insert, update, delete on household_document_automation_rules to authenticated;
+revoke all on household_document_automation_rules from anon;
 
 -- Je Verarbeitung eine Zeile; die juengste gilt. fields traegt die Werte,
 -- field_evidence die Fundstellen im Format der Gesundheitsbelege
@@ -11295,6 +11683,34 @@ drop trigger if exists debt_plans_document_links_cleanup on debt_plans;
 create trigger debt_plans_document_links_cleanup
   after delete on debt_plans referencing old table as removed_targets
   for each statement execute function household_document_links_cleanup('debt');
+drop trigger if exists dishes_document_links_cleanup on dishes;
+create trigger dishes_document_links_cleanup
+  after delete on dishes referencing old table as removed_targets
+  for each statement execute function household_document_links_cleanup('dish');
+
+-- Anders als die anderen Fachobjekte duerfen globale Foerderversionen
+-- (household_id = NULL) in beliebigen Haushalten verknuepft sein. Beim
+-- endgueltigen Loeschen genau dieser Version werden nur deren Links entfernt,
+-- niemals die Dokumente oder Links zu anderen Versionen des Programms.
+create or replace function household_document_funding_version_links_cleanup()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  delete from household_document_links l
+  using removed_targets r
+  where l.entity_type = 'funding_program_version'
+    and l.entity_id = r.id
+    and (r.household_id is null or l.household_id = r.household_id);
+  return null;
+end
+$$;
+drop trigger if exists funding_program_versions_document_links_cleanup on funding_program_versions;
+create trigger funding_program_versions_document_links_cleanup
+  after delete on funding_program_versions referencing old table as removed_targets
+  for each statement execute function household_document_funding_version_links_cleanup();
 
 -- Eigener privater Bucket neben 'health-documents'; dieselbe Pruefung auf die
 -- Spalte wie dort (schlanke Profile ohne Storage-Dienst ueberspringen den
@@ -11428,12 +11844,9 @@ grant select, insert, update, delete on transaction_duplicate_dismissals to auth
 
 
 -- ============================================================================
--- KI-Feld: Chat zu den eigenen Finanzen (Etappe 2)
+-- KI-Feld: Chat zu den eigenen Finanzen
 -- ============================================================================
--- Vertrag: docs/KI-FELD-SCHNITTSTELLE.md, Entscheidungen E4-E6 in
--- docs/KI-BUDGET-UND-KI-FELD-PLAN.md.
---
---   assistant_chats         ein Chat je Verfasser (privat, E6)
+--   assistant_chats         ein Chat je Verfasser (privat)
 --   assistant_messages      Fragen und Antworten; eine Antwort entsteht in
 --                           einem Lauf. kind = 'compaction' traegt den
 --                           Abschluss eines Verdichtungslaufs und erscheint
@@ -11450,11 +11863,11 @@ grant select, insert, update, delete on transaction_duplicate_dismissals to auth
 --                           steigender seq je Lauf (Nachspielen ab ?after=N)
 --
 -- Denktext wird nie gespeichert, nur seine Laenge (reasoning_chars). Die KI
--- liest nur (E5); die Werkzeuge laufen in READ-ONLY-Transaktionen mit den
+-- liest nur; die Werkzeuge laufen in READ-ONLY-Transaktionen mit den
 -- RLS-Rechten des Verfassers.
 --
 -- Sichtbarkeit: jede Zeile gehoert ihrem Verfasser (created_by). Betrachter
--- duerfen fragen (E6) - die Policies verlangen deshalb Mitgliedschaft, aber
+-- duerfen fragen - die Policies verlangen deshalb Mitgliedschaft, aber
 -- kein can_edit_household(). Der Worker schreibt ohne RLS und filtert selbst.
 --
 -- Wie jede Haushaltstabelle: nullbare Nutzerverweise (die Wiederherstellung
@@ -11468,7 +11881,7 @@ grant select, insert, update, delete on transaction_duplicate_dismissals to auth
 -- Sicherung, Leeren brauchen eine Loeschreihenfolge) - die Rueckverweise auf
 -- Laeufe sind deshalb einfache Spalten, siehe unten.
 
--- Aufbewahrung der Chats in Tagen seit der letzten Aenderung (E6). Die
+-- Aufbewahrung der Chats in Tagen seit der letzten Aenderung. Die
 -- Vorgabe steht nur hier; aufgeraeumt wird im Wiederherstellungsjob der
 -- KI-Warteschlange (worker/ai/task_processor.py, recover_stale_tasks).
 alter table ai_household_settings
@@ -11622,7 +12035,7 @@ create table if not exists assistant_run_calls (
   prompt_tokens     int,
   completion_tokens int,
   reasoning_tokens  int,
-  -- Laenge des Denktexts; der Text selbst wird nie gespeichert (E6)
+  -- Laenge des Denktexts; der Text selbst wird nie gespeichert
   reasoning_chars   int not null default 0,
   tokens_per_s      numeric(10,2),
   answer_text       text,
@@ -11701,7 +12114,7 @@ alter table assistant_runs add constraint assistant_runs_question_fk
   foreign key (question_message_id) references assistant_messages(id) on delete set null;
 
 -- Row Level Security: Haushalt UND Verfasser. Kein can_edit_household() -
--- auch Betrachter fragen (E6), aber nie in fremden Chats.
+-- auch Betrachter fragen, aber nie in fremden Chats.
 alter table assistant_chats enable row level security;
 alter table assistant_messages enable row level security;
 alter table assistant_runs enable row level security;
@@ -11751,27 +12164,8 @@ grant select, insert, update, delete on
   assistant_tool_results, assistant_run_events
 to authenticated;
 
--- KI-Warteschlange: eine Frage im KI-Feld ist eine Aufgabe wie jede andere
--- (seriell je Haushalt, E4). Steht bewusst NACH dem Block, der
--- ai_tasks_task_type_check mit health_document_extraction setzt.
-alter table ai_tasks drop constraint if exists ai_tasks_task_type_check;
-alter table ai_tasks add constraint ai_tasks_task_type_check check (task_type in (
-  'category_suggestions',
-  'transaction_classification',
-  'contract_duplicate_crosscheck',
-  'contract_transaction_check',
-  'project_cost_estimate',
-  'health_document_extraction',
-  'assistant_chat'
-));
--- "Eine offene Aufgabe je Typ" faengt Doppelklicks ab - Fragen im KI-Feld
--- sollen sich dagegen einreihen lassen (Knopf "Einreihen"). Ihre Idempotenz
--- kommt aus request_id (ai_tasks_request_id_uniq, assistant_messages).
-drop index if exists ai_tasks_one_open_type_uniq;
-create unique index ai_tasks_one_open_type_uniq
-  on ai_tasks (household_id, task_type)
-  where status in ('queued', 'running') and task_type <> 'assistant_chat';
--- Betrachter duerfen fragen (E6): eigene Aufgaben dieses Typs anlegen,
+-- Thea-Fragen nutzen die interaktive Spur der KI-Warteschlange (ai_tasks).
+-- Betrachter duerfen fragen: eigene Aufgaben dieses Typs anlegen,
 -- abbrechen und mit Ereignissen versehen. Alle anderen Typen bleiben bei
 -- ai_tasks_write (can_edit_household()).
 drop policy if exists ai_tasks_assistant_own on ai_tasks;
@@ -11846,7 +12240,7 @@ grant update (sum_chars, sum_prompt_tokens, sum_estimate_error, sum_checked_toke
   on ai_model_measurements to authenticated;
 
 -- ---------------------------------------------------------------------------
--- KI-Anbieter und API-Schluessel (Etappe 3, docs/KI-BUDGET-UND-KI-FELD-PLAN.md)
+-- KI-Anbieter und API-Schluessel
 -- ---------------------------------------------------------------------------
 -- Der Haushalt waehlt, wohin seine KI-Aufrufe gehen: 'local' (LM Studio,
 -- Ollama oder ein eigener OpenAI-kompatibler Server unter custom_base_url -
@@ -12016,3 +12410,99 @@ create policy reimbursement_document_links_write on reimbursement_document_links
   );
 grant select, insert, update, delete on reimbursement_document_links to authenticated;
 revoke all on reimbursement_document_links from anon;
+
+-- Virtuelle, personenbezogene Ordner im privaten Gesundheits-DMS.
+-- Ein Beleg kann in mehreren Ordnern erscheinen. Es wird keine Datei kopiert,
+-- die Mitgliedschaft erzwingt denselben Haushalt UND dieselbe Person per FK.
+-- Intelligente Ordner speichern nur eine Kostenträger-Regel. Die Treffer werden
+-- beim Lesen ausgewertet, nicht als Ordner-Mitgliedschaften gespeichert.
+create table if not exists reimbursement_document_folders (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references households(id) on delete cascade
+    default current_household_id(),
+  insured_person_id uuid not null,
+  name text not null check (length(btrim(name)) between 1 and 120),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, insured_person_id, household_id),
+  foreign key (insured_person_id, household_id)
+    references health_insured_persons(id, household_id) on delete cascade
+);
+create unique index if not exists reimbursement_document_folders_name_uniq
+  on reimbursement_document_folders(household_id, insured_person_id, lower(btrim(name)));
+
+alter table reimbursement_document_folders add column if not exists kind text
+  not null default 'manual' check (kind in ('manual', 'smart'));
+alter table reimbursement_document_folders add column if not exists payer_name text
+  check (length(btrim(payer_name)) between 1 and 160);
+alter table reimbursement_document_folders drop constraint if exists reimbursement_folder_filter_check;
+alter table reimbursement_document_folders add constraint reimbursement_folder_filter_check check (
+  (kind = 'manual' and payer_name is null) or (kind = 'smart' and payer_name is not null)
+);
+create unique index if not exists reimbursement_document_folders_kind_uniq
+  on reimbursement_document_folders(id, insured_person_id, household_id, kind);
+
+create table if not exists reimbursement_document_folder_members (
+  household_id uuid not null references households(id) on delete cascade
+    default current_household_id(),
+  insured_person_id uuid not null,
+  folder_id uuid not null,
+  document_id uuid not null,
+  created_at timestamptz not null default now(),
+  primary key (household_id, folder_id, document_id),
+  foreign key (folder_id, insured_person_id, household_id)
+    references reimbursement_document_folders(id, insured_person_id, household_id)
+    on delete cascade,
+  foreign key (document_id, insured_person_id, household_id)
+    references reimbursement_documents(id, insured_person_id, household_id)
+    on delete cascade
+);
+create index if not exists reimbursement_document_folder_members_document_idx
+  on reimbursement_document_folder_members(household_id, document_id);
+
+-- The additional composite FK prevents explicit membership in smart folders,
+-- also for direct SQL writes. Existing memberships remain manual.
+alter table reimbursement_document_folder_members add column if not exists folder_kind text
+  not null default 'manual' check (folder_kind = 'manual');
+alter table reimbursement_document_folder_members drop constraint if exists reimbursement_folder_members_kind_fk;
+alter table reimbursement_document_folder_members add constraint reimbursement_folder_members_kind_fk
+  foreign key (folder_id, insured_person_id, household_id, folder_kind)
+    references reimbursement_document_folders(id, insured_person_id, household_id, kind)
+    on delete cascade;
+create index if not exists reimbursement_submissions_source_folder_idx
+  on reimbursement_submissions(household_id, insured_person_id, source_document_id)
+  where decision_source = 'document' and status = 'decided';
+
+alter table reimbursement_document_folders enable row level security;
+alter table reimbursement_document_folder_members enable row level security;
+drop policy if exists reimbursement_document_folders_read on reimbursement_document_folders;
+create policy reimbursement_document_folders_read on reimbursement_document_folders
+  for select to authenticated using (
+    household_id = current_household_id() and health_can_access_person(insured_person_id)
+  );
+drop policy if exists reimbursement_document_folders_write on reimbursement_document_folders;
+create policy reimbursement_document_folders_write on reimbursement_document_folders
+  for all to authenticated using (
+    household_id = current_household_id() and can_edit_household()
+    and health_can_manage_person(insured_person_id)
+  ) with check (
+    household_id = current_household_id() and can_edit_household()
+    and health_can_manage_person(insured_person_id)
+  );
+drop policy if exists reimbursement_document_folder_members_read on reimbursement_document_folder_members;
+create policy reimbursement_document_folder_members_read on reimbursement_document_folder_members
+  for select to authenticated using (
+    household_id = current_household_id() and health_can_access_person(insured_person_id)
+  );
+drop policy if exists reimbursement_document_folder_members_write on reimbursement_document_folder_members;
+create policy reimbursement_document_folder_members_write on reimbursement_document_folder_members
+  for all to authenticated using (
+    household_id = current_household_id() and can_edit_household()
+    and health_can_manage_person(insured_person_id)
+  ) with check (
+    household_id = current_household_id() and can_edit_household()
+    and health_can_manage_person(insured_person_id)
+  );
+grant select, insert, update, delete on reimbursement_document_folders to authenticated;
+grant select, insert, delete on reimbursement_document_folder_members to authenticated;
+revoke all on reimbursement_document_folders, reimbursement_document_folder_members from anon;

@@ -1,0 +1,38 @@
+.document-export {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.document-export-panel {
+  display: grid;
+  gap: 0.7rem;
+  padding: 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.6rem;
+  max-width: 38rem;
+}
+
+.document-export-panel p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.document-export-options,
+.document-export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: flex-end;
+}
+
+.document-export-options label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+}
+
+.document-export-summary {
+  font-weight: 600;
+}

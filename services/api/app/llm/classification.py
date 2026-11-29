@@ -1,6 +1,6 @@
 """Klassifikationsvertrag fuer Buchungen - EINE Fassung fuer API und Worker.
 
-Bis Etappe 0 stand dieser Vertrag zweimal im Repo (app/services/ai_service.py
+Frueher stand dieser Vertrag zweimal im Repo (app/services/ai_service.py
 und worker/ai/classifier.py, "Zwillinge, wortgleich halten"). Jetzt steht er
 hier; die API (Einzelklassifikation, Kanarienvogel im Status) und der Worker
 (Batch-Lauf) rufen ihn nur noch auf.

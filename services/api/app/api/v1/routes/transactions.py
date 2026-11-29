@@ -69,8 +69,8 @@ HouseholdEditorSession = Annotated[
     tuple[AsyncSession, UUID], Depends(require_household_editor)
 ]
 
-# Phase 2: Splits werden ueber PUT .../splits gepflegt (haelt die Invariante
-# "Summe aller Splits = Betrag der Transaktion", Abschnitt 6.4, an genau
+# Splits werden ueber PUT .../splits gepflegt (haelt die Invariante
+# "Summe aller Splits = Betrag der Transaktion" an genau
 # einer Stelle). category_id/is_split werden aus den Splits abgeleitet: bei
 # genau einem Split die Kategorie dieses Splits, sonst null (Register zeigt
 # dann "Split").
@@ -126,7 +126,7 @@ async def _load_transaction_detail(
     return TransactionDetail(**row._mapping, splits=splits)
 
 
-# --- Phase 9: Optimistische Nebenlaeufigkeitskontrolle ----------------------
+# --- Optimistische Nebenlaeufigkeitskontrolle -------------------------------
 # Der erwartete Versionsstand darf auf zwei Wegen kommen: als If-Match-Header
 # (HTTP-konform, spiegelt den ETag der Leseantwort - fuer Web-Clients und
 # Proxies das erwartbare Verfahren) oder als Feld expected_version im Body
@@ -303,7 +303,7 @@ def _escape_like(value: str) -> str:
 
 
 # --- Mobile-Redesign: cursorbasiertes Paging --------------------------------
-# docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt 5 "Daten/API": die neue
+# Die neue mobile
 # Buchungsliste laedt per useInfiniteQuery nach, statt einmalig limit=100 zu
 # lesen und lokal weiterzufiltern (dabei fehlten Treffer ausserhalb der ersten
 # 100 Zeilen). GET /v1/transactions oben bleibt fuer Bestandsclients
@@ -512,9 +512,8 @@ async def list_transactions_page(
     cursor: Annotated[str | None, Query(max_length=4000)] = None,
 ) -> TransactionPage:
     """Additiver, cursorbasierter Paging-Endpunkt fuer die neue mobile
-    Buchungsliste (docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt 5). GET
-    /v1/transactions oben bleibt fuer Bestandsclients unveraendert - dieser
-    Endpunkt darf Filterverhalten und Antwortform eigenstaendig entwickeln.
+    Buchungsliste. GET /v1/transactions oben bleibt fuer Bestandsclients
+    unveraendert - dieser Endpunkt darf Filterverhalten und Antwortform eigenstaendig entwickeln.
 
     category_id und uncategorized sind exklusiv: eine Buchung landet nur bei
     genau einer der beiden Anfragen im Ergebnis. Beide pruefen ueber EXISTS
@@ -547,8 +546,8 @@ async def list_transactions_page(
 
     term = (search or "").strip()
     if term:
-        # Dieselben Textspalten wie GET /v1/transactions ("Empfaenger, Rohzweck
-        # und Notiz" aus dem Redesign-Plan, plus payee_raw fuer den Bank-Rohtext
+        # Dieselben Textspalten wie GET /v1/transactions (Empfaenger, Rohzweck
+        # und Notiz, plus payee_raw fuer den Bank-Rohtext
         # - alle vier tragen bereits ein trigram-GIN-Index, siehe 0001_schema.sql).
         query += (
             "and (coalesce(t.payee_label, '') ilike :search escape '\\' "
@@ -612,7 +611,7 @@ async def create_transaction(
 
     # Vor dem ersten INSERT pruefen: eine haushaltsfremde oder archivierte
     # Kategorie soll nicht erst die Buchung anlegen und dann am Trigger
-    # scheitern (docs/KATEGORISIERUNGSPLAN.md, "Zentraler Kategorie-Resolver").
+    # scheitern (zentraler Kategorie-Resolver).
     resolved_category_id = await resolve_category_id(session, household_id, payload.category_id)
 
     currency = payload.currency
@@ -625,7 +624,7 @@ async def create_transaction(
         ).one()
         currency = account_row.currency
 
-    # Handanlage verknuepft denselben Weg wie der Import (Plan 19.2): der
+    # Handanlage verknuepft denselben Weg wie der Import: der
     # eingetippte Empfaengertext wird gegen die bestehenden Empfaenger
     # aufgeloest, damit der Vertragsabgleich ueber identity_score 0,80 kommt.
     # TransactionCreate kennt kein payee_id-Feld, hier kann also nie eine
@@ -734,7 +733,7 @@ async def update_transaction(
         updates["account_id"] = str(updates["account_id"])
 
     if "payee_label" in updates:
-        # Seit der Import payee_id schreibt (Plan 19.2), waere eine stehen
+        # Seit der Import payee_id schreibt, waere eine stehen
         # gebliebene Zuordnung aktiv falsch: die Buchung haenge an Empfaenger A
         # und traege die Beschriftung B. identity_score wuerde dafuer 0,80 an
         # den FALSCHEN Vertrag vergeben und classify_hit koennte daraus eine
@@ -841,7 +840,7 @@ async def replace_transaction_splits(
 ) -> TransactionDetail | JSONResponse:
     """Ersetzt Betrag und Splits einer Buchung atomar - die Modellvalidierung
     von TransactionSplitsUpdate garantiert bereits sum(splits) == amount_minor
-    (Architekturplan Abschnitt 6.4)."""
+    (Summe aller Splits = Betrag der Transaktion)."""
     session, household_id = ctx
     expected_version = _resolve_expected_version(if_match, payload.expected_version)
 
@@ -915,8 +914,7 @@ async def replace_transaction_splits(
 async def bulk_categorize(
     payload: BulkCategorizeInput, ctx: HouseholdEditorSession, user: CurrentUser
 ) -> BulkCategorizeResult:
-    """Bulk-Kategorisierung (Abschnitt 10.3, Buchungsregister:
-    'Mehrfachauswahl und Bulk-Kategorisierung'). Wirkt nur auf Buchungen mit
+    """Bulk-Kategorisierung (Mehrfachauswahl im Buchungsregister). Wirkt nur auf Buchungen mit
     genau einem Split - Split-Buchungen muessen einzeln bearbeitet werden,
     da unklar waere, welcher Split die neue Kategorie erhalten soll.
 
@@ -950,8 +948,7 @@ async def bulk_categorize(
 
 
 # --- Kategoriezuordnung an Buchungen ----------------------------------------
-# docs/KATEGORISIERUNGSPLAN.md, Abschnitte "Kategorie an Buchungen aendern" und
-# "Manuelle Mehrfachzuordnung". Die eingehende Kategorie-ID laeuft in jedem
+# Einzel- und Mehrfachzuordnung. Die eingehende Kategorie-ID laeuft in jedem
 # Pfad zuerst durch resolve_category_id(); geschrieben wird ausschliesslich der
 # zurueckgegebene Wert (ein Merge-Tombstone wird dabei auf sein aktives Ziel
 # kanonisiert).
@@ -985,7 +982,7 @@ async def _load_single_split_id(session: AsyncSession, transaction_id: UUID) -> 
 
     Bei mehreren Splits waere unklar, welcher die neue Gesamtkategorie
     erhalten soll - eine Gesamtkategorie darf eine vorhandene Aufteilung
-    niemals still ueberschreiben (Plan: "Einzelbuchung Web")."""
+    niemals still ueberschreiben."""
     rows = (
         await session.execute(
             text("select id from transaction_splits where transaction_id = :id"),
@@ -1115,8 +1112,8 @@ async def _apply_bulk_category(
 
     Laeuft in einem Savepoint: eine zwischenzeitlich archivierte Zielkategorie
     laesst nur diese Zeile scheitern, waehrend die uebrigen Aenderungen des
-    Vorgangs bestehen bleiben (Plan: "ein Konflikt blockiert nicht alle
-    uebrigen gueltigen Aenderungen")."""
+    Vorgangs bestehen bleiben (ein Konflikt blockiert nicht alle uebrigen
+    gueltigen Aenderungen)."""
     transaction_id = UUID(str(snapshot["transaction_id"]))
     params = {
         "id": str(transaction_id),
@@ -1314,8 +1311,8 @@ async def list_unassigned_goal_splits(
     account_id: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=300)] = 100,
 ) -> list[UnassignedGoalSplitCandidate]:
-    """Kandidaten fuer die rueckwirkende Sparziel-Zuordnung (Architekturplan
-    6.7, Option (c) neben der direkten Zuordnung am Split via PUT .../splits):
+    """Kandidaten fuer die rueckwirkende Sparziel-Zuordnung (neben
+    der direkten Zuordnung am Split via PUT .../splits):
     alle Splits ohne goal_id, damit bereits gebuchte Transaktionen nachtraeglich
     einem Sparziel zugeordnet werden koennen."""
     session, household_id = ctx

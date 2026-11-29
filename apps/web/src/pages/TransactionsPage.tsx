@@ -4,7 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -23,7 +22,6 @@ import { useFormatDate } from "../hooks/useProfile";
 import { useHousehold } from "../household/HouseholdProvider";
 import {
   applyBulkCategory,
-  createTransaction,
   deleteTransaction,
   getTransaction,
   linkTransfer,
@@ -37,7 +35,7 @@ import {
   updateTransaction,
   ApiError,
 } from "../lib/api";
-import { formatMinorUnitsAsEuro, parseAmountToMinorUnits } from "../lib/money";
+import { formatMinorUnitsAsEuro } from "../lib/money";
 import {
   bulkReimbursementMarks,
   listReimbursementMarks,
@@ -57,6 +55,8 @@ import type {
 } from "../lib/types";
 import { bulkItemLabel, MAX_BULK_TRANSACTIONS } from "../lib/categoryTypes";
 import { CategoryPicker } from "../components/CategoryPicker";
+import { DetailPanel } from "../components/DetailPanel";
+import { EntityDocuments } from "../components/documents/EntityDocuments";
 import { ColumnFilterMenu } from "../components/datagrid/ColumnFilterMenu";
 import { ColumnPicker } from "../components/datagrid/ColumnPicker";
 import { GridColumnHeader } from "../components/datagrid/GridColumnHeader";
@@ -64,15 +64,19 @@ import { GroupingBar } from "../components/datagrid/GroupingBar";
 import type { GridColumn, GridValueOption } from "../components/datagrid/types";
 import { useCategoryCatalog } from "../hooks/useCategoryCatalog";
 import { useStoredState } from "../hooks/useStoredState";
-import { SplitEditorModal } from "./transactions/SplitEditorModal";
-import { EditTransactionModal } from "./transactions/EditTransactionModal";
+import { CreateTransactionForm } from "./transactions/CreateTransactionForm";
+import { EditTransactionForm } from "./transactions/EditTransactionForm";
+import { SplitTransactionForm } from "./transactions/SplitTransactionForm";
 import "./transactions/transactionLink.css";
+import "./transactions/transactionForm.css";
+import "./transactions/transactionRegister.css";
+import "./tableFilterBar.css";
 
-type Direction = "expense" | "income";
+type RecordSelection =
+  | { kind: "edit"; id: string; linked?: boolean }
+  | { kind: "split"; id: string; linked?: boolean; fromEdit?: boolean };
 
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
+type PanelSelection = RecordSelection | { kind: "create" } | null;
 
 const STATUS_PILL: Record<TransactionStatus, { label: string; modifier: string }> = {
   pending: { label: "Vorgemerkt", modifier: "status-badge--highlight" },
@@ -164,13 +168,12 @@ interface RegisterGroup {
 type DisplayRow =
   { kind: "group"; group: RegisterGroup } | { kind: "transaction"; transaction: Transaction };
 
-// Abschnitt 10.3 des Architekturplans (Buchungsregister): dichte, virtualisierte
+// Buchungsregister: dichte, virtualisierte
 // Tabelle mit Inline-Bearbeitung (Kategorie/Notiz), Mehrfachauswahl +
 // Bulk-Kategorisierung, Splits-Editor, Transferverknuepfung, Loeschen und einer
 // Pfeiltasten-/Enter-/Escape-Tastatursteuerung.
 //
-// Neu gegenueber Phase 2 (docs/ANALYSE-EXPLORER-PLAN.md, "Noch offen":
-// die fehlenden Filter im bestehenden Buchungsregister): serverseitige
+// Dazu die Filter des Registers: serverseitige
 // Volltextsuche, Zeitraum, Spaltenfilter mit vollem Operatorvorrat,
 // Sortierung per Spaltenklick, Gruppierung mit Zwischensummen und Spaltenwahl.
 //
@@ -186,8 +189,11 @@ type DisplayRow =
 // verfuegbar; nach einem Reload zeigt eine bereits verknuepfte Buchung nur
 // noch das Transfer-Badge ohne Aufheben-Button.
 export function TransactionsPage() {
-  const { accessToken } = useAuth();
-  const { selectedHouseholdId } = useHousehold();
+  const { accessToken, session } = useAuth();
+  const { selectedHouseholdId, selectedHousehold } = useHousehold();
+  const role = selectedHousehold?.role;
+  const canEdit = role === "owner" || role === "editor";
+  const scope = JSON.stringify([session?.user?.id, selectedHouseholdId, role]);
   const queryClient = useQueryClient();
   const { formatDate } = useFormatDate();
 
@@ -201,35 +207,30 @@ export function TransactionsPage() {
   const [editingCell, setEditingCell] = useState<EditingCell | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
   const [focusedCell, setFocusedCell] = useState<FocusedCell | null>(null);
-  const [splitEditorId, setSplitEditorId] = useState<string | null>(null);
-  const [editTransactionId, setEditTransactionId] = useState<string | null>(null);
-
-  // Deep-Link (docs/THEA.md 4.1): "?transaction_id=" oeffnet die Buchung im
-  // Bearbeitungsdialog - auch wenn sie ausserhalb der geladenen Zeilen liegt -
-  // und hebt ihre Zeile hervor. Der Parameter bleibt stehen, solange der
-  // Dialog offen ist, und verschwindet beim Schliessen ohne neuen
-  // Verlaufseintrag; "Zurueck" fuehrt dann dorthin, woher der Verweis kam.
+  // Der URL-Verweis bleibt offen, bis der Nutzer die Buchung schließt oder verlässt.
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedTransactionId = searchParams.get("transaction_id");
-  const clearTransactionLink = () =>
-    setSearchParams(
-      (current) => {
-        const next = new URLSearchParams(current);
-        next.delete("transaction_id");
-        return next;
-      },
-      { replace: true },
-    );
+  const [panel, setPanel] = useState<{
+    scope: string;
+    seenLink: string | null;
+    hadHousehold: boolean;
+    selection: PanelSelection;
+  }>(() => ({
+    scope,
+    seenLink: linkedTransactionId,
+    hadHousehold: Boolean(selectedHouseholdId),
+    selection: linkedTransactionId ? { kind: "edit", id: linkedTransactionId, linked: true } : null,
+  }));
+  const selectPanel = (selection: PanelSelection) => {
+    setPanel((current) => ({ ...current, selection }));
+  };
+  const closePanel = () => selectPanel(null);
+
   // Die Hervorhebung ueberdauert das Schliessen: man sieht danach, wo die
   // Buchung in der Liste steht.
   const [highlightedTransactionId, setHighlightedTransactionId] = useState<string | null>(
     linkedTransactionId,
   );
-  const [seenLinkedTransactionId, setSeenLinkedTransactionId] = useState(linkedTransactionId);
-  if (linkedTransactionId !== seenLinkedTransactionId) {
-    setSeenLinkedTransactionId(linkedTransactionId);
-    if (linkedTransactionId) setHighlightedTransactionId(linkedTransactionId);
-  }
   const scrolledToTransactionRef = useRef<string | null>(null);
   const [transferLinkCache, setTransferLinkCache] = useState<Map<string, string>>(new Map());
   const [bulkCategoryValue, setBulkCategoryValue] = useState("");
@@ -285,6 +286,51 @@ export function TransactionsPage() {
   } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  if (panel.scope !== scope) {
+    // Beim ersten Laden kann der Link noch keinem Haushalt zugeordnet sein.
+    const startingHousehold =
+      panel.selection?.kind === "edit" && panel.selection.linked && !panel.hadHousehold;
+    setPanel({
+      scope,
+      seenLink: linkedTransactionId,
+      hadHousehold: Boolean(selectedHouseholdId),
+      selection: startingHousehold ? panel.selection : null,
+    });
+    if (!startingHousehold) setHighlightedTransactionId(null);
+    setRowSelection({});
+    setEditingCell(null);
+    setTransferLinkCache(new Map());
+    setAccountFilter("");
+    setColumnFilters({});
+    setActionError(null);
+  } else if (linkedTransactionId !== panel.seenLink) {
+    const current = panel.selection;
+    setPanel({
+      ...panel,
+      seenLink: linkedTransactionId,
+      selection: linkedTransactionId
+        ? { kind: "edit", id: linkedTransactionId, linked: true }
+        : current?.kind !== "create" && current?.linked
+          ? null
+          : current,
+    });
+    if (linkedTransactionId) setHighlightedTransactionId(linkedTransactionId);
+  }
+  const recordSelection = panel.selection?.kind === "create" ? null : panel.selection;
+  const activeRecordId = recordSelection?.id ?? null;
+  const keepTransactionLink = recordSelection?.linked ?? false;
+  useEffect(() => {
+    if (linkedTransactionId === null || keepTransactionLink) return;
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("transaction_id");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [keepTransactionLink, linkedTransactionId, setSearchParams]);
+
   const skipNextBlurCommit = useRef(false);
   const cellRefs = useRef(new Map<string, HTMLTableCellElement>());
   const tableScrollRef = useRef<HTMLDivElement>(null);
@@ -331,16 +377,15 @@ export function TransactionsPage() {
   // Browsersuche haette nur die geladene Seite durchsucht und "nicht gefunden"
   // gemeldet, obwohl die Buchung existiert - genau der Fehler, der eine
   // Suchfunktion wertlos macht.
-  // Derselbe Schluessel wie im Split-Editor: der Einzelabruf wird geteilt.
-  const linkedTransactionQuery = useQuery({
-    queryKey: ["transaction-detail", linkedTransactionId],
+  const transactionDetail = useQuery({
+    queryKey: ["transaction-detail", selectedHouseholdId, activeRecordId],
     queryFn: () =>
       getTransaction(
         accessToken as string,
         selectedHouseholdId as string,
-        linkedTransactionId as string,
+        activeRecordId as string,
       ),
-    enabled: Boolean(accessToken && selectedHouseholdId && linkedTransactionId),
+    enabled: Boolean(accessToken && selectedHouseholdId && activeRecordId),
     retry: false,
   });
 
@@ -363,7 +408,8 @@ export function TransactionsPage() {
         toDate: toDate || undefined,
       }),
     enabled: Boolean(accessToken && selectedHouseholdId),
-    placeholderData: (previous) => previous,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === selectedHouseholdId ? previous : undefined,
   });
 
   const accountsById = useMemo(() => {
@@ -374,8 +420,7 @@ export function TransactionsPage() {
 
   // Namensaufloesung darf NICHT nur den aktiven Picker-Baum verwenden: eine
   // archivierte Kategorie bleibt in der Historie sichtbar und wird mit Badge
-  // ausgewiesen (docs/KATEGORISIERUNGSPLAN.md, "Historie, Budgets und
-  // Berichte"). Der Katalog enthaelt deshalb auch archivierte Eintraege.
+  // ausgewiesen. Der Katalog enthaelt deshalb auch archivierte Eintraege.
   const catalogQuery = useCategoryCatalog({ includeArchived: true });
 
   const categoriesById = useMemo(() => {
@@ -975,6 +1020,7 @@ export function TransactionsPage() {
             type="button"
             className="cell-button cell-button--note"
             onClick={() => beginEditNote(tx)}
+            disabled={!canEdit}
           >
             {tx.payee_label && <span className="txn-payee">{tx.payee_label}</span>}
             <span className="txn-note">
@@ -994,8 +1040,9 @@ export function TransactionsPage() {
             <button
               type="button"
               className="cell-button"
-              onClick={() => setSplitEditorId(tx.id)}
-              title="Splits bearbeiten"
+              onClick={() => selectPanel({ kind: "split", id: tx.id })}
+              aria-haspopup="dialog"
+              title={canEdit ? "Splits bearbeiten" : "Aufteilung ansehen"}
             >
               <span className="status-badge status-badge--highlight">Split</span>
             </button>
@@ -1026,6 +1073,7 @@ export function TransactionsPage() {
             type="button"
             className="cell-button"
             onClick={() => setEditingCell({ id: tx.id, column: "category" })}
+            disabled={!canEdit}
           >
             {assigned ? assigned.name : "– Kategorie wählen –"}
             {assigned?.isArchived && (
@@ -1039,15 +1087,19 @@ export function TransactionsPage() {
       id: "amount",
       header: "Betrag",
       cell: ({ row }) => (
-        <span
-          className={
+        <button
+          type="button"
+          className={`transaction-register-amount ${
             row.original.amount_minor < 0
               ? "transaction-amount transaction-amount--negative"
               : "transaction-amount transaction-amount--positive"
-          }
+          }`}
+          title="Buchung öffnen"
+          aria-haspopup="dialog"
+          onClick={() => selectPanel({ kind: "edit", id: row.original.id })}
         >
           {formatMinorUnitsAsEuro(row.original.amount_minor, row.original.currency)}
-        </span>
+        </button>
       ),
     },
     {
@@ -1140,22 +1192,25 @@ export function TransactionsPage() {
           <button
             type="button"
             className="icon-btn"
-            onClick={() => setEditTransactionId(row.original.id)}
-            title="Buchung bearbeiten"
-            aria-label="Buchung bearbeiten"
+            onClick={() => selectPanel({ kind: "edit", id: row.original.id })}
+            title={canEdit ? "Buchung bearbeiten" : "Buchung ansehen"}
+            aria-label={canEdit ? "Buchung bearbeiten" : "Buchung ansehen"}
+            aria-haspopup="dialog"
           >
             ✎
           </button>
           <button
             type="button"
             className="icon-btn"
-            onClick={() => setSplitEditorId(row.original.id)}
-            title="Splits bearbeiten"
-            aria-label="Splits bearbeiten"
+            onClick={() => selectPanel({ kind: "split", id: row.original.id })}
+            title={canEdit ? "Splits bearbeiten" : "Aufteilung ansehen"}
+            aria-label={canEdit ? "Splits bearbeiten" : "Aufteilung ansehen"}
+            aria-haspopup="dialog"
           >
             ⋯
           </button>
-          {row.original.amount_minor < 0 &&
+          {canEdit &&
+            row.original.amount_minor < 0 &&
             (marksByTransaction.has(row.original.id) ? (
               <button
                 type="button"
@@ -1184,15 +1239,17 @@ export function TransactionsPage() {
                 ⊕
               </button>
             ))}
-          <button
-            type="button"
-            className="icon-btn icon-btn--danger"
-            onClick={() => handleDelete(row.original)}
-            title="Buchung löschen"
-            aria-label="Buchung löschen"
-          >
-            🗑
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              className="icon-btn icon-btn--danger"
+              onClick={() => handleDelete(row.original)}
+              title="Buchung löschen"
+              aria-label="Buchung löschen"
+            >
+              🗑
+            </button>
+          )}
         </span>
       ),
     },
@@ -1252,8 +1309,7 @@ export function TransactionsPage() {
   const visibleColumnIds = table.getVisibleLeafColumns().map((column) => column.id);
   const visibleDataColumns = DATA_COLUMN_IDS.filter((id) => visibleColumnIds.includes(id));
 
-  // Reihenfolge fuer die Pfeiltasten-Navigation (Abschnitt 10.3:
-  // "Tastatursteuerung"). Aus den SICHTBAREN Spalten abgeleitet - eine
+  // Reihenfolge fuer die Pfeiltasten-Navigation. Aus den SICHTBAREN Spalten abgeleitet - eine
   // ausgeblendete Spalte darf nicht als unsichtbare Zwischenstation im
   // Fokuspfad liegen bleiben.
   const navColumnIds = visibleColumnIds;
@@ -1350,6 +1406,11 @@ export function TransactionsPage() {
   }
 
   function handleTableKeyDown(event: ReactKeyboardEvent<HTMLTableElement>) {
+    if (
+      event.defaultPrevented ||
+      (event.target as HTMLElement).closest("button, input, select, textarea, a")
+    )
+      return;
     if (editingCell) {
       // Waehrend der Inline-Bearbeitung uebernimmt das jeweilige Feld selbst
       // Enter (speichern) und Escape (abbrechen) - siehe unten.
@@ -1375,14 +1436,16 @@ export function TransactionsPage() {
         toggleGroupPath(entry.group.path);
         return;
       }
-      if (current.columnId === "payeeNote") {
+      if (current.columnId === "payeeNote" && canEdit) {
         beginEditNote(entry.transaction);
       } else if (current.columnId === "category") {
         if (entry.transaction.is_split) {
-          setSplitEditorId(entry.transaction.id);
-        } else {
+          selectPanel({ kind: "split", id: entry.transaction.id });
+        } else if (canEdit) {
           setEditingCell({ id: entry.transaction.id, column: "category" });
         }
+      } else if (current.columnId !== "select") {
+        selectPanel({ kind: "edit", id: entry.transaction.id });
       }
       return;
     }
@@ -1443,7 +1506,7 @@ export function TransactionsPage() {
     };
   }, [focusedCell]);
 
-  // Abschnitt 10.3: "dichte, virtualisierte Tabelle".
+  // Dichte, virtualisierte Tabelle.
   const rowVirtualizer = useVirtualizer<HTMLDivElement, HTMLTableRowElement>({
     count: displayRows.length,
     getScrollElement: () => tableScrollRef.current,
@@ -1462,8 +1525,7 @@ export function TransactionsPage() {
     if (!highlightedTransactionId) return;
     if (scrolledToTransactionRef.current === highlightedTransactionId) return;
     const index = displayRows.findIndex(
-      (entry) =>
-        entry.kind === "transaction" && entry.transaction.id === highlightedTransactionId,
+      (entry) => entry.kind === "transaction" && entry.transaction.id === highlightedTransactionId,
     );
     if (index < 0) return;
     scrolledToTransactionRef.current = highlightedTransactionId;
@@ -1507,74 +1569,16 @@ export function TransactionsPage() {
   const hasViewState =
     activeFilters.length > 0 || sort !== null || groupBy.length > 0 || search.length > 0;
 
-  // ---------------------------------------------------------------------
-  // "Neue Buchung"-Formular (aus Phase 1 uebernommen, unveraendert nutzbar).
-  // ---------------------------------------------------------------------
-
-  const [accountId, setAccountId] = useState("");
-  const [bookedDate, setBookedDate] = useState(todayIso);
-  const [amountInput, setAmountInput] = useState("");
-  const [direction, setDirection] = useState<Direction>("expense");
-  const [categoryId, setCategoryId] = useState("");
-  const [payeeLabel, setPayeeLabel] = useState("");
-  const [note, setNote] = useState("");
-  const [formError, setFormError] = useState<string | null>(null);
-
-  const effectiveAccountId = accountId || accountsQuery.data?.[0]?.id || "";
-
-  const createMutation = useMutation({
-    mutationFn: () => {
-      const minorUnits = parseAmountToMinorUnits(amountInput);
-      if (minorUnits === null || minorUnits === 0) {
-        throw new Error("Bitte einen gueltigen Betrag angeben.");
-      }
-      if (!effectiveAccountId) {
-        throw new Error("Bitte ein Konto auswaehlen.");
-      }
-      const signedAmount = direction === "expense" ? -Math.abs(minorUnits) : Math.abs(minorUnits);
-      return createTransaction(accessToken as string, selectedHouseholdId as string, {
-        account_id: effectiveAccountId,
-        booked_date: bookedDate,
-        amount_minor: signedAmount,
-        category_id: categoryId || undefined,
-        payee_label: payeeLabel.trim() || undefined,
-        note: note.trim() || undefined,
-      });
-    },
-    onSuccess: () => {
-      setAmountInput("");
-      setCategoryId("");
-      setPayeeLabel("");
-      setNote("");
-      setFormError(null);
-      invalidateTransactions();
-    },
-    onError: (error: unknown) => {
-      setFormError(
-        error instanceof Error ? error.message : "Buchung konnte nicht angelegt werden.",
-      );
-    },
-  });
-
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setFormError(null);
-    createMutation.mutate();
+  const selectedTransaction = activeRecordId
+    ? (transactionDetail.data ?? transactionsById.get(activeRecordId))
+    : undefined;
+  const splitActive = recordSelection?.kind === "split";
+  const returnToEdit = splitActive && recordSelection.fromEdit;
+  const backToEdit = () => {
+    if (recordSelection) selectPanel({ ...recordSelection, kind: "edit" });
   };
-
-  // Der Verweis geht der eigenen Auswahl vor. Liegt die Buchung nicht in den
-  // geladenen Zeilen, kommt sie aus dem Einzelabruf.
-  const activeEditId = linkedTransactionId ?? editTransactionId;
-  const editTransactionTarget = activeEditId
-    ? (transactionsById.get(activeEditId) ??
-      (activeEditId === linkedTransactionId ? linkedTransactionQuery.data : undefined) ??
-      null)
-    : null;
-  const closeEditTransaction = () => {
-    setEditTransactionId(null);
-    if (linkedTransactionId) clearTransactionLink();
-  };
-  const linkedTransactionError = linkedTransactionId ? linkedTransactionQuery.error : null;
+  const linkedTransactionError =
+    recordSelection?.linked && !selectedTransaction ? transactionDetail.error : null;
   const linkedTransactionNotice = linkedTransactionError
     ? linkedTransactionError instanceof ApiError &&
       (linkedTransactionError.status === 404 || linkedTransactionError.status === 422)
@@ -1583,93 +1587,102 @@ export function TransactionsPage() {
     : null;
 
   return (
-    <section className="page">
-      <div className="page-header">
+    <section className="page transactions-page">
+      <div className="page-header table-page-heading">
         <h1 className="page-heading">Alle Buchungen</h1>
-        <div className="explorer-header-actions">
-          <Link className="btn-secondary" to="/review#booked-duplicates">
-            Duplikate prüfen
-          </Link>
-          <ColumnPicker
-            columns={REGISTER_COLUMNS.map((column) => ({ key: column.key, label: column.label }))}
-            visible={columnLayout}
-            onChange={persistLayout}
-            onReset={() => persistLayout(DATA_COLUMN_IDS)}
-          />
-        </div>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn-primary"
+            aria-haspopup="dialog"
+            onClick={() => selectPanel({ kind: "create" })}
+          >
+            Neue Buchung
+          </button>
+        )}
       </div>
 
       {linkedTransactionNotice && (
         <p className="placeholder-note txn-link-notice" role="status">
           {linkedTransactionNotice}{" "}
-          <button type="button" className="btn-secondary" onClick={clearTransactionLink}>
+          <button type="button" className="btn-secondary" onClick={closePanel}>
             Hinweis ausblenden
           </button>
         </p>
       )}
 
-      <div className="card register-toolbar">
-        <form
-          className="explorer-search"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setSearch(searchDraft.trim());
-            setRowSelection({});
-          }}
-        >
-          <input
-            className="form-input"
-            placeholder="Empfänger, Verwendungszweck oder Notiz durchsuchen…"
-            value={searchDraft}
-            onChange={(event) => setSearchDraft(event.target.value)}
-            aria-label="Buchungen durchsuchen"
-          />
-          <button type="submit" className="btn-secondary">
-            Suchen
-          </button>
-        </form>
-
-        <div className="explorer-controls">
-          <label className="form-field">
-            <span className="form-label">Konto-Filter</span>
-            <select
-              className="form-input"
-              value={accountFilter}
-              onChange={(event) => {
-                setAccountFilter(event.target.value);
-                setRowSelection({});
-              }}
-            >
-              <option value="">Alle Konten</option>
-              {accountsQuery.data?.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="form-field">
-            <span className="form-label">Von</span>
+      <div className="card register-toolbar table-filter-bar">
+        <div className="table-filter-main">
+          <form
+            className="explorer-search"
+            role="search"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setSearch(searchDraft.trim());
+              setRowSelection({});
+            }}
+          >
             <input
-              type="date"
               className="form-input"
-              value={fromDate}
-              onChange={(event) => setFromDate(event.target.value)}
+              type="search"
+              placeholder="Empfänger, Zweck, Notiz"
+              value={searchDraft}
+              onChange={(event) => setSearchDraft(event.target.value)}
+              aria-label="Buchungen durchsuchen"
             />
-          </label>
+            <button type="submit" className="btn-secondary">
+              Suchen
+            </button>
+          </form>
 
-          <label className="form-field">
-            <span className="form-label">Bis</span>
-            <input
-              type="date"
-              className="form-input"
-              value={toDate}
-              onChange={(event) => setToDate(event.target.value)}
-            />
-          </label>
+          <div
+            className="table-filter-fields register-controls"
+            role="group"
+            aria-label="Buchungsfilter"
+          >
+            <label className="table-filter-field register-account-filter">
+              <span className="form-label">Konto</span>
+              <select
+                className="form-input"
+                value={accountFilter}
+                onChange={(event) => {
+                  setAccountFilter(event.target.value);
+                  setRowSelection({});
+                }}
+              >
+                <option value="">Alle Konten</option>
+                {accountsQuery.data?.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.name}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-          <label className="form-field">
+            <label className="table-filter-field">
+              <span className="form-label">Von</span>
+              <input
+                type="date"
+                className="form-input"
+                value={fromDate}
+                onChange={(event) => setFromDate(event.target.value)}
+              />
+            </label>
+
+            <label className="table-filter-field">
+              <span className="form-label">Bis</span>
+              <input
+                type="date"
+                className="form-input"
+                value={toDate}
+                onChange={(event) => setToDate(event.target.value)}
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="table-filter-options">
+          <label className="table-filter-field">
             <span className="form-label">Zeilen</span>
             <select
               className="form-input"
@@ -1683,30 +1696,53 @@ export function TransactionsPage() {
               ))}
             </select>
           </label>
-        </div>
+          <GroupingBar
+            groups={groupBy.map((key) => ({
+              key,
+              label: COLUMN_BY_KEY.get(key)?.label ?? key,
+            }))}
+            available={REGISTER_COLUMNS.filter(
+              (column) => column.groupable && !groupBy.includes(column.key),
+            ).map((column) => ({ key: column.key, label: column.label }))}
+            onAdd={(key) => setGroupBy([...groupBy, key])}
+            onRemove={(key) => setGroupBy(groupBy.filter((entry) => entry !== key))}
+            onMove={(key, delta) => {
+              const index = groupBy.indexOf(key);
+              const target = index + delta;
+              if (index < 0 || target < 0 || target >= groupBy.length) return;
+              const next = [...groupBy];
+              const [entry] = next.splice(index, 1);
+              if (entry) next.splice(target, 0, entry);
+              setGroupBy(next);
+            }}
+            onClear={() => setGroupBy([])}
+          />
 
-        <GroupingBar
-          groups={groupBy.map((key) => ({
-            key,
-            label: COLUMN_BY_KEY.get(key)?.label ?? key,
-          }))}
-          available={REGISTER_COLUMNS.filter(
-            (column) => column.groupable && !groupBy.includes(column.key),
-          ).map((column) => ({ key: column.key, label: column.label }))}
-          onAdd={(key) => setGroupBy([...groupBy, key])}
-          onRemove={(key) => setGroupBy(groupBy.filter((entry) => entry !== key))}
-          onMove={(key, delta) => {
-            const index = groupBy.indexOf(key);
-            const target = index + delta;
-            if (index < 0 || target < 0 || target >= groupBy.length) return;
-            const next = [...groupBy];
-            const [entry] = next.splice(index, 1);
-            if (entry) next.splice(target, 0, entry);
-            setGroupBy(next);
-          }}
-          onClear={() => setGroupBy([])}
-          note={groupBy.length > 0 ? "Zwischensumme und Anzahl je Gruppe." : undefined}
-        />
+          <details className="register-scope table-filter-details">
+            <summary>Filterwirkung</summary>
+            <p className="register-scope-note">
+              Suche, Konto und Zeitraum gelten für alle Buchungen. Spaltenfilter, Sortierung und
+              Gruppierung gelten für die geladenen Buchungen ({loadedTransactions.length}
+              {loadedTransactions.length === rowLimit ? ", Zeilenlimit erreicht" : ""}).{" "}
+              <Link to="/explorer">Alle Buchungen auswerten</Link>.
+            </p>
+          </details>
+          <div className="table-filter-actions">
+            <Link
+              className="btn-secondary"
+              to="/review#booked-duplicates"
+              aria-label="Duplikate prüfen"
+            >
+              Duplikate
+            </Link>
+            <ColumnPicker
+              columns={REGISTER_COLUMNS.map((column) => ({ key: column.key, label: column.label }))}
+              visible={columnLayout}
+              onChange={persistLayout}
+              onReset={() => persistLayout(DATA_COLUMN_IDS)}
+            />
+          </div>
+        </div>
 
         {(activeFilters.length > 0 || sort) && (
           <div className="filter-chips">
@@ -1737,13 +1773,6 @@ export function TransactionsPage() {
             )}
           </div>
         )}
-
-        <p className="placeholder-note register-scope-note">
-          Suche, Konto und Zeitraum wirken auf den gesamten Bestand; Spaltenfilter, Sortierung und
-          Gruppierung auf die {loadedTransactions.length} geladenen Buchungen
-          {loadedTransactions.length === rowLimit ? " (Grenze erreicht)" : ""}. Für Auswertungen
-          über alles: <Link to="/explorer">Explorer</Link>.
-        </p>
       </div>
 
       {actionError && (
@@ -1752,7 +1781,7 @@ export function TransactionsPage() {
         </p>
       )}
 
-      {selectedIds.length > 0 && (
+      {canEdit && selectedIds.length > 0 && (
         <div className="selection-bar">
           <div className="selection-bar-row">
             <span className="selection-bar-count">{selectedIds.length} ausgewählt</span>
@@ -1879,9 +1908,15 @@ export function TransactionsPage() {
       )}
 
       {transactionsQuery.data && (
-        <div className="txn-table-wrapper" ref={tableScrollRef}>
+        <div
+          className="txn-table-wrapper transaction-register-scroll"
+          role="region"
+          aria-label="Buchungsregister"
+          tabIndex={0}
+          ref={tableScrollRef}
+        >
           <table
-            className="txn-table"
+            className="txn-table transaction-register-table"
             onKeyDown={handleTableKeyDown}
             aria-rowcount={displayRows.length + 1}
           >
@@ -2114,147 +2149,83 @@ export function TransactionsPage() {
         </p>
       )}
 
-      <div className="card">
-        <h2 className="card-heading">Neue Buchung</h2>
-        <form className="inline-form" onSubmit={handleSubmit}>
-          <label className="form-field">
-            <span className="form-label">Konto</span>
-            <select
-              className="form-input"
-              value={effectiveAccountId}
-              onChange={(event) => setAccountId(event.target.value)}
-              required
-            >
-              <option value="" disabled>
-                Konto wählen
-              </option>
-              {accountsQuery.data?.map((account) => (
-                <option key={account.id} value={account.id}>
-                  {account.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="form-field">
-            <span className="form-label">Datum</span>
-            <input
-              type="date"
-              className="form-input"
-              value={bookedDate}
-              onChange={(event) => setBookedDate(event.target.value)}
-              required
-            />
-          </label>
-
-          <div className="form-field">
-            <span className="form-label">Art</span>
-            <div className="direction-toggle" role="group" aria-label="Ausgabe oder Einnahme">
-              <button
-                type="button"
-                className={
-                  direction === "expense" ? "direction-btn direction-btn--active" : "direction-btn"
-                }
-                onClick={() => setDirection("expense")}
-                aria-pressed={direction === "expense"}
-              >
-                Ausgabe
-              </button>
-              <button
-                type="button"
-                className={
-                  direction === "income" ? "direction-btn direction-btn--active" : "direction-btn"
-                }
-                onClick={() => setDirection("income")}
-                aria-pressed={direction === "income"}
-              >
-                Einnahme
-              </button>
-            </div>
-          </div>
-
-          <label className="form-field">
-            <span className="form-label">Betrag</span>
-            <input
-              className="form-input form-input--mono"
-              placeholder="0,00"
-              value={amountInput}
-              onChange={(event) => setAmountInput(event.target.value)}
-              required
-            />
-          </label>
-
-          <div className="form-field">
-            <label className="form-label" htmlFor="new-transaction-category">
-              Kategorie (optional)
-            </label>
-            <CategoryPicker
-              id="new-transaction-category"
-              categoryGroups={categoriesQuery.data}
-              value={categoryId}
-              onChange={setCategoryId}
-              amountMinor={
-                direction === "expense"
-                  ? -Math.abs(parseAmountToMinorUnits(amountInput) ?? 0)
-                  : Math.abs(parseAmountToMinorUnits(amountInput) ?? 0)
-              }
-            />
-          </div>
-
-          <label className="form-field">
-            <span className="form-label">Empfänger (optional)</span>
-            <input
-              className="form-input"
-              value={payeeLabel}
-              onChange={(event) => setPayeeLabel(event.target.value)}
-            />
-          </label>
-
-          <label className="form-field">
-            <span className="form-label">Notiz (optional)</span>
-            <input
-              className="form-input"
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-            />
-          </label>
-
-          {formError && (
-            <p role="alert" className="status-error">
-              {formError}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            className="btn-primary"
-            disabled={createMutation.isPending || !accountsQuery.data?.length}
-          >
-            {createMutation.isPending ? "Wird angelegt…" : "Buchung anlegen"}
-          </button>
-        </form>
-      </div>
-
-      {splitEditorId && (
-        <SplitEditorModal
-          transactionId={splitEditorId}
-          categoryGroups={categoriesQuery.data}
-          goals={goalsQuery.data}
-          onClose={() => setSplitEditorId(null)}
-        />
+      {panel.selection?.kind === "create" && canEdit && (
+        <DetailPanel title="Neue Buchung" onClose={closePanel} className="transaction-workbench">
+          <CreateTransactionForm
+            accounts={accountsQuery.data}
+            accountsFailed={accountsQuery.isError}
+            categoryGroups={categoriesQuery.data}
+            onClose={closePanel}
+          />
+        </DetailPanel>
       )}
 
-      {editTransactionTarget && (
-        <EditTransactionModal
-          transaction={editTransactionTarget}
-          accounts={accountsQuery.data}
-          categoryGroups={categoriesQuery.data}
-          onEditSplits={() => {
-            closeEditTransaction();
-            setSplitEditorId(editTransactionTarget.id);
-          }}
-          onClose={closeEditTransaction}
-        />
+      {recordSelection && !linkedTransactionNotice && (
+        <DetailPanel
+          key={recordSelection.id}
+          title={
+            splitActive
+              ? canEdit
+                ? "Splits bearbeiten"
+                : "Aufteilung"
+              : selectedTransaction && canEdit
+                ? "Buchung bearbeiten"
+                : "Buchung"
+          }
+          subtitle={
+            selectedTransaction
+              ? formatMinorUnitsAsEuro(
+                  selectedTransaction.amount_minor,
+                  selectedTransaction.currency,
+                )
+              : undefined
+          }
+          onClose={closePanel}
+          onBack={returnToEdit ? backToEdit : undefined}
+          backLabel="Zurück zur Buchung"
+          className="transaction-workbench"
+        >
+          {(!splitActive || returnToEdit) && selectedTransaction && (
+            <div hidden={splitActive} className="transaction-workbench__edit">
+              <EditTransactionForm
+                transaction={selectedTransaction}
+                accounts={accountsQuery.data}
+                categoryGroups={categoriesQuery.data}
+                readOnly={!canEdit}
+                onEditSplits={() =>
+                  selectPanel({ ...recordSelection, kind: "split", fromEdit: true })
+                }
+                onClose={closePanel}
+              />
+              {!splitActive && (
+                <EntityDocuments
+                  entityType="transaction"
+                  entityId={selectedTransaction.id}
+                  entityLabel="dieser Buchung"
+                />
+              )}
+            </div>
+          )}
+
+          {splitActive && transactionDetail.data && (
+            <SplitTransactionForm
+              detail={transactionDetail.data}
+              categoryGroups={categoriesQuery.data}
+              goals={goalsQuery.data}
+              readOnly={!canEdit}
+              onClose={returnToEdit ? backToEdit : closePanel}
+            />
+          )}
+
+          {(splitActive ? !transactionDetail.data : !selectedTransaction) &&
+            (transactionDetail.isError ? (
+              <p className="status-error" role="alert">
+                Buchung konnte nicht geladen werden.
+              </p>
+            ) : (
+              <p role="status">Buchung wird geladen…</p>
+            ))}
+        </DetailPanel>
       )}
     </section>
   );

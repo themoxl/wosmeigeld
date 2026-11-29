@@ -1,6 +1,6 @@
 import { test, expect } from "./fixtures/household-fixture";
 
-// Abnahme aus docs/FOERDERKATALOG-IMPORT-PLAN.md, Abschnitt 7: Paket
+// Ende-zu-Ende-Ablauf des Foerderkatalogs: Paket
 // importieren -> Programm erscheint im Register -> der Foerdercheck eines
 // Vorhabens findet es.
 //
@@ -14,7 +14,8 @@ test.describe("Foerderkatalog", () => {
     await expect(page.getByRole("heading", { name: "Förderprogramme" })).toBeVisible();
 
     const curatedRow = page
-      .locator("tr.txn-tr")
+      .getByRole("list", { name: "Förderkatalog" })
+      .getByRole("listitem")
       .filter({ hasText: "KfW-Wohneigentumsprogramm (124)" });
     await expect(curatedRow).toBeVisible();
     await expect(curatedRow.getByText("Mitgeliefert")).toBeVisible();
@@ -50,7 +51,10 @@ test.describe("Foerderkatalog", () => {
       .catch(() => {});
     await page.goto("/foerderungen");
 
-    const importedRow = page.locator("tr.txn-tr").filter({ hasText: "Wohngebäude Kredit (261)" });
+    const importedRow = page
+      .getByRole("list", { name: "Förderkatalog" })
+      .getByRole("listitem")
+      .filter({ hasText: "Wohngebäude Kredit (261)" });
     await expect(importedRow).toBeVisible();
     await expect(importedRow.getByText("Eigener Eintrag")).toBeVisible();
 
@@ -63,9 +67,13 @@ test.describe("Foerderkatalog", () => {
     await wizard.getByRole("button", { name: "Anlegen" }).click();
     await expect(page.getByRole("heading", { name: "E2E Sanierung Katalog" })).toBeVisible();
 
-    await page.getByRole("tab", { name: "Förderung" }).click();
+    await page.getByRole("link", { name: "Fördercheck ↗", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Förderprofil" })).toBeVisible();
-    await page.getByLabel("Immobilie wird nach Erwerb/Bau selbst genutzt").check();
+    await page.getByRole("button", { name: "Profil ergänzen" }).click();
+    const profile = page.getByRole("dialog", { name: "Förderprofil" });
+    await profile.getByLabel("Immobilie wird nach Erwerb/Bau selbst genutzt").selectOption("yes");
+    // Die mitgelieferte Version ist ein historischer Teststand, keine Live-Kondition.
+    await profile.getByLabel("Geplantes Antragsdatum").fill("2026-08-10");
     await Promise.all([
       page.waitForResponse(
         (response) => response.url().includes("/eligibility-profile") && response.ok(),
@@ -80,11 +88,17 @@ test.describe("Foerderkatalog", () => {
       page.getByRole("button", { name: "Förderung prüfen" }).click(),
     ]);
 
-    const matchRow = page.locator("tr.txn-tr").filter({ hasText: "Wohngebäude Kredit (261)" });
+    const matchRow = page
+      .getByRole("list", { name: "Fördercheck Ergebnisse" })
+      .getByRole("listitem")
+      .filter({ hasText: "Wohngebäude Kredit (261)" });
     await expect(matchRow).toBeVisible();
     // Das Programm traegt zwei manual_check-Bedingungen: sie muessen als
     // anhakbare Zeilen erscheinen, sonst bliebe der Treffer dauerhaft auf
     // "moeglicherweise foerderfaehig" stehen.
-    await expect(matchRow.getByText("Selbst zu prüfen", { exact: false })).toBeVisible();
+    await matchRow.getByRole("button", { name: /Wohngebäude Kredit/ }).click();
+    await expect(
+      page.getByRole("dialog").getByText("Selbst zu prüfen", { exact: false }),
+    ).toBeVisible();
   });
 });

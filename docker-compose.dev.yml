@@ -1,5 +1,5 @@
-# Ueberlagerung fuer lokale Entwicklung mit Hot Reload. Standard-Dev-Weg ab
-# Phase 1: lokales Supabase per `supabase start` (siehe supabase/README.md)
+# Ueberlagerung fuer lokale Entwicklung mit Hot Reload. Standard-Dev-Weg:
+# lokales Supabase per `supabase start` (siehe supabase/README.md)
 # separat starten, dann:
 #
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build

@@ -1,4 +1,4 @@
-"""Herkunft einer Kategoriezuordnung (docs/ANALYSE-EXPLORER-PLAN.md, Baustein A).
+"""Herkunft einer Kategoriezuordnung.
 
 Prueft die Zusage, die den ganzen Analyse-Ausbau traegt: fuer jede Buchung ist
 nachvollziehbar, ob Regel, KI oder Mensch die Kategorie gesetzt hat - bei einer

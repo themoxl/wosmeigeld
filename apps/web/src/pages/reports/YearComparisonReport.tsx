@@ -133,7 +133,7 @@ export function YearComparisonReport({
         value: categoryId,
         from_date: from,
         to_date: to,
-        direction: "expense",
+        cashflowRole: "expense",
       }),
     );
 

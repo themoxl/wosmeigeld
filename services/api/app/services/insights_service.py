@@ -11,8 +11,8 @@ Aufbau in zwei getrennten Schichten - das ist die zentrale Entscheidung:
    Zahlen als Text und darf ausdruecklich keine eigenen nennen - durchgesetzt
    ueber `_advice_is_clean()`, das jede Antwort mit Ziffern verwirft.
 
-Damit gilt fuer diese Seite dieselbe Zusage wie fuer die Klassifikation
-(docs/KI-KATEGORISIERUNG.md): "ein LLM darf keine Salden oder Summen
+Damit gilt fuer diese Seite dieselbe Zusage wie fuer die Klassifikation:
+"ein LLM darf keine Salden oder Summen
 erfinden".
 
 Die Formulierung laeuft ueber den Gateway des KI-Kerns (app/llm): Budget aus
@@ -29,7 +29,7 @@ Budgetueberschreitung, Wunsch-Anteil und Kleinbetraege beschreiben dieselben
 Ausgaben aus einem anderen Blickwinkel; sie zu addieren wuerde dasselbe Geld
 mehrfach als Potenzial ausweisen.
 
-Preiserhoehungen haben seit Phase 4 zwei Quellen, und der Unterschied ist
+Preiserhoehungen haben zwei Quellen, und der Unterschied ist
 fachlich: gibt es einen Vertrag, stammt die Aussage aus
 `contract_amount_history` - exakt, mit Datum, altem und neuem Betrag. Gibt es
 keinen, bleibt der Median der frueheren Zahlungen die einzige verfuegbare
@@ -919,7 +919,7 @@ async def _detect_contract_unused(
 async def _detect_contract_duplicate(
     session: AsyncSession, household_id: UUID, from_date: date, to_date: date
 ) -> list[Insight]:
-    """Zwei laufende Vertraege derselben Art mit aehnlichem Anbieter (I5).
+    """Zwei laufende Vertraege derselben Art mit aehnlichem Anbieter.
 
     Die Paarbildung verlangt gleiche Vertragsart UND gleichen Empfaenger oder
     aehnlichen Namen. Die Betragsnaehe allein reicht hier - anders als im
@@ -1288,11 +1288,7 @@ async def _detect_uncategorized(
             kind="uncategorized",
             severity="warning",
             title=f"{bookings} Buchungen ohne Kategorie",
-            detail=(
-                f"Dahinter stecken {_eur(int(row.total_minor))} an Ausgaben, die in keiner "
-                "Auswertung auftauchen. „Kategorien vorschlagen (KI)“ ordnet gleichartige "
-                "Buchungen in einem Durchgang zu."
-            ),
+            detail=f"Für {_eur(int(row.total_minor))} an Ausgaben fehlt die Kategorie.",
             amount_minor=int(row.total_minor),
             evidence=[InsightEvidence(label="Buchungen", count=bookings)],
             drilldown=InsightDrilldown(

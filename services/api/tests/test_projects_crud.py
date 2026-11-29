@@ -1,4 +1,4 @@
-"""Vorhaben-CRUD, Statusmatrix, Klon, Auswahl und Vergleich (Plan P1).
+"""Vorhaben-CRUD, Statusmatrix, Klon, Auswahl und Vergleich.
 
 Laeuft wie alle API-Tests gegen ein laufendes lokales Supabase.
 """
@@ -272,12 +272,12 @@ def test_percentage_cycle_is_rejected_with_422(household_headers: dict[str, str]
 
 
 # ---------------------------------------------------------------------------
-# Szenario: Klon, Auswahl, Vergleich (Kernabnahme P1)
+# Szenario: Klon, Auswahl, Vergleich (Kernabnahme)
 # ---------------------------------------------------------------------------
 
 
 def test_home_build_golden_path_clone_compare_select(household_headers: dict[str, str]) -> None:
-    """Kernabnahme aus Plan 16 (P1): Hausbau aus Vorlage anlegen, in Basis und
+    """Kernabnahme: Hausbau aus Vorlage anlegen, in Basis und
     Kosten-Stress planen, centgenau vergleichen und auswaehlen; unvollstaendige
     Zahlungsplaene blockieren die Auswahl."""
     project = _create_project(household_headers, template_key="home_build_de")

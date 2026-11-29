@@ -25,6 +25,7 @@ const ROW_DETAILS: Record<string, { description: string; tone: AccentTone }> = {
   vorschau: { description: "Wann das Geld knapp wird", tone: "cyan" },
   konten: { description: "Girokonto, Tagesgeld, Depot", tone: "positive" },
   versicherungen: { description: "Policen, Beiträge und Fristen", tone: "purple" },
+  dokumente: { description: "Akten, Dokumente und Upload", tone: "info" },
   kategorien: { description: "Zuordnungen und Regeln pflegen", tone: "highlight" },
   import: { description: "Kontoauszüge und Belege einlesen", tone: "cyan" },
   review: { description: "Unklare Buchungen bestätigen", tone: "warning" },
@@ -38,8 +39,7 @@ const ROW_DETAILS: Record<string, { description: string; tone: AccentTone }> = {
 };
 
 /**
- * Mehr-Tab: je Gruppe eine Karte mit Symbolkachel, Label und Erklaerzeile
- * (Showcase-Abschnitt "Mehr & Funktionen").
+ * Mehr-Tab: je Gruppe eine Karte mit Symbolkachel, Label und Erklaerzeile.
  *
  * ScrollView statt SectionList: gut ein Dutzend statische Eintraege brauchen
  * keine Virtualisierung, und die Karte muss die Zeilen einer Sektion
@@ -59,7 +59,7 @@ export default function MehrScreen() {
   const reviewCount = reviewData?.total_count ?? 0;
   const showReviewBadge = !isReviewLoading && !isReviewError && reviewCount > 0;
 
-  // Phase 9 (Offline-Kern): der Hinweis erscheint nur, wenn tatsaechlich ein
+  // Offline-Kern: der Hinweis erscheint nur, wenn tatsaechlich ein
   // Sync-Konflikt auf eine Entscheidung wartet - eine dauerhafte Zeile fuer
   // eine seltene Randsituation wuerde das Menue nur verwaessern.
   const conflictCount = useQueueConflicts().length;

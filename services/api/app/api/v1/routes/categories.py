@@ -1,6 +1,4 @@
-"""Kategorienverwaltung: Picker-Baum, Katalog, CRUD, Sortierung und Standardpaket
-(docs/KATEGORISIERUNGSPLAN.md, Lieferabschnitt 1 "Standardpaket, CRUD und
-sichtbare Zuordnung").
+"""Kategorienverwaltung: Picker-Baum, Katalog, CRUD, Sortierung und Standardpaket.
 
 `GET /v1/categories` bleibt unveraendert der rueckwaertskompatible aktive
 Picker-Baum; alles Verwaltende haengt darunter und liefert die reicheren
@@ -55,7 +53,7 @@ HouseholdSession = Annotated[tuple[AsyncSession, UUID], Depends(get_household_se
 HouseholdEditorSession = Annotated[
     tuple[AsyncSession, UUID], Depends(require_household_editor)
 ]
-# Ein haushaltsweites Paket-Upgrade ist laut Plan owner-only.
+# Ein haushaltsweites Paket-Upgrade ist owner-only.
 HouseholdOwnerSession = Annotated[
     tuple[AsyncSession, UUID], Depends(require_household_owner)
 ]
@@ -123,7 +121,7 @@ async def _assert_category_name_free(
     *,
     exclude_id: UUID | None = None,
 ) -> None:
-    """Derselbe Name darf laut Plan in unterschiedlichen Gruppen vorkommen -
+    """Derselbe Name darf in unterschiedlichen Gruppen vorkommen -
     geprueft wird deshalb nur innerhalb der Gruppe."""
     result = await session.execute(
         text(
@@ -605,8 +603,8 @@ async def update_category(
         return category
 
     if "default_type" in changes and changes["default_type"] != before["default_type"]:
-        # Plan: "default_type ist nach der ersten fachlichen Referenz nicht mehr
-        # still aenderbar" - sonst wuerde eine Umdeutung rueckwirkend Berichte
+        # default_type ist nach der ersten fachlichen Referenz nicht mehr still
+        # aenderbar - sonst wuerde eine Umdeutung rueckwirkend Berichte
         # und Budgets verschieben.
         usage = await category_service.count_category_references(
             session, household_id, category_id

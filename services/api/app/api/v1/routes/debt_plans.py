@@ -1,5 +1,5 @@
-"""Tilgungsplan-API (Plan 7.3): auch ausserhalb von Projekten nutzbar
-(Bestandsschulden teilen sich dasselbe Modell, Plan 4.8)."""
+"""Tilgungsplan-API: auch ausserhalb von Projekten nutzbar
+(Bestandsschulden teilen sich dasselbe Modell)."""
 
 from typing import Annotated
 from uuid import UUID

@@ -1,4 +1,4 @@
-"""Beteiligte, Objekte, Bausteine und Buendel (docs/VERSICHERUNGEN-PLAN.md, P4).
+"""Beteiligte, Objekte, Bausteine und Buendel.
 
 Fuenf Zusagen tragen diese Datei; jeder Testfall gehoert zu genau einer:
 
@@ -10,8 +10,8 @@ Fuenf Zusagen tragen diese Datei; jeder Testfall gehoert zu genau einer:
    die Erwerberfrist nach Paragraph 96 Abs. 2 S. 2 VVG (ein Monat ab Erwerb,
    Fristbeginn am Folgetag nach den Paragraphen 187 Abs. 1, 188 Abs. 2 BGB).
    Fehlt es, bleibt das Feld leer - das Werkzeug traegt die Luecke sichtbar
-   weiter, statt ein Datum abzuleiten. Die Frist selbst rechnet erst P5; was
-   sie braucht, muss aber schon jetzt erfassbar und als fehlend erkennbar sein.
+   weiter, statt ein Datum abzuleiten. Die Frist selbst rechnet dieser Teil
+   nicht; was sie braucht, muss aber erfassbar und als fehlend erkennbar sein.
 3. **Ein Kennzeichenwechsel ist eine neue Zeile.** Ueberschreiben wuerde die
    Zuordnung alter Buchungen und Schaeden verlieren; zwei offene Zeilen waeren
    nicht Historie, sondern Widerspruch.
@@ -58,7 +58,7 @@ _DSN = os.environ.get(
     "postgresql://postgres:postgres@127.0.0.1:55322/postgres",
 )
 
-# Die achtzehn Zeilen der Welle 2 (Plan 3.10). Namentlich und nicht als Zahl:
+# Die achtzehn Zeilen der Welle 2. Namentlich und nicht als Zahl:
 # eine reine Mengenangabe waere auch dann gruen, wenn eine Sparte gegen eine
 # voellig andere getauscht wuerde.
 WELLE_2 = (
@@ -92,10 +92,10 @@ WELLE_2 = (
 def kopf() -> dict[str, str]:
     """Function-scoped wie im Policentest: das autouse-Aufraeumen entfernt nach
     jedem Test die dabei entstandenen Haushalte."""
-    token = _signup(f"p4-{uuid.uuid4().hex}@finanzplaner.test", "correct-horse-battery-31")
+    token = _signup(f"objekte-{uuid.uuid4().hex}@finanzplaner.test", "correct-horse-battery-31")
     haushalt = client.post(
         "/v1/households",
-        json={"name": "P4-Testhaushalt"},
+        json={"name": "Objekt-Testhaushalt"},
         headers=_auth_headers(token),
     ).json()
     return {**_auth_headers(token), "X-Household-Id": str(haushalt["id"])}
@@ -963,7 +963,7 @@ def test_die_zweite_welle_haelt_die_schreibregel_der_zwecktexte_ein(
 def test_die_zweite_welle_bindet_ihre_sparten_an_objekte_und_haelt_den_einzigen_stichtag(
     kopf: dict[str, str],
 ) -> None:
-    """Die Welle kommt mit P4 und nicht frueher, weil ihre Sparten ein Objekt
+    """Die Welle kommt erst mit den Objekten und nicht frueher, weil ihre Sparten ein Objekt
     verlangen - `requires_object_kind` ist der Grund fuer diese Reihenfolge.
 
     `fixed_date` ist im ganzen Katalog ausschliesslich bei `moped` gesetzt: das
@@ -1043,7 +1043,7 @@ def test_eine_mopedpolice_ist_ueber_die_api_erfassbar(kopf: dict[str, str]) -> N
 
 
 def test_der_stichtag_gehoert_zur_sparte_und_nicht_zum_anker(kopf: dict[str, str]) -> None:
-    """`fixed_date` ist an genau eine Sparte gebunden (Plan 3.12).
+    """`fixed_date` ist an genau eine Sparte gebunden.
 
     Wer den Anker an einer Sparte ohne Kalenderfixpunkt verlangt, verlangt einen
     Stichtag, den niemand nennen kann - das muss eine Auskunft sein und darf

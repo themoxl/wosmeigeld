@@ -1,10 +1,10 @@
-"""DB-Orchestrierung und Normalisierung fuer den Excel-/CSV-Kostenplanimport
-(Plan Abschnitt 10). Sicherheitspruefungen leben in
+"""DB-Orchestrierung und Normalisierung fuer den Excel-/CSV-Kostenplanimport.
+Sicherheitspruefungen leben in
 `project_cost_import_security.py`, die Kostenabschnitts-/-positions-Domain in
 `project_service.py`; dieser Dienst verbindet beides: Datei -> normalisierte
 Zeilen -> Preview mit Fingerprint -> Apply mit Idempotenz.
 
-Zwei bewusste Architekturentscheidungen (Plan 10.2):
+Zwei bewusste Architekturentscheidungen:
 
 1. Sowohl Preview als auch Apply parsen die HOCHGELADENE DATEI selbst neu,
    statt dem Client die einmal geparsten Zeilen zurueckzugeben und beim Apply
@@ -13,9 +13,9 @@ Zwei bewusste Architekturentscheidungen (Plan 10.2):
    geaendert, oder eine bereits zugeordnete Position wurde inzwischen von
    jemand anderem bearbeitet), scheitert Apply mit 409 statt eine veraltete
    Preview blind anzuwenden.
-2. "Niemals still anhand aehnlicher Namen ueberschreiben" (Plan 10.2, Schritt
-   7) heisst konkret: die Preview SCHLAEGT eine Zuordnung zu einer
-   bestehenden Position per Namensgleichheit nur VOR (`matched_item_id`).
+2. "Niemals still anhand aehnlicher Namen ueberschreiben" heisst konkret: die
+   Preview SCHLAEGT eine Zuordnung zu einer bestehenden Position per
+   Namensgleichheit nur VOR (`matched_item_id`).
    Welche Zeile tatsaechlich eine bestehende Position aktualisiert, welche
    eine neue anlegt und welche uebersprungen wird, entscheidet ausschliesslich
    die vom Aufrufer beim Apply mitgelieferte, explizite Zeilenliste
@@ -35,6 +35,7 @@ from uuid import UUID
 
 import openpyxl
 from fastapi import HTTPException, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import text
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -49,7 +50,13 @@ from app.schemas.project_import import (
     CostImportRowResolution,
     ImportFileFormat,
 )
-from app.schemas.projects import CostItemCreate, CostItemUpdate, CostSectionCreate
+from app.schemas.projects import (
+    CostItem,
+    CostItemCreate,
+    CostItemUpdate,
+    CostSection,
+    CostSectionCreate,
+)
 from app.services import project_service
 from app.services.audit_service import record_audit_event
 from app.services.project_cost_import_security import (
@@ -68,7 +75,7 @@ _STATUS_VALUES: Final = frozenset(
     {"estimated", "quoted", "committed", "partially_paid", "paid", "cancelled"}
 )
 
-# Generische deutsche/englische Spaltenaliase (Plan 10.1). Nur zur
+# Generische deutsche/englische Spaltenaliase. Nur zur
 # Vorbelegung eines Mappingvorschlags im Web - massgeblich ist immer das vom
 # Aufrufer uebergebene `column_mapping`, nicht diese Liste.
 COLUMN_ALIASES: Final[dict[str, tuple[str, ...]]] = {
@@ -118,8 +125,7 @@ class _NormalizedRow:
 
 def _parse_amount_minor(raw: str) -> int:
     """Deutsches (1.234,56) und englisches (1,234.56 / 1234.56) Format sowie
-    reines Komma- oder Punkt-Dezimaltrennzeichen (Plan 15.5: "Dezimalkomma/
-    -punkt")."""
+    reines Komma- oder Punkt-Dezimaltrennzeichen."""
     cleaned = _AMOUNT_CLEAN_RE.sub("", raw.strip())
     if not cleaned or cleaned == "-":
         raise ValueError("leerer Betrag")
@@ -175,9 +181,11 @@ def _read_csv_rows(file_bytes: bytes) -> tuple[list[str], list[list[str]]]:
     try:
         dialect: type[csv.Dialect] | csv.Dialect = csv.Sniffer().sniff(sample, delimiters=";,")
     except csv.Error:
-        dialect = csv.excel
-        dialect.delimiter = ";"
-    reader = csv.reader(io.StringIO(text_content), dialect)
+        # Aenderungen an csv.excel wuerden den globalen Dialekt auch fuer
+        # gleichzeitig laufende Importe veraendern.
+        reader = csv.reader(io.StringIO(text_content), delimiter=";")
+    else:
+        reader = csv.reader(io.StringIO(text_content), dialect)
     rows = [row for row in reader if any(cell.strip() for cell in row)]
     if not rows:
         raise CostImportSecurityError("Datei enthaelt keine Daten.")
@@ -376,21 +384,58 @@ async def _build_preview_with_versions(
     await project_service.require_scenario(session, household_id, project_id, scenario_id)
 
     try:
-        detected_format, headers, data_rows, sheet_names = _parse_file(
-            file_bytes, filename, sheet_name, header_row
+        detected_format, normalized_rows, sheet_names = await run_in_threadpool(
+            _parse_and_normalize, file_bytes, filename, sheet_name, header_row, column_mapping
         )
     except CostImportSecurityError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-
-    normalized_rows = [
-        _normalize_row(index + 1, _row_to_dict(headers, row), column_mapping)
-        for index, row in enumerate(data_rows)
-    ]
 
     existing_sections = await project_service.list_cost_sections(
         session, household_id, scenario_id
     )
     existing_items = await project_service.list_cost_items(session, household_id, scenario_id)
+    return await run_in_threadpool(
+        _prepare_preview,
+        detected_format,
+        normalized_rows,
+        sheet_names,
+        existing_sections,
+        existing_items,
+        column_mapping,
+        sheet_name,
+        header_row,
+    )
+
+
+def _parse_and_normalize(
+    file_bytes: bytes,
+    filename: str,
+    sheet_name: str | None,
+    header_row: int,
+    column_mapping: dict[str, str],
+) -> tuple[ImportFileFormat, list[_NormalizedRow], list[str]]:
+    """Reine Dateiverarbeitung, ohne AsyncSession oder Datenbankzugriffe."""
+    detected_format, headers, data_rows, sheet_names = _parse_file(
+        file_bytes, filename, sheet_name, header_row
+    )
+    normalized_rows = [
+        _normalize_row(index + 1, _row_to_dict(headers, row), column_mapping)
+        for index, row in enumerate(data_rows)
+    ]
+    return detected_format, normalized_rows, sheet_names
+
+
+def _prepare_preview(
+    detected_format: ImportFileFormat,
+    normalized_rows: list[_NormalizedRow],
+    sheet_names: list[str],
+    existing_sections: list[CostSection],
+    existing_items: list[CostItem],
+    column_mapping: dict[str, str],
+    sheet_name: str | None,
+    header_row: int,
+) -> tuple[CostImportPreviewResponse, dict[str, int]]:
+    """Matching und Fingerprint aus bereits geladenen Werten, ohne I/O."""
     sections_by_name = {s.name.strip().lower(): s for s in existing_sections}
     items_by_name = {i.name.strip().lower(): i for i in existing_items}
 
@@ -526,7 +571,7 @@ def _row_to_update_payload(row: CostImportPreviewRow, section_id: UUID) -> CostI
     """Setzt nur Felder, die die Importzeile tatsaechlich mitbringt - eine
     Spalte, die in der Datei leer ist, loescht kein bestehendes Feld der
     Zielposition (kein stilles Ueberschreiben durch unvollstaendige
-    Importdaten, Plan 10.2)."""
+    Importdaten)."""
     kwargs: dict[str, Any] = {"section_id": section_id}
     if row.item_name:
         kwargs["name"] = row.item_name

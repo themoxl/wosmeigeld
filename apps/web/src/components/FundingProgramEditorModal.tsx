@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { useFundingProgram, useUpdateFundingProgramTerms } from "../hooks/useFunding";
 import type { FundingProgramDetail, FundingProgramTermsUpdate } from "../lib/types";
-import { Modal } from "./Modal";
+import { DetailPanel } from "./DetailPanel";
 
 interface FundingProgramEditorModalProps {
   programId: string;
   onClose: () => void;
+  onSaved?: (programId: string) => void;
 }
 
 interface TierFormRow {
@@ -90,11 +91,20 @@ function updateBenefitComponent(root: JsonObject, path: number[], patch: JsonObj
   return { ...root, components };
 }
 
-export function FundingProgramEditorModal({ programId, onClose }: FundingProgramEditorModalProps) {
+export function FundingProgramEditorModal({
+  programId,
+  onClose,
+  onSaved,
+}: FundingProgramEditorModalProps) {
   const programQuery = useFundingProgram(programId);
 
   return (
-    <Modal title="Fördervorlage bearbeiten" onClose={onClose} size="wide">
+    <DetailPanel
+      title="Konditionen bearbeiten"
+      className="project-work-panel funding-program-panel"
+      onClose={onClose}
+      size="wide"
+    >
       {programQuery.isLoading && <p className="placeholder-note">Lade Fördervorlage…</p>}
       {programQuery.isError && (
         <p className="funding-editor-error">Fördervorlage konnte nicht geladen werden.</p>
@@ -105,9 +115,10 @@ export function FundingProgramEditorModal({ programId, onClose }: FundingProgram
           program={programQuery.data}
           version={programQuery.data.current_version}
           onClose={onClose}
+          onSaved={onSaved}
         />
       )}
-    </Modal>
+    </DetailPanel>
   );
 }
 
@@ -117,10 +128,12 @@ function FundingProgramEditorForm({
   program,
   version,
   onClose,
+  onSaved,
 }: {
   program: FundingProgramDetail;
   version: FundingProgramVersion;
   onClose: () => void;
+  onSaved?: (programId: string) => void;
 }) {
   const updateTerms = useUpdateFundingProgramTerms();
   const benefit = version.benefit_json as JsonObject;
@@ -351,7 +364,10 @@ function FundingProgramEditorForm({
       updateTerms.mutate(
         { programId, input },
         {
-          onSuccess: onClose,
+          onSuccess: (savedProgram) => {
+            if (onSaved) onSaved(savedProgram.id);
+            else onClose();
+          },
           onError: (error) => setFormError(error.message),
         },
       );
@@ -698,7 +714,7 @@ function FundingProgramEditorForm({
       )}
 
       {formError && <p className="funding-editor-error">{formError}</p>}
-      <div className="modal-actions">
+      <div className="modal-actions funding-editor__actions">
         <button type="button" className="btn-secondary" onClick={onClose}>
           Abbrechen
         </button>

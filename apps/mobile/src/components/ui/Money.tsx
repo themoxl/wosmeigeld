@@ -11,8 +11,7 @@ type Props = {
   size?: Size;
   /**
    * "auto" faerbt Einnahmen gruen und laesst Ausgaben in der Textfarbe -
-   * genau wie im Showcase, wo nicht jede Ausgabe rot schreit, sondern nur
-   * echte Warnungen. "positive"/"warning"/"plain" erzwingen eine Farbe.
+   * nicht jede Ausgabe soll rot schreien, sondern nur echte Warnungen. "positive"/"warning"/"plain" erzwingen eine Farbe.
    */
   tone?: "auto" | "plain" | "positive" | "warning" | "muted";
   /** Ueberschreibt den globalen Privat-Modus (Bildschirme reichen ihn durch). */

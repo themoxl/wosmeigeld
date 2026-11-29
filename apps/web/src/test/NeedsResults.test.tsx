@@ -16,17 +16,17 @@ import type {
 } from "../lib/insuranceApi";
 
 /**
- * Die Befundseite des Bedarfsabgleichs (Plan 10.2 bis 10.4, P6).
+ * Die Befundseite des Bedarfsabgleichs.
  *
  * Geprueft wird hier nicht, ob die Regeln richtig rechnen - das tut der
  * Rechenkern und seine eigene Suite. Geprueft wird, ob die Oberflaeche einen
- * fertigen Befund so zeigt, wie ihn die vier Leitsaetze der Phase verlangen:
+ * fertigen Befund so zeigt, wie ihn vier Grundsaetze verlangen:
  * mit seiner Regel, seiner Quelle und seinen Angaben; ohne Note, Prozent und
  * Ampel; mit fehlenden Angaben als EIGENEM Ergebnis statt als Luecke; und mit
  * der Doppelung als Frage statt als Feststellung.
  *
  * Die Doppelversicherung steht mit in dieser Datei und nicht in einer eigenen:
- * sie ist derselbe Bildschirmabschnitt und derselbe Leitsatz ("das Werkzeug
+ * sie ist derselbe Bildschirmabschnitt und derselbe Grundsatz ("das Werkzeug
  * behauptet nur, was die Datenlage traegt"). Getrennt gepruefte Nachbarn haetten
  * dieselben Attrappen zweimal.
  */
@@ -139,8 +139,8 @@ function police(overrides: Partial<InsurancePolicy> = {}): InsurancePolicy {
  * Ein Befund, wie ihn `GET /v1/insurance/needs/check` liefert.
  *
  * Alle Saetze stehen hier als Serverdaten und nicht als Erwartung an ein
- * Textbaustein-Repertoire der Oberflaeche - genau das ist die Aussage von
- * Leitsatz 1: formuliert wird im Regelsatz, nicht im JSX.
+ * Textbaustein-Repertoire der Oberflaeche - genau darum geht es:
+ * formuliert wird im Regelsatz, nicht im JSX.
  */
 function befund(overrides: Partial<NeedsFinding> = {}): NeedsFinding {
   return {
@@ -245,24 +245,28 @@ function befundKarte(headline: string): HTMLElement {
 // ---------------------------------------------------------------------------
 
 describe("NeedsResults – ein Befund nennt Regel, Begründung, Quelle und Grundlage", () => {
-  it("zeigt Begruendungssatz, Regelschluessel, Quelle und Pruefdatum an derselben Karte", () => {
+  it("zeigt Begruendungssatz, Regelschluessel, Quelle und Pruefdatum nach Öffnen desselben Hinweises", async () => {
     renderBefunde({ result: ergebnis([befund()]) });
 
     const karte = befundKarte("Elementarschutz fehlt");
+    const begruendung = within(karte).getByText(
+      /Weil Sie Eigentum besitzen: Überschwemmung, Starkregen/,
+    );
+    expect(begruendung).not.toBeVisible();
+    await userEvent.click(within(karte).getByText("Elementarschutz fehlt"));
 
     // Der Begruendungssatz - woertlich aus dem Regelsatz, nicht umformuliert.
-    expect(
-      within(karte).getByText(/Weil Sie Eigentum besitzen: Überschwemmung, Starkregen/),
-    ).toBeInTheDocument();
+    expect(begruendung).toBeVisible();
 
     // Die Regel, die den Befund erzeugt hat.
     expect(within(karte).getByText("Regel R11")).toBeInTheDocument();
 
     // Die Quelle als anklickbarer Beleg, nicht als bloss genannter Name.
     const quelle = within(karte).getByRole("link", {
-      name: "https://www.gdv.de/elementarschaden",
+      name: "Quelle öffnen",
     });
     expect(quelle).toHaveAttribute("href", "https://www.gdv.de/elementarschaden");
+    expect(quelle).toBeVisible();
 
     // Das Pruefdatum der Quelle - ohne es waere die Quelle eine Behauptung
     // ueber einen unbekannten Stand.
@@ -285,7 +289,7 @@ describe("NeedsResults – ein Befund nennt Regel, Begründung, Quelle und Grund
     expect(within(flaeche as HTMLElement).getByText("140")).toBeInTheDocument();
 
     // Ohne herangezogene Police sagt die Karte das - und nennt die Sparte, die
-    // fehlt. Nicht, wo man sie kauft (Leitsatz 3).
+    // fehlt. Nicht, wo man sie kauft.
     expect(
       within(karte).getByText(/Keine Police herangezogen – erfasst ist keine der Sparte/),
     ).toBeInTheDocument();
@@ -326,6 +330,7 @@ describe("NeedsResults – ein Befund nennt Regel, Begründung, Quelle und Grund
     });
 
     const karte = befundKarte("Hausratsumme unter dem geprüften Wert");
+    await nutzer.click(within(karte).getByText("Hausratsumme unter dem geprüften Wert"));
     await nutzer.click(within(karte).getByRole("button", { name: "Hausrat Allianz" }));
     expect(onOpenPolicy).toHaveBeenCalledWith("p-hausrat");
 
@@ -335,11 +340,120 @@ describe("NeedsResults – ein Befund nennt Regel, Begründung, Quelle und Grund
     expect(within(karte).getByText(/es fehlen 21\.000,00/)).toBeInTheDocument();
   });
 
-  it("zeigt den Hinweis aus dem Antwortkörper, nicht aus dem JSX", () => {
+  it("zeigt den Hinweis aus dem Antwortkörper unter der Prüfungsbeschreibung", async () => {
     renderBefunde({
       result: ergebnis([befund()], { disclaimer: "Hinweis aus dem API-Body." }),
     });
-    expect(screen.getByText("Hinweis aus dem API-Body.")).toBeInTheDocument();
+    const hinweis = screen.getByText("Hinweis aus dem API-Body.");
+    expect(hinweis).not.toBeVisible();
+    await userEvent.click(screen.getByText("Was die Prüfung abdeckt"));
+    expect(hinweis).toBeVisible();
+  });
+});
+
+describe("NeedsResults – kompakte Arbeitsliste", () => {
+  it("zeigt standardmäßig nur die Zeilen und öffnet die Details einzeln", async () => {
+    renderBefunde({
+      result: ergebnis([
+        befund({ headline: "Elementarschutz fehlt" }),
+        befund({
+          rule_key: "R13",
+          headline: "Öltank ungeklärt",
+          outcome: "unclear",
+          rationale: "Die Angabe zum Öltank fehlt.",
+        }),
+      ]),
+    });
+    const first = befundKarte("Elementarschutz fehlt");
+    const second = befundKarte("Öltank ungeklärt");
+    expect(within(first).getByText("Elementarschutz fehlt")).toBeVisible();
+    expect(within(first).getByText("Worauf dieser Befund beruht")).not.toBeVisible();
+    expect(within(second).getByText("Die Angabe zum Öltank fehlt.")).not.toBeVisible();
+
+    await userEvent.click(within(first).getByText("Elementarschutz fehlt"));
+    expect(within(first).getByText("Worauf dieser Befund beruht")).toBeVisible();
+    expect(within(second).getByText("Die Angabe zum Öltank fehlt.")).not.toBeVisible();
+  });
+
+  it("filtert nach Bereich und Suchtext, auch über geschlossene Gruppen hinweg", async () => {
+    const user = userEvent.setup();
+    renderBefunde({
+      result: ergebnis([
+        befund({ headline: "Elementarschutz fehlt" }),
+        befund({
+          rule_key: "R1",
+          headline: "Krankenversicherung erfasst",
+          person_name: "Max",
+          risk_field: "health",
+          outcome: "fulfilled",
+        }),
+      ]),
+    });
+    const search = screen.getByRole("searchbox", { name: "Hinweise durchsuchen" });
+    await user.type(search, "Max");
+    expect(screen.queryByText("Elementarschutz fehlt")).not.toBeInTheDocument();
+    expect(screen.getByText("Krankenversicherung erfasst")).toBeVisible();
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Hinweise nach Bereich filtern" }),
+      "property",
+    );
+    expect(screen.getByText("Keine passenden Hinweise.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Filter zurücksetzen" }));
+    expect(screen.getByText("Elementarschutz fehlt")).toBeVisible();
+  });
+
+  it("führt bei fehlenden Profilangaben zur richtigen Person und bietet bei fehlender Police die Erfassung an", async () => {
+    const user = userEvent.setup();
+    const missing = befund({
+      rule_key: "R4",
+      outcome: "unclear",
+      person_id: "person-2",
+      person_name: "Max",
+      headline: "Erwerbsstatus offen",
+    });
+    const onOpenProfile = vi.fn();
+    const onCreatePolicy = vi.fn();
+    renderBefunde({
+      result: ergebnis([missing, befund()]),
+      onOpenProfile,
+      onCreatePolicy,
+      missingFields: [
+        { field: "employment_status", person_id: "person-2", blocks_rule_keys: ["R4"] },
+      ],
+    });
+    const missingCard = befundKarte("Erwerbsstatus offen");
+    await user.click(within(missingCard).getByText("Erwerbsstatus offen"));
+    await user.click(within(missingCard).getByRole("button", { name: "Angaben öffnen" }));
+    expect(onOpenProfile).toHaveBeenCalledWith(missing);
+    expect(
+      within(missingCard).queryByRole("button", { name: "Vorhandene Police erfassen" }),
+    ).toBeNull();
+    const gapCard = befundKarte("Elementarschutz fehlt");
+    await user.click(within(gapCard).getByText("Elementarschutz fehlt"));
+    await user.click(within(gapCard).getByRole("button", { name: "Vorhandene Police erfassen" }));
+    expect(onCreatePolicy).toHaveBeenCalledWith("elemental");
+  });
+
+  it("übergibt Thea nur einen sichtbaren Frageentwurf ohne Personen- oder Policenkennung", async () => {
+    const onAskThea = vi.fn();
+    renderBefunde({
+      onAskThea,
+      result: ergebnis([
+        befund({
+          person_id: "secret-person-id",
+          person_name: "Max Muster",
+          matched_policy_ids: ["secret-policy-id"],
+          triggered_by: { net_income_minor: 987654 },
+        }),
+      ]),
+    });
+    expect(onAskThea).not.toHaveBeenCalled();
+    const card = befundKarte("Elementarschutz fehlt");
+    await userEvent.click(within(card).getByText("Elementarschutz fehlt"));
+    await userEvent.click(within(card).getByRole("button", { name: "Thea fragen" }));
+    const question = onAskThea.mock.calls[0]?.[0] as string;
+    expect(question).toContain("Regel R11: Elementarschutz fehlt");
+    expect(question).not.toMatch(/Max Muster|secret-person-id|secret-policy-id|987654/);
   });
 });
 
@@ -398,7 +512,7 @@ describe("NeedsResults – kein Score, kein Prozentwert, keine Gesamtampel", () 
     expect(text).not.toMatch(/\bProzent\b/i);
     expect(text).not.toMatch(/\d+\s*(?:von|\/)\s*\d+/);
 
-    // Plan 10.2: „fulfilled" heisst im Text nie „abgesichert".
+    // „fulfilled" heisst im Text nie „abgesichert".
     expect(text).not.toMatch(/abgesichert/i);
   });
 
@@ -475,7 +589,7 @@ describe("NeedsResults – kein Score, kein Prozentwert, keine Gesamtampel", () 
     renderBefunde({ result: alleZustaende });
 
     // `overinsured` weit oben und in Signalfarbe waere die Aufforderung zu
-    // kuendigen - also Beratung (Leitsatz 3).
+    // kuendigen - also Beratung.
     expect(
       within(gruppe("Wofür kein Schutz erfasst ist")).queryByText("Vollkasko bei altem Fahrzeug"),
     ).toBeNull();
@@ -513,25 +627,27 @@ describe("NeedsResults – fehlende Angaben stehen nicht bei den Lücken", () =>
     expect(within(offen).getByText("Gewässerschaden ungeklärt")).toBeInTheDocument();
     expect(within(offen).queryByText("Elementarschutz fehlt")).toBeNull();
 
-    // Und die Gruppe sagt ausdruecklich, dass das kein Fehler ist.
-    expect(within(offen).getByText(/Das ist ein Ergebnis und kein Fehler/)).toBeInTheDocument();
+    expect(within(offen).getByText("Offene Angaben lassen den Schutz ungeklärt.")).toBeVisible();
   });
 
   it("stuft die Aussage zurück, solange keine einzige Police erfasst ist", () => {
     renderBefunde({ policies: [], result: ergebnis([befund()]) });
 
-    // Plan 10.2: ein vollstaendig rotes Bild bei leerer Erfassung ist so falsch
+    // Ein vollstaendig rotes Bild bei leerer Erfassung ist so falsch
     // wie ein gruenes.
     expect(
       within(gruppe("Wofür kein Schutz erfasst ist")).getByText(
-        /keine Lücke, sondern der Stand der Erfassung/,
+        /Die Befunde beziehen sich auf den Erfassungsstand/,
       ),
     ).toBeInTheDocument();
   });
 
   it("behauptet bei leerer Befundliste nicht, es sei alles in Ordnung", () => {
     renderBefunde({ result: ergebnis([]) });
-    expect(screen.getByText(/Das heißt nicht „alles in Ordnung“/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Der Abgleich konnte mit den vorhandenen Angaben keine Regel auswerten."),
+    ).toBeVisible();
+    expect(screen.queryByText(/alles in Ordnung/i)).not.toBeInTheDocument();
   });
 
   it("schweigt vollständig, solange der Endpunkt fehlt", () => {
@@ -552,6 +668,7 @@ describe("NeedsResults – „Trifft auf mich nicht zu“", () => {
     });
 
     const karte = befundKarte("Rechtsschutz fehlt");
+    await nutzer.click(within(karte).getByText("Rechtsschutz fehlt"));
     await nutzer.click(within(karte).getByRole("button", { name: "Trifft auf mich nicht zu" }));
 
     const grund = within(karte).getByLabelText("Warum trifft das nicht zu?");
@@ -580,6 +697,7 @@ describe("NeedsResults – „Trifft auf mich nicht zu“", () => {
     expect(
       within(gruppe("Wofür kein Schutz erfasst ist")).getByText("Rechtsschutz fehlt"),
     ).toBeInTheDocument();
+    await nutzer.click(screen.getByText("Rechtsschutz fehlt"));
 
     await nutzer.click(
       within(befundKarte("Rechtsschutz fehlt")).getByRole("button", {
@@ -613,6 +731,8 @@ describe("NeedsResults – „Trifft auf mich nicht zu“", () => {
     expect(screen.queryByText("Wofür kein Schutz erfasst ist")).toBeNull();
 
     const weggelegt = gruppe("Weggelegtes und Nichtzutreffendes");
+    await nutzer.click(screen.getByText("Weggelegtes und Nichtzutreffendes"));
+    await nutzer.click(within(weggelegt).getByText("Rechtsschutz fehlt"));
     expect(within(weggelegt).getByText("Rechtsschutz fehlt")).toBeInTheDocument();
     expect(within(weggelegt).getByText(/Von Ihnen weggelegt/)).toBeInTheDocument();
     expect(
@@ -627,6 +747,7 @@ describe("NeedsResults – „Trifft auf mich nicht zu“", () => {
     });
 
     const karte = befundKarte("Rechtsschutz fehlt");
+    await nutzer.click(within(karte).getByText("Rechtsschutz fehlt"));
     await nutzer.click(within(karte).getByRole("button", { name: "Trifft auf mich nicht zu" }));
     await nutzer.selectOptions(
       within(karte).getByLabelText("Warum trifft das nicht zu?"),
@@ -661,6 +782,7 @@ describe("NeedsResults – „Trifft auf mich nicht zu“", () => {
     });
 
     const karte = befundKarte("Deckungssumme unter dem geprüften Wert");
+    await nutzer.click(within(karte).getByText("Deckungssumme unter dem geprüften Wert"));
     await nutzer.click(within(karte).getByRole("button", { name: "Stimmt, kümmere ich mich" }));
 
     expect(onDecide).toHaveBeenCalledWith("R2a", {
@@ -783,14 +905,19 @@ describe("DoubleInsurance – als Frage, mit beiden Policen", () => {
     expect(screen.getByRole("button", { name: "Police ohne Namen" })).toBeInTheDocument();
   });
 
-  it("zeigt die Rechtsfolge und keinen Rat", () => {
+  it("zeigt die Rechtsfolge auf Nachfrage und gibt keinen Rat", async () => {
     const { container } = renderDoppelung({ findings: [doppelung()] });
     const text = container.textContent ?? "";
 
-    expect(text).toMatch(/doppelte Beiträge bringen kein doppeltes Geld/);
-    expect(text).toMatch(/der später geschlossene Vertrag fristlos kündbar/);
+    const recht = screen.getByText(/der später geschlossene Vertrag fristlos kündbar/);
+    expect(recht).not.toBeVisible();
+    await userEvent.click(screen.getByText("Einordnung und Rechtsfolge"));
+    expect(recht).toBeVisible();
+    expect(recht).toHaveTextContent(/Doppelte Beiträge bringen kein doppeltes Geld/);
     // Der betroffene Beitrag ist ausdruecklich keine Ersparnis.
-    expect(screen.getByText(/die Zahl ist keine Ersparnis/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Eine mögliche Ersparnis hängt von den Bedingungen ab/),
+    ).toBeInTheDocument();
 
     for (const wort of [
       /\bkündigen Sie\b/i,
@@ -814,7 +941,7 @@ describe("DoubleInsurance – als Frage, mit beiden Policen", () => {
       ],
     });
 
-    // Plan 10.4: ein Befund, der sich selbst entwertet, ist schlechter als
+    // Ein Befund, der sich selbst entwertet, ist schlechter als
     // keiner - deshalb steht hier die Aufgabe.
     const aufgabe = screen
       .getByRole("heading", { name: "Dafür fehlen noch Angaben" })
@@ -834,13 +961,13 @@ describe("DoubleInsurance – als Frage, mit beiden Policen", () => {
 });
 
 /**
- * Die vier Fehler, die bei der Abnahme gefunden und behoben wurden.
+ * Die vier Fehler, die bei der Durchsicht gefunden und behoben wurden.
  *
  * Sie stehen zusammen, weil sie dieselbe Ursache haben: die Oberflaeche liess
  * Felder liegen, die der Server ausdruecklich fuer sie fuellt, und formulierte
  * stattdessen selbst. Genau daraus entstanden Saetze, die nicht stimmten.
  */
-describe("Befunde – die Korrekturen der Abnahme", () => {
+describe("Befunde – behobene Fehler", () => {
   it("erklärt eine abgelaufene Wiedervorlage im Perfekt und lässt wieder antworten", () => {
     renderBefunde({
       result: ergebnis([

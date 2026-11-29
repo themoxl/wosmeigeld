@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { GridPopover } from "./GridPopover";
 
-// Spaltenwahl und -reihenfolge (docs/ANALYSE-EXPLORER-PLAN.md, C.2).
+// Spaltenwahl und -reihenfolge.
 //
 // Die Auswahl liegt bewusst beim Aufrufer: der Explorer legt sie in der URL
 // ab (teilbare Ansicht), das Buchungsregister im lokalen Speicher. Diese

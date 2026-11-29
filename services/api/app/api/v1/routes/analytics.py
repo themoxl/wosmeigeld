@@ -1,6 +1,6 @@
 """API-Endpunkte fuer den Analyse-Abfragevertrag.
 
-docs/ANALYSE-EXPLORER-PLAN.md, Baustein B. Alle Endpunkte sind rein lesend
+Alle Endpunkte sind rein lesend
 und deshalb fuer jedes Haushaltsmitglied zugaenglich - auch fuer die Rolle
 mit Nur-Lese-Recht.
 """

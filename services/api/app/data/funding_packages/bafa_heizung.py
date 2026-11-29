@@ -3,7 +3,7 @@
 Recherchestand 2026-08-08. Abgebildet ist ausschliesslich die Grundfoerderung
 als Prozentsatz der foerderfaehigen Kosten. Die Boni (Klimageschwindigkeit,
 Einkommen, Effizienz) stehen als `manual_check`, weil die Betrags-DSL keinen
-Gesamtdeckel ueber kombinierte Komponenten kennt (Import-Plan Abschnitt 6) --
+Gesamtdeckel ueber kombinierte Komponenten kennt --
 ohne diesen Deckel wuerde eine Summierung ueber den zulaessigen Foerdersatz
 hinauslaufen und einen zu hohen Betrag behaupten.
 

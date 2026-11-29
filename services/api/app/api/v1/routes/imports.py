@@ -45,9 +45,7 @@ from app.schemas.import_platform import (
 from app.services import category_service
 from app.services.import_mapping_ai import suggest_column_mapping
 from app.services.import_service import (
-    RUN_ACTIVE_TRANSACTION_COUNT_EXPRESSION,
-    RUN_COMMITTED_COUNT_EXPRESSION,
-    RUN_IS_STALE_EXPRESSION,
+    IMPORT_RUN_COLUMNS,
     STALE_RUN_AFTER_MINUTES,
     ImportRunAccountMissingError,
     ImportRunAccountUnknownError,
@@ -69,6 +67,9 @@ from app.services.import_service import (
     reparse_import_run,
     revert_import_run,
     update_import_run,
+)
+from app.services.import_service import (
+    list_import_runs as load_import_runs,
 )
 from app.services.rules_service import load_active_classification_rules, match_rules_for_transaction
 from app.services.transaction_detach_service import TransactionDetachForbiddenError
@@ -94,19 +95,8 @@ HouseholdEditorSession = Annotated[
 ]
 CurrentUser = Annotated[AuthenticatedUser, Depends(get_current_user)]
 
-# started_at/cancel_requested/detected_columns/sample_raw sowie die berechnete
-# Haengerkennung gehoeren in jede Laufantwort: ohne sie zeigte die Oberflaeche
-# fuer einen Lauf ohne Worker einen Fortschritt, der nie endet, und der
-# Mapping-Dialog haette im Zustand 'needs_mapping' nichts anzuzeigen (dort
-# existieren noch keine import_rows). Jede Abfrage mit dieser Spaltenliste muss
-# `stale_minutes` binden.
-_RUN_COLUMNS = (
-    "id, account_id, mapping_profile_id, filename, file_size_bytes, detected_format, "
-    "status, total_rows, new_count, duplicate_count, transfer_candidate_count, "
-    "error_count, error_message, created_at, started_at, completed_at, "
-    f"cancel_requested, detected_columns, sample_raw, {RUN_IS_STALE_EXPRESSION}, "
-    f"{RUN_COMMITTED_COUNT_EXPRESSION}, {RUN_ACTIVE_TRANSACTION_COUNT_EXPRESSION}"
-)
+# Die Laufzeile jeder Antwort (Spaltenliste mit Begruendung in import_service).
+_RUN_COLUMNS = IMPORT_RUN_COLUMNS
 
 
 @router.post("/upload", response_model=ImportRun, status_code=201)
@@ -204,19 +194,7 @@ async def upload_import(
 @router.get("", response_model=list[ImportRun])
 async def list_import_runs(ctx: HouseholdSession) -> list[ImportRun]:
     session, household_id = ctx
-    rows = (
-        await session.execute(
-            text(
-                f"select {_RUN_COLUMNS} from import_runs "
-                "where household_id = :household_id order by created_at desc limit 50"
-            ),
-            {
-                "household_id": str(household_id),
-                "stale_minutes": STALE_RUN_AFTER_MINUTES,
-            },
-        )
-    ).all()
-    return [ImportRun(**r._mapping) for r in rows]
+    return await load_import_runs(session, household_id)
 
 
 @router.get("/mapping-profiles", response_model=list[MappingProfile])

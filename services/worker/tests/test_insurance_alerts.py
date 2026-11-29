@@ -1,13 +1,13 @@
-"""Die Zusage aus Plan 7.1 fuer die vier Versicherungs-Push-Typen.
+"""Die Datenschutz-Zusage fuer die vier Versicherungs-Push-Typen.
 
 **Diese Datei prueft genau eine Sache, dafuer vollstaendig: auf dem gesperrten
 Geraet erscheint WEDER Betrag NOCH Person NOCH Versicherungsart.** Sie ist
 strenger als `contract_alerts.py:29-31`, das nur Betraege verbietet, und der
-Grund steht in Plan 7.1: "Berufsunfaehigkeit" oder "Pflegezusatz" ist eine
+Grund: "Berufsunfaehigkeit" oder "Pflegezusatz" ist eine
 Gesundheitsangabe, die jeder im Raum mitliest. Beim Sonderkuendigungsfenster
-(P3) ist es die schaerfste Stelle des Moduls - der Anlass IST eine
+nach einer Beitragsanpassung ist es die schaerfste Stelle des Moduls - der Anlass IST eine
 Beitragserhoehung, und der naheliegende Satz "Die PKV steigt um 48 EUR" traegt
-alle drei verbotenen Angaben auf einmal. Beim Schadenvorgang (P5) kommt eine
+alle drei verbotenen Angaben auf einmal. Beim Schadenvorgang kommt eine
 vierte verbotene Angabe hinzu, die es bei den ersten drei Typen nicht gab: der
 HERGANG. "Wasserschaden Kueche wartet auf Rueckmeldung" nennt weder Betrag noch
 Person noch Sparte - und verraet trotzdem, was in der Wohnung passiert ist.
@@ -87,8 +87,8 @@ _VERSICHERUNGSART = (
     "AXA",
 )
 
-# Der Hergang eines Schadens - die vierte verbotene Angabe, die es erst mit P5
-# gibt. Sie faellt durch die drei Listen oben hindurch: "Wasserschaden Kueche"
+# Der Hergang eines Schadens - die vierte verbotene Angabe, die es erst mit den
+# Schadenvorgaengen gibt. Sie faellt durch die drei Listen oben hindurch: "Wasserschaden Kueche"
 # ist weder Betrag noch Person noch Sparte, sagt auf dem Sperrbildschirm aber,
 # was in der Wohnung passiert ist. Und "Einbruch" sagt zusaetzlich, dass
 # jemand da war.
@@ -143,18 +143,19 @@ def _pruefe_neutral(text: str, *, zahlen: tuple[int, ...] = ()) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Plan 7.1: der Text
+# Die Zusage: der Text
 # ---------------------------------------------------------------------------
 
 
 def test_sonderkuendigungstext_nennt_weder_betrag_noch_person_noch_versicherungsart() -> None:
-    """Der P3-Text, ueber die ganze Bandbreite vorkommender Tageszahlen."""
+    """Der Text zum Sonderkuendigungsfenster, ueber die ganze Bandbreite
+    vorkommender Tageszahlen."""
     for tage in _TAGESZAHLEN:
         _pruefe_neutral(special_termination_body(tage), zahlen=(tage,))
 
 
 def test_fristentext_und_rueckfrage_bleiben_ebenso_neutral() -> None:
-    """Dieselbe Zusage fuer die beiden P2-Typen - sie teilen den Sperrbildschirm."""
+    """Dieselbe Zusage fuer Fristen-Push und Rueckfrage - sie teilen den Sperrbildschirm."""
     for tage in _TAGESZAHLEN:
         _pruefe_neutral(deadline_body(tage), zahlen=(tage,))
     for anzahl in (1, 2, 5, 17):
@@ -181,7 +182,7 @@ def test_sonderkuendigungstext_kennt_nur_vier_saetze() -> None:
 
 
 def test_vorgangstext_nennt_weder_betrag_noch_person_noch_versicherungsart_noch_hergang() -> None:
-    """Der P5-Text, ueber beide Anlaesse und die ganze Bandbreite an Wartezeiten.
+    """Der Text zum Schadenvorgang, ueber beide Anlaesse und die ganze Bandbreite an Wartezeiten.
 
     Die vierte verbotene Angabe ist hier die entscheidende: der naheliegende
     Satz waere "Wasserschaden Kueche (1.240 EUR) wartet seit 41 Tagen auf
@@ -224,7 +225,7 @@ def test_verstrichenes_handlungsdatum_wird_nicht_zum_countdown() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Plan 7.1: der Datenteil
+# Die Zusage: der Datenteil
 # ---------------------------------------------------------------------------
 
 

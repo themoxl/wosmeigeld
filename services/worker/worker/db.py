@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 
 from worker.config import get_settings
 
@@ -18,7 +19,13 @@ from worker.config import get_settings
 
 @lru_cache
 def get_engine() -> AsyncEngine:
-    return create_async_engine(get_settings().database_url, pool_pre_ping=True)
+    # Dramatiq startet pro Actor mit asyncio.run() eine neue Ereignisschleife,
+    # auch gleichzeitig in verschiedenen Threads. Eine gepoolte asynchrone
+    # Verbindung darf nicht in einer anderen Schleife wiederverwendet werden.
+    # NullPool schliesst sie bei der Rueckgabe, statt sie fuer den naechsten
+    # Actor aufzubewahren. Engine und SessionFactory bleiben pro Prozess
+    # gecacht; die API mit ihrer dauerhaften Schleife behaelt ihren eigenen Pool.
+    return create_async_engine(get_settings().database_url, poolclass=NullPool)
 
 
 @lru_cache

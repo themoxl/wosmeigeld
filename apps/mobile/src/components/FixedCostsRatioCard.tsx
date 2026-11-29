@@ -8,8 +8,7 @@ import { InlineQueryState } from "./InlineQueryState";
 import { Badge, Card, CardLabel, Money, PacingBar, SplitMeter, StatTile } from "./ui";
 
 /**
- * Leitkarte "Kostenstruktur" (docs/mobile_redesign_showcase.html, Abschnitt
- * "2. SCREEN: BERICHTE & ANALYTICS").
+ * Leitkarte "Kostenstruktur".
  *
  * Sie beantwortet die Frage, wegen der man einen Bericht oeffnet: wie viel
  * des Monats ist ueberhaupt noch beeinflussbar? Deshalb stehen Fixkosten und

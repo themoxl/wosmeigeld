@@ -60,10 +60,10 @@ def _drain_stub_queue(actor: Any) -> None:
        pruefen. Upload und Reparse committen vor dem Einreihen; der separate
        Regressionstest in test_imports_usability prueft den sofort startenden
        Worker, der frueher einen noch unsichtbaren Lauf verlieren konnte.
-    2. Alle Actors teilen sich die 'default'-Queue. Ein Worker wuerde auch die
-       Klassifikationslaeufe aus tests/test_ai_phase6.py starten, die echte
-       LM-Studio-Aufrufe versuchen - deshalb wird hier gezielt nur ein
-       Actor-Name abgearbeitet, der Rest bleibt liegen.
+    2. Mehrere Actors teilen sich eine Queue. Ein Worker wuerde auch andere
+       Auftraege starten, z. B. Klassifikationslaeufe aus
+       tests/test_ai_classification.py, die echte LM-Studio-Aufrufe versuchen.
+       Deshalb wird hier gezielt nur ein Actor-Name abgearbeitet.
 
     Fehler im Actor schlagen direkt im Test durch, statt in Dead Letters zu
     verschwinden."""

@@ -14,8 +14,7 @@ import { formatMonthLabel } from "../utils/dates";
 import { SheetModal } from "./SheetModal";
 import { IconButton } from "./ui";
 
-// Gemeinsamer Monatsnavigator im Handy-Designsystem (Showcase-Abschnitt
-// "Month Switcher Carousel Header"): zwei runde Symbolknoepfe, dazwischen der
+// Gemeinsamer Monatsnavigator im Handy-Designsystem: zwei runde Symbolknoepfe, dazwischen der
 // Monatsname und darunter der abgedeckte Zeitraum. Der Zeitraum steht dort,
 // weil "August" allein nicht sagt, ob ein Bericht den ganzen Monat oder nur
 // die bisher vergangenen Tage umfasst.

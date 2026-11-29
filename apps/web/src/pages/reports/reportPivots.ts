@@ -173,6 +173,148 @@ export function pivotMonthlyResult(
   };
 }
 
+/** Warum eine Zeile der Ueberleitung zwischen Abbuchungen und Ausgaben liegt. */
+export type ReconciliationReason = "transfer" | "income" | "unbudgeted" | "refund";
+
+export interface ReconciliationRow extends MonthlyPivotRow {
+  /** Zeilenart; bestimmt den Drilldown. */
+  kind: "debits" | "reason" | "category" | "expense";
+  reason: ReconciliationReason | null;
+}
+
+export interface ReconciliationPivot extends Omit<MonthlyPivot, "rows"> {
+  rows: ReconciliationRow[];
+  /** true, wenn in keinem Monat etwas zwischen Abbuchungen und Ausgaben liegt. */
+  empty: boolean;
+}
+
+export const RECONCILIATION_REASON_LABELS: Record<ReconciliationReason, string> = {
+  transfer: "Umbuchungskategorien",
+  income: "Abbuchungen auf Einnahmekategorien",
+  unbudgeted: "Nicht budgetierte Kategorien",
+  refund: "Erstattungen auf Ausgabenkategorien",
+};
+
+const REASON_ORDER: ReconciliationReason[] = ["transfer", "unbudgeted", "income", "refund"];
+
+function reconciliationReason(source: AnalyticsRow): ReconciliationReason | null {
+  const debit = source.direction === "expense";
+  const role = source.cashflow_role;
+  if (!debit) return role === "expense" ? "refund" : null;
+  if (role === "expense") return null;
+  if (role === "income") return "income";
+  return source.category_type === "transfer" ? "transfer" : "unbudgeted";
+}
+
+/**
+ * Ueberleitung von "alle Abbuchungen" zu "Ausgaben laut Cashflow" je Monat.
+ *
+ * Abbuchungen (negativ) - Abbuchungen ohne Ausgabenrolle + Erstattungen =
+ * Ausgaben. Die Gruende und Kategorien werden als positive Betraege gezeigt
+ * (sie heben die Abbuchungssumme an), damit die Spalte von oben nach unten
+ * aufgeht.
+ */
+export function reconciliationPivot(
+  result: AnalyticsResult,
+  today = new Date(),
+): ReconciliationPivot {
+  const months = resultMonths(result, today);
+  const emptyValues = () => Object.fromEntries(months.map((month) => [month.key, 0]));
+  const makeRow = (
+    identityKey: string,
+    label: string,
+    kind: ReconciliationRow["kind"],
+    reason: ReconciliationReason | null,
+    id: string | null = null,
+  ): ReconciliationRow => ({
+    id,
+    identityKey,
+    label,
+    groupId: null,
+    groupLabel: null,
+    values: emptyValues(),
+    counts: emptyValues(),
+    sum: 0,
+    average: 0,
+    count: 0,
+    share: 0,
+    kind,
+    reason,
+  });
+
+  const debits = makeRow("debits", "Alle Abbuchungen", "debits", null);
+  const expense = makeRow("expense", "= Ausgaben laut Cashflow", "expense", null);
+  const reasons = new Map<ReconciliationReason, ReconciliationRow>();
+  const categories = new Map<string, ReconciliationRow>();
+
+  result.rows.forEach((source) => {
+    const key = monthKey(source["date:month"]);
+    if (!key) return;
+    const amount = numberValue(source.sum_amount);
+    const count = numberValue(source.count_amount);
+    const debit = source.direction === "expense";
+    if (debit) {
+      debits.values[key] = (debits.values[key] ?? 0) + amount;
+      debits.counts[key] = (debits.counts[key] ?? 0) + count;
+    }
+    if (source.cashflow_role === "expense") {
+      expense.values[key] = (expense.values[key] ?? 0) + amount;
+      expense.counts[key] = (expense.counts[key] ?? 0) + count;
+    }
+
+    const reason = reconciliationReason(source);
+    if (!reason) return;
+    // Ausgeschlossene Abbuchungen werden zurueckgerechnet (Vorzeichen
+    // gedreht), Erstattungen sind schon positiv.
+    const bridge = reason === "refund" ? amount : -amount;
+    const reasonRow =
+      reasons.get(reason) ??
+      makeRow(`group:${reason}`, RECONCILIATION_REASON_LABELS[reason], "reason", reason);
+    reasons.set(reason, reasonRow);
+    reasonRow.values[key] = (reasonRow.values[key] ?? 0) + bridge;
+
+    const rawId = source.category;
+    const categoryId = rawId === null || rawId === undefined ? null : String(rawId);
+    const identityKey = `${reason}:${categoryId ?? "__null__"}`;
+    const categoryRow =
+      categories.get(identityKey) ??
+      makeRow(identityKey, rowLabel(source, "category"), "category", reason, categoryId);
+    categories.set(identityKey, categoryRow);
+    categoryRow.values[key] = (categoryRow.values[key] ?? 0) + bridge;
+    categoryRow.counts[key] = (categoryRow.counts[key] ?? 0) + count;
+  });
+
+  const finish = (row: ReconciliationRow) => {
+    row.sum = Object.values(row.values).reduce<number>((total, value) => total + (value ?? 0), 0);
+    row.average = months.length > 0 ? Math.round(row.sum / months.length) : 0;
+    row.count = Object.values(row.counts).reduce((total, value) => total + value, 0);
+    return row;
+  };
+
+  const rows: ReconciliationRow[] = [finish(debits)];
+  REASON_ORDER.forEach((reason) => {
+    const reasonRow = reasons.get(reason);
+    if (!reasonRow) return;
+    rows.push(finish(reasonRow));
+    const children = [...categories.values()]
+      .filter((row) => row.reason === reason)
+      .map(finish)
+      .sort((a, b) => Math.abs(b.sum) - Math.abs(a.sum) || a.label.localeCompare(b.label, "de"));
+    rows.push(...children);
+  });
+  rows.push(finish(expense));
+
+  return {
+    months,
+    rows,
+    monthTotals: {},
+    sum: 0,
+    average: 0,
+    count: 0,
+    empty: reasons.size === 0,
+  };
+}
+
 export interface FairYearPeriods {
   selectedYear: number;
   previousYear: number;

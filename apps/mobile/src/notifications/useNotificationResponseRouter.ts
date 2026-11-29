@@ -8,7 +8,7 @@ import { useEffect } from "react";
  * `recurring_due` heisst seit Migration 0014 fachlich "Vertrag faellig", der
  * Typname bleibt aber unveraendert: bereits ausgelieferte App-Versionen und
  * bereits auf Geraeten liegende Benachrichtigungen kennen nur diesen Wert.
- * Die drei `contract_*`-Typen kommen aus Phase 4
+ * Die drei `contract_*`-Typen kommen aus den Vertragswarnungen
  * (services/worker/worker/notifications/contract_alerts.py).
  */
 const CONTRACT_NOTIFICATION_TYPES = [
@@ -27,17 +27,16 @@ function isContractNotificationType(value: unknown): value is ContractNotificati
 }
 
 /**
- * Benachrichtigungen der Liquiditaetsvorschau
- * (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Stufe 5d). Alle vier Ausloeser
- * aus Plan-Abschnitt 9 - erstmals unter dem Puffer, ein bisher unauffaelliger
- * Monat wird kritisch, erwartetes Einkommen bleibt aus, die Daten sind zu alt
- * zum Warnen - plus der Engpassfall selbst.
+ * Benachrichtigungen der Liquiditaetsvorschau. Alle vier Ausloeser - erstmals
+ * unter dem Puffer, ein bisher unauffaelliger Monat wird kritisch, erwartetes
+ * Einkommen bleibt aus, die Daten sind zu alt zum Warnen - plus der
+ * Engpassfall selbst.
  *
  * Alle fuenf fuehren auf DIESELBE Seite, und das ist Absicht: die Vorschau
  * ist die vollstaendige Antwort auf jede dieser Meldungen. Eine eigene
  * Detailroute je Code waere fuenf Seiten fuer denselben Sachverhalt. Sie
  * tragen bewusst keine ID: die Vorschau speichert nichts, es gibt also kein
- * Objekt, auf das eine ID zeigen koennte (Leitsatz 1).
+ * Objekt, auf das eine ID zeigen koennte.
  */
 const FORECAST_NOTIFICATION_TYPES = [
   "forecast_shortfall",
@@ -57,16 +56,15 @@ function isForecastNotificationType(value: unknown): value is ForecastNotificati
 
 /**
  * Benachrichtigungen des Versicherungsmoduls
- * (docs/VERSICHERUNGEN-PLAN.md 8.3, P2 bis P5 -
- * services/worker/worker/notifications/insurance_alerts.py).
+ * (services/worker/worker/notifications/insurance_alerts.py).
  *
  * Alle vier fuehren auf DIESELBE Detailseite, und zwar auf die einer einzelnen
  * Police: `insurance_deadline_ordinary` ist der Countdown auf eine belegte
  * ordentliche Frist, `insurance_main_due_question` die Bitte, das nur geratene
  * Ankerdatum zu bestaetigen, `insurance_special_termination` der Countdown auf
- * ein laufendes Sonderkuendigungsfenster nach einer Beitragsanpassung (P3),
- * `insurance_claim_followup` der Hinweis auf einen Vorgang ohne Rueckmeldung
- * (P5). Alles davon wird an genau einer Stelle beantwortet - auf der Police.
+ * ein laufendes Sonderkuendigungsfenster nach einer Beitragsanpassung,
+ * `insurance_claim_followup` der Hinweis auf einen Vorgang ohne Rueckmeldung.
+ * Alles davon wird an genau einer Stelle beantwortet - auf der Police.
  * Eine eigene Route je Typ waere viermal derselbe Bildschirm.
  *
  * **Ein hier fehlender Typ ist kein stiller Fehler, sondern eine tote
@@ -105,7 +103,7 @@ function isInsuranceNotificationType(value: unknown): value is InsuranceNotifica
  * (`build_push_messages` in insurance_alerts.py: `type`, `policy_id` und bei
  * der zusammengefassten Rueckfrage `policy_count`).
  *
- * Plan 7.1 ist hier strenger als die Vertragsregel: auf dem gesperrten Geraet
+ * Hier gilt eine strengere Regel als fuer Vertraege: auf dem gesperrten Geraet
  * erscheint WEDER Betrag NOCH Person NOCH Versicherungsart, weil
  * "Berufsunfaehigkeit" oder "Pflegezusatz" eine Gesundheitsangabe ist, die
  * jeder im Raum mitliest. Keines der drei Felder darf also ueberhaupt bis zum
@@ -133,21 +131,21 @@ function warnOnEnrichedInsurancePayload(data: unknown): void {
   const unexpected = Object.keys(data).filter((key) => !INSURANCE_ALLOWED_DATA_KEYS.includes(key));
   if (unexpected.length === 0) return;
   console.warn(
-    "Versicherungs-Push traegt unerwartete Datenfelder (Sperrbildschirm, Plan 7.1):",
+    "Versicherungs-Push traegt unerwartete Datenfelder (Sperrbildschirm):",
     unexpected.join(", "),
   );
 }
 
 /**
  * Leitet beim Antippen einer Push-Benachrichtigung zur passenden Route
- * weiter (Phase 9). Muss innerhalb des Expo-Router-<Stack>-Kontexts
+ * weiter. Muss innerhalb des Expo-Router-<Stack>-Kontexts
  * aufgerufen werden (braucht useRouter()) - siehe app/_layout.tsx.
  *
  * Der Router liest nur `data` und ruft `router.push` - er baut, plant und
  * veraendert keine Benachrichtigung. Das ist fuer die Versicherungstypen
  * Bedingung, nicht Zufall: sobald hier eine lokale Benachrichtigung mit
  * angereichertem Titel entstuende, stuende der angereicherte Text auf dem
- * gesperrten Geraet, und die Zusage aus Plan 7.1 waere gebrochen. Titel und
+ * gesperrten Geraet, und die Zusage zum Sperrbildschirm waere gebrochen. Titel und
  * Rumpf bleiben so, wie der Worker sie neutral gesendet hat.
  */
 export function useNotificationResponseRouter(): void {

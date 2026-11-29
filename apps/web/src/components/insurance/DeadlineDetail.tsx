@@ -1,5 +1,5 @@
 /**
- * Die Herleitung einer Frist, offen ausgelegt (Plan 4.7a, P2).
+ * Fristergebnis mit ausklappbarer Herleitung.
  *
  * Ein Werkzeug, das nur "30.11.2026" anzeigt, verlangt Glauben. Diese Ansicht
  * zeigt stattdessen die ganze Kette - Hauptfaelligkeit, Kuendigungsfrist,
@@ -26,6 +26,7 @@
 
 import { useFormatDate } from "../../hooks/useProfile";
 import {
+  deadlineOriginLabel,
   germanStateLabel,
   isoDaysBetween,
   ANCHOR_BASIS_KIND_LABEL,
@@ -41,6 +42,8 @@ import {
   type DeadlineKind,
   type InsurancePolicy,
 } from "../../lib/insuranceApi";
+import { DeadlineValue } from "./PolicyList";
+import "./insuranceRecordDetail.css";
 
 /**
  * Warum der letzte sichere Tag vor dem Fristende liegt - je Fristart.
@@ -147,7 +150,7 @@ export function DeadlineDetail({ policy, onOpenPolicy, onClose }: DeadlineDetail
   // `notice_terms_source` steht auch dann auf 'catalog_suggested', wenn der
   // Katalog gar nichts vorgeschlagen hat - "nicht hinterlegt, angenommen
   // (Katalog)" behauptete eine Quelle fuer eine Zahl, die es nicht gibt. Das
-  // ist Leitsatz 2 in klein: keine erfundene Herkunft, so wenig wie ein
+  // ist derselbe Grundsatz in klein: keine erfundene Herkunft, so wenig wie ein
   // erfundenes Datum.
   const noticeOrigin =
     policy.notice_period_months === null
@@ -169,12 +172,25 @@ export function DeadlineDetail({ policy, onOpenPolicy, onClose }: DeadlineDetail
 
   const shiftsForward = deadline.deadline_kind !== "kuendigungsfrist";
   const state = germanStateLabel(policy.recipient_state);
+  const actionDate =
+    deadline.recommended_action_on ?? deadline.safe_service_on ?? deadline.deadline_legal_on;
+  const actionLabel =
+    deadline.certainty === "not_computable" || !actionDate
+      ? "Frist offen"
+      : deadline.recommended_action_on
+        ? "Empfohlen absenden bis"
+        : deadline.safe_service_on
+          ? "Letzter sicherer Zustelltag"
+          : "Rechtliches Fristende";
 
   return (
-    <section className="card insurance-derivation" aria-labelledby="insurance-derivation-title">
+    <section
+      className="card insurance-derivation insurance-deadline-record"
+      aria-labelledby="insurance-derivation-title"
+    >
       <header className="insurance-derivation-head">
         <div>
-          <h3 id="insurance-derivation-title">Wie diese Frist zustande kommt</h3>
+          <h3 id="insurance-derivation-title">{actionLabel}</h3>
           <p className="insurance-derivation-subject">
             {policy.label ?? policy.line_label} · {policy.insurer_name} ·{" "}
             {DEADLINE_KIND_LABEL[deadline.deadline_kind]}
@@ -194,106 +210,135 @@ export function DeadlineDetail({ policy, onOpenPolicy, onClose }: DeadlineDetail
         </div>
       </header>
 
-      <ol className="insurance-chain">
-        <ChainStep
-          step={1}
-          label="Hauptfälligkeit"
-          value={date(policy.main_due_on, "nicht erfasst")}
-          origin={DATE_SOURCE_LABEL[policy.main_due_source]}
-          tone={mainDueTone}
-          note="Der Beginn des Versicherungsjahres, nicht sein Ende – die laufende Periode endet am Tag davor."
-        />
-        <ChainStep
-          step={2}
-          label="Kündigungsfrist"
-          value={noticeValue}
-          origin={noticeOrigin}
-          tone={noticeTone}
-          note={`Gerechnet wird ${NOTICE_ANCHOR_LABEL[policy.notice_anchor]}, ${
-            ANCHOR_BASIS_PHRASE[policy.anchor_basis_kind]
-          }.`}
-        />
-        <ChainStep
-          step={3}
-          label="Rechtliches Fristende"
-          value={date(deadline.deadline_legal_on, "nicht berechenbar – Angabe fehlt")}
-          origin={CERTAINTY_LABEL[resultTone]}
-          tone={resultTone}
-          note={
-            shiftsForward
-              ? `Für ${DEADLINE_KIND_PLURAL[deadline.deadline_kind]} gilt § 193 BGB: fällt das Fristende auf einen Samstag, Sonntag oder Feiertag, tritt der nächste Werktag an seine Stelle.`
-              : "§ 193 BGB ist auf Kündigungsfristen weder unmittelbar noch entsprechend anwendbar (BGH, Urteil vom 17.02.2005 – III ZR 172/04). Das Fristende wandert deshalb nicht auf den nächsten Werktag; eine Kündigung danach wäre verspätet."
-          }
-        />
-        <ChainStep
-          step={4}
-          label="Letzter sicherer Zustelltag"
-          value={date(deadline.safe_service_on, "nicht berechenbar")}
-          origin={CERTAINTY_LABEL[resultTone]}
-          tone={resultTone}
-          note={`${SERVICE_NOTE[deadline.deadline_kind]}${
-            deadline.safe_service_holiday
-              ? ` Hier verschiebt ihn ${deadline.safe_service_holiday}.`
-              : ""
-          }`}
-        />
-        <ChainStep
-          step={5}
-          label="Empfohlen absenden bis"
-          value={date(deadline.recommended_action_on, "nicht berechenbar")}
-          origin={CERTAINTY_LABEL[resultTone]}
-          tone={resultTone}
-          note={channelNote}
-        />
-      </ol>
-
-      <div className="insurance-derivation-outcome">
-        {/* "Wirksam zum" beschreibt eine Kuendigung. Bei den uebrigen Fristarten
-            endet an diesem Tag nur die laufende Periode - die Police laeuft
-            weiter, und ein Wirksamkeitsversprechen waere schlicht falsch. */}
-        <span className="insurance-chain-label">
-          {deadline.deadline_kind === "kuendigungsfrist"
-            ? "Wirksam zum"
-            : "Ende der laufenden Periode"}
-        </span>{" "}
-        <strong>{date(deadline.term_ends_on, "nicht berechenbar")}</strong>
-        <p className="insurance-chain-note">
-          Bis dahin läuft die Versicherung weiter. {RESCUE_NOTE[deadline.deadline_kind]}
-        </p>
+      <div className="insurance-deadline-result">
+        <div className="insurance-deadline-dates">
+          <DeadlineValue
+            date={actionDate}
+            certainty={resultTone}
+            originLabel={deadlineOriginLabel(policy)}
+            daysLeft={deadline.recommended_action_on ? deadline.days_left : null}
+            reason={deadline.reason}
+            compact
+          />
+          {resultTone !== "not_computable" &&
+            deadline.deadline_legal_on &&
+            (deadline.recommended_action_on || deadline.safe_service_on) && (
+              <dl className="insurance-deadline-legal">
+                <dt>Rechtliches Fristende</dt>
+                <dd>
+                  <time dateTime={deadline.deadline_legal_on}>
+                    {formatDate(deadline.deadline_legal_on)}
+                  </time>
+                </dd>
+              </dl>
+            )}
+        </div>
+        {deadline.action_hint && <p className="insurance-note">{deadline.action_hint}</p>}
       </div>
 
-      <dl className="insurance-derivation-basis">
-        <div className="insurance-kv-row">
-          <dt>Grundlage</dt>
-          <dd>
-            {ANCHOR_BASIS_KIND_LABEL[policy.anchor_basis_kind]}
-            {deadline.basis && <span className="insurance-kv-origin">{deadline.basis}</span>}
-          </dd>
-        </div>
-        <div className="insurance-kv-row">
-          <dt>Feiertagskalender</dt>
-          <dd>
-            {state ?? "kein Bundesland erfasst"}
-            <span className="insurance-kv-origin">
-              {state
-                ? "Sitz des Empfängers – § 193 BGB stellt auf den Feiertag am Erklärungsort ab."
-                : "Ohne Bundesland des Empfängers zählen nur die bundesweiten Feiertage. Die Angabe gehört an die Police, nicht in die Einstellungen."}
-            </span>
-          </dd>
-        </div>
-      </dl>
+      <details className="insurance-record-disclosure insurance-deadline-derivation">
+        <summary aria-label="Herleitung · Wie diese Frist zustande kommt">Herleitung</summary>
+        <ol className="insurance-chain">
+          <ChainStep
+            step={1}
+            label="Hauptfälligkeit"
+            value={date(policy.main_due_on, "nicht erfasst")}
+            origin={DATE_SOURCE_LABEL[policy.main_due_source]}
+            tone={mainDueTone}
+            note="Der Beginn des Versicherungsjahres, nicht sein Ende – die laufende Periode endet am Tag davor."
+          />
+          <ChainStep
+            step={2}
+            label="Kündigungsfrist"
+            value={noticeValue}
+            origin={noticeOrigin}
+            tone={noticeTone}
+            note={`Gerechnet wird ${NOTICE_ANCHOR_LABEL[policy.notice_anchor]}, ${
+              ANCHOR_BASIS_PHRASE[policy.anchor_basis_kind]
+            }.`}
+          />
+          <ChainStep
+            step={3}
+            label="Rechtliches Fristende"
+            value={date(deadline.deadline_legal_on, "nicht berechenbar – Angabe fehlt")}
+            origin={CERTAINTY_LABEL[resultTone]}
+            tone={resultTone}
+            note={
+              shiftsForward
+                ? `Für ${DEADLINE_KIND_PLURAL[deadline.deadline_kind]} gilt § 193 BGB: fällt das Fristende auf einen Samstag, Sonntag oder Feiertag, tritt der nächste Werktag an seine Stelle.`
+                : "§ 193 BGB ist auf Kündigungsfristen weder unmittelbar noch entsprechend anwendbar (BGH, Urteil vom 17.02.2005 – III ZR 172/04). Das Fristende wandert deshalb nicht auf den nächsten Werktag; eine Kündigung danach wäre verspätet."
+            }
+          />
+          <ChainStep
+            step={4}
+            label="Letzter sicherer Zustelltag"
+            value={date(deadline.safe_service_on, "nicht berechenbar")}
+            origin={CERTAINTY_LABEL[resultTone]}
+            tone={resultTone}
+            note={`${SERVICE_NOTE[deadline.deadline_kind]}${
+              deadline.safe_service_holiday
+                ? ` Hier verschiebt ihn ${deadline.safe_service_holiday}.`
+                : ""
+            }`}
+          />
+          <ChainStep
+            step={5}
+            label="Empfohlen absenden bis"
+            value={date(deadline.recommended_action_on, "nicht berechenbar")}
+            origin={CERTAINTY_LABEL[resultTone]}
+            tone={resultTone}
+            note={channelNote}
+          />
+        </ol>
 
-      {deadline.basis_note && <p className="insurance-note">{deadline.basis_note}</p>}
-      {deadline.reason && <p className="insurance-note">{deadline.reason}</p>}
-      {deadline.action_hint && <p className="insurance-note">{deadline.action_hint}</p>}
+        <div className="insurance-derivation-outcome">
+          {/* "Wirksam zum" beschreibt eine Kuendigung. Bei den uebrigen Fristarten
+              endet an diesem Tag nur die laufende Periode - die Police laeuft
+              weiter, und ein Wirksamkeitsversprechen waere schlicht falsch. */}
+          <span className="insurance-chain-label">
+            {deadline.deadline_kind === "kuendigungsfrist"
+              ? "Wirksam zum"
+              : "Ende der laufenden Periode"}
+          </span>{" "}
+          <strong>{date(deadline.term_ends_on, "nicht berechenbar")}</strong>
+          <p className="insurance-chain-note">
+            Bis dahin läuft die Versicherung weiter. {RESCUE_NOTE[deadline.deadline_kind]}
+          </p>
+        </div>
 
-      {resultTone !== "confirmed" && (
-        <p className="insurance-derivation-warning">
-          {resultTone === "not_computable"
-            ? "Solange eine Angabe dieser Kette fehlt, gibt es hier kein Datum – geraten wird nicht."
-            : "Solange ein Glied dieser Kette angenommen ist, bleibt das Ergebnis eine Annahme: kein Countdown, keine Ampel, keine Erinnerung."}
-        </p>
-      )}
+        <dl className="insurance-derivation-basis">
+          <div className="insurance-kv-row">
+            <dt>Grundlage</dt>
+            <dd>
+              {ANCHOR_BASIS_KIND_LABEL[policy.anchor_basis_kind]}
+              {deadline.basis && <span className="insurance-kv-origin">{deadline.basis}</span>}
+            </dd>
+          </div>
+          <div className="insurance-kv-row">
+            <dt>Feiertagskalender</dt>
+            <dd>
+              {state ?? "kein Bundesland erfasst"}
+              <span className="insurance-kv-origin">
+                {state
+                  ? "Sitz des Empfängers – § 193 BGB stellt auf den Feiertag am Erklärungsort ab."
+                  : "Ohne Bundesland des Empfängers zählen nur die bundesweiten Feiertage. Die Angabe gehört an die Police, nicht in die Einstellungen."}
+              </span>
+            </dd>
+          </div>
+        </dl>
+
+        {deadline.basis_note && <p className="insurance-note">{deadline.basis_note}</p>}
+        {resultTone !== "not_computable" && deadline.reason && (
+          <p className="insurance-note">{deadline.reason}</p>
+        )}
+        {resultTone !== "confirmed" && (
+          <p className="insurance-derivation-warning">
+            {resultTone === "not_computable"
+              ? "Solange eine Angabe dieser Kette fehlt, gibt es hier kein Datum – geraten wird nicht."
+              : "Solange ein Glied dieser Kette angenommen ist, bleibt das Ergebnis eine Annahme: kein Countdown, keine Ampel, keine Erinnerung."}
+          </p>
+        )}
+      </details>
     </section>
   );
 }

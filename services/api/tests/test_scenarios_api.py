@@ -5,7 +5,7 @@ Der Rechenkern ist in `test_household_forecast_service.py` und
 `test_household_forecast_reference_cases.py` centgenau geprueft und wird hier
 NICHT noch einmal nachgerechnet. Geprueft wird der Weg dorthin: dass ein
 gespeichertes Szenario dieselbe Rechnung ausloest wie die ungespeicherte
-Simulation (Leitsatz 2), dass abgewaehlte Zeilen vor dem Rechenlauf
+Simulation (genau ein Rechenkern), dass abgewaehlte Zeilen vor dem Rechenlauf
 herausfallen, und dass die aus dem Fixkostenplan uebernommenen Szenarien
 dieselbe Monatswirkung haben wie ihr Original.
 """
@@ -290,7 +290,7 @@ def test_duplicate_copies_the_rows_but_never_the_origin(
 def test_person_assignment_survives_saving_and_duplicating(
     household_headers: dict[str, str],
 ) -> None:
-    """`ForecastChange.person_id` (Stufe 6) muss mitgespeichert werden.
+    """`ForecastChange.person_id` muss mitgespeichert werden.
 
     Ginge es beim Speichern verloren, fiele der Steuerklassenhinweis stumm auf
     "andere Person" zurueck - eine Verschlechterung, die niemand bemerkt haette.
@@ -345,7 +345,7 @@ def test_unknown_target_contract_is_a_client_error(
 
 
 # ---------------------------------------------------------------------------
-# Leitsatz 2: genau ein Rechenkern
+# Genau ein Rechenkern
 # ---------------------------------------------------------------------------
 
 
@@ -354,8 +354,9 @@ def test_scenario_without_changes_matches_the_base_forecast_field_by_field(
 ) -> None:
     """Ein Szenario ohne Aenderungen ist die Basis - Feld fuer Feld.
 
-    Das ist der Test hinter Leitsatz 2: gaebe es einen zweiten Rechenweg fuer
-    gespeicherte Szenarien, wuerde er genau hier auffallen.
+    Das ist der Test hinter dem Grundsatz "genau ein Rechenkern": gaebe es
+    einen zweiten Rechenweg fuer gespeicherte Szenarien, wuerde er genau hier
+    auffallen.
     """
     _create_account(household_headers, opening_balance_minor=250_000)
     salary_due = TODAY + timedelta(days=3)
@@ -603,7 +604,7 @@ def test_compare_refuses_more_than_four_scenarios(
 
 
 # ---------------------------------------------------------------------------
-# Uebernahme der Fixkostenszenarien (Plan Abschnitt 11)
+# Uebernahme der Fixkostenszenarien
 # ---------------------------------------------------------------------------
 
 
@@ -611,7 +612,7 @@ def _adoption_statements() -> list[str]:
     """Die beiden INSERT-Anweisungen der Uebernahme, direkt aus dem Schema.
 
     Bewusst NICHT bis zum Dateiende gelesen: hinter der Uebernahme stehen
-    weitere Abschnitte (Nachtraege anderer Stufen), die hier nichts zu suchen
+    weitere Abschnitte (spaetere Nachtraege), die hier nichts zu suchen
     haben - und ein `do $$ ... end $$;`-Block ueberlebt die schlichte Aufteilung
     an Semikolons ohnehin nicht. Es werden deshalb nur die fuehrenden
     Anweisungen genommen, die in die beiden Szenariotabellen schreiben.

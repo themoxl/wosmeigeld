@@ -1,13 +1,13 @@
-"""Rueckfrage bei geaendertem Betrag (Plan Abschnitt 19.11, P5.3).
+"""Rueckfrage bei geaendertem Betrag.
 
-Eigene Datei statt eines Anbaus an `test_rules_phase4.py`: dort laeuft alles
+Eigene Datei statt eines Anbaus an `test_rules.py`: dort laeuft alles
 ueber oeffentliche Endpunkte, hier muessen `contract_events`-Zeilen mit einer
 gezielt gebauten `price_change`-Nutzlast direkt in die Datenbank geschrieben
 werden - es gibt keinen Endpunkt, der ein solches Ereignis erzeugt, und ein
 vollstaendiger Abgleichslauf nur zum Erzeugen der Nutzlast waere ein Test des
 Abgleichs statt der Rueckfrage. Dieselbe Bauweise verwendet
-`test_contracts_reversibility.py`. Ausserdem bleiben die Abnahmekriterien zu
-P5.3 so an einer Stelle auffindbar.
+`test_contracts_reversibility.py`. Ausserdem bleiben die Abnahmekriterien der
+Rueckfrage so an einer Stelle auffindbar.
 
 Der fachliche Anlassfall ist ein Festnetzvertrag mit
 49,95 EUR -> 39,95 EUR. Eine SENKUNG - genau der Fall, den ein
@@ -307,7 +307,7 @@ async def test_a_foreign_household_neither_sees_nor_confirms_the_change(
 
 async def test_a_merged_contract_asks_nothing(household_headers: Headers) -> None:
     """Ein zusammengefuehrter Vertrag ist ueberall sonst ausgeblendet
-    (Soft-Merge, Abschnitt 19.7). Eine Rueckfrage zu ihm liefe ins Leere: der
+    (Soft-Merge). Eine Rueckfrage zu ihm liefe ins Leere: der
     Nutzer findet den Vertrag gar nicht mehr, den er bestaetigen soll."""
     household_id = household_headers["X-Household-Id"]
     target_id = _create_contract(household_headers, "Musterfunk Festnetz", 3995)

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-// Anbindung an den Designkasten (public/designkasten/, Quelle sia_public).
+// Anbindung an den Designkasten (public/designkasten/).
 //
 // designs.js laeuft in index.html VOR React: es setzt das gemerkte Design am
 // <html>, bevor irgendetwas gezeichnet wird. React liest hier nur noch, welches
@@ -14,6 +14,8 @@ export interface KastenDesign {
   text: string;
   art: "Dunkel" | "Hell";
   herkunft: "kasten" | "eigen";
+  gruppe: string;
+  motiv: { datei: string; grund: string; schrift: string } | null;
 }
 
 interface DesignkastenApi {

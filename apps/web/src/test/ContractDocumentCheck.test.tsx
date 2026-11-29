@@ -35,7 +35,9 @@ vi.mock("../household/HouseholdProvider", () => ({
 // Testing Library vergleicht Text mit einfachem Leerzeichen.
 const euro = (minor: number) => formatMinorUnitsAsEuro(minor).replace(/\s/g, " ");
 
-function field(overrides: Partial<ContractFieldCheck> & Pick<ContractFieldCheck, "field">): ContractFieldCheck {
+function field(
+  overrides: Partial<ContractFieldCheck> & Pick<ContractFieldCheck, "field">,
+): ContractFieldCheck {
   return {
     document: { value: null, document_id: "doc-vertrag", confirmed: true, evidence: null },
     contract: { value: null },
@@ -46,7 +48,9 @@ function field(overrides: Partial<ContractFieldCheck> & Pick<ContractFieldCheck,
   };
 }
 
-function finding(overrides: Partial<ContractCheckFinding> & Pick<ContractCheckFinding, "code">): ContractCheckFinding {
+function finding(
+  overrides: Partial<ContractCheckFinding> & Pick<ContractCheckFinding, "code">,
+): ContractCheckFinding {
   return {
     message: "Meldung des Servers.",
     document_id: null,
@@ -85,7 +89,12 @@ function check(overrides: Partial<ContractDocumentCheck> = {}): ContractDocument
     ],
     bank: {
       stages: [
-        { amount_minor: 3999, valid_from: "2025-02-15", valid_to: "2026-06-14", transaction_count: 16 },
+        {
+          amount_minor: 3999,
+          valid_from: "2025-02-15",
+          valid_to: "2026-06-14",
+          transaction_count: 16,
+        },
         { amount_minor: 4499, valid_from: "2026-06-15", valid_to: null, transaction_count: 5 },
       ],
       transaction_count: 21,
@@ -107,7 +116,13 @@ function check(overrides: Partial<ContractDocumentCheck> = {}): ContractDocument
             verified: true,
             quote_matches_value: true,
             locations: [
-              { page_number: 2, box: [0.2, 0.3, 0.4, 0.33], method: "pdf_text", confidence: 0.9, rotation: 0 },
+              {
+                page_number: 2,
+                box: [0.2, 0.3, 0.4, 0.33],
+                method: "pdf_text",
+                confidence: 0.9,
+                rotation: 0,
+              },
             ],
           },
         },
@@ -117,7 +132,12 @@ function check(overrides: Partial<ContractDocumentCheck> = {}): ContractDocument
       }),
       field({
         field: "interval",
-        document: { value: "monthly", document_id: "doc-vertrag", confirmed: false, evidence: null },
+        document: {
+          value: "monthly",
+          document_id: "doc-vertrag",
+          confirmed: false,
+          evidence: null,
+        },
         contract: { value: "monthly" },
         status: "match",
       }),
@@ -179,7 +199,8 @@ function renderView(props: Partial<ContractDocumentCheckViewProps> = {}) {
   return { loadDocumentPage, onAddDocument };
 }
 
-const rowOf = (label: string) => screen.getByRole("rowheader", { name: new RegExp(`^${label}`) }).closest("tr") as HTMLElement;
+const rowOf = (label: string) =>
+  screen.getByRole("rowheader", { name: new RegExp(`^${label}`) }).closest("tr") as HTMLElement;
 
 const originalCreateObjectURL = URL.createObjectURL;
 const originalRevokeObjectURL = URL.revokeObjectURL;
@@ -247,10 +268,9 @@ describe("Vertragsprüfung", () => {
         "Die Felder von „Handyvertrag 2025“ sind ein KI-Vorschlag und noch nicht bestätigt.",
       ),
     ).toBeInTheDocument();
-    expect(within(findings).getByRole("link", { name: "Felder prüfen und bestätigen" })).toHaveAttribute(
-      "href",
-      "/dokumente?document_id=doc-vertrag",
-    );
+    expect(
+      within(findings).getByRole("link", { name: "Felder prüfen und bestätigen" }),
+    ).toHaveAttribute("href", "/dokumente?document_id=doc-vertrag");
     expect(
       within(findings).getByText(
         "Kündigung laut Vertrag noch bis 31.12.2026 möglich (33 Tage) – sonst verlängert er sich zum 31.01.2027.",
@@ -288,7 +308,14 @@ describe("Vertragsprüfung", () => {
       check: check({
         main_document_id: null,
         documents: [],
-        fields: [field({ field: "amount_minor", document: { value: null, document_id: null, confirmed: null, evidence: null }, contract: { value: 4499 }, bank: { value: 4499, since: "2026-06-15" } })],
+        fields: [
+          field({
+            field: "amount_minor",
+            document: { value: null, document_id: null, confirmed: null, evidence: null },
+            contract: { value: 4499 },
+            bank: { value: 4499, since: "2026-06-15" },
+          }),
+        ],
         findings: [finding({ code: "no_document" })],
       }),
     });
@@ -328,6 +355,8 @@ describe("Vertragsprüfung", () => {
     renderView();
     const bank = screen.getByRole("region", { name: "Preistreppe laut Buchungen" });
     expect(within(bank).getByText(/seit 15\.06\.2026 · 5 Buchungen/)).toBeInTheDocument();
-    expect(within(bank).getByText(/vom 15\.02\.2025 bis 14\.06\.2026 · 16 Buchungen/)).toBeInTheDocument();
+    expect(
+      within(bank).getByText(/vom 15\.02\.2025 bis 14\.06\.2026 · 16 Buchungen/),
+    ).toBeInTheDocument();
   });
 });

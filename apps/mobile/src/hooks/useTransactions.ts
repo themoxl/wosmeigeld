@@ -18,7 +18,7 @@ import { getQueueSnapshot, subscribeQueue } from "../offline/queueStore";
 
 function sortByBookedDateDesc(transactions: Transaction[]): Transaction[] {
   // Backend-Reihenfolge nicht garantiert - clientseitig zusaetzlich nach
-  // Buchungsdatum absteigend sortieren ("neueste zuerst", Auftrag Punkt 6).
+  // Buchungsdatum absteigend sortieren ("neueste zuerst").
   return [...transactions].sort((a, b) =>
     a.booked_date < b.booked_date ? 1 : a.booked_date > b.booked_date ? -1 : 0,
   );
@@ -28,7 +28,7 @@ function sortByBookedDateDesc(transactions: Transaction[]): Transaction[] {
 export function useTransactions(params?: ListTransactionsParams) {
   const { accessToken } = useAuth();
   const { selectedHouseholdId } = useHousehold();
-  // Phase 9 (Offline-Write-Queue): noch nicht synchronisierte Neuanlagen
+  // Offline-Write-Queue: noch nicht synchronisierte Neuanlagen
   // leben nur in der Queue, nicht im React-Query-Cache (siehe
   // ../offline/pendingTransactions.ts) - hier bei jedem Render frisch
   // dazugemischt, damit sie sofort nach dem Anlegen in der Liste erscheinen
@@ -40,7 +40,7 @@ export function useTransactions(params?: ListTransactionsParams) {
       "transactions",
       selectedHouseholdId,
       params?.accountId ?? null,
-      // Mobile-Redesign-Plan Abschnitt 5, "bestehender Bug": fromDate/toDate
+      // Frueherer Bug: fromDate/toDate
       // fehlten hier, obwohl app/mehr/einkaufsliste.tsx bereits beide setzt -
       // ein Wechsel des Zeitraums (z. B. andere Wochenauswahl) fand deshalb
       // keinen neuen Query-Key und blieb auf dem alten Ergebnis stehen.
@@ -63,7 +63,7 @@ export function useTransactions(params?: ListTransactionsParams) {
   return { ...query, data };
 }
 
-// --- Mobile-Redesign: paginierte Buchungsliste (Abschnitt 5) ---------------
+// --- Paginierte Buchungsliste --------------------------------------------
 
 const TRANSACTIONS_PAGE_LIMIT = 50;
 
@@ -131,8 +131,8 @@ function compareDateThenId(a: Transaction, b: Transaction, ascending: boolean): 
  * `_PAGE_SORT_SPECS`) - nur mit Datum/ID statt Datum/Erstellzeit/ID als
  * Tie-Breaker, weil Pending-Platzhalter kein `created_at` besitzen (siehe
  * pendingCreatesAsTransactions()). Wird zum Einsortieren gefilterter
- * Pending-Buchungen in die geladenen Seiten verwendet ("stabil einsortiert",
- * Redesign-Plan Abschnitt 5) und ist bewusst als reine Funktion exportiert,
+ * Pending-Buchungen in die geladenen Seiten verwendet (stabil einsortiert)
+ * und ist bewusst als reine Funktion exportiert,
  * damit sie unabhaengig vom Hook getestet werden kann.
  */
 export function compareTransactionsForSort(
@@ -182,8 +182,7 @@ function toPageParams(
 }
 
 /**
- * Paginierte Buchungsliste fuer app/(tabs)/buchungen.tsx
- * (docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt 5): `useInfiniteQuery` statt
+ * Paginierte Buchungsliste fuer app/(tabs)/buchungen.tsx: `useInfiniteQuery` statt
  * einmalig `limit: 100` zu laden und lokal weiterzufiltern.
  *
  * Der Query-Key beginnt bewusst genauso wie bei useTransactions() oben

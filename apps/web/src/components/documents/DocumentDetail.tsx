@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { DetailPanel } from "../DetailPanel";
+import { NavIcon } from "../NavIcon";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatDate } from "../../hooks/useProfile";
 import {
   CONTRACT_FIELD_KEYS,
   CONTRACT_FIELD_LABEL,
-  DOC_TYPES,
   DOC_TYPE_LABEL,
   DOC_TYPE_SOURCE_LABEL,
   FIELD_DOC_TYPES,
@@ -27,15 +28,20 @@ import {
   updateDocument,
   type ContractFieldKey,
   type ContractFields,
-  type DocType,
   type DocumentFieldEvidence,
   type EntityType,
-  type HouseholdDocumentDetail,
   type HouseholdDocumentUpdate,
 } from "../../lib/documentsApi";
 import { DocumentFields } from "./DocumentFields";
+import { DocumentCollectionMembership } from "./DocumentCollectionMembership";
 import { DocumentLinks } from "./DocumentLinks";
 import { DocumentStatusChip } from "./DocumentList";
+import { DocumentMetadataForm } from "./DocumentMetadataForm";
+import { DocumentReviewPanel, type DocumentReviewAction } from "./DocumentReviewPanel";
+import { DocumentAutomation } from "./DocumentAutomation";
+import { DocumentHistory } from "./DocumentHistory";
+import { DocumentRemindersPanel } from "./DocumentRemindersPanel";
+import { DocumentVersionCompare } from "./DocumentVersionCompare";
 import { PageEvidenceViewer, type EvidenceHighlight } from "./PageEvidenceViewer";
 import { useDocumentsContext } from "./useDocumentsContext";
 import "./documents.css";
@@ -46,114 +52,22 @@ function sizeLabel(bytes: number): string {
     : `${new Intl.NumberFormat("de-DE", { maximumFractionDigits: 0 }).format(Math.max(1, bytes / 1024))} KB`;
 }
 
-function DetailsForm({
-  doc,
-  pending,
-  error,
-  onSave,
-  onCancel,
-}: {
-  doc: HouseholdDocumentDetail;
-  pending: boolean;
-  error: string | null;
-  onSave: (input: HouseholdDocumentUpdate) => void;
-  onCancel: () => void;
-}) {
-  const [title, setTitle] = useState(doc.title);
-  const [docType, setDocType] = useState<DocType | "">(doc.doc_type ?? "");
-  const [documentDate, setDocumentDate] = useState(doc.document_date ?? "");
-  const [notes, setNotes] = useState(doc.notes ?? "");
-  const [validation, setValidation] = useState<string | null>(null);
-
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!title.trim()) {
-      setValidation("Der Titel darf nicht leer sein.");
-      return;
-    }
-    // Nur Geaendertes schicken: fehlende Felder bleiben am Server, wie sie sind.
-    const input: HouseholdDocumentUpdate = {};
-    if (title.trim() !== doc.title) input.title = title.trim();
-    if (docType && docType !== doc.doc_type) input.doc_type = docType;
-    if ((documentDate || null) !== doc.document_date) input.document_date = documentDate || null;
-    if ((notes.trim() || null) !== doc.notes) input.notes = notes.trim() || null;
-    setValidation(null);
-    if (Object.keys(input).length === 0) {
-      onCancel();
-      return;
-    }
-    onSave(input);
-  };
-
-  return (
-    <form className="documents-fields-form" onSubmit={submit} aria-label="Details bearbeiten">
-      <label className="documents-field-input">
-        <span>Titel</span>
-        <input
-          className="form-input"
-          value={title}
-          maxLength={200}
-          onChange={(event) => setTitle(event.target.value)}
-        />
-      </label>
-      <label className="documents-field-input">
-        <span>Typ</span>
-        <select
-          className="form-input"
-          value={docType}
-          onChange={(event) => setDocType(event.target.value as DocType | "")}
-        >
-          {!doc.doc_type && <option value="">noch offen</option>}
-          {DOC_TYPES.map((type) => (
-            <option key={type} value={type}>
-              {DOC_TYPE_LABEL[type]}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="documents-field-input">
-        <span>Datum des Dokuments</span>
-        <input
-          className="form-input"
-          type="date"
-          value={documentDate}
-          onChange={(event) => setDocumentDate(event.target.value)}
-        />
-      </label>
-      <label className="documents-field-input">
-        <span>Notiz</span>
-        <textarea
-          className="form-input"
-          rows={3}
-          maxLength={4000}
-          value={notes}
-          onChange={(event) => setNotes(event.target.value)}
-        />
-      </label>
-      {(validation || error) && (
-        <p className="documents-error" role="alert">
-          {validation ?? error}
-        </p>
-      )}
-      <div className="documents-actions">
-        <button type="submit" className="btn-primary" disabled={pending}>
-          {pending ? "Wird gespeichert …" : "Speichern"}
-        </button>
-        <button type="button" className="btn-secondary" onClick={onCancel}>
-          Abbrechen
-        </button>
-      </div>
-    </form>
-  );
-}
-
 export interface DocumentDetailProps {
   documentId: string;
   /** Erste Seite beim Oeffnen, z. B. die erste Trefferseite einer Suche. */
   initialPage?: number;
   onClose: () => void;
+  onBack?: () => void;
   onDeleted: () => void;
-  onOpenDocument: (documentId: string) => void;
+  onOpenDocument: (documentId: string, sourcePage: number, targetPage?: number) => void;
+  collectionNavigation?: {
+    position: number;
+    count: number;
+    hasMore?: boolean;
+    onPrevious?: () => void;
+    onNext?: () => void;
+  };
+  reviewAction?: DocumentReviewAction;
 }
 
 /**
@@ -165,20 +79,40 @@ export function DocumentDetail({
   documentId,
   initialPage,
   onClose,
+  onBack,
   onDeleted,
   onOpenDocument,
+  collectionNavigation,
+  reviewAction,
 }: DocumentDetailProps) {
   const { token, householdId, enabled, canEdit } = useDocumentsContext();
   const queryClient = useQueryClient();
   const { formatDate, formatDateTime } = useFormatDate();
   const baseId = useId();
-  const headingRef = useRef<HTMLHeadingElement>(null);
+  const viewerRef = useRef<HTMLElement>(null);
+  const editDetailsRef = useRef<HTMLButtonElement>(null);
+  const suggestDetailsRef = useRef<HTMLButtonElement>(null);
+  const restoreEditFocus = useRef<"edit" | "suggest" | null>(null);
   const [page, setPage] = useState(initialPage ?? 1);
   const [activeField, setActiveField] = useState<ContractFieldKey | null>(null);
   const [deleteArmed, setDeleteArmed] = useState(false);
-  const [editingDetails, setEditingDetails] = useState(false);
+  const [metadataMode, setMetadataMode] = useState<"edit" | "suggest" | null>(null);
+  const editingDetails = metadataMode !== null;
   const [showText, setShowText] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!editingDetails && restoreEditFocus.current) {
+      const target = restoreEditFocus.current === "suggest" ? suggestDetailsRef : editDetailsRef;
+      restoreEditFocus.current = null;
+      target.current?.focus();
+    }
+  }, [editingDetails]);
+
+  const closeDetailsEditor = () => {
+    restoreEditFocus.current = metadataMode;
+    setMetadataMode(null);
+  };
 
   const detailQuery = useQuery({
     queryKey: documentDetailQueryKey(householdId, documentId),
@@ -205,12 +139,6 @@ export function DocumentDetail({
     retry: false,
   });
 
-  // Beim Oeffnen eines anderen Dokuments geht der Blick auf seinen Titel.
-  const titleLoaded = Boolean(doc);
-  useEffect(() => {
-    if (titleLoaded) headingRef.current?.focus();
-  }, [titleLoaded, documentId]);
-
   const loadPage = useCallback(
     (pageNumber: number) => fetchDocumentPage(token, householdId, documentId, pageNumber),
     [token, householdId, documentId],
@@ -228,10 +156,10 @@ export function DocumentDetail({
   });
   const remove = useMutation({
     mutationFn: () => deleteDocument(token, householdId, documentId),
-    onSuccess: async () => {
-      queryClient.removeQueries({ queryKey: documentDetailQueryKey(householdId, documentId) });
-      await invalidateAll();
+    onSuccess: () => {
       onDeleted();
+      queryClient.removeQueries({ queryKey: documentDetailQueryKey(householdId, documentId) });
+      void invalidateAll();
     },
   });
   const update = useMutation({
@@ -239,7 +167,7 @@ export function DocumentDetail({
       updateDocument(token, householdId, documentId, input),
     onSuccess: (updated) => {
       queryClient.setQueryData(documentDetailQueryKey(householdId, documentId), updated);
-      setEditingDetails(false);
+      closeDetailsEditor();
       void invalidateAll();
     },
   });
@@ -261,27 +189,33 @@ export function DocumentDetail({
     onSuccess: () => invalidateAll(),
   });
 
+  const panelProps = {
+    size: "wide" as const,
+    title: doc?.title ?? "Dokument",
+    subtitle: doc?.original_filename,
+    onClose,
+    onBack,
+    backLabel: "Zurück zum vorherigen Dokument",
+    className: "household-document-panel",
+  };
   if (detailQuery.isLoading) {
     return (
-      <article className="documents-detail" aria-busy="true">
+      <DetailPanel {...panelProps}>
         <p className="documents-muted" role="status">
           Dokument wird geladen …
         </p>
-      </article>
+      </DetailPanel>
     );
   }
   if (!doc) {
     return (
-      <article className="documents-detail documents-detail--missing">
+      <DetailPanel {...panelProps}>
         <p role="status">
           {isNotFoundError(detailQuery.error)
             ? "Das Dokument wurde nicht gefunden. Vielleicht wurde es gelöscht oder gehört zu einem anderen Haushalt."
             : `Das Dokument konnte nicht geladen werden. ${documentErrorMessage(detailQuery.error)}`}
         </p>
-        <button type="button" className="btn-secondary" onClick={onClose}>
-          Hinweis schließen
-        </button>
-      </article>
+      </DetailPanel>
     );
   }
 
@@ -319,6 +253,8 @@ export function DocumentDetail({
     if (!location) return;
     setPage(location.page_number);
     setActiveField(field);
+    viewerRef.current?.focus({ preventScroll: true });
+    viewerRef.current?.scrollIntoView?.({ block: "nearest" });
   };
 
   const download = async () => {
@@ -338,30 +274,69 @@ export function DocumentDetail({
     }
   };
 
-  const titleId = `${baseId}-title`;
-
   return (
-    <article className="documents-detail" aria-labelledby={titleId}>
-      <header className="documents-detail-head">
-        <div className="documents-detail-title">
-          <span className="documents-eyebrow">
-            {doc.doc_type ? DOC_TYPE_LABEL[doc.doc_type] : "Typ noch offen"}
+    <DetailPanel {...panelProps}>
+      {collectionNavigation && (
+        <nav className="documents-detail-navigation" aria-label="Dokument wechseln">
+          <button
+            type="button"
+            className="btn-secondary"
+            aria-label="Vorheriges Dokument"
+            title="Vorheriges Dokument"
+            onClick={collectionNavigation.onPrevious}
+            disabled={editingDetails || !collectionNavigation.onPrevious}
+          >
+            <span aria-hidden="true">‹</span>
+          </button>
+          <span>
+            Dokument {collectionNavigation.position} von {collectionNavigation.count}
+            {collectionNavigation.hasMore ? " geladen" : ""}
           </span>
-          <h2 id={titleId} ref={headingRef} tabIndex={-1}>
-            {doc.title}
-          </h2>
-          <p className="documents-muted">{doc.original_filename}</p>
-        </div>
-        <button
-          type="button"
-          className="documents-close"
-          onClick={onClose}
-          aria-label="Dokument schließen"
-        >
-          ×
-        </button>
-      </header>
-
+          <button
+            type="button"
+            className="btn-secondary"
+            aria-label="Nächstes Dokument"
+            title="Nächstes Dokument"
+            onClick={collectionNavigation.onNext}
+            disabled={editingDetails || !collectionNavigation.onNext}
+          >
+            <span aria-hidden="true">›</span>
+          </button>
+        </nav>
+      )}
+      {reviewAction && (
+        <DocumentReviewPanel
+          key={`${doc.id}:${doc.updated_at}`}
+          doc={doc}
+          action={reviewAction}
+          editing={editingDetails}
+        />
+      )}
+      <div className="documents-detail-tools" aria-label="Dokumentwerkzeuge">
+        <DocumentRemindersPanel
+          documentId={doc.id}
+          documentStatus={doc.status}
+          onOpenPage={(next) => {
+            setPage(next);
+            setActiveField(null);
+          }}
+        />
+        <DocumentAutomation documentId={doc.id} />
+        <DocumentVersionCompare
+          documentId={doc.id}
+          documentStatus={doc.status}
+          supersedesId={doc.supersedes_id}
+          onOpenDocument={(id, targetPage) => {
+            if (id === doc.id) {
+              setPage(targetPage);
+              setActiveField(null);
+            } else {
+              onOpenDocument(id, page, targetPage);
+            }
+          }}
+        />
+        <DocumentHistory documentId={doc.id} />
+      </div>
       <div className="documents-detail-status">
         <DocumentStatusChip status={doc.status} />
         {doc.status === "failed" && doc.error && (
@@ -399,7 +374,7 @@ export function DocumentDetail({
               <button
                 type="button"
                 className="documents-link-button"
-                onClick={() => onOpenDocument(duplicate.id)}
+                onClick={() => onOpenDocument(duplicate.id, page)}
               >
                 „{duplicate.title}“
               </button>{" "}
@@ -418,7 +393,7 @@ export function DocumentDetail({
               <button
                 type="button"
                 className="documents-link-button"
-                onClick={() => onOpenDocument(newer.id)}
+                onClick={() => onOpenDocument(newer.id, page)}
               >
                 „{newer.title}“
               </button>
@@ -429,6 +404,34 @@ export function DocumentDetail({
       )}
 
       <div className="documents-detail-actions">
+        {canEdit && !editingDetails && (
+          <button
+            ref={editDetailsRef}
+            type="button"
+            className="btn-secondary documents-edit-metadata"
+            onClick={() => {
+              update.reset();
+              setMetadataMode("edit");
+            }}
+          >
+            Metadaten bearbeiten
+          </button>
+        )}
+        {canEdit && ready && !editingDetails && (
+          <button
+            ref={suggestDetailsRef}
+            type="button"
+            className="btn-secondary documents-suggest-metadata"
+            aria-label="KI-Vorschlag für Metadaten"
+            title="Titel, Typ, Datum und Tags aus dem Dokument vorschlagen"
+            onClick={() => {
+              update.reset();
+              setMetadataMode("suggest");
+            }}
+          >
+            <NavIcon name="sparkles" className="documents-icon" /> KI-Vorschlag
+          </button>
+        )}
         <button type="button" className="btn-secondary" onClick={() => void download()}>
           Herunterladen
         </button>
@@ -436,9 +439,7 @@ export function DocumentDetail({
           (deleteArmed ? (
             <span className="documents-danger" role="group" aria-label="Löschen bestätigen">
               <strong>Wirklich löschen?</strong>
-              <span className="documents-muted">
-                Seiten, Verknüpfungen und Auslese gehen mit.
-              </span>
+              <span className="documents-muted">Seiten, Verknüpfungen und Auslese gehen mit.</span>
               <button
                 type="button"
                 className="btn-danger"
@@ -452,11 +453,7 @@ export function DocumentDetail({
               </button>
             </span>
           ) : (
-            <button
-              type="button"
-              className="documents-delete"
-              onClick={() => setDeleteArmed(true)}
-            >
+            <button type="button" className="documents-delete" onClick={() => setDeleteArmed(true)}>
               Löschen
             </button>
           ))}
@@ -468,7 +465,12 @@ export function DocumentDetail({
       )}
 
       <div className="documents-detail-body">
-        <section className="documents-viewer" aria-label="Seitenansicht">
+        <section
+          ref={viewerRef}
+          tabIndex={-1}
+          className="documents-viewer"
+          aria-label="Seitenansicht"
+        >
           <PageEvidenceViewer
             pageCount={pageCount}
             page={Math.min(page, pageCount)}
@@ -480,6 +482,7 @@ export function DocumentDetail({
             rotation={rotation}
             highlights={highlights}
             approximate={approximate}
+            allowZoom
             imageAlt={`Seite ${page} von „${doc.title}“`}
             navLabel="Seiten des Dokuments"
           />
@@ -513,68 +516,87 @@ export function DocumentDetail({
 
         <aside className="documents-sidebar" aria-label="Angaben zum Dokument">
           <section aria-labelledby={`${baseId}-details`}>
-            <div className="documents-section-head">
-              <h3 id={`${baseId}-details`}>Details</h3>
-              {canEdit && !editingDetails && (
-                <button
-                  type="button"
-                  className="documents-link-button"
-                  onClick={() => setEditingDetails(true)}
-                >
-                  Bearbeiten
-                </button>
-              )}
-            </div>
-            {editingDetails ? (
-              <DetailsForm
+            <h3 id={`${baseId}-details`}>Metadaten</h3>
+            {canEdit && editingDetails ? (
+              <DocumentMetadataForm
                 doc={doc}
+                initialSuggestion={metadataMode === "suggest"}
                 pending={update.isPending}
                 error={update.error ? documentErrorMessage(update.error) : null}
                 onSave={(input) => update.mutate(input)}
-                onCancel={() => setEditingDetails(false)}
+                onCancel={closeDetailsEditor}
               />
             ) : (
-              <dl className="documents-facts">
-                <div>
-                  <dt>Typ</dt>
-                  <dd>
-                    {doc.doc_type ? DOC_TYPE_LABEL[doc.doc_type] : "noch offen"}
-                    {doc.doc_type_source && (
-                      <span className="documents-muted">
-                        {" "}
-                        · {DOC_TYPE_SOURCE_LABEL[doc.doc_type_source]}
-                      </span>
+              <>
+                <dl className="documents-facts">
+                  <div>
+                    <dt>Typ</dt>
+                    <dd>
+                      {doc.doc_type ? DOC_TYPE_LABEL[doc.doc_type] : "noch offen"}
+                      {doc.doc_type_source && (
+                        <span
+                          className="documents-source-label"
+                          title={DOC_TYPE_SOURCE_LABEL[doc.doc_type_source]}
+                        >
+                          {doc.doc_type_source === "model"
+                            ? "KI"
+                            : doc.doc_type_source === "rule"
+                              ? "Auto"
+                              : "Manuell"}
+                        </span>
+                      )}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Datum</dt>
+                    <dd>{doc.document_date ? formatDate(doc.document_date) : "nicht erkannt"}</dd>
+                  </div>
+                  {doc.tags?.length > 0 && (
+                    <div>
+                      <dt>Tags</dt>
+                      <dd>
+                        <ul className="documents-tags">
+                          {doc.tags.map((tag) => (
+                            <li key={tag} className="documents-tag">
+                              {tag}
+                            </li>
+                          ))}
+                        </ul>
+                      </dd>
+                    </div>
+                  )}
+                  {doc.notes && (
+                    <div>
+                      <dt>Notiz</dt>
+                      <dd className="documents-notes">{doc.notes}</dd>
+                    </div>
+                  )}
+                </dl>
+                <details className="documents-file-facts">
+                  <summary>Datei-Informationen</summary>
+                  <dl className="documents-facts">
+                    <div>
+                      <dt>Umfang</dt>
+                      <dd>
+                        {doc.page_count
+                          ? `${doc.page_count} ${doc.page_count === 1 ? "Seite" : "Seiten"} · `
+                          : ""}
+                        {sizeLabel(doc.size_bytes)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Hochgeladen</dt>
+                      <dd>{formatDateTime(doc.created_at)}</dd>
+                    </div>
+                    {doc.processed_at && (
+                      <div>
+                        <dt>Gelesen</dt>
+                        <dd>{formatDateTime(doc.processed_at)}</dd>
+                      </div>
                     )}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Datum</dt>
-                  <dd>{doc.document_date ? formatDate(doc.document_date) : "nicht erkannt"}</dd>
-                </div>
-                <div>
-                  <dt>Umfang</dt>
-                  <dd>
-                    {doc.page_count ? `${doc.page_count} ${doc.page_count === 1 ? "Seite" : "Seiten"} · ` : ""}
-                    {sizeLabel(doc.size_bytes)}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Hochgeladen</dt>
-                  <dd>{formatDateTime(doc.created_at)}</dd>
-                </div>
-                {doc.processed_at && (
-                  <div>
-                    <dt>Gelesen</dt>
-                    <dd>{formatDateTime(doc.processed_at)}</dd>
-                  </div>
-                )}
-                {doc.notes && (
-                  <div>
-                    <dt>Notiz</dt>
-                    <dd className="documents-notes">{doc.notes}</dd>
-                  </div>
-                )}
-              </dl>
+                  </dl>
+                </details>
+              </>
             )}
           </section>
 
@@ -595,6 +617,7 @@ export function DocumentDetail({
             />
           </section>
 
+          <DocumentCollectionMembership documentId={documentId} />
           <section aria-labelledby={`${baseId}-links`}>
             <h3 id={`${baseId}-links`}>Verknüpfungen</h3>
             <DocumentLinks
@@ -614,6 +637,6 @@ export function DocumentDetail({
           </section>
         </aside>
       </div>
-    </article>
+    </DetailPanel>
   );
 }

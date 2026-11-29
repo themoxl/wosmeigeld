@@ -1,4 +1,4 @@
-"""Bedarfsabgleich und Deckungsluecken (docs/VERSICHERUNGEN-PLAN.md, P6).
+"""Bedarfsabgleich und Deckungsluecken.
 
 Diese Datei prueft den heikelsten Teil des Moduls: eine Maschine, die aus
 Angaben und Bestand die Aussage "hierfuer besteht kein Schutz" ableitet. Fuenf
@@ -21,24 +21,24 @@ Zusagen tragen sie, und jeder Testfall gehoert zu genau einer:
 
 ## Aufbau
 
-Die vier Referenzprofile aus Plan 13.3 sind der Kern: je ein Haushalt mit
+Die vier Referenzprofile sind der Kern: je ein Haushalt mit
 definierten Angaben und definiertem Bestand, dazu die VOLLSTAENDIGE
 Ergebnistabelle `rule_key -> outcome`, Zeile fuer Zeile. Ein Bedarfsabgleich,
 von dem nur ein paar Stichproben geprueft sind, ist nicht geprueft - deshalb
 vergleicht jeder Profiltest die gesamte Tabelle in einem Rutsch und nicht
 einzelne Zellen.
 
-Die Tabellen tragen mehr Zeilen als Plan 13.3 ausschreibt. Der Plan nennt je
+Die Tabellen tragen mehr Zeilen als die Profilvorgabe ausschreibt. Sie nennt je
 Profil nur die bemerkenswerten Regeln und sagt fuer Profil A ausdruecklich
 "nicht aufgefuehrte Regeln muessen `not_applicable` liefern"; fuer B bis D ist
 dieser Satz nicht haltbar (R2 und R17 haben die Bedingung "immer" und koennen
 gar nicht `not_applicable` werden). Die hier ergaenzten Zellen sind deshalb aus
-10.2 und 10.3 abgeleitet und in `## Abgeleitete Zellen` am jeweiligen Profil
-begruendet.
+den Ergebniszustaenden und dem Regelkatalog abgeleitet und in
+`## Abgeleitete Zellen` am jeweiligen Profil begruendet.
 
 ## Zwei Abweichungen, die beim Bauen dieser Tabellen aufgefallen sind
 
-Beide sind bei der Abnahme behoben worden; der Testfall
+Beide sind inzwischen behoben; der Testfall
 `test_pflichtangaben_werden_erst_nach_der_bedingung_verlangt` haelt die
 Reihenfolge seither fest. `_evaluate_one` prueft `required_facts` jetzt ZULETZT.
 
@@ -52,7 +52,7 @@ Reihenfolge seither fest. `_evaluate_one` prueft `required_facts` jetzt ZULETZT.
   gegenueber `depends_on_line_key`: die Anschlussregel setzt eine vorhandene
   Berufsunfaehigkeitspolice voraus, verlangte `net_income_minor` aber schon
   davor. Ohne BU-Police im Bestand lautete das Ergebnis `unclear` statt
-  `not_applicable` - Plan 13.3 tabelliert fuer Profil A ausdruecklich
+  `not_applicable` - die Profilvorgabe tabelliert fuer Profil A ausdruecklich
   "greift erst mit vorhandener BU".
 
 Laeuft wie alle API-Tests gegen ein echtes lokales Supabase mit echten
@@ -78,7 +78,7 @@ client = TestClient(app)
 BASIS = "/v1/insurance"
 HEUTE = date.today()
 
-# Die sieben Ergebniszustaende aus Plan 10.2 - mehr darf in `counts` nicht
+# Die sieben Ergebniszustaende - mehr darf in `counts` nicht
 # auftauchen, und ein achter waere entweder ein Score oder ein Zwischending.
 ERGEBNISZUSTAENDE = frozenset(
     {
@@ -114,7 +114,7 @@ def _geburtstag(alter: int) -> str:
 def _haushalt(kennung: str) -> dict[str, str]:
     token = _signup(f"{kennung}-{uuid.uuid4().hex}@finanzplaner.test", "correct-horse-battery-61")
     haushalt = client.post(
-        "/v1/households", json={"name": f"P6-{kennung}"}, headers=_auth_headers(token)
+        "/v1/households", json={"name": f"Bedarf-{kennung}"}, headers=_auth_headers(token)
     )
     assert haushalt.status_code == 201, haushalt.text
     return {**_auth_headers(token), "X-Household-Id": str(haushalt.json()["id"])}
@@ -129,7 +129,7 @@ def _profil(kopf: dict[str, str], **angaben: Any) -> dict[str, Any]:
 def _person(kopf: dict[str, str], name: str, alter: int, **angaben: Any) -> str:
     """Person im Erstattungsmodul anlegen und ihr Bedarfsprofil setzen.
 
-    Es gibt keine zweite Personenliste (Plan 4.4): die Person entsteht ueber
+    Es gibt keine zweite Personenliste: die Person entsteht ueber
     `/v1/reimbursements/people`, ihre Bedarfsangaben haengen daran.
     """
     angelegt = client.post(
@@ -214,9 +214,9 @@ def _befund(ergebnis: dict[str, Any], rule_key: str, person: str | None = None) 
 
 
 # ---------------------------------------------------------------------------
-# Referenzprofil A - Single, Miete, angestellt (Plan 13.3)
+# Referenzprofil A - Single, Miete, angestellt
 # ---------------------------------------------------------------------------
-# Fakten laut Plan: housing_form='rent', vehicle_count=0, pets=[],
+# Fakten: housing_form='rent', vehicle_count=0, pets=[],
 # travel_frequency='occasional', has_oil_tank=false; Person:
 # employment_status='employed', health_coverage='gkv', has_dependents=false.
 # Bestand: GKV-Police, Privathaftpflicht mit 10 Mio.
@@ -224,12 +224,12 @@ def _befund(ergebnis: dict[str, Any], rule_key: str, person: str | None = None) 
 # Die uebrigen Fragen des Bogens sind mit "nein" beantwortet - genau das ist der
 # Unterschied zwischen "nein" und "nie gefragt", und ohne ihn stuende in der
 # Tabelle ueberall `unclear` statt `not_applicable`. Bewusst UNBEANTWORTET
-# bleibt `liquid_reserve_minor`: darauf beruht die Planzeile "R15 = unclear".
+# bleibt `liquid_reserve_minor`: darauf beruht die Vorgabezeile "R15 = unclear".
 
 A_PERSON = "Alea Single"
 
 ERWARTUNG_A: dict[tuple[str, str | None], str] = {
-    # --- Plan 13.3, Profil A, Zeile fuer Zeile
+    # --- Profil A, Zeile fuer Zeile
     ("R1", A_PERSON): "fulfilled",  # GKV vorhanden
     ("R2", None): "fulfilled",
     ("R2a", None): "fulfilled",  # 10 Mio erreicht
@@ -275,7 +275,7 @@ def profil_a() -> dict[str, Any]:
     Modulweite Fixtures baut pytest vor dem funktionsweiten Aufraeumen auf; der
     Haushalt ueberlebt deshalb die Tests und faellt erst am Ende des Laufs.
     """
-    kopf = _haushalt("p6-a")
+    kopf = _haushalt("bedarf-a")
     _profil(
         kopf,
         housing_form="rent",
@@ -311,14 +311,14 @@ B_ELTERN = ("Berit Eltern", "Bodo Eltern")
 B_KINDER = ("Bela Kind", "Bine Kind")
 
 ERWARTUNG_B: dict[tuple[str, str | None], str] = {
-    # --- Plan 13.3, Profil B
+    # --- Profil B
     ("R2", None): "fulfilled",
     ("R2a", None): "fulfilled",
     ("R3", None): "gap",  # Baustein "deliktunfaehige Kinder" nicht erfasst
     ("R7", None): "gap",  # Risikoleben fehlt, Zielwert open_debt = 180.000 EUR
     ("R15", None): "fulfilled",  # Hausrat vorhanden
-    # R15a: 40.000 EUR < 85 x 650 EUR = 55.250 EUR. Die Planzelle sagt `gap`,
-    # ihre eigene Bemerkung dazu "Unterversicherung" - und 10.2 definiert genau
+    # R15a: 40.000 EUR < 85 x 650 EUR = 55.250 EUR. Die Vorgabezelle sagt `gap`,
+    # ihre eigene Bemerkung dazu "Unterversicherung" - und die Zustandsliste definiert genau
     # dafuer `underinsured` ("Police vorhanden, Summe unter Zielwert"). Die
     # Zelle widerspricht der Zustandsliste; geprueft wird die Zustandsliste.
     ("R15a", None): "underinsured",
@@ -381,7 +381,7 @@ ERWARTUNG_B: dict[tuple[str, str | None], str] = {
 
 @pytest.fixture(scope="module")
 def profil_b() -> dict[str, Any]:
-    kopf = _haushalt("p6-b")
+    kopf = _haushalt("bedarf-b")
     _profil(
         kopf,
         housing_form="rent",
@@ -425,7 +425,7 @@ def profil_b() -> dict[str, Any]:
 C_PERSON = "Clara Eigen"
 
 ERWARTUNG_C: dict[tuple[str, str | None], str] = {
-    # --- Plan 13.3, Profil C
+    # --- Profil C
     ("R10", None): "fulfilled",  # Wohngebaeude vorhanden
     ("R11", None): "gap",  # Elementarbaustein fehlt, S1
     ("R13", None): "gap",  # Oeltank ohne Gewaesserschadenhaftpflicht
@@ -435,7 +435,7 @@ ERWARTUNG_C: dict[tuple[str, str | None], str] = {
     ("R12", None): "not_applicable",  # nicht vermietet
     ("R11a", None): "not_applicable",  # kein Bauvorhaben
     # --- Abgeleitete Zellen
-    # Der im Plan genannte Bestand fuehrt weder eine Kranken- noch eine
+    # Der vorgegebene Bestand fuehrt weder eine Kranken- noch eine
     # Privathaftpflicht- noch eine Rechtsschutzpolice: R1, R2, R17, R23 und R4
     # melden deshalb eine Luecke, R2a faellt als Anschlussregel aus.
     ("R1", C_PERSON): "gap",
@@ -465,7 +465,7 @@ ERWARTUNG_C: dict[tuple[str, str | None], str] = {
 def _baue_profil_c(kennung: str, elementar: str) -> dict[str, Any]:
     """Profil C in drei Fassungen: ohne Elementar, als Baustein, als Police.
 
-    Plan 13.3, dritter Zusatzfall: dieselbe Sachlage als Baustein und als
+    Dritter Zusatzfall: dieselbe Sachlage als Baustein und als
     eigenstaendige Police muss dasselbe Ergebnis liefern.
     """
     kopf = _haushalt(kennung)
@@ -506,7 +506,7 @@ def _baue_profil_c(kennung: str, elementar: str) -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def profil_c() -> dict[str, Any]:
-    return _baue_profil_c("p6-c", elementar="keiner")
+    return _baue_profil_c("bedarf-c", elementar="keiner")
 
 
 # ---------------------------------------------------------------------------
@@ -516,7 +516,7 @@ def profil_c() -> dict[str, Any]:
 D_PERSON = "Dana Fahrer"
 
 ERWARTUNG_D: dict[tuple[str, str | None], str] = {
-    # --- Plan 13.3, Profil D
+    # --- Profil D
     ("R8", None): "fulfilled",  # fuer das angemeldete Fahrzeug
     ("R8a", None): "gap",  # die ruhende Police zaehlt nicht als Pflichterfuellung
     ("R9a", None): "overinsured",  # Vollkasko bei 12 Jahren, S4
@@ -554,7 +554,7 @@ ERWARTUNG_D: dict[tuple[str, str | None], str] = {
 
 @pytest.fixture(scope="module")
 def profil_d() -> dict[str, Any]:
-    kopf = _haushalt("p6-d")
+    kopf = _haushalt("bedarf-d")
     _profil(
         kopf,
         housing_form="rent",
@@ -716,19 +716,19 @@ def test_profil_d_nennt_die_ruhende_police_beim_namen(profil_d: dict[str, Any]) 
 
 
 # ---------------------------------------------------------------------------
-# 2. Die vier Zusatzfaelle aus Plan 13.3
+# 2. Die vier Zusatzfaelle
 # ---------------------------------------------------------------------------
 
 
 def test_baustein_und_einzelpolice_ergeben_dasselbe_ergebnis() -> None:
-    """Plan 3.9 Punkt 4: derselbe Sachverhalt, zweimal erfasst, ein Ergebnis.
+    """Derselbe Sachverhalt, zweimal erfasst, ein Ergebnis.
 
     Einmal Elementar als Baustein an der Wohngebaeudepolice, einmal als eigene
     Police. Beide Male `R11 = fulfilled` - und beide Male aendert sich sonst
     nichts an der Tabelle.
     """
-    als_baustein = _baue_profil_c("p6-c-bau", elementar="baustein")
-    als_police = _baue_profil_c("p6-c-pol", elementar="police")
+    als_baustein = _baue_profil_c("bedarf-c-bau", elementar="baustein")
+    als_police = _baue_profil_c("bedarf-c-pol", elementar="police")
 
     assert _befund(als_baustein["ergebnis"], "R11")["outcome"] == "fulfilled"
     assert _befund(als_police["ergebnis"], "R11")["outcome"] == "fulfilled"
@@ -745,7 +745,7 @@ def test_eine_police_ohne_bestaetigte_sparte_macht_aus_luecke_ein_vielleicht() -
     Der Haushalt entsteht eigens und nicht aus einer Profilfixture: eine Police
     ohne Sparte verschoebe dort die halbe Ergebnistabelle.
     """
-    kopf = _haushalt("p6-unbekannt")
+    kopf = _haushalt("bedarf-unbekannt")
     _profil(kopf, housing_form="rent", travel_frequency="occasional", vehicle_count=0,
             children_count=0, pets=[], has_oil_tank=False)
     _police(kopf, "private_liability", sum_insured_minor=1_000_000_000)
@@ -763,9 +763,9 @@ def test_eine_police_ohne_bestaetigte_sparte_macht_aus_luecke_ein_vielleicht() -
 
 
 def test_ein_leerer_haushalt_zeigt_nichts_erfasst_und_keine_dreissig_luecken() -> None:
-    """Vierter Zusatzfall und Plan 10.2: ein vollstaendig rotes Bild bei leerer
+    """Vierter Zusatzfall: ein vollstaendig rotes Bild bei leerer
     Erfassung ist genauso falsch wie ein gruenes."""
-    kopf = _haushalt("p6-leer")
+    kopf = _haushalt("bedarf-leer")
     _profil(kopf, housing_form="rent", travel_frequency="occasional", vehicle_count=0,
             children_count=0, pets=[], has_oil_tank=False, has_drone=False,
             has_hunting_license=False, has_boat=False, construction_active=False)
@@ -787,7 +787,7 @@ def test_eine_wegdrueckung_ohne_policenbezug_ueberlebt_den_neulauf() -> None:
     Der Normalfall traegt KEINE `policy_id` - die meisten Regeln zeigen auf
     eine fehlende Police. Genau dieser Fall muss speicherbar sein.
     """
-    kopf = _haushalt("p6-entscheidung")
+    kopf = _haushalt("bedarf-entscheidung")
     _profil(kopf, housing_form="rent", travel_frequency="occasional", vehicle_count=0,
             children_count=0, pets=[], has_oil_tank=False)
     _police(kopf, "private_liability", sum_insured_minor=1_000_000_000)
@@ -821,7 +821,7 @@ def test_eine_wegdrueckung_ohne_policenbezug_ueberlebt_den_neulauf() -> None:
 
 def test_die_wiedervorlage_bringt_den_befund_am_gesetzten_tag_zurueck() -> None:
     """`remind_on` ist die einzige Ausnahme von "der Nutzer schlaegt die Regel"."""
-    kopf = _haushalt("p6-wiedervorlage")
+    kopf = _haushalt("bedarf-wiedervorlage")
     _profil(kopf, housing_form="rent", travel_frequency="occasional", vehicle_count=0,
             children_count=0, pets=[], has_oil_tank=False)
     _police(kopf, "private_liability", sum_insured_minor=1_000_000_000)
@@ -852,7 +852,7 @@ def test_die_wiedervorlage_bringt_den_befund_am_gesetzten_tag_zurueck() -> None:
 
 
 def test_eine_zurueckstellung_ohne_datum_wird_abgewiesen() -> None:
-    kopf = _haushalt("p6-ohne-datum")
+    kopf = _haushalt("bedarf-ohne-datum")
     antwort = client.post(
         f"{BASIS}/needs/R17/dismiss", json={"decision": "snoozed"}, headers=kopf
     )
@@ -861,7 +861,7 @@ def test_eine_zurueckstellung_ohne_datum_wird_abgewiesen() -> None:
 
 def test_eine_entscheidung_zu_einer_unbekannten_regel_wird_abgewiesen() -> None:
     """Ein Tippfehler im Regelschluessel darf keine Zeile anlegen, die nie wirkt."""
-    kopf = _haushalt("p6-unbekannte-regel")
+    kopf = _haushalt("bedarf-unbekannte-regel")
     antwort = client.post(
         f"{BASIS}/needs/R99/dismiss", json={"decision": "dismissed"}, headers=kopf
     )
@@ -891,12 +891,12 @@ FRAGENGEBUNDENE_REGELN: tuple[tuple[str, str], ...] = (
 
 
 def test_eine_unbeantwortete_frage_ergibt_angabe_fehlt_und_niemals_eine_luecke() -> None:
-    """Pflichtfall 1 - der Leitsatz dieser Phase.
+    """Pflichtfall 1 - der Leitsatz des Bedarfsabgleichs.
 
     Der Bestand ist ausdruecklich NICHT leer: sonst schluege die Abschwaechung
-    aus 10.2 zu und der Test bewiese nur, dass ein leerer Haushalt schweigt.
+    fuer leere Erfassung zu und der Test bewiese nur, dass ein leerer Haushalt schweigt.
     """
-    kopf = _haushalt("p6-unbeantwortet")
+    kopf = _haushalt("bedarf-unbeantwortet")
     _police(kopf, "private_liability", sum_insured_minor=1_000_000_000)
     ergebnis = _check(kopf)
 
@@ -918,7 +918,7 @@ def test_eine_fehlende_angabe_am_bestand_behaelt_die_begruendung_der_regel() -> 
     ersetzt. Fehlt dagegen eine Angabe am BESTAND ("Deckungssumme nicht
     erfasst"), bleibt richtig und nachlesbar, wogegen geprueft werden sollte.
     """
-    kopf = _haushalt("p6-summe-fehlt")
+    kopf = _haushalt("bedarf-summe-fehlt")
     _profil(kopf, housing_form="rent", travel_frequency="never", vehicle_count=0,
             children_count=0, pets=[], has_oil_tank=False)
     _police(kopf, "private_liability")  # ohne sum_insured_minor
@@ -937,7 +937,7 @@ def test_die_deckungssumme_wird_gegen_die_belegte_schwelle_geprueft() -> None:
     liegt keine Fremdaussage vor, und eine Zahl ohne Fundstelle waere in einem
     Befund eine Meinung.
     """
-    kopf = _haushalt("p6-deckungssumme")
+    kopf = _haushalt("bedarf-deckungssumme")
     _profil(kopf, housing_form="rent", travel_frequency="never", vehicle_count=0,
             children_count=0, pets=[], has_oil_tank=False)
     _police(kopf, "private_liability", sum_insured_minor=300_000_000)  # 3 Mio Euro
@@ -957,7 +957,7 @@ def test_die_deckungssumme_wird_gegen_die_belegte_schwelle_geprueft() -> None:
 def test_eine_quotenregel_fuellt_kein_geldfeld() -> None:
     """R22 rechnet in Basispunkten. Ein Basispunktwert in `target_value_minor`
     waere in jeder Oberflaeche ein Eurobetrag."""
-    kopf = _haushalt("p6-beihilfe")
+    kopf = _haushalt("bedarf-beihilfe")
     _profil(kopf, housing_form="rent", travel_frequency="never", vehicle_count=0,
             children_count=0, pets=[], has_oil_tank=False)
     person_id = _person(kopf, "Konrad Beamter", 45, employment_status="civil_servant",
@@ -1095,7 +1095,7 @@ def test_kein_befund_nennt_einen_anbieter_einen_tarif_oder_einen_wechsel(
     profil_c: dict[str, Any],
     profil_d: dict[str, Any],
 ) -> None:
-    """Leitsatz 3: keine Beratung, kein Vertrieb.
+    """Zusage 3: keine Beratung, kein Vertrieb.
 
     Die Namen stammen aus dem Bestand der Profile - taucht einer davon in einem
     Befundtext auf, empfiehlt das Werkzeug einen Anbieter.
@@ -1176,7 +1176,7 @@ def test_keine_antwort_des_abgleichs_traegt_einen_score(
     """Aktiv gesucht: Score, Note, Prozentwert, Gesamtbalken.
 
     Genau dafuer hat Stiftung Warentest alle vier geprueften Makler-Apps
-    abgewertet (Plan 10.2). Geprueft wird auf drei Wegen zugleich: verbotene
+    abgewertet. Geprueft wird auf drei Wegen zugleich: verbotene
     Feldnamen, Gleitkommazahlen (eine Note ist selten ganzzahlig) und das
     Prozentzeichen im gesamten Antworttext.
     """
@@ -1216,7 +1216,7 @@ def test_der_abgleich_zaehlt_je_zustand_und_kennt_keine_gesamtnote(
 def test_der_disclaimer_steht_im_koerper_und_nicht_nur_in_der_fusszeile(
     profil_a: dict[str, Any],
 ) -> None:
-    """P6-Abnahme woertlich."""
+    """Der Hinweistext woertlich."""
     disclaimer = profil_a["ergebnis"]["disclaimer"]
     assert disclaimer == needs_service.DISCLAIMER
     assert "keine Beratung" in disclaimer
@@ -1234,7 +1234,7 @@ def test_zwei_policen_mit_ueberlappendem_baustein_ergeben_einen_befund_der_beide
     Erkannt wird das ueber `insurance_lines.covered_by_keys` - eine
     Katalogaussage und keine Sonderlogik im Dienst.
     """
-    kopf = _haushalt("p6-doppelt")
+    kopf = _haushalt("bedarf-doppelt")
     hausrat = _police(kopf, "household_contents", label="Hausrat", sum_insured_minor=5_000_000)
     glas = _police(kopf, "glass", label="Glasbruch einzeln")
 
@@ -1265,7 +1265,7 @@ def test_zwei_policen_mit_ueberlappendem_baustein_ergeben_einen_befund_der_beide
 
 def test_zwei_policen_derselben_sparte_ergeben_same_line_und_eine_einzelne_keinen() -> None:
     """Der zweite Fall aus 10.4 - und die Gegenprobe."""
-    kopf = _haushalt("p6-gleiche-sparte")
+    kopf = _haushalt("bedarf-gleiche-sparte")
     erste = _police(kopf, "household_contents", label="Hausrat alt", insurer_name="Erste AG")
     assert client.get(f"{BASIS}/duplicates", headers=kopf).json() == []
 
@@ -1280,7 +1280,7 @@ def test_zwei_policen_derselben_sparte_ergeben_same_line_und_eine_einzelne_keine
 def test_der_gesellschaftswechsel_ist_keine_doppelversicherung() -> None:
     """Erste Ausnahme aus 10.4: waehrend der Ueberlappung laufen zwei Policen -
     das ist der Wechsel selbst und kein Befund."""
-    kopf = _haushalt("p6-wechsel")
+    kopf = _haushalt("bedarf-wechsel")
     alt = _police(kopf, "household_contents", label="Hausrat alt", insurer_name="Erste AG")
     ersetzt = client.post(
         f"{BASIS}/policies/{alt['id']}/replace-with",
@@ -1309,7 +1309,7 @@ def test_zwei_personen_mit_je_eigener_police_sind_keine_doppelversicherung() -> 
     zwei Policen sehr wohl ein Befund. Nur so ist belegt, dass die Ausnahme
     greift und nicht die Erkennung insgesamt schweigt.
     """
-    kopf = _haushalt("p6-zwei-personen")
+    kopf = _haushalt("bedarf-zwei-personen")
     eine = _police(kopf, "occupational_disability", label="BU eine", insurer_name="Erste AG")
     andere = _police(kopf, "occupational_disability", label="BU andere", insurer_name="Zweite AG")
 
@@ -1334,20 +1334,24 @@ def test_zwei_personen_mit_je_eigener_police_sind_keine_doppelversicherung() -> 
 
 
 def test_ein_haushaltsmitglied_ohne_freigabe_liest_und_schreibt_kein_personenprofil() -> None:
-    """Plan 4.9 und 13.4: der sensibelste Datensatz des Moduls.
+    """Der sensibelste Datensatz des Moduls.
 
     Zwei Editoren DESSELBEN Haushalts - der Unterschied zwischen ihnen ist
     ausschliesslich die Gesundheitsfreigabe. Die Haushaltsgrenze beweist hier
-    nichts, sie ist seit P1 dicht.
+    nichts, sie ist ohnehin dicht.
     """
     token_besitzer = _signup(
-        f"p6-owner-{uuid.uuid4().hex}@finanzplaner.test", "correct-horse-battery-62"
+        f"bedarf-owner-{uuid.uuid4().hex}@finanzplaner.test", "correct-horse-battery-62"
     )
-    token_a = _signup(f"p6-mit-{uuid.uuid4().hex}@finanzplaner.test", "correct-horse-battery-63")
-    token_b = _signup(f"p6-ohne-{uuid.uuid4().hex}@finanzplaner.test", "correct-horse-battery-64")
+    token_a = _signup(
+        f"bedarf-mit-{uuid.uuid4().hex}@finanzplaner.test", "correct-horse-battery-63"
+    )
+    token_b = _signup(
+        f"bedarf-ohne-{uuid.uuid4().hex}@finanzplaner.test", "correct-horse-battery-64"
+    )
     haushalt = client.post(
         "/v1/households",
-        json={"name": "P6-Gesundheitsschutz"},
+        json={"name": "Bedarf-Gesundheitsschutz"},
         headers=_auth_headers(token_besitzer),
     )
     assert haushalt.status_code == 201, haushalt.text
@@ -1420,7 +1424,7 @@ def test_das_haushaltsprofil_schreibt_nur_die_gesendeten_felder() -> None:
     anbietet, still die Antwort darauf - und genau daraus entstuende die
     erfundene Luecke, gegen die das ganze Modul gebaut ist.
     """
-    kopf = _haushalt("p6-teilschreiben")
+    kopf = _haushalt("bedarf-teilschreiben")
     _profil(kopf, housing_form="rent", has_oil_tank=False, vehicle_count=1,
             travel_frequency="frequent")
 
@@ -1448,7 +1452,7 @@ def test_die_leere_antwortliste_bleibt_von_der_nie_gestellten_frage_unterscheidb
     """`pets = []` heisst "gefragt, keine Tiere"; `pets = null` heisst "nie
     gefragt". Ohne den Unterschied waere `not_applicable` von `unclear` nicht zu
     trennen - und aus jeder ungestellten Frage wuerde eine erfundene Luecke."""
-    kopf = _haushalt("p6-tiere")
+    kopf = _haushalt("bedarf-tiere")
     _police(kopf, "private_liability", sum_insured_minor=1_000_000_000)
     assert _befund(_check(kopf), "R14")["outcome"] == "unclear"
 
@@ -1469,12 +1473,12 @@ def test_die_leere_antwortliste_bleibt_von_der_nie_gestellten_frage_unterscheidb
 def test_ein_fremder_haushalt_bekommt_auf_jeden_bedarfsendpunkt_genau_404() -> None:
     """Kein 403, kein 422 - ein abweichender Code verriete, dass es die Person
     gibt und sie nur nicht zugaenglich ist."""
-    eigen = _haushalt("p6-eigen")
+    eigen = _haushalt("bedarf-eigen")
     person_id = _person(eigen, "Frieda Eigen", 40, employment_status="employed",
                         health_coverage="gkv", net_income_minor=300_000)
     _police(eigen, "private_liability", sum_insured_minor=1_000_000_000)
 
-    fremd = _haushalt("p6-fremd")
+    fremd = _haushalt("bedarf-fremd")
     abfragen: list[tuple[str, str, dict[str, Any] | None]] = [
         ("GET", f"{BASIS}/needs/profile/persons/{person_id}", None),
         ("PUT", f"{BASIS}/needs/profile/persons/{person_id}", {"net_income_minor": 1}),
@@ -1494,7 +1498,7 @@ def test_ein_fremder_haushalt_bekommt_auf_jeden_bedarfsendpunkt_genau_404() -> N
 def test_eine_entscheidung_des_fremden_haushalts_loescht_die_eigene_nicht() -> None:
     """Die Ruecknahme ist idempotent und ohne 404 - sie darf deshalb erst recht
     nicht ueber die Haushaltsgrenze wirken."""
-    eigen = _haushalt("p6-entscheidung-eigen")
+    eigen = _haushalt("bedarf-entscheidung-eigen")
     _profil(eigen, housing_form="rent", travel_frequency="never", vehicle_count=0,
             children_count=0, pets=[], has_oil_tank=False)
     _police(eigen, "private_liability", sum_insured_minor=1_000_000_000)
@@ -1502,7 +1506,7 @@ def test_eine_entscheidung_des_fremden_haushalts_loescht_die_eigene_nicht() -> N
         f"{BASIS}/needs/R17/dismiss", json={"decision": "dismissed"}, headers=eigen
     ).status_code == 204
 
-    fremd = _haushalt("p6-entscheidung-fremd")
+    fremd = _haushalt("bedarf-entscheidung-fremd")
     assert client.delete(f"{BASIS}/needs/R17/dismiss", headers=fremd).status_code == 204
 
     assert _befund(_check(eigen), "R17")["outcome"] == "dismissed"
@@ -1511,13 +1515,13 @@ def test_eine_entscheidung_des_fremden_haushalts_loescht_die_eigene_nicht() -> N
 def test_ein_betrachter_darf_lesen_aber_nicht_entscheiden() -> None:
     """Rollen-Gate: der Abgleich ist lesend, die Entscheidung ist schreibend."""
     token_besitzer = _signup(
-        f"p6-rolle-owner-{uuid.uuid4().hex}@finanzplaner.test", "correct-horse-battery-65"
+        f"bedarf-rolle-owner-{uuid.uuid4().hex}@finanzplaner.test", "correct-horse-battery-65"
     )
     token_viewer = _signup(
-        f"p6-rolle-viewer-{uuid.uuid4().hex}@finanzplaner.test", "correct-horse-battery-66"
+        f"bedarf-rolle-viewer-{uuid.uuid4().hex}@finanzplaner.test", "correct-horse-battery-66"
     )
     haushalt = client.post(
-        "/v1/households", json={"name": "P6-Rollen"}, headers=_auth_headers(token_besitzer)
+        "/v1/households", json={"name": "Bedarf-Rollen"}, headers=_auth_headers(token_besitzer)
     )
     haushalt_id = str(haushalt.json()["id"])
     besitzer = {**_auth_headers(token_besitzer), "X-Household-Id": haushalt_id}
@@ -1592,13 +1596,13 @@ def test_jede_regel_traegt_eine_fundstelle_ausser_der_personenaussetzung() -> No
 
 
 def test_eine_verstorbene_person_setzt_die_personenbezogenen_regeln_aus() -> None:
-    """R7b, Ausschlussart 1 aus 10.3.
+    """R7b, Ausschlussart 1 aus dem Regelkatalog.
 
     Ohne sie verlangte der Abgleich fuer eine verstorbene Person weiter
     Berufsunfaehigkeit und Risikoleben - der Fall, in dem ein falscher Befund am
     meisten schadet.
     """
-    kopf = _haushalt("p6-todesfall")
+    kopf = _haushalt("bedarf-todesfall")
     _profil(kopf, housing_form="rent", travel_frequency="never", vehicle_count=0,
             children_count=0, pets=[], has_oil_tank=False)
     _police(kopf, "private_liability", sum_insured_minor=1_000_000_000)
@@ -1630,17 +1634,17 @@ def test_eine_verstorbene_person_setzt_die_personenbezogenen_regeln_aus() -> Non
 
 
 # ---------------------------------------------------------------------------
-# 9. Die Korrekturen der Abnahme
+# 9. Nachtraegliche Korrekturen
 # ---------------------------------------------------------------------------
 
 
 def test_eine_luecke_nennt_den_zielwert_auch_ohne_police(profil_b: dict[str, Any]) -> None:
-    """Plan 13.3 zu R7: "Risikoleben fehlt, Zielwert `open_debt` = 180.000 Euro".
+    """Profil B zu R7: "Risikoleben fehlt, Zielwert `open_debt` = 180.000 Euro".
 
     Vor der Korrektur kehrte `_amount_outcome` bei leerer Policenmenge zurueck,
     bevor der Zielwert im Befund landete. Der Befund sagte dann "keine Police
     erfasst", ohne die Zahl zu nennen, gegen die geprueft wurde - also ohne die
-    Grundlage, die Leitsatz 1 fuer jeden Befund verlangt.
+    Grundlage, die Zusage 1 fuer jeden Befund verlangt.
     """
     befund = _befund(profil_b["ergebnis"], "R7")
     assert befund["outcome"] == "gap"
@@ -1664,13 +1668,13 @@ def test_ein_trifft_nicht_zu_nennt_keine_fehlende_angabe(profil_a: dict[str, Any
 
 
 def test_ohne_erfasste_person_verschwindet_keine_personenregel() -> None:
-    """Leitsatz 4: der Abgleich sagt, dass er nichts weiss, statt zu schweigen.
+    """Zusage 4: der Abgleich sagt, dass er nichts weiss, statt zu schweigen.
 
     Vorher erzeugte eine personenbezogene Regel ohne erfasste Person gar keine
     Zeile - auch R1 nicht, die Krankenversicherungspflicht auf S0. Der
     Bildschirm sah damit vollstaendig aus, obwohl acht Regeln fehlten.
     """
-    kopf = _haushalt("p6-ohne-person")
+    kopf = _haushalt("bedarf-ohne-person")
     _profil(kopf, housing_form="rent", travel_frequency="occasional", vehicle_count=0,
             children_count=0, pets=[], has_oil_tank=False)
     _police(kopf, "private_liability", sum_insured_minor=1_000_000_000)

@@ -109,7 +109,48 @@ describe("Seite KI-Assistent", () => {
     expect(await screen.findByText("Antwort zum Auto")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Neuer Chat" }));
-    expect(await screen.findByText(/wähle einen Vorschlag für den Einstieg/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Ausgaben" })).toBeInTheDocument();
+  });
+
+  it("gruppiert die Chats nach Alter und zeigt Neuer Chat dezent oben in der Liste", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-02T12:00:00Z"));
+    try {
+      renderPage();
+      const list = await screen.findByRole("navigation", { name: "Chats" });
+      const today = await within(list).findByRole("region", { name: "Heute" });
+      expect(within(today).getByText("Fixkosten im Herbst")).toBeInTheDocument();
+      const month = within(list).getByRole("region", { name: "Letzte 30 Tage" });
+      expect(within(month).getByText("Autokosten")).toBeInTheDocument();
+      expect(within(list).getByRole("button", { name: "Neuer Chat" })).toHaveClass("thea-new-chat");
+      // Unter sechs Chats braucht es keine Suche.
+      expect(within(list).queryByRole("searchbox")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("durchsucht die Chats ab sechs Eintraegen nach Titel", async () => {
+    const many: ChatListItem[] = Array.from({ length: 7 }, (_, index) => ({
+      ...chats[1]!,
+      id: `chat-many-${index}`,
+      title: index === 3 ? "Urlaub Südtirol" : `Monatsrückblick ${index}`,
+    }));
+    api.listAssistantChats.mockResolvedValue(many);
+    renderPage("/assistent?chat=neu");
+    const list = await screen.findByRole("navigation", { name: "Chats" });
+    const search = await within(list).findByRole("searchbox", { name: "Chats durchsuchen" });
+
+    fireEvent.change(search, { target: { value: "südtirol" } });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list).getByText("Urlaub Südtirol")).toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: "Steuer" } });
+    expect(within(list).queryAllByRole("listitem")).toHaveLength(0);
+    expect(within(list).getByRole("status")).toHaveTextContent("Kein Chat passt zu „Steuer“.");
+
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(7);
   });
 
   it("loescht einen Chat erst nach Rueckfrage", async () => {

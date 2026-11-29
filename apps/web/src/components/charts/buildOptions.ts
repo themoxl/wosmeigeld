@@ -13,8 +13,7 @@ import {
   SEQUENTIAL,
 } from "./chartTheme";
 
-// Diagrammoptionen aus einem Abfrageergebnis (docs/ANALYSE-EXPLORER-PLAN.md,
-// D.2). Jede Funktion nimmt dasselbe AnalyticsResult - dadurch laesst sich
+// Diagrammoptionen aus einem Abfrageergebnis. Jede Funktion nimmt dasselbe AnalyticsResult - dadurch laesst sich
 // der Diagrammtyp wechseln, ohne die Abfrage neu zu bauen.
 
 function amountFormatter(value: number): string {
@@ -93,6 +92,8 @@ export function stackedBarOption(
   measureKey: string,
 ): EChartsOption {
   const palette = readPalette();
+  const base = baseOption(palette);
+  const axes = axisStyle(palette);
   const times = [...new Set(result.rows.map((row) => String(row[timeKey])))].sort();
   const seriesNames = [...new Set(result.rows.map((row) => dimensionLabel(row, seriesKey)))];
 
@@ -110,9 +111,20 @@ export function stackedBarOption(
   }));
 
   return {
-    ...baseOption(palette),
+    ...base,
+    grid: { ...base.grid, bottom: 48 },
+    legend: {
+      ...base.legend,
+      left: 8,
+      right: 16,
+      bottom: 8,
+      itemGap: 14,
+      pageIconColor: palette.textSecondary,
+      pageIconInactiveColor: palette.border,
+      pageTextStyle: { color: palette.textSecondary },
+    },
     tooltip: {
-      ...baseOption(palette).tooltip,
+      ...base.tooltip,
       trigger: "axis",
       axisPointer: { type: "shadow" },
       valueFormatter: (value) => amountFormatter(Number(value)),
@@ -120,12 +132,13 @@ export function stackedBarOption(
     xAxis: {
       type: "category",
       data: times.map(formatMonthYear),
-      ...axisStyle(palette),
+      ...axes,
+      axisLabel: { ...axes.axisLabel, margin: 10 },
       splitLine: { show: false },
     },
     yAxis: {
       type: "value",
-      ...axisStyle(palette),
+      ...axes,
       axisLabel: { color: palette.textSecondary, fontSize: 12, formatter: formatAxisAmount },
     },
     series,
@@ -348,7 +361,7 @@ export function deltaBarOption(entries: { label: string; delta: number }[]): ECh
 }
 
 // ---------------------------------------------------------------------------
-// Liquiditaetsvorschau (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, 8.2)
+// Liquiditaetsvorschau
 // ---------------------------------------------------------------------------
 
 export interface ForecastPoint {
@@ -356,6 +369,8 @@ export interface ForecastPoint {
   balance: number;
   /** Tagesbewegung; steuert den Ereignispunkt. */
   net?: number;
+  /** Vom Rechenkern markierter Zahlungstag bzw. Beginn eines Engpasses. */
+  event?: boolean;
   /** Mehrere grosse Faelligkeiten am selben Tag. */
   heavy?: boolean;
 }
@@ -367,36 +382,46 @@ const FORECAST_EVENT_MINOR = 25_000;
  * Kontostandsverlauf: Flaechenlinie, Nulllinie, Sicherheitspuffer, getoente
  * Zone unter null, Ereignispunkte an Tagen mit spuerbarer Bewegung.
  *
- * Die Ereignispunkte liegen in einer eigenen Streuserie statt in `markPoint`:
- * markPoint kennt nur feste Koordinaten, waehrend die Punkte hier an der
- * Linie kleben muessen und einzeln eingefaerbt werden.
+ * Die Ereignispunkte sitzen direkt auf der Linie und behalten ihren
+ * Datenindex, damit ein Klick die zugehörigen Tagesdetails öffnet.
  */
 export function forecastBalanceOption(
   points: ForecastPoint[],
-  options: { bufferMinor: number; markers?: { index: number; label: string; warn?: boolean }[] },
+  options: {
+    bufferMinor: number;
+    markers?: { index: number; label: string; warn?: boolean }[];
+    axisLabels?: string[];
+    monthly?: boolean;
+  },
 ): EChartsOption {
   const palette = readPalette();
   const base = baseOption(palette);
 
-  // Ereignispunkte sitzen als Einzelsymbole auf derselben Linienserie statt in
-  // einer eigenen Streuserie: ScatterChart ist in Chart.tsx bewusst nicht
-  // registriert, und ein zweites Chart-Modul waere fuer ein paar Punkte zu
-  // teuer. Nicht markierte Tage bekommen symbolSize 0.
+  // Der Farbwechsel bezeichnet einen Kontostand, nicht das Vorzeichen einer
+  // einzelnen Zahlung. Explizite X-/Y-Werte lassen visualMap die Linie genau
+  // an der Null- bzw. Puffergrenze teilen, auch zwischen zwei Messpunkten.
+  const balances = points.map((point) => point.balance);
+  const buffer = Math.max(0, options.bufferMinor);
+  // Zwei beidseitig offene Stücke (< 0, >= 0) erzeugen in ECharts 6
+  // keine endlichen Farbstopps. Die Linie wird dann gar nicht gezeichnet.
+  // Die Grenzen liegen bewusst außerhalb aller angezeigten Werte.
+  const lower = Math.min(0, ...balances) - 1;
+  const upper = Math.max(buffer, ...balances) + 1;
   const data = points.map((p) => {
-    const isEvent = p.heavy || Math.abs(p.net ?? 0) >= FORECAST_EVENT_MINOR;
-    if (!isEvent) return { value: p.balance, symbolSize: 0 };
-    const color = (p.net ?? 0) > 0 ? palette.positive : palette.warning;
+    const isEvent =
+      options.monthly || p.event || p.heavy || Math.abs(p.net ?? 0) >= FORECAST_EVENT_MINOR;
     return {
-      value: p.balance,
-      symbolSize: p.heavy ? 11 : 7,
-      itemStyle: p.heavy
-        ? { color: "transparent", borderColor: color, borderWidth: 2 }
-        : { color, borderColor: palette.surface, borderWidth: 1 },
+      value: [p.label, p.balance, p.net ?? 0],
+      symbolSize: isEvent ? (p.heavy ? 11 : 8) : 0,
+      ...(isEvent
+        ? { itemStyle: { borderColor: palette.text, borderWidth: p.heavy ? 2.5 : 1.8 } }
+        : {}),
     };
   });
 
   return {
     ...base,
+    animation: false,
     legend: { ...base.legend, show: false },
     tooltip: {
       ...base.tooltip,
@@ -404,40 +429,75 @@ export function forecastBalanceOption(
       axisPointer: { type: "line" },
       valueFormatter: (value) => amountFormatter(Number(value)),
     },
-    grid: { left: 8, right: 16, top: 16, bottom: 8, containLabel: true },
+    grid: { left: 4, right: 12, top: 12, bottom: 8, containLabel: true },
     xAxis: {
       type: "category",
       data: points.map((p) => p.label),
+      boundaryGap: false,
       ...axisStyle(palette),
       splitLine: { show: false },
-      axisLabel: { color: palette.textSecondary, fontSize: 11, hideOverlap: true },
+      axisLabel: {
+        color: palette.textSecondary,
+        fontSize: 11,
+        hideOverlap: true,
+        showMinLabel: true,
+        showMaxLabel: true,
+        interval: "auto",
+        formatter: (value: string, index: number) => options.axisLabels?.[index] ?? value,
+      },
     },
     yAxis: {
       type: "value",
       ...axisStyle(palette),
-      axisLabel: { color: palette.textSecondary, fontSize: 12, formatter: formatAxisAmount },
+      splitNumber: 4,
+      max:
+        options.bufferMinor > Math.max(0, ...points.map((point) => point.balance))
+          ? options.bufferMinor * 1.08
+          : undefined,
+      axisLabel: { color: palette.textSecondary, fontSize: 11, formatter: formatAxisAmount },
+    },
+    visualMap: {
+      show: false,
+      type: "piecewise",
+      seriesIndex: 0,
+      dimension: 1,
+      pieces: [
+        { gte: lower, lt: 0, color: palette.warning },
+        ...(buffer > 0 ? [{ gte: 0, lt: buffer, color: palette.highlight }] : []),
+        { gte: buffer, lte: upper, color: palette.positive },
+      ],
     },
     series: [
       {
-        name: "Erwartet",
+        name: "Kontostand",
         type: "line",
         data,
+        dimensions: ["Datum", "Kontostand", "Zahlungen (netto)"],
+        encode: { x: 0, y: 1, tooltip: options.monthly ? [1] : [1, 2] },
         showSymbol: true,
+        // Datumsticks sind absichtlich ausgedünnt. Auch dazwischen liegende
+        // Zahlungstage müssen sichtbar und anklickbar bleiben.
+        showAllSymbol: true,
+        symbol: "circle",
         smooth: false,
-        lineStyle: { width: 2, color: palette.positive },
-        itemStyle: { color: palette.positive },
-        areaStyle: { color: palette.positive, opacity: 0.12 },
+        lineStyle: { width: 2.5 },
+        itemStyle: { color: palette.positive, borderColor: palette.surface, borderWidth: 1.5 },
+        areaStyle: { opacity: 0.1 },
         markLine: {
           silent: true,
           symbol: "none",
           label: { color: palette.textSecondary, fontSize: 11 },
           data: [
-            { yAxis: 0, lineStyle: { color: palette.warning, width: 1.5 }, label: { show: false } },
-            {
-              yAxis: options.bufferMinor,
-              lineStyle: { color: palette.highlight, width: 1, type: "dashed" },
-              label: { formatter: "Puffer", position: "insideEndTop", color: palette.highlight },
-            },
+            { yAxis: 0, lineStyle: { color: palette.warning, width: 1 }, label: { show: false } },
+            ...(options.bufferMinor > 0
+              ? [
+                  {
+                    yAxis: options.bufferMinor,
+                    lineStyle: { color: palette.highlight, width: 1, type: "dashed" as const },
+                    label: { show: false },
+                  },
+                ]
+              : []),
             ...(options.markers ?? []).map((m) => ({
               xAxis: m.index,
               lineStyle: {
@@ -446,8 +506,10 @@ export function forecastBalanceOption(
                 type: "dashed" as const,
               },
               label: {
+                show: Boolean(m.label),
                 formatter: m.label,
-                position: "insideStartTop" as const,
+                position: "insideEndTop" as const,
+                rotate: 0,
                 color: m.warn ? palette.warning : palette.highlight,
                 fontSize: 11,
               },
@@ -539,7 +601,7 @@ export function forecastCompareOption(
 }
 
 /**
- * Basis und bis zu vier Szenarien in einem Diagramm (Plan Stufe 7).
+ * Basis und bis zu vier Szenarien in einem Diagramm.
  *
  * Die Basis ist gestrichelt und neutral gefaerbt, die Szenarien nehmen die
  * kategoriale Palette - sie unterscheiden Faelle, keinen Budgetstatus, und
@@ -582,9 +644,7 @@ export function forecastMultiCompareOption(
         ? { width: 1.5, color: palette.textSecondary, type: "dashed" as const }
         : { width: 2, color: CATEGORICAL[(index - 1) % CATEGORICAL.length] },
       itemStyle: {
-        color: entry.dashed
-          ? palette.textSecondary
-          : CATEGORICAL[(index - 1) % CATEGORICAL.length],
+        color: entry.dashed ? palette.textSecondary : CATEGORICAL[(index - 1) % CATEGORICAL.length],
       },
       ...(index === 0
         ? {
@@ -592,11 +652,19 @@ export function forecastMultiCompareOption(
               silent: true,
               symbol: "none",
               data: [
-                { yAxis: 0, lineStyle: { color: palette.warning, width: 1.5 }, label: { show: false } },
+                {
+                  yAxis: 0,
+                  lineStyle: { color: palette.warning, width: 1.5 },
+                  label: { show: false },
+                },
                 {
                   yAxis: bufferMinor,
                   lineStyle: { color: palette.highlight, width: 1, type: "dashed" as const },
-                  label: { formatter: "Puffer", position: "insideEndTop" as const, color: palette.highlight },
+                  label: {
+                    formatter: "Puffer",
+                    position: "insideEndTop" as const,
+                    color: palette.highlight,
+                  },
                 },
               ],
             },

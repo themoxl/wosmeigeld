@@ -8,7 +8,7 @@ Zwei Unique-Indizes machen den Vorgang heikel und werden hier ausdruecklich
 geprueft: `contract_occurrences (contract_id, due_date)` und die eine offene
 Preisstufe je Vertrag.
 
-Der zweite Teil ab "Vertragsschluessel" deckt P5.3/Teil B ab: die
+Der zweite Teil ab "Vertragsschluessel" deckt den Vertragsschluessel ab: die
 Zusammenfuehrung setzt den Vertragsschluessel deterministisch aus den
 Verwendungszwecken der beteiligten Buchungen. Ohne ihn bleibt `identity_score`
 im Abgleich bei 0.60, waehrend eine Preisaenderung 0.80 verlangt - die
@@ -368,7 +368,7 @@ def test_merge_with_unknown_source_is_404(household_headers: dict[str, str]) -> 
 # ---------------------------------------------------------------------------
 
 # Verwendungszwecke eines Telefonanbieters in der MT940-Schreibweise der Bank
-# (Abschnitt 19.3). Wesentlich daran: die Mandatsreferenz ist ueber zwei
+# Wesentlich daran: die Mandatsreferenz ist ueber zwei
 # Unterfelder gebrochen (?23/?24). Erst `unwrap_structured_purpose` fuegt sie
 # ohne Trennzeichen wieder zusammen - eine naive Suche nach "MREF+" fiele auf
 # das halbe Praefix herein.
@@ -576,7 +576,7 @@ async def test_merge_prefers_the_bookings_that_really_hang_on_the_contracts(
 async def test_merge_never_touches_a_manual_contract_key(
     household_headers: dict[str, str], account_id: str
 ) -> None:
-    """Leitsatz 5: eine automatische Ableitung verliert immer gegen eine
+    """Eine automatische Ableitung verliert immer gegen eine
     manuelle Zuordnung. Auch dann, wenn die Buchungen etwas anderes sagen."""
     household_id = household_headers["X-Household-Id"]
     await _seed_festnetz_history(household_id, account_id)

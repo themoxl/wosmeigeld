@@ -30,7 +30,7 @@ import {
 } from "../src/theme";
 
 export default function RootLayout() {
-  // Phase 9: PersistQueryClientProvider statt QueryClientProvider - er stellt
+  // PersistQueryClientProvider statt QueryClientProvider - er stellt
   // den minimierten Lesecache beim Start wieder her, bevor die Screens
   // rendern (siehe src/api/queryClient.ts zur Wahl des Persisters und zur
   // Datenminimierung).
@@ -95,14 +95,14 @@ function RootNavigator() {
   const reactQueryClient = useQueryClient();
   usePushNotifications();
   useNotificationResponseRouter();
-  // Phase 9 (Offline-Write-Queue): genau einmal nahe der Wurzel montieren,
+  // Offline-Write-Queue: genau einmal nahe der Wurzel montieren,
   // damit Timer und Netzwerk-Listener des Queue-Processors nicht mehrfach
   // laufen (siehe src/hooks/useTransactionQueue.ts).
   useTransactionQueue();
 
-  // Mandantentrennung ernst nehmen (Architekturplan Abschnitt 5): nach
+  // Mandantentrennung ernst nehmen: nach
   // Abmelden keine gecachten Fachdaten des vorherigen Nutzers/Haushalts
-  // behalten - weder im Speicher noch im persistierten Lesecache (Phase 9).
+  // behalten - weder im Speicher noch im persistierten Lesecache.
   // Die Write Queue raeumt useTransactionQueue() selbst ab.
   useEffect(() => {
     if (authStatus === "signedOut") {
@@ -152,7 +152,7 @@ function RootNavigator() {
           name="vermoegen-neu"
           options={{ headerShown: true, title: "Vermögen/Schuld erfassen", presentation: "modal" }}
         />
-        {/* Kategorienverwaltung (docs/KATEGORISIERUNGSPLAN.md): Erstellen und
+        {/* Kategorienverwaltung: Erstellen und
             Bearbeiten sind eigene Stack-Screens, kein Inline-Dialog in der
             Liste - registriert nach demselben Muster wie buchung-neu. */}
         <Stack.Screen
@@ -160,7 +160,7 @@ function RootNavigator() {
           options={{ headerShown: true, title: "Neue Kategorie", presentation: "modal" }}
         />
         <Stack.Screen name="kategorie/[id]" options={{ headerShown: true, title: "Kategorie" }} />
-        {/* Vertragsverwaltung (docs/VERTRAEGE-FIXKOSTEN-PLAN.md): Detail und
+        {/* Vertragsverwaltung: Detail und
             Neuanlage als eigene Stack-Screens, gleiches Muster wie Kategorien. */}
         <Stack.Screen
           name="vertrag/neu"
@@ -168,7 +168,7 @@ function RootNavigator() {
         />
         <Stack.Screen name="vertrag/[id]" options={{ headerShown: true, title: "Vertrag" }} />
         <Stack.Screen name="buchung/[id]" options={{ headerShown: true, title: "Buchung" }} />
-        {/* Versicherungen (docs/VERSICHERUNGEN-PLAN.md, Abschnitt 7): Detail und
+        {/* Versicherungen: Detail und
             Neuanlage als eigene Stack-Screens, gleiches Muster wie Vertraege.
             Die Registrierung ist noetig, weil `presentation` nachtraeglich im
             Screen selbst wirkungslos bliebe - die Neuanlage soll wie
@@ -182,8 +182,7 @@ function RootNavigator() {
           name="versicherung/[id]"
           options={{ headerShown: true, title: "Versicherung" }}
         />
-        {/* Vorhaben & Grossinvestitionen (docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md,
-            Abschnitt 9): Detail und Neuanlage als eigene Stack-Screens, gleiches
+        {/* Vorhaben & Grossinvestitionen: Detail und Neuanlage als eigene Stack-Screens, gleiches
             Muster wie Vertraege. Die Liste liegt unter mehr/vorhaben.tsx und
             braucht keine eigene Registrierung (bereits durch "mehr" abgedeckt). */}
         <Stack.Screen
@@ -249,7 +248,7 @@ function RootNavigator() {
 }
 
 /**
- * Routenschutz (Auftrag Punkt 4): nicht angemeldete Nutzer werden zum
+ * Routenschutz: nicht angemeldete Nutzer werden zum
  * Login-Screen umgeleitet; angemeldete Nutzer ohne Haushalt zum
  * Onboarding-Screen. Jeder Zweig verwendet einen eigenen, literalen
  * `<Redirect href="...">`, damit Expo Routers typisierte Routen (siehe

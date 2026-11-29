@@ -51,10 +51,7 @@ export function OpenMarksPanel({
           <h2 className="card-heading" id="open-marks-heading">
             Markiert, noch kein Vorgang
           </h2>
-          <p className="card-body">
-            Buchungen, bei denen du eine Erstattung erwartest, für die aber noch kein Vorgang
-            angelegt ist.
-          </p>
+          {marks.length > 0 && <p className="card-body">Buchungen mit erwarteter Erstattung.</p>}
         </div>
         {marks.length > 0 && (
           <div className="explorer-total">
@@ -71,7 +68,7 @@ export function OpenMarksPanel({
 
       {marks.length === 0 ? (
         <p className="food-fill-note">
-          Nichts offen. Markierungen entstehen in „Alle Buchungen“ – dort das ⊕ an einer Zahlung.
+          Nichts offen. Nutze ⊕ neben einer Zahlung in „Alle Buchungen“.
         </p>
       ) : (
         <div className="txn-table-wrapper">

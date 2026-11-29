@@ -100,8 +100,7 @@ const MONTH_LABELS = [
 ];
 
 /**
- * Die fuenf Bestandteile des Vertrags-Scores mit ihrem Gewicht
- * (docs/VERTRAEGE-FIXKOSTEN-PLAN.md Abschnitt 6.4).
+ * Die fuenf Bestandteile des Vertrags-Scores mit ihrem Gewicht.
  *
  * Ein unerklaerter Konfidenzwert ist in einem Finanzprodukt wertlos - deshalb
  * steht auch auf dem Telefon jeder Bestandteil einzeln da. Die Gewichte sind
@@ -274,7 +273,7 @@ export default function ReviewScreen() {
   const classifyMutation = useClassifyWithAI();
 
   // Batch-KI-Kategorisierung - zusaetzlich zum bestehenden Einzel-Tap-Button
-  // unten, nicht als Ersatz (siehe Plan): der Einzel-Tap treibt synchron den
+  // unten, nicht als Ersatz: der Einzel-Tap treibt synchron den
   // direkt folgenden "Bestaetigen"-Schritt, der Batch-Lauf ist ein
   // "alles auf einmal vorschlagen"-Shortcut.
   //
@@ -649,7 +648,7 @@ export default function ReviewScreen() {
   };
 
   // Anzeigename einer Kategorie IMMER als vollstaendiger Pfad
-  // `Gruppe · Kategorie` (docs/KATEGORISIERUNGSPLAN.md): derselbe Name darf in
+  // `Gruppe · Kategorie`: derselbe Name darf in
   // mehreren Gruppen vorkommen, der reine Kategoriename waere mehrdeutig.
   const getCategoryName = (catId?: string) => {
     if (!catId) return "Kategorie wählen";

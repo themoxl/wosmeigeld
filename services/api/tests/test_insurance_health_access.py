@@ -1,12 +1,12 @@
-"""Gesundheitsschutz des Policenregisters (docs/VERSICHERUNGEN-PLAN.md, P4, 13.4).
+"""Gesundheitsschutz des Policenregisters.
 
-Der Plan nennt diese Pruefung ausdruecklich prueffbeduerftig und begruendet das
-mit einem Satz, der den Ton dieser Datei vorgibt: eine Luecke hier ist ein
-Datenschutzvorfall und kein Fehler. Geprueft wird deshalb nicht, ob ein Feld
-ankommt, sondern wer eine Zeile sehen darf - und zwar aus der Sicht zweier
-Nutzer DESSELBEN Haushalts. Die Haushaltsgrenze allein beweist hier nichts:
-sie war schon in P1 dicht, und genau deshalb faellt eine fehlende
-Personenpruefung in keinem Test auf, der nur einen Nutzer kennt.
+Diese Pruefung ist ausdruecklich prueffbeduerftig, und ein Satz gibt den Ton
+dieser Datei vor: eine Luecke hier ist ein Datenschutzvorfall und kein Fehler.
+Geprueft wird deshalb nicht, ob ein Feld ankommt, sondern wer eine Zeile sehen
+darf - und zwar aus der Sicht zweier Nutzer DESSELBEN Haushalts. Die
+Haushaltsgrenze allein beweist hier nichts: sie war schon vor den
+Personenbezuegen dicht, und genau deshalb faellt eine fehlende Personenpruefung
+in keinem Test auf, der nur einen Nutzer kennt.
 
 Vier Zusagen, die dieser Datei ihre Form geben:
 
@@ -16,7 +16,7 @@ Vier Zusagen, die dieser Datei ihre Form geben:
    `health_can_access_person()` bleibt unveraendert. Das wird hier am
    Funktionsrumpf geprueft und nicht am Kommentar darueber.
 2. **Ohne Personenbezug bleibt eine Gesundheitspolice sichtbar.** Sonst waeren
-   die in P1 angelegten Policen mit dem Einspielen von P4 stillschweigend
+   die ohne Personenbezug angelegten Policen mit dem Personenschutz stillschweigend
    verschwunden - eine Datenmigration, die niemand angeordnet hat.
 3. **`using` allein genuegt nicht.** Ein Editor ohne Freigabe darf eine Police
    auch nicht in einen Zustand schreiben, den er danach nicht mehr lesen kann;
@@ -270,7 +270,7 @@ def test_die_gesundheitspolice_mit_person_ist_fuer_den_zweiten_editor_nirgends_s
 def test_ohne_personenbezug_bleibt_die_gesundheitspolice_fuer_alle_sichtbar(
     welt: Welt,
 ) -> None:
-    """Der P1-Bestand darf mit P4 nicht verschwinden.
+    """Der Bestand ohne Personenbezug darf mit dem Personenschutz nicht verschwinden.
 
     Eine PKV-Police ohne benannte Person enthaelt kein Personendatum; sie zu
     verbergen naehme dem Haushalt die Uebersicht, ohne irgendetwas zu schuetzen.
@@ -340,7 +340,7 @@ def test_der_editor_ohne_freigabe_kann_die_verborgene_police_auf_keinem_weg_schr
 
     404 und nicht 403 ist Absicht: ein abweichender Code verriete, dass es die
     Police gibt und sie nur nicht zugaenglich ist. Die Liste enthaelt auch die
-    P4-Wege (Beteiligte, Bausteine, Objekte, Buendel), denn ueber sie liefe
+    Wege ueber Beteiligte, Bausteine, Objekte, Buendel, denn ueber sie liefe
     sonst genau die Aenderung, die der Leseschutz verhindern soll.
     """
     police = _police(welt.a, GESUNDHEITSSPARTE, insurer_name="Zahnkasse AG")
@@ -487,12 +487,12 @@ def test_erst_die_freigabe_oeffnet_die_police_und_ihr_entzug_schliesst_sie_wiede
 
 
 # ---------------------------------------------------------------------------
-# 3. Haushaltsgrenze der P4-Endpunkte
+# 3. Haushaltsgrenze der Endpunkte fuer Beteiligte, Bausteine und Objekte
 # ---------------------------------------------------------------------------
 
 
-def test_ein_fremder_haushalt_bekommt_auf_jeden_p4_endpunkt_genau_404(welt: Welt) -> None:
-    """Dieselbe Zusage wie in P1, jetzt fuer Beteiligte, Bausteine und Objekte.
+def test_ein_fremder_haushalt_bekommt_auf_jeden_beteiligten_endpunkt_genau_404(welt: Welt) -> None:
+    """Dieselbe Zusage wie fuer Policen, jetzt fuer Beteiligte, Bausteine und Objekte.
 
     Der fremde Nutzer fragt mit SEINEM eigenen Haushaltskontext nach einer
     bekannten fremden UUID - das ist der Fall, den die Haushaltspruefung der API
@@ -563,7 +563,7 @@ def test_ein_fremder_haushalt_bekommt_auf_jeden_p4_endpunkt_genau_404(welt: Welt
 
 
 async def test_health_can_access_person_kennt_das_versicherungsmodul_nicht(welt: Welt) -> None:
-    """Abnahmekriterium der Phase: die Funktion des Erstattungsmoduls bleibt
+    """Abnahmekriterium: die Funktion des Erstattungsmoduls bleibt
     unveraendert.
 
     Ein Bytevergleich mit dem Vorzustand ist im laufenden System nicht

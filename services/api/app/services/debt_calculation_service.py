@@ -1,4 +1,4 @@
-"""Reiner Darlehensrechner ohne DB-Zugriff (Plan Abschnitt 5, 5.1-5.5).
+"""Reiner Darlehensrechner ohne DB-Zugriff.
 
 Gemeinsames Modell fuer Projektdarlehen und Bestandsschulden (`debt_plans`).
 Nimmt typisierte, unveraenderliche Pydantic-Modelle entgegen und liefert
@@ -21,7 +21,7 @@ AmortizationMode = Literal["fixed_payment", "initial_repayment", "full_repayment
 
 
 class DebtCalculationError(ValueError):
-    """Traegt den stabilen Warncode aus Plan 5.11 fuer die 422-Antwort der API."""
+    """Traegt den stabilen Warncode fuer die 422-Antwort der API."""
 
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
@@ -163,7 +163,7 @@ def _solve_full_repayment_term_payment(
 ) -> int:
     """Kleinste Periodenrate, die den ab `anchor_month` gezogenen Saldo
     innerhalb `target_term_months` per ganzzahliger Bisektion auf null tilgt
-    (Plan 5.4, full_repayment_term). Vereinfachte Teilsimulation ohne Tilgungs-
+    (full_repayment_term). Vereinfachte Teilsimulation ohne Tilgungs-
     /Zahlungsfreiheit -- die vollstaendige Karenzlogik lebt in der Hauptschleife
     und wird fuer den (seltenen) Recast-Fall bewusst nicht dupliziert."""
     assert plan.target_term_months is not None
@@ -211,8 +211,8 @@ def _solve_full_repayment_term_payment(
 
 
 def calculate_debt_schedule(plan: DebtPlanInput) -> DebtScheduleSummary:
-    """Simuliert den Tilgungsplan Monat fuer Monat nach der in Plan 5.3
-    festgelegten Reihenfolge. Wirft `DebtCalculationError` mit stabilem Code
+    """Simuliert den Tilgungsplan Monat fuer Monat in der festgelegten
+    Reihenfolge. Wirft `DebtCalculationError` mit stabilem Code
     bei Abruflimit-Ueberschreitung oder Ratephasenluecke."""
     horizon = min(plan.calculation_horizon_months, MAX_HORIZON_MONTHS)
     rate_periods = tuple(sorted(plan.rate_periods, key=lambda p: p.starts_after_month))

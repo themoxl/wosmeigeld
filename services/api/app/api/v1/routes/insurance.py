@@ -1,13 +1,13 @@
-"""Policenregister (docs/VERSICHERUNGEN-PLAN.md, Phase P1).
+"""Policenregister.
 
 Nebenlaeufigkeit wie im Vertragsmodul, aber mit zusammengesetztem ETag
-`W/"<Vertragsversion>.<Policenversion>"` (Plan 4.11): ein reiner Policen-PATCH
+`W/"<Vertragsversion>.<Policenversion>"`: ein reiner Policen-PATCH
 aendert `contracts` nicht, ein ETag allein aus der Vertragsversion waere fuer
 alle Versicherungsfelder wirkungslos - und umgekehrt bliebe eine parallele
 Betragsaenderung am Vertrag unbemerkt. `PATCH` verlangt `If-Match` (428 ohne
 Header, 409 bei veraltetem Stand), die Einfeldaktionen akzeptieren ihn optional.
 
-Mit P6 kommt der Bedarfsabgleich dazu - und mit ihm die einzige Stelle des
+Der Bedarfsabgleich ist die einzige Stelle des
 Moduls ohne jede Nebenlaeufigkeitsform. Das ist Absicht: seine Befunde werden
 bei jedem Aufruf frisch gerechnet und nirgends gespeichert. Ein ETag ueber ein
 Ergebnis, das keine Zeile hat, waere die Behauptung eines Zustands, den es
@@ -15,19 +15,19 @@ nicht gibt. Geschrieben werden nur Angaben und Entscheidungen, und beide sind
 ein Satz Werte je Haushalt - dort kostet ein verlorenes Rennen eine Antwort,
 keinen Datensatz.
 
-Mit P3 kommt eine zweite Nebenlaeufigkeitsform dazu: die Beitragsanpassung
+Eine zweite Nebenlaeufigkeitsform hat die Beitragsanpassung: sie
 traegt ein EINFACHES ETag aus ihrer eigenen Version. Das zusammengesetzte ETag
 der Police haette hier keinen Sinn - eine parallele Betragsaenderung am Vertrag
 aendert nichts an dem, was in einem Anschreiben steht.
 
-Mit P4 kommt eine dritte dazu, und zwar bewusst als NICHT-Fall: Beteiligte,
+Eine dritte gibt es bewusst als NICHT-Fall: Beteiligte,
 Bausteine und Objektzuordnungen tragen kein ETag. Sie sind Mengen an einer
 Police, keine Felder von ihr; ein Rundlauf ueber die Policenversion wuerde zwei
 Nutzer, die verschiedene Personen erfassen, ohne Not gegeneinander sperren. Ein
-ETag traegt genau ein P4-Objekt: `insured_objects`, weil ein Fahrzeug seine
+ETag traegt von diesen nur `insured_objects`, weil ein Fahrzeug seine
 eigenen Felder hat und der PATCH sie einzeln aendert.
 
-Mit P5 kommt die vierte, und sie ist wieder einfach: ein Schadenvorgang traegt
+Die vierte ist wieder einfach: ein Schadenvorgang traegt
 sein eigenes ETag. Eine parallele Betragsaenderung am Beitrag aendert nichts an
 dem, was in der Schadenakte steht.
 """
@@ -493,7 +493,7 @@ async def replace_with(
 
 
 # ---------------------------------------------------------------------------
-# Beitragsanpassungen (P3)
+# Beitragsanpassungen
 # ---------------------------------------------------------------------------
 
 
@@ -632,7 +632,7 @@ async def acknowledge_premium_notice(
 
 
 # ---------------------------------------------------------------------------
-# Beteiligte an einer Police (P4)
+# Beteiligte an einer Police
 # ---------------------------------------------------------------------------
 
 
@@ -688,7 +688,7 @@ async def remove_policy_person(
 
 
 # ---------------------------------------------------------------------------
-# Deckungsbausteine (P4)
+# Deckungsbausteine
 # ---------------------------------------------------------------------------
 
 
@@ -723,7 +723,7 @@ async def put_policy_coverages(
 
 
 # ---------------------------------------------------------------------------
-# Objekte an einer Police (P4)
+# Objekte an einer Police
 # ---------------------------------------------------------------------------
 
 
@@ -790,7 +790,7 @@ async def set_policy_bundle(
 
 
 # ---------------------------------------------------------------------------
-# Objekte (P4)
+# Objekte
 # ---------------------------------------------------------------------------
 
 
@@ -905,7 +905,7 @@ async def add_object_registration(
 
 
 # ---------------------------------------------------------------------------
-# Schaden- und Leistungsfaelle (P5)
+# Schaden- und Leistungsfaelle
 # ---------------------------------------------------------------------------
 # Die Nebenlaeufigkeit ist hier die vierte Form im Modul und wieder eine
 # einfache: ein Vorgang traegt ein ETag aus seiner EIGENEN Version. Das
@@ -1161,17 +1161,16 @@ async def remove_claim_payment(
 
 
 # ---------------------------------------------------------------------------
-# Bedarfsabgleich (P6, Plan 4.9 und 10)
+# Bedarfsabgleich
 # ---------------------------------------------------------------------------
 # Kein Endpunkt dieses Blocks gibt eine Empfehlung, einen Anbieter, einen Tarif
 # oder eine Note aus. Sie nennen einzelne Befunde mit der Regel, die sie erzeugt
 # hat, den Angaben, auf denen sie beruhen, und der Quelle mit Pruefdatum - oder
 # sie schweigen.
 #
-# Die Pfade folgen Plan 5.5 (`/needs/profile`, `/needs/check`,
-# `/needs/completeness`, `/needs/{rule_key}/dismiss`, `/duplicates`) und nicht
-# den kuerzeren Arbeitsnamen aus dem Auftrag: der Plan ist verbindlich, und der
-# Web-Client ruft bereits genau diese Pfade auf. Zwei Namen fuer denselben
+# Die Pfade (`/needs/profile`, `/needs/check`, `/needs/completeness`,
+# `/needs/{rule_key}/dismiss`, `/duplicates`) sind fest: der Web-Client ruft
+# genau diese Pfade auf. Zwei Namen fuer denselben
 # Endpunkt waeren die zweite Wahrheit, die dieses Modul ueberall vermeidet.
 
 RuleKeyPath = Annotated[str, Path(pattern=r"^[A-Z][0-9]{1,3}[a-z]?$")]
@@ -1302,7 +1301,7 @@ async def clear_rule_decision(
 
 @router.get("/duplicates", response_model=list[DoubleInsuranceFinding])
 async def list_duplicates(ctx: HouseholdSession) -> list[DoubleInsuranceFinding]:
-    """Zwei Policen fuer dieselbe Sache (Plan 10.4).
+    """Zwei Policen fuer dieselbe Sache.
 
     Erkannt ueber `insurance_lines.covered_by_keys` - "Glasbruch steckt schon in
     Hausrat und Gebaeude" ist eine Katalogaussage, keine Sonderlogik. Der Befund
@@ -1317,14 +1316,15 @@ async def list_duplicates(ctx: HouseholdSession) -> list[DoubleInsuranceFinding]
 
 
 # ---------------------------------------------------------------------------
-# Erstattungsbruecke (P5, Plan 9.1)
+# Erstattungsbruecke
 # ---------------------------------------------------------------------------
 # Der Endpunkt gehoert fachlich zu diesem Modul - er schlaegt eine POLICE vor -,
 # liegt aber unter `/v1/reimbursements/payers/{id}`, weil er einen Kostentraeger
 # aendert und die Oberflaeche ihn dort aufruft. Er wird deshalb am Router des
 # Erstattungsmoduls angemeldet statt an dem hier: ein zweiter Router mit
-# eigenem Praefix muesste in `api/v1/router.py` eingebunden werden, und diese
-# Datei ist die einzige, die der Auftrag anfassen darf. Die Registrierung
+# eigenem Praefix muesste zusaetzlich in `api/v1/router.py` eingebunden werden;
+# so bleibt alles, was zum Versicherungsmodul gehoert, in dieser Datei. Die
+# Registrierung
 # geschieht beim Import dieses Moduls und damit vor jedem
 # `include_router`-Aufruf - alle Routenmodule sind zu diesem Zeitpunkt bereits
 # importiert.

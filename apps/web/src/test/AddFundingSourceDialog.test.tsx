@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AddFundingSourceDialog } from "../components/projects/AddFundingSourceDialog";
 import type { MajorProject } from "../lib/types";
+import { MemoryRouter } from "react-router-dom";
 
 const calls = vi.hoisted(() => ({
   source: vi.fn(),
@@ -148,7 +149,11 @@ const project = {
 
 async function openConditions() {
   const user = userEvent.setup();
-  render(<AddFundingSourceDialog project={project} scenarioId="scenario-1" onClose={vi.fn()} />);
+  render(
+    <MemoryRouter>
+      <AddFundingSourceDialog project={project} scenarioId="scenario-1" onClose={vi.fn()} />
+    </MemoryRouter>,
+  );
   await user.click(screen.getByRole("button", { name: "Auswählen" }));
   return user;
 }
@@ -160,7 +165,11 @@ describe("AddFundingSourceDialog KfW 308", () => {
 
   it("requires a variant and auto-populates the coupled 35-year terms", async () => {
     const user = await openConditions();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(screen.getByRole("dialog", { name: /Förderung: Jung kauft Alt/ })).toHaveAttribute(
+      "data-side-panel",
+      "true",
+    );
     expect(screen.getByRole("heading", { name: /Förderung: Jung kauft Alt/ })).toBeInTheDocument();
     expect(screen.getAllByRole("radio")).toHaveLength(6);
     const submit = screen.getByRole("button", { name: "Als Finanzierungsquelle übernehmen" });

@@ -13,7 +13,7 @@ type Props = {
 };
 
 /**
- * Innenkachel einer Karte (Showcase: die beiden Boxen "Fixkosten"/"Variable
+ * Innenkachel einer Karte (z. B. die beiden Boxen "Fixkosten"/"Variable
  * Kosten" unter dem Aufteilungsbalken).
  *
  * Der farbige Streifen links wiederholt die Farbe aus dem Balken darueber -

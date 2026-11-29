@@ -22,7 +22,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { useHousehold } from "../household/HouseholdProvider";
 
 /**
- * Versicherungen auf Mobile (docs/VERSICHERUNGEN-PLAN.md, Abschnitt 7, P2b).
+ * Versicherungen auf Mobile.
  *
  * Vier Lese-Hooks und ein Schreib-Hook - die Begruendung fuer diesen Zuschnitt
  * steht im Kopf von ../api/insurance.ts. Was hier zusaetzlich lebt, ist die
@@ -32,8 +32,8 @@ import { useHousehold } from "../household/HouseholdProvider";
  *
  * Zur Vorratshaltung: keiner dieser Abfrageschluessel steht in
  * PERSISTED_QUERY_KEYS (../api/queryClient.ts). Das ist Absicht und nicht
- * vergessen. Plan 7.1 verbietet, dass eine Versicherungsart auf einem
- * gesperrten Bildschirm erscheint - "Berufsunfaehigkeit" oder "Pflegezusatz"
+ * vergessen. Eine Versicherungsart darf nie auf einem
+ * gesperrten Bildschirm erscheinen - "Berufsunfaehigkeit" oder "Pflegezusatz"
  * ist eine Gesundheitsangabe. Derselbe Grund spricht gegen eine Kopie des
  * Bestands im Klartext auf der Platte; der persistente Cache ist unverschluesselt
  * (siehe die Begruendung dort). Sichtbare Folge: ohne Netz zeigt die Liste

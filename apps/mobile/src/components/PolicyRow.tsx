@@ -7,8 +7,7 @@ import { DeadlineBadge, deadlineAccessibilityLabel } from "./DeadlineBadge";
 import { DataRow } from "./ui";
 
 /**
- * Eine Police als Zeile der gruppierten Liste
- * (docs/VERSICHERUNGEN-PLAN.md, Abschnitt 7).
+ * Eine Police als Zeile der gruppierten Liste.
  *
  * Bewusst ein duenner Aufsatz auf DataRow statt einer eigenen Zeile: Hoehe,
  * Druckflaeche, Kachel und Umbruchverhalten sind dort einmal entschieden. Was

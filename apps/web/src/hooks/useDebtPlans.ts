@@ -26,7 +26,7 @@ import type {
 } from "../lib/types";
 
 /**
- * Tilgungsplaene (Plan 7.3/4.8): gemeinsames Modell fuer Projektdarlehen
+ * Tilgungsplaene: gemeinsames Modell fuer Projektdarlehen
  * (ueber `project_financing_source_id`) und Bestandsschulden. Eigene Datei,
  * weil der Editor auch ausserhalb von `ProjectDetailPage` sinnvoll ist.
  */

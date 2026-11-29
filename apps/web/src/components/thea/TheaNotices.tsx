@@ -65,16 +65,12 @@ export function TheaPrivacyLine({ view }: { view: TheaAvailabilityView }) {
   );
 }
 
-/** Leerer Chat: Thea in gross und ein Satz, was sie kann und was nicht. */
+/** Leerer Chat: Theas Aufgaben und die Bestätigung von Änderungen. */
 export function TheaWelcome({ mood }: { mood: TheaMood }) {
   return (
     <div className="thea-welcome" data-testid="thea-welcome">
       <TheaGestalt mood={mood} size="empty" decorative />
-      <p className="thea-welcome__title">Hallo, ich bin Thea.</p>
-      <p className="thea-welcome__text">
-        Ich lese deine Buchungen, Verträge, Budgets, Erstattungen, Versicherungen und Fristen.
-        Ändern kann ich nichts – Änderungen schlage ich als Karte vor, du entscheidest.
-      </p>
+      <p className="thea-welcome__text">Frag zu deinen Finanzen. Änderungen bestätigst du.</p>
     </div>
   );
 }

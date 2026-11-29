@@ -30,7 +30,7 @@ import type {
 } from "../../lib/types";
 
 /**
- * Register "Ziel" der Vertragsverwaltung (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, I7/I8).
+ * Register "Ziel" der Vertragsverwaltung.
  *
  * Die Fixkostenquote im Budget beantwortet "wie stehe ich da". Diese Ansicht
  * beantwortet die beiden Fragen dahinter: "wo will ich hin" und "was bringt es,
@@ -822,7 +822,7 @@ export function FixedCostsTargetPanel() {
         <div className="page-header" style={{ marginBottom: "var(--space-3)" }}>
           <div>
             <h2 className="card-heading">Senkungsplan</h2>
-            {/* Seit Stufe 7 ist `household_scenarios` das allgemeine System;
+            {/* Inzwischen ist `household_scenarios` das allgemeine System;
                 diese Ansicht bleibt der Spezialfall fuer reine
                 Fixkostensenkung. Ohne den Hinweis pflegt man dieselbe
                 Kuendigung an zwei Stellen. */}

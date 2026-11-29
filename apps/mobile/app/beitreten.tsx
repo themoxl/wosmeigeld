@@ -39,7 +39,7 @@ function messageForError(error: unknown): string {
 // fuer Nutzer ohne Haushalt erreichbar macht. Der optionale ?code=-Param
 // deckt den Deep-Link-Fall ab (finanzplaner://beitreten?code=X), der nur
 // funktioniert, wenn die App bereits installiert UND der Nutzer bereits
-// angemeldet ist (siehe Plan-Kontext zu fehlender Universal-Links-Infra).
+// angemeldet ist (Universal Links gibt es noch nicht).
 export default function BeitretenScreen() {
   const theme = useTheme();
   const router = useRouter();

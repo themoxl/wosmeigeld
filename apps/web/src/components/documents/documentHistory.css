@@ -1,0 +1,60 @@
+.document-history {
+  border-block: 1px solid var(--color-border);
+  padding-block: var(--space-2);
+  min-width: 0;
+}
+.document-history > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.document-history-content {
+  display: grid;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+}
+.document-history-content p {
+  margin: 0;
+}
+.document-history-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+.document-history-events li {
+  display: grid;
+  gap: var(--space-1);
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.document-history-event-header,
+.document-history-paging,
+.document-history-facts {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.document-history-event-header {
+  justify-content: space-between;
+}
+.document-history-facts {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+.document-history-facts > span {
+  padding: 1px 5px;
+  border-radius: var(--radius-sm, 6px);
+  background: color-mix(in srgb, var(--color-border) 35%, var(--color-surface));
+}
+.document-history-paging {
+  justify-content: space-between;
+}
+.document-history-paging button {
+  min-height: 30px;
+  font-size: 12px;
+}

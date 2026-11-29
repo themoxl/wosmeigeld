@@ -43,11 +43,15 @@ test.describe("Konto-Filter", () => {
     await expect(girokontoRow).toBeVisible();
     await expect(sparkontoRow).toBeVisible();
 
-    await page.getByLabel("Konto-Filter").selectOption({ label: "Girokonto" });
+    await page
+      .getByRole("combobox", { name: "Konto", exact: true })
+      .selectOption({ label: "Girokonto" });
     await expect(girokontoRow).toBeVisible();
     await expect(sparkontoRow).toHaveCount(0);
 
-    await page.getByLabel("Konto-Filter").selectOption({ label: "Alle Konten" });
+    await page
+      .getByRole("combobox", { name: "Konto", exact: true })
+      .selectOption({ label: "Alle Konten" });
     await expect(girokontoRow).toBeVisible();
     await expect(sparkontoRow).toBeVisible();
   });

@@ -64,11 +64,9 @@ TABELLEN_ORDNER: Final = "tabellen"
 MAX_ARCHIV_BYTES: Final = 512 * 1024 * 1024
 MAX_ENTPACKT_BYTES: Final = 2 * 1024 * 1024 * 1024
 
-# audit_log ist im Datenbank-Explorer versteckt, damit es dort niemand
-# loeschen kann (siehe _HIDDEN_TABLES dort). In eine Sicherung gehoert es
-# trotzdem: es ist der Nachweis darueber, wer was geaendert hat, und beim
-# Aufsetzen einer neuen Instanz waere er sonst unwiederbringlich weg.
-ZUSAETZLICH_SICHERN: Final = frozenset({"audit_log"})
+# Audit-Log und append-only DMS-Historie sind im Explorer versteckt, damit
+# sie dort nicht geloescht werden. In die Sicherung gehoeren sie als Nachweis.
+ZUSAETZLICH_SICHERN: Final = frozenset({"audit_log", "household_document_history"})
 
 # Mitgliedschaften und Einladungen werden gesichert, aber NIE zurueckgespielt.
 # Wer Zugriff auf einen Haushalt hat, ist eine Frage der Gegenwart, nicht des
@@ -76,7 +74,17 @@ ZUSAETZLICH_SICHERN: Final = frozenset({"audit_log"})
 # wieder hereinzulassen, der entfernt wurde - oder sich selbst auszusperren.
 # Sie liegen in der Datei, damit nachvollziehbar bleibt, wer damals Zugriff
 # hatte.
-NIE_EINSPIELEN: Final = frozenset({"household_members", "household_invites"})
+# DMS-Historie ebenfalls nie replayen: Ein unbeglaubigtes Importarchiv darf
+# keine vermeintlich authentischen Historienereignisse einschleusen.
+NIE_EINSPIELEN: Final = frozenset(
+    {"household_members", "household_invites", "household_document_history"}
+)
+
+# Optionale, lokal neu erzeugbare Suchvektoren blaehen ein portables
+# Haushaltssicherung-Archiv auf und passen moeglicherweise nicht zum Modell
+# der Zielinstallation. OCR-Texte, Originalreferenzen und Akten bleiben dabei
+# erhalten. Ein administrativer pg_dump kann die Vektoren trotzdem enthalten.
+REGENERIERBAR_NICHT_SICHERN: Final = frozenset({"household_document_passage_embeddings"})
 
 # Anfuegende Journale: die RLS-Regeln lassen dort INSERT zu, aber weder UPDATE
 # noch DELETE - ein Protokoll, das der Schreiber nachtraeglich aendern kann,
@@ -89,7 +97,12 @@ NUR_ERGAENZEN: Final = frozenset({"audit_log", "ai_task_events", "contract_merge
 # Einspielen also unmoeglich. Stattdessen wird Zeile fuer Zeile ueberschrieben.
 # Was der Haushalt heute zusaetzlich hat und die Sicherung nicht kennt, bleibt
 # stehen - das wird im Ergebnis ausgewiesen, statt es zu verschweigen.
-UEBERSCHREIBEN: Final = frozenset({"categories", "category_groups"})
+#
+# `household_category_taxonomy` gehoert aus anderem Grund dazu: der Trigger
+# bump_household_category_revision legt die Zeile an, sobald die Kategorien
+# eingespielt werden - ein blosses INSERT aus der Sicherung stiesse danach auf
+# den Primaerschluessel.
+UEBERSCHREIBEN: Final = frozenset({"categories", "category_groups", "household_category_taxonomy"})
 
 
 class BackupError(ValueError):
@@ -115,10 +128,18 @@ class TabellenPlan:
     spalten: tuple[str, ...]
     selbstbezuege: tuple[str, ...]
     nutzerspalten: tuple[str, ...]
+    # Generierte Spalten (`generated always as ... stored`). Postgres lehnt
+    # jeden Wert dafuer ab, auch NULL - beim Einspielen bleiben sie deshalb
+    # aussen vor und werden aus den uebrigen Spalten neu berechnet.
+    berechnete_spalten: tuple[str, ...] = ()
 
     @property
     def wird_eingespielt(self) -> bool:
-        return self.name not in NIE_EINSPIELEN
+        return self.name not in NIE_EINSPIELEN and self.name not in REGENERIERBAR_NICHT_SICHERN
+
+    @property
+    def einspielbare_spalten(self) -> tuple[str, ...]:
+        return tuple(s for s in self.spalten if s not in self.berechnete_spalten)
 
 
 @dataclass
@@ -165,6 +186,22 @@ async def _nutzerspalten(session: AsyncSession) -> dict[str, tuple[str, ...]]:
     return {name: tuple(sorted(spalten)) for name, spalten in treffer.items()}
 
 
+async def _berechnete_spalten(session: AsyncSession) -> dict[str, tuple[str, ...]]:
+    """Generierte Spalten je Tabelle im public-Schema."""
+    rows = (
+        await session.execute(
+            text(
+                "select table_name, column_name from information_schema.columns "
+                "where table_schema = 'public' and is_generated = 'ALWAYS'"
+            )
+        )
+    ).all()
+    treffer: dict[str, list[str]] = {}
+    for row in rows:
+        treffer.setdefault(str(row.table_name), []).append(str(row.column_name))
+    return {name: tuple(sorted(spalten)) for name, spalten in treffer.items()}
+
+
 async def _versteckte_tabellen(session: AsyncSession) -> dict[str, tuple[str, ...]]:
     """Spalten der Tabellen, die der Explorer-Katalog auslaesst.
 
@@ -193,24 +230,39 @@ async def _versteckte_tabellen(session: AsyncSession) -> dict[str, tuple[str, ..
     return {name: tuple(spalten) for name, spalten in treffer.items()}
 
 
+async def bestand_fuer_sicherung(session: AsyncSession, household_id: UUID) -> dict[str, int]:
+    """Zaehlt auch ausgeblendete Protokolle, die tatsaechlich im ZIP liegen."""
+    bestand = await explorer.table_counts(session, household_id)
+    for name in REGENERIERBAR_NICHT_SICHERN:
+        bestand.pop(name, None)
+    versteckt = await _versteckte_tabellen(session)
+    for name in sorted(versteckt.keys() & ZUSAETZLICH_SICHERN):
+        anzahl = (
+            await session.execute(
+                text(f'select count(*) from "{name}" where household_id = :hid'),
+                {"hid": str(household_id)},
+            )
+        ).scalar_one()
+        bestand[name] = int(anzahl)
+    return bestand
+
+
 async def lade_plan(session: AsyncSession) -> Sicherungsplan:
     """Baut aus dem Datenbankkatalog den Bauplan fuer Sichern und Einspielen."""
     katalog = await explorer.load_catalog(session)
     nutzerspalten = await _nutzerspalten(session)
     versteckt = await _versteckte_tabellen(session)
+    berechnet = await _berechnete_spalten(session)
 
     # Selbstbezuege je Tabelle: eine Kategorie, die auf eine andere Kategorie
     # zeigt. Beim Einfuegen ist die Zielzeile womoeglich noch nicht da.
     selbst: dict[str, list[str]] = {}
     for fremdschluessel in (fk for liste in katalog.children.values() for fk in liste):
         if fremdschluessel.child_table == fremdschluessel.parent_table:
-            selbst.setdefault(fremdschluessel.child_table, []).append(
-                fremdschluessel.child_column
-            )
+            selbst.setdefault(fremdschluessel.child_table, []).append(fremdschluessel.child_column)
 
     spalten_je_tabelle: dict[str, tuple[str, ...]] = {
-        name: tuple(spalte.name for spalte in info.columns)
-        for name, info in katalog.tables.items()
+        name: tuple(spalte.name for spalte in info.columns) for name, info in katalog.tables.items()
     }
     spalten_je_tabelle.update(versteckt)
 
@@ -229,6 +281,7 @@ async def lade_plan(session: AsyncSession) -> Sicherungsplan:
             spalten=spalten,
             selbstbezuege=tuple(sorted(selbst.get(name, ()))),
             nutzerspalten=nutzerspalten.get(name, ()),
+            berechnete_spalten=berechnet.get(name, ()),
         )
         for name, spalten in spalten_je_tabelle.items()
     }
@@ -236,9 +289,7 @@ async def lade_plan(session: AsyncSession) -> Sicherungsplan:
     # Loeschreihenfolge ist Kinder vor Eltern; zum Einfuegen genau andersherum.
     # Die versteckten Tabellen haengt der Katalog nicht ein - sie kommen ans
     # Ende, wo ihre Elterntabellen bereits stehen.
-    reihenfolge = [
-        name for name in reversed(explorer.deletion_order(katalog)) if name in tabellen
-    ]
+    reihenfolge = [name for name in reversed(explorer.deletion_order(katalog)) if name in tabellen]
     reihenfolge += [name for name in sorted(versteckt) if name not in reihenfolge]
 
     return Sicherungsplan(
@@ -255,9 +306,7 @@ def _fingerabdruck(tabellen: dict[str, TabellenPlan]) -> str:
     einem anderen Schemastand stammt. Kein Hinderungsgrund - fehlende Spalten
     werden beim Einspielen zu NULL, unbekannte ignoriert -, aber die
     Oberflaeche soll es sagen koennen, statt es zu verschweigen."""
-    zeilen = sorted(
-        f"{name}:{','.join(plan.spalten)}" for name, plan in tabellen.items()
-    )
+    zeilen = sorted(f"{name}:{','.join(plan.spalten)}" for name, plan in tabellen.items())
     return "sha256:" + hashlib.sha256("\n".join(zeilen).encode("utf-8")).hexdigest()[:16]
 
 
@@ -285,12 +334,14 @@ async def exportiere_haushalt(
 
     with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archiv:
         for name in plan.einfuege_reihenfolge:
+            if name in REGENERIERBAR_NICHT_SICHERN:
+                continue
             # `::text` direkt in der Datenbank: der JSON-Text geht unveraendert
             # in die Datei, ohne Umweg ueber Pythons Zahlentypen.
             rohtext = (
                 await session.execute(
                     text(
-                        f'select coalesce(jsonb_agg(to_jsonb(t)), \'[]\'::jsonb)::text, '
+                        f"select coalesce(jsonb_agg(to_jsonb(t)), '[]'::jsonb)::text, "
                         f'count(*)::bigint from "{name}" t where household_id = :hid'
                     ),
                     {"hid": str(household_id)},
@@ -317,9 +368,7 @@ async def exportiere_haushalt(
             "tabellen": dict(sorted(zeilen_je_tabelle.items())),
             "zeilen_gesamt": sum(zeilen_je_tabelle.values()),
         }
-        archiv.writestr(
-            MANIFEST_NAME, json.dumps(manifest, ensure_ascii=False, indent=2)
-        )
+        archiv.writestr(MANIFEST_NAME, json.dumps(manifest, ensure_ascii=False, indent=2))
 
     daten = puffer.getvalue()
     logger.info(
@@ -351,8 +400,7 @@ def _oeffne_archiv(daten: bytes) -> zipfile.ZipFile:
     entpackt = sum(eintrag.file_size for eintrag in archiv.infolist())
     if entpackt > MAX_ENTPACKT_BYTES:
         raise BackupError(
-            "Das Archiv wuerde beim Entpacken unverhaeltnismaessig gross. "
-            "Es wird nicht gelesen."
+            "Das Archiv wuerde beim Entpacken unverhaeltnismaessig gross. Es wird nicht gelesen."
         )
     return archiv
 
@@ -362,8 +410,7 @@ def lies_manifest(daten: bytes) -> dict[str, Any]:
     archiv = _oeffne_archiv(daten)
     if MANIFEST_NAME not in archiv.namelist():
         raise BackupError(
-            "In dem Archiv fehlt die manifest.json. Es stammt nicht aus "
-            "„Sicherung herunterladen“."
+            "In dem Archiv fehlt die manifest.json. Es stammt nicht aus „Sicherung herunterladen“."
         )
     try:
         manifest = json.loads(archiv.read(MANIFEST_NAME).decode("utf-8"))
@@ -371,9 +418,7 @@ def lies_manifest(daten: bytes) -> dict[str, Any]:
         raise BackupError("Die manifest.json im Archiv ist beschaedigt.") from fehler
 
     if not isinstance(manifest, dict) or manifest.get("format") != FORMAT_KENNUNG:
-        raise BackupError(
-            "Das Archiv ist keine Haushaltssicherung dieser Anwendung."
-        )
+        raise BackupError("Das Archiv ist keine Haushaltssicherung dieser Anwendung.")
     version = manifest.get("version")
     if not isinstance(version, int) or version > FORMAT_VERSION:
         raise BackupError(
@@ -420,9 +465,7 @@ class Vorschau:
     unbekannte_tabellen: list[str]
 
 
-async def vorschau_einspielen(
-    session: AsyncSession, household_id: UUID, daten: bytes
-) -> Vorschau:
+async def vorschau_einspielen(session: AsyncSession, household_id: UUID, daten: bytes) -> Vorschau:
     """Was ein Einspielen dieser Datei bewirken wuerde - ohne etwas zu aendern.
 
     Pflichtschritt vor dem Einspielen: die Zahl, die zaehlt, ist nicht "wie
@@ -431,7 +474,7 @@ async def vorschau_einspielen(
     archiv = _oeffne_archiv(daten)
     plan = await lade_plan(session)
     im_archiv = _tabellen_im_archiv(archiv)
-    bestand = await explorer.table_counts(session, household_id)
+    bestand = await bestand_fuer_sicherung(session, household_id)
 
     zeilen_manifest: dict[str, int] = manifest.get("tabellen") or {}
     eintraege: list[TabellenVorschau] = []
@@ -442,10 +485,17 @@ async def vorschau_einspielen(
         im_haushalt = int(bestand.get(name, 0))
         if in_datei == 0 and im_haushalt == 0:
             continue
-        if name in NIE_EINSPIELEN:
+        if name in REGENERIERBAR_NICHT_SICHERN:
             behandlung, hinweis = (
                 "uebersprungen",
-                "Zugriffsrechte werden nie aus einer Sicherung gesetzt.",
+                "Lokaler Suchindex ist regenerierbar und wird nicht aus dem Archiv eingespielt.",
+            )
+        elif name in NIE_EINSPIELEN:
+            behandlung, hinweis = (
+                "uebersprungen",
+                "DMS-Historie wird nicht aus einem Archiv eingespielt; vorhandene Historie bleibt."
+                if name == "household_document_history"
+                else "Zugriffsrechte werden nie aus einer Sicherung gesetzt.",
             )
         elif name in NUR_ERGAENZEN:
             behandlung, hinweis = (
@@ -500,9 +550,7 @@ class Ergebnis:
     schema_passt: bool
 
 
-async def spiele_ein(
-    session: AsyncSession, household_id: UUID, daten: bytes
-) -> Ergebnis:
+async def spiele_ein(session: AsyncSession, household_id: UUID, daten: bytes) -> Ergebnis:
     """Ersetzt die Daten dieses Haushalts durch den Stand aus der Datei.
 
     Laeuft in der Transaktion des Aufrufers - entweder steht danach der Stand
@@ -675,14 +723,17 @@ async def _fuege_ein(
     elif tabelle.name in UEBERSCHREIBEN and tabelle.primary_key:
         setzen = ", ".join(
             f'"{spalte}" = excluded."{spalte}"'
-            for spalte in tabelle.spalten
+            for spalte in tabelle.einspielbare_spalten
             if spalte != tabelle.primary_key
         )
         zusatz = f'on conflict ("{tabelle.primary_key}") do update set {setzen}'
 
+    # Explizite Spaltenliste statt `select *`: generierte Spalten duerfen in
+    # keinem INSERT vorkommen, auch nicht als NULL.
+    spaltenliste = ", ".join(f'"{spalte}"' for spalte in tabelle.einspielbare_spalten)
     anweisung = text(
-        f'insert into "{tabelle.name}" '
-        f'select * from jsonb_populate_recordset(null::"{tabelle.name}", ('
+        f'insert into "{tabelle.name}" ({spaltenliste}) '
+        f'select {spaltenliste} from jsonb_populate_recordset(null::"{tabelle.name}", ('
         f"  select coalesce(jsonb_agg(zeile || cast(:ersetzungen as jsonb)), '[]'::jsonb) "
         f"  from jsonb_array_elements(cast(:rohtext as jsonb)) as zeile"
         f")) {zusatz} returning 1"

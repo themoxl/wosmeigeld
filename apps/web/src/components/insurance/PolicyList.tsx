@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { NavIcon } from "../NavIcon";
 import { useFormatDate } from "../../hooks/useProfile";
 import { formatMinorUnitsAsEuro } from "../../lib/money";
 import { countdownLabel, countdownTone } from "./countdown";
@@ -13,10 +14,13 @@ import {
   type InsurancePolicy,
   type PolicyPremium,
   type PolicyStatus,
+  type RiskField,
 } from "../../lib/insuranceApi";
+import { InsuranceAreaIcon } from "./InsuranceAreaIcon";
+import { RISK_AREAS } from "./insurancePresentation";
 
 /** Statusfilter der Liste. Der Status gehoert in den Filter, nicht in eine
- *  Spalte - "aktiv" beantwortet keine Frage (Plan 2.2, Festlegung 6). */
+ *  Spalte - "aktiv" beantwortet keine Frage. */
 const STATUS_FILTERS: { value: string; label: string; matches: PolicyStatus[] }[] = [
   { value: "all", label: "Alle Policen", matches: [] },
   { value: "active", label: "Aktiv", matches: ["active", "applied", "draft"] },
@@ -38,12 +42,15 @@ interface DeadlineValueProps {
    *  in diesem Modul nicht angezeigt. */
   originLabel: string;
   daysLeft: number | null;
+  actionOn?: string | null;
   /** Herleitung des Rechners, als Titel am Datum. */
   reason?: string;
+  compact?: boolean;
+  showMissingReason?: boolean;
 }
 
 /**
- * Der einzige Renderpfad fuer ein Fristdatum (Plan 6, "DeadlineCell").
+ * Der einzige Renderpfad fuer ein Fristdatum.
  *
  * Er liegt in der Liste, weil sie seine haeufigste Verwendung ist; Detail und
  * Aufgabenliste holen ihn sich von hier. Gaebe es zwei Pfade, waere einer
@@ -56,28 +63,33 @@ export function DeadlineValue({
   certainty,
   originLabel,
   daysLeft,
+  actionOn,
   reason,
+  compact = false,
+  showMissingReason = true,
 }: DeadlineValueProps) {
   const { formatDate } = useFormatDate();
 
   // Kein Datum ist eine Aussage, kein leeres Feld.
   if (certainty === "not_computable" || !date) {
     return (
-      <div className="insurance-date insurance-date--none">
+      <span className="insurance-date insurance-date--none">
         <span className="insurance-date-value">
           <span className="insurance-date-dot" aria-hidden="true" />
           nicht berechenbar
         </span>
-        <span className="insurance-date-origin">
-          {reason && reason.trim() ? reason : "Angabe fehlt"}
-        </span>
-      </div>
+        {showMissingReason && (
+          <span className="insurance-date-origin">
+            {reason && reason.trim() ? reason : "Angabe fehlt"}
+          </span>
+        )}
+      </span>
     );
   }
 
   const confirmed = certainty === "confirmed";
   return (
-    <div className={`insurance-date insurance-date--${confirmed ? "confirmed" : "assumed"}`}>
+    <span className={`insurance-date insurance-date--${confirmed ? "confirmed" : "assumed"}`}>
       <span className="insurance-date-value" title={reason || undefined}>
         <span className="insurance-date-dot" aria-hidden="true" />
         {formatDate(date)}
@@ -86,25 +98,26 @@ export function DeadlineValue({
       {confirmed ? (
         daysLeft !== null && (
           <span className={`insurance-countdown insurance-countdown--${countdownTone(daysLeft)}`}>
-            {countdownLabel(daysLeft)}
+            {actionOn && actionOn !== date && <span>Empfohlen bis {formatDate(actionOn)} · </span>}
+            <span>{countdownLabel(daysLeft)}</span>
           </span>
         )
-      ) : (
+      ) : !compact ? (
         <span className="insurance-countdown insurance-countdown--muted">
           kein Countdown, solange das Datum angenommen ist
         </span>
-      )}
-    </div>
+      ) : null}
+    </span>
   );
 }
 
 /** Der Beitrag traegt immer seine Herkunft. Ein Betrag ohne Herkunft wird
- *  nicht angezeigt (Plan 2.1). */
+ *  nicht angezeigt. */
 function PremiumValue({ premium }: { premium: PolicyPremium }) {
   if (premium.kind === "contract") {
     const amount = premium.contract_amount_minor;
     return (
-      <div className="insurance-amount">
+      <span className="insurance-amount">
         <span className="insurance-amount-value">
           {amount === null ? "—" : formatMinorUnitsAsEuro(amount)}
         </span>
@@ -112,13 +125,13 @@ function PremiumValue({ premium }: { premium: PolicyPremium }) {
           {frequencyLabel(premium.contract_frequency)} · aus Vertrag
           {premium.contract_name ? ` „${premium.contract_name}“` : ""}
         </span>
-      </div>
+      </span>
     );
   }
   if (premium.kind === "external") {
     const payer = premium.premium_payer;
     return (
-      <div className="insurance-amount insurance-amount--external">
+      <span className="insurance-amount insurance-amount--external">
         <span className="insurance-amount-value">
           {premium.external_premium_minor === null
             ? "—"
@@ -128,14 +141,14 @@ function PremiumValue({ premium }: { premium: PolicyPremium }) {
           {frequencyLabel(premium.external_frequency)}
           {payer ? ` · ${PREMIUM_PAYER_LABEL[payer]}` : ""} · nicht in den Fixkosten
         </span>
-      </div>
+      </span>
     );
   }
   return (
-    <div className="insurance-amount insurance-amount--none">
+    <span className="insurance-amount insurance-amount--none">
       <span className="insurance-amount-value">—</span>
       <span className="insurance-amount-origin">kein Beitrag hinterlegt</span>
-    </div>
+    </span>
   );
 }
 
@@ -143,58 +156,97 @@ export interface PolicyListProps {
   policies: InsurancePolicy[];
   selectedPolicyId: string | null;
   onSelectPolicy: (policyId: string) => void;
+  onCreatePolicy?: () => void;
 }
 
-export function PolicyList({ policies, selectedPolicyId, onSelectPolicy }: PolicyListProps) {
-  // Voreinstellung "alle": ein Statusfilter, der beim ersten Besuch etwas
-  // ausblendet, laesst gerade uebernommene Policen verschwinden.
+export function PolicyList({
+  policies,
+  selectedPolicyId,
+  onSelectPolicy,
+  onCreatePolicy,
+}: PolicyListProps) {
   const [statusFilter, setStatusFilter] = useState("all");
+  const [areaFilter, setAreaFilter] = useState<RiskField | "all">("all");
   const [search, setSearch] = useState("");
+  const areas = Object.keys(RISK_AREAS) as RiskField[];
 
   const visible = useMemo(() => {
     const needle = search.trim().toLocaleLowerCase("de-DE");
     const filter = STATUS_FILTERS.find((entry) => entry.value === statusFilter);
     return policies.filter((policy) => {
+      if (areaFilter !== "all" && policy.risk_field !== areaFilter) return false;
       if (filter && filter.matches.length > 0 && !filter.matches.includes(policy.status)) {
         return false;
       }
       if (!needle) return true;
-      const haystack = [
-        policy.line_label,
-        policy.label ?? "",
-        policy.insurer_name,
-        policy.policy_number ?? "",
-      ]
+      return [policy.line_label, policy.label, policy.insurer_name, policy.policy_number]
         .join(" ")
-        .toLocaleLowerCase("de-DE");
-      return haystack.includes(needle);
+        .toLocaleLowerCase("de-DE")
+        .includes(needle);
     });
-  }, [policies, search, statusFilter]);
+  }, [policies, search, statusFilter, areaFilter]);
+  const showTasksColumn = visible.some((policy) => Boolean(policy.next_task));
+
+  if (policies.length === 0) {
+    return (
+      <div className="card insurance-empty insurance-empty-stock">
+        <span className="insurance-empty-stock-icon" aria-hidden="true">
+          <NavIcon name="shield" className="insurance-glyph" />
+        </span>
+        <strong>Noch keine Police erfasst</strong>
+        <p>
+          Hier erscheinen die erfassten Policen mit Beiträgen, Fristen und offenen Angaben.
+          {onCreatePolicy &&
+            " Erfassen Sie eine Police oder übernehmen Sie einen vorhandenen Versicherungsvertrag."}
+        </p>
+        {onCreatePolicy && (
+          <button type="button" className="btn-primary" onClick={onCreatePolicy}>
+            Erste Police erfassen
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
-    <section className="insurance-block" aria-labelledby="insurance-policies-title">
-      <div className="insurance-block-head">
-        <h2 className="insurance-block-title" id="insurance-policies-title">
-          Policen
-        </h2>
-        <span className="insurance-block-hint">
-          Ein angenommenes Datum sieht nie aus wie ein bestätigtes
-        </span>
+    <section
+      className="insurance-register"
+      aria-label="Policenliste"
+      data-task-column={showTasksColumn ? "yes" : "no"}
+    >
+      <div className="insurance-register-heading">
+        <h2>Bestand</h2>
+        <span>Police auswählen, um Details zu öffnen</span>
       </div>
-
-      <div className="insurance-toolbar">
-        <label className="insurance-search">
+      <div className="insurance-register-tools">
+        <label className="insurance-register-search">
           <span className="insurance-visually-hidden">Policen durchsuchen</span>
+          <NavIcon name="search" className="insurance-glyph" />
           <input
             type="search"
             className="form-input"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Sparte, Versicherer oder Policennummer"
+            placeholder="Policen durchsuchen"
           />
         </label>
-        <label className="insurance-filter">
-          <span>Status</span>
+        <label className="insurance-register-filter">
+          <span className="insurance-visually-hidden">Versicherungsbereich</span>
+          <select
+            className="form-input"
+            value={areaFilter}
+            onChange={(event) => setAreaFilter(event.target.value as RiskField | "all")}
+          >
+            <option value="all">Alle Bereiche</option>
+            {areas.map((area) => (
+              <option value={area} key={area}>
+                {RISK_AREAS[area].label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="insurance-register-filter">
+          <span className="insurance-register-filter-label">Status</span>
           <select
             className="form-input"
             value={statusFilter}
@@ -207,104 +259,107 @@ export function PolicyList({ policies, selectedPolicyId, onSelectPolicy }: Polic
             ))}
           </select>
         </label>
-        <span className="insurance-count">
-          {visible.length} von {policies.length}
+        <span className="insurance-register-count" role="status">
+          {visible.length === policies.length
+            ? `${policies.length} ${policies.length === 1 ? "Police" : "Policen"}`
+            : `${visible.length} von ${policies.length}`}
         </span>
       </div>
 
-      {policies.length === 0 ? (
-        <div className="card insurance-empty">
-          <strong>Noch keine Police erfasst</strong>
-          <p className="card-body">
-            Sobald ein Versicherungsvertrag übernommen ist, steht hier der Bestand – mit Zweck,
-            Beitrag und der nächsten Frist samt ihrer Herkunft.
-          </p>
-        </div>
-      ) : visible.length === 0 ? (
-        <div className="card insurance-empty">
-          <strong>Kein Treffer</strong>
-          <p className="card-body">
-            Für Suche und Statusfilter gibt es keine Police. {policies.length} Policen sind erfasst.
-          </p>
+      {visible.length === 0 ? (
+        <div className="card insurance-empty insurance-register-empty">
+          <strong>Keine passenden Policen</strong>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => {
+              setSearch("");
+              setStatusFilter("all");
+              setAreaFilter("all");
+            }}
+          >
+            Filter zurücksetzen
+          </button>
         </div>
       ) : (
-        <div className="card insurance-table-card">
-          <div className="insurance-table-scroll" role="region" aria-label="Policen" tabIndex={0}>
-            <table className="txn-table insurance-table">
-              <thead>
-                <tr>
-                  <th className="txn-th">Sparte und Zweck</th>
-                  <th className="txn-th">Versicherer</th>
-                  <th className="txn-th">Beitrag</th>
-                  <th className="txn-th">Nächste Frist</th>
-                  <th className="txn-th">Nächste Aufgabe</th>
-                  <th className="txn-th" aria-label="Aktion" />
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((policy) => (
-                  <tr
-                    key={policy.id}
-                    className={`txn-tr insurance-row${
-                      policy.id === selectedPolicyId ? " insurance-row--selected" : ""
-                    }`}
+        <div className="insurance-register-table">
+          <div className="insurance-register-columns" aria-hidden="true">
+            <span>Police & Anbieter</span>
+            <span className="insurance-register-facts">
+              <span>Beitrag</span>
+              <span>Fristende</span>
+              {showTasksColumn && <span>Offene Aufgabe</span>}
+            </span>
+            <span />
+          </div>
+          <ul className="insurance-register-list">
+            {visible.map((policy) => {
+              const name = policy.label || policy.line_label;
+              const selected = policy.id === selectedPolicyId;
+              const factsId = `insurance-policy-facts-${policy.id}`;
+              const taskText = policy.next_task?.trim().replace(/\.$/, "");
+              const reasonText = policy.deadline.reason.trim().replace(/\.$/, "");
+              return (
+                <li key={policy.id}>
+                  <button
+                    type="button"
+                    className="insurance-register-row"
+                    onClick={() => onSelectPolicy(policy.id)}
+                    aria-label={`${name} bei ${policy.insurer_name} öffnen`}
+                    aria-describedby={factsId}
+                    aria-current={selected ? "true" : undefined}
                   >
-                    <td className="txn-td">
-                      <div className="insurance-line-name">
-                        {policy.line_label}
-                        {policy.status !== "active" && (
-                          <span className="insurance-status-chip">
-                            {POLICY_STATUS_LABEL[policy.status]}
-                          </span>
-                        )}
-                      </div>
-                      <p className="insurance-line-purpose">{policy.line_purpose_short}</p>
-                    </td>
-                    <td className="txn-td">
-                      <div className="insurance-insurer">{policy.insurer_name}</div>
-                      <div className="insurance-policy-number">
-                        {policy.policy_number ?? "ohne Policennummer"}
-                      </div>
-                      {policy.label && policy.label !== policy.line_label && (
-                        <div className="insurance-policy-label">{policy.label}</div>
-                      )}
-                    </td>
-                    <td className="txn-td">
-                      <PremiumValue premium={policy.premium} />
-                    </td>
-                    <td className="txn-td">
-                      <DeadlineValue
-                        date={nextDeadlineDate(policy.deadline)}
-                        certainty={policy.deadline.certainty}
-                        originLabel={deadlineOriginLabel(policy)}
-                        daysLeft={policy.deadline.days_left}
-                        reason={policy.deadline.reason}
-                      />
-                    </td>
-                    <td className="txn-td">
-                      {policy.next_task ? (
-                        <span className="insurance-task-hint">{policy.next_task}</span>
-                      ) : (
-                        <span className="insurance-task-hint insurance-task-hint--none">
-                          nichts offen
+                    <span className="insurance-register-identity">
+                      <InsuranceAreaIcon area={policy.risk_field} />
+                      <span className="insurance-register-name-block">
+                        <span className="insurance-line-name">
+                          {name}
+                          {policy.status !== "active" && (
+                            <span className="insurance-status-chip">
+                              {POLICY_STATUS_LABEL[policy.status]}
+                            </span>
+                          )}
+                        </span>
+                        <span className="insurance-register-meta">
+                          <span>{policy.insurer_name}</span>
+                          {name !== policy.line_label && <span>{policy.line_label}</span>}
+                          {policy.policy_number && <span>{policy.policy_number}</span>}
+                        </span>
+                      </span>
+                    </span>
+                    <span id={factsId} className="insurance-register-facts">
+                      <span className="insurance-register-fact">
+                        <span className="insurance-register-label">Beitrag</span>
+                        <PremiumValue premium={policy.premium} />
+                      </span>
+                      <span className="insurance-register-fact">
+                        <span className="insurance-register-label">Fristende</span>
+                        <DeadlineValue
+                          date={nextDeadlineDate(policy.deadline)}
+                          certainty={policy.deadline.certainty}
+                          originLabel={deadlineOriginLabel(policy)}
+                          daysLeft={policy.deadline.days_left}
+                          actionOn={policy.deadline.recommended_action_on}
+                          reason={policy.deadline.reason}
+                          showMissingReason={!taskText || taskText !== reasonText}
+                          compact
+                        />
+                      </span>
+                      {policy.next_task && (
+                        <span className="insurance-register-fact insurance-register-task">
+                          <span className="insurance-register-label">Aufgabe</span>
+                          <span className="insurance-task-hint">{policy.next_task}</span>
                         </span>
                       )}
-                    </td>
-                    <td className="txn-td insurance-row-action">
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={() => onSelectPolicy(policy.id)}
-                        aria-label={`${policy.line_label} bei ${policy.insurer_name} öffnen`}
-                      >
-                        Öffnen
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </span>
+                    <span className="insurance-register-arrow" aria-hidden="true">
+                      →
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         </div>
       )}
     </section>

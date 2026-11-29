@@ -88,11 +88,7 @@ export function App() {
                     key={item.path}
                     path={item.path.slice(1)}
                     element={
-                      PageComponent ? (
-                        <PageComponent />
-                      ) : (
-                        <PlaceholderPage title={item.label} phase={item.phase} />
-                      )
+                      PageComponent ? <PageComponent /> : <PlaceholderPage title={item.label} />
                     }
                   />
                 );

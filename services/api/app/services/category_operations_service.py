@@ -1,8 +1,7 @@
 """Lebenszyklus-Operationen der Kategorienverwaltung.
 
-Deckt docs/KATEGORISIERUNGSPLAN.md, Abschnitt "Lebenszyklus einer Kategorie"
-(Verschieben, Archivieren, Wiederherstellen, Zusammenfuehren) sowie die
-Lieferabschnitte 2 und 4 ab.
+Verschieben, Archivieren, Wiederherstellen und Zusammenfuehren von Kategorien
+und Gruppen.
 
 Warum ein eigener Service neben `category_service.py`?
 `category_service.py` ist der Resolver und die Lesequelle - er wird von jedem
@@ -12,8 +11,8 @@ mit Vorschau, Sperren, Referenzmigration und Audit. Sie gehoeren nicht in eine
 Route (Merge allein sind ein Dutzend Statements) und auch nicht in den
 Resolver.
 
-Gemeinsames Muster aller Operationen (Plan: "Standardkatalog und
-Operationsvorschauen"):
+Gemeinsames Muster aller Operationen (Standardkatalog und
+Operationsvorschauen):
 
 1. Die Vorschau berechnet einen *Wirkungssnapshot* (`impact`), schreibt ihn mit
    einem stabilen `fingerprint` in `category_operations` und liefert dessen id
@@ -95,7 +94,7 @@ CATEGORY_REPLACEMENT_INVALID: Final = "category_replacement_invalid"
 
 OperationName = Literal["move", "archive", "restore", "merge", "group_archive"]
 
-# Kurze Lebensdauer laut Plan ("kurz lebende Vorschauen"). Identisch zum
+# Vorschauen leben bewusst nur kurz. Identisch zum
 # Spaltendefault der Migration, hier aber explizit gesetzt, damit die Antwort
 # denselben Wert liefert, den auch das Apply prueft.
 PREVIEW_TTL_MINUTES: Final = 30
@@ -598,8 +597,8 @@ async def _repoint_classification_rules(
     Zwei Schritte, weil `classification_rules_payee_category_uniq` sonst
     bricht: eine einfache Haendlerregel, die es fuer dasselbe Haendlermuster
     beim Ziel schon gibt, waere nach dem Umhaengen ein Duplikat. Sie wird
-    stattdessen deaktiviert und bleibt erhalten (Plan: "Die Zielregel bleibt
-    aktiv, die redundante Quellregel wird deaktiviert"). Sie zeigt bewusst
+    stattdessen deaktiviert und bleibt erhalten: die Zielregel bleibt
+    aktiv, die redundante Quellregel wird deaktiviert. Sie zeigt bewusst
     weiter auf die Quelle - der Trigger reject_archived_category_reference()
     laesst unveraenderte Kategorie-Referenzen zu, und eine inaktive Regel
     schreibt nirgends mehr hin.
@@ -716,7 +715,7 @@ async def _archive_category_row(
     """Archiviert genau eine Kategorie inklusive Referenzaufloesung und Audit.
 
     Historische Referenzen (Splits, Budgetzeilen, Rollovers, KI-Entscheidungen)
-    werden bewusst nicht angefasst - Archivieren darf laut Plan keine
+    werden bewusst nicht angefasst - Archivieren darf keine
     historische Summe veraendern."""
     resolved = await _resolve_forward_references(
         session, household_id, category_id, replacement_id
@@ -879,8 +878,8 @@ async def apply_group_archive(
     _assert_preview_fresh(operation, _fingerprint(impact))
 
     if ids and not payload.archive_categories:
-        # Kein Cascade-Archiv ohne ausdrueckliche Bestaetigung (Plan:
-        # "Es gibt kein Cascade-Archiv ohne Vorschau").
+        # Kein Cascade-Archiv ohne ausdrueckliche Bestaetigung und ohne
+        # Vorschau.
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=CATEGORY_GROUP_HAS_ACTIVE_CATEGORIES,
@@ -1092,8 +1091,8 @@ async def _merge_endpoints(
     """Prueft Quelle und Ziel und flacht Merge-Ketten ab.
 
     Das Ziel laeuft durch den Resolver: ist es selbst ein Tombstone, wird auf
-    das endgueltige Ziel kanonisiert (Plan: "Merge-Ketten werden beim naechsten
-    Merge abgeflacht"). Die Quelle laeuft bewusst NICHT durch den Resolver -
+    das endgueltige Ziel kanonisiert - Merge-Ketten werden beim naechsten
+    Merge abgeflacht. Die Quelle laeuft bewusst NICHT durch den Resolver -
     eine bereits gemergte Quelle wuerde sonst auf ihr eigenes Ziel zeigen und
     der Vorgang waere ein sinnloser Selbst-Merge."""
     source = await _load_category(session, household_id, request.source_category_id)
@@ -1258,7 +1257,7 @@ async def _additive_budget_merge(
     (budget_id, category_id) eindeutig - ein blindes Umhaengen wuerde am
     Unique-Index scheitern, sobald Quelle und Ziel im selben Budget liegen.
     Der Betrag wird deshalb zuerst auf die Zielzeile addiert, die Quellzeile
-    danach geloescht. Summenneutral, wie der Plan es verlangt.
+    danach geloescht. Der Vorgang bleibt summenneutral.
 
     Rueckgabe: (addierte Zeilen, umgehaengte Zeilen)."""
     amount_column = "planned_minor" if table == "budget_allocations" else "amount_minor"

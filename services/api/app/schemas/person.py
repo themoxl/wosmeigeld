@@ -1,7 +1,7 @@
-"""Personen eines Haushalts (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Stufe 6).
+"""Personen eines Haushalts.
 
-Warum ein eigenes Objekt und kein Freitextfeld an `contracts`: der Zweck der
-Stufe ist das Gruppieren der Einnahmen. "Anna", "anna" und "Anna M." waeren als
+Warum ein eigenes Objekt und kein Freitextfeld an `contracts`: der Zweck ist
+das Gruppieren der Einnahmen. "Anna", "anna" und "Anna M." waeren als
 Freitext drei Personen, und die Gruppierung damit wertlos. Der partielle
 Unique-Index `household_people_name_uniq` auf `(household_id, lower(name))`
 macht die Namensgleichheit zur Regel; `person_service` uebersetzt seinen

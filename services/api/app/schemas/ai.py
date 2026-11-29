@@ -331,7 +331,7 @@ class AISettings(BaseModel):
     is_enabled: bool
     auto_categorize_min_confidence: float
 
-    # --- Anbieter (Etappe 3) ----------------------------------------------
+    # --- Anbieter ---------------------------------------------------------
     provider: ProviderId = "local"
     providers: list[AIProviderInfo] = Field(default_factory=list)
     # Schluesselstand jedes Anbieters, der einen verlangt - auch des gerade
@@ -388,12 +388,12 @@ class AISettings(BaseModel):
     # Groesse einer Ergebnisseite im KI-Feld als Anteil des Fensters.
     result_page_share: float
     run_time_limit_minutes: int
-    # Startwerte, bis fuer ein Modell eine Messung vorliegt (E3).
+    # Startwerte, bis fuer ein Modell eine Messung vorliegt.
     start_chars_per_token: float
     start_estimate_error: float
     context_line_enabled: bool
-    # Aufbewahrung der Chats des KI-Felds in Tagen seit der letzten Aenderung
-    # (E6); aeltere loescht der Wiederherstellungsjob der KI-Warteschlange.
+    # Aufbewahrung der Chats des KI-Felds in Tagen seit der letzten Aenderung;
+    # aeltere loescht der Wiederherstellungsjob der KI-Warteschlange.
     assistant_retention_days: int
     # Frueheres festes Ausgabebudget. Wird nicht mehr verwendet; die
     # Oberflaeche weist EINMAL darauf hin und setzt es mit
@@ -565,9 +565,9 @@ class ClassificationRun(BaseModel):
 # ---------------------------------------------------------------------------
 # Sammeluebernahme sicherer KI-Vorschlaege
 # ---------------------------------------------------------------------------
-# docs/KATEGORISIERUNGSPLAN.md verschiebt "Alle sicheren uebernehmen" fuer
-# heterogene KI-Vorschlaege ausdruecklich in den KI-Plan und liefert dafuer die
-# aktiven Zielkategorien, die Versionspruefung und die sichere Schreiblogik.
+# "Alle sicheren uebernehmen" fuer heterogene KI-Vorschlaege baut auf der
+# Kategorienverwaltung auf: sie liefert die aktiven Zielkategorien, die
+# Versionspruefung und die sichere Schreiblogik.
 # Die Modelle hier spiegeln deshalb bewusst BulkCategoryInput/-Result aus
 # schemas/category.py: dieselben Statuswerte, dieselbe Obergrenze, dieselbe
 # Rueckmeldung je Buchung - nur dass die Zielkategorie nicht vom Client kommt,

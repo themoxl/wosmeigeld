@@ -1,4 +1,4 @@
-"""API-Vertrag des KI-Felds (docs/KI-FELD-SCHNITTSTELLE.md).
+"""API-Vertrag des KI-Felds.
 
 Feldnamen und Formen wortgleich mit dem Vertrag und
 apps/web/src/lib/assistantTypes.ts. Die Stromzeilen (NDJSON) stehen nicht

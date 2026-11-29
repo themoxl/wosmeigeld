@@ -1,6 +1,5 @@
 {
   "name": "finanzplaner",
-  "version": "0.1.0",
   "private": true,
   "packageManager": "pnpm@10.33.0",
   "engines": {

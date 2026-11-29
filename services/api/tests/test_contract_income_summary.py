@@ -1,4 +1,4 @@
-"""Einnahmen nach Person und Art (Liquiditaetsplan, Stufe 6).
+"""Einnahmen nach Person und Art.
 
 Gegen das lokale Supabase, kein Mocking (Muster: `test_reserves_api.py`).
 Geprueft wird vor allem die Normierung: jeder Betrag laeuft je Vertrag durch

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   useEligibilityProfile,
   useFundingProgram,
@@ -21,7 +21,9 @@ import {
 } from "../../lib/fundingTerms";
 import { calculateLoanPreview } from "../../lib/loanPreview";
 import type { MajorProject } from "../../lib/types";
-import { Modal } from "../Modal";
+import { DetailPanel } from "../DetailPanel";
+import { Link } from "react-router-dom";
+import { fundingCheckHref, fundingProgramHref } from "../../lib/planningPresentation";
 
 // Foerderung direkt in der Finanzierung anlegen (statt im getrennten
 // Foerder-Tab): Programm waehlen, Konditionen anpassen, sofort sehen was es
@@ -85,101 +87,148 @@ export function AddFundingSourceDialog({
     projectType: project.project_type,
   });
   const [programId, setProgramId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const detailQuery = useFundingProgram(programId);
   const profileQuery = useEligibilityProfile(project.id);
 
-  useEffect(() => {
-    if (!programId || !detailQuery.data) return;
-    requestAnimationFrame(() => {
-      const editor = document.getElementById("funding-inline-editor");
-      if (typeof editor?.scrollIntoView === "function") {
-        editor.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
-    });
-  }, [programId, detailQuery.data]);
-
-  if (!programId) {
-    return (
-      <Modal title="Förderung hinzufügen" size="wide" onClose={onClose}>
-        {programsQuery.isLoading && <p className="placeholder-note">Lade Förderkatalog...</p>}
-        {!programsQuery.isLoading && (programsQuery.data ?? []).length === 0 && (
-          <p className="placeholder-note">
-            Im Katalog steht noch kein Programm für dieses Vorhaben. Unter „Förderungen“ lassen sich
-            Pakete importieren.
-          </p>
-        )}
-        <div className="txn-table-wrapper">
-          <table className="txn-table">
-            <thead>
-              <tr>
-                <th className="txn-th">Programm</th>
-                <th className="txn-th txn-th--calc-mode">Art</th>
-                <th className="txn-th txn-th--actions-wide"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {(programsQuery.data ?? []).map((program) => (
-                <tr className="txn-tr" key={program.id}>
-                  <td className="txn-td">
-                    <span className="txn-payee">{program.title}</span>
-                    <div className="metric-hint">
-                      {program.provider_name}
-                      {program.is_stale && " · Katalogstand veraltet"}
-                    </div>
-                  </td>
-                  <td className="txn-td txn-td--calc-mode">
-                    {program.benefit_type
-                      ? (BENEFIT_TYPE_LABELS[program.benefit_type] ?? program.benefit_type)
-                      : "—"}
-                  </td>
-                  <td className="txn-td txn-td--actions-wide">
-                    <div className="actions-cell" style={{ justifyContent: "flex-end" }}>
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={() => setProgramId(program.id)}
-                      >
-                        Auswählen
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Modal>
-    );
-  }
-
   const detail = detailQuery.data;
   const version = detail?.current_version;
-  if (detailQuery.isLoading || !detail || !version) {
-    return (
-      <section className="funding-inline-editor card" aria-live="polite">
-        <p className="placeholder-note">Lade Programmkonditionen...</p>
-      </section>
-    );
-  }
-
+  const availablePrograms = (programsQuery.data ?? []).filter((program) =>
+    `${program.title} ${program.provider_name} ${program.program_code ?? ""}`
+      .toLocaleLowerCase("de-DE")
+      .includes(search.trim().toLocaleLowerCase("de-DE")),
+  );
+  const backToPrograms = programId ? () => setProgramId(null) : undefined;
   return (
-    <FundingConditionsForm
-      key={version.id}
-      project={project}
-      scenarioId={scenarioId}
-      programTitle={detail.title}
-      providerName={detail.provider_name}
-      versionId={version.id}
-      benefitJson={version.benefit_json as Record<string, unknown>}
-      loanTermsJson={version.loan_terms_json as Record<string, unknown>}
-      isGrant={version.benefit_type === "grant"}
-      hasGrant={version.benefit_type === "loan_with_grant"}
-      eligibilityFacts={
-        (profileQuery.data?.facts ?? undefined) as Record<string, unknown> | undefined
-      }
-      onBack={() => setProgramId(null)}
+    <DetailPanel
+      title={detail ? `Förderung: ${detail.title}` : "Förderung hinzufügen"}
+      size="wide"
+      className="project-work-panel"
       onClose={onClose}
-    />
+      onBack={backToPrograms}
+      backLabel="Zurück zur Programmauswahl"
+    >
+      {!programId ? (
+        <>
+          <div className="planning-note">
+            <div className="planning-note__copy">
+              <strong>Förderung als geplante Quelle</strong>
+              <span>Die Auswahl ist keine Prüfung der Förderfähigkeit.</span>
+            </div>
+            <Link
+              className="btn-secondary"
+              to={fundingCheckHref(project.id, scenarioId)}
+              onClick={onClose}
+            >
+              Fördercheck
+            </Link>
+          </div>
+          <input
+            type="search"
+            className="form-input"
+            placeholder="Programm oder Anbieter suchen …"
+            aria-label="Förderprogramme suchen"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            style={{ width: "100%", marginBlock: "var(--space-3)" }}
+          />
+          {programsQuery.isLoading && <p className="placeholder-note">Lade Förderkatalog...</p>}
+          {programsQuery.isError && (
+            <p className="status-error" role="alert">
+              Förderkatalog konnte nicht geladen werden.
+            </p>
+          )}
+          {!programsQuery.isError &&
+            !programsQuery.isLoading &&
+            (programsQuery.data ?? []).length === 0 && (
+              <p className="placeholder-note">
+                Im Katalog steht noch kein Programm für dieses Vorhaben. Unter „Förderungen“ lassen
+                sich Pakete importieren.
+              </p>
+            )}
+          {(programsQuery.data ?? []).length > 0 && availablePrograms.length === 0 && (
+            <p className="placeholder-note">Keine Programme zu diesem Suchbegriff.</p>
+          )}
+          <div className="txn-table-wrapper">
+            <table className="txn-table">
+              <thead>
+                <tr>
+                  <th className="txn-th">Programm</th>
+                  <th className="txn-th txn-th--calc-mode">Art</th>
+                  <th className="txn-th txn-th--actions-wide"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {availablePrograms.map((program) => (
+                  <tr className="txn-tr" key={program.id}>
+                    <td className="txn-td">
+                      <span className="txn-payee">{program.title}</span>
+                      <div className="metric-hint">
+                        {program.provider_name}
+                        {program.is_stale && " · Katalogstand veraltet"}
+                      </div>
+                    </td>
+                    <td className="txn-td txn-td--calc-mode">
+                      {program.benefit_type
+                        ? (BENEFIT_TYPE_LABELS[program.benefit_type] ?? program.benefit_type)
+                        : "—"}
+                    </td>
+                    <td className="txn-td txn-td--actions-wide">
+                      <div className="actions-cell" style={{ justifyContent: "flex-end" }}>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => setProgramId(program.id)}
+                        >
+                          Auswählen
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : detailQuery.isLoading ? (
+        <p className="placeholder-note" role="status">
+          Programmkonditionen werden geladen …
+        </p>
+      ) : !detail || !version ? (
+        <p className="status-error" role="alert">
+          Programmkonditionen konnten nicht geladen werden.
+        </p>
+      ) : !["grant", "loan", "loan_with_grant"].includes(version.benefit_type) ? (
+        <div className="planning-note planning-note--warning">
+          <p>Dieses Programm ist kein direkt einplanbares Darlehen oder Zuschuss.</p>
+          <Link className="btn-secondary" to={fundingProgramHref(detail.id)} onClick={onClose}>
+            Katalogdetails
+          </Link>
+        </div>
+      ) : profileQuery.isPending ? (
+        <p className="placeholder-note" role="status">
+          Förderprofil wird geladen …
+        </p>
+      ) : (
+        <FundingConditionsForm
+          key={version.id}
+          project={project}
+          scenarioId={scenarioId}
+          programTitle={detail.title}
+          providerName={detail.provider_name}
+          versionId={version.id}
+          benefitJson={version.benefit_json as Record<string, unknown>}
+          loanTermsJson={version.loan_terms_json as Record<string, unknown>}
+          isGrant={version.benefit_type === "grant"}
+          hasGrant={version.benefit_type === "loan_with_grant"}
+          catalogStale={Boolean(detail.is_stale)}
+          eligibilityFacts={
+            (profileQuery.data?.facts ?? undefined) as Record<string, unknown> | undefined
+          }
+          onClose={onClose}
+        />
+      )}
+    </DetailPanel>
   );
 }
 
@@ -193,8 +242,8 @@ function FundingConditionsForm({
   loanTermsJson,
   isGrant,
   hasGrant,
+  catalogStale,
   eligibilityFacts,
-  onBack,
   onClose,
 }: {
   project: MajorProject;
@@ -206,8 +255,8 @@ function FundingConditionsForm({
   loanTermsJson: Record<string, unknown>;
   isGrant: boolean;
   hasGrant: boolean;
+  catalogStale: boolean;
   eligibilityFacts: Record<string, unknown> | undefined;
-  onBack: () => void;
   onClose: () => void;
 }) {
   const createConfiguration = useCreateFinancingConfiguration();
@@ -241,6 +290,7 @@ function FundingConditionsForm({
   const [followUpPercent, setFollowUpPercent] = useState("4,5");
   const [startsOn, setStartsOn] = useState(new Date().toISOString().slice(0, 10));
   const [showCatalogFacts, setShowCatalogFacts] = useState(false);
+  const [acceptedStale, setAcceptedStale] = useState(false);
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
   const [selectedRateOptionId, setSelectedRateOptionId] = useState<string | null>(null);
   const [termMonths, setTermMonths] = useState("");
@@ -322,6 +372,7 @@ function FundingConditionsForm({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (catalogStale && !acceptedStale) return;
     if (amountMinor <= 0) return;
     if (variants.length > 0 && (!selectedVariant || !termMonths || !repaymentFreeMonths)) return;
     if (rateOptions.length > 0 && !selectedRateOption) return;
@@ -460,24 +511,30 @@ function FundingConditionsForm({
   };
 
   return (
-    <section
-      id="funding-inline-editor"
-      className="funding-inline-editor card"
-      aria-labelledby="funding-inline-editor-title"
-    >
-      <header className="funding-inline-editor__header">
-        <div>
-          <span className="eyebrow">Aus Förderkatalog übernommen</span>
-          <h2 id="funding-inline-editor-title">Förderung: {programTitle}</h2>
-        </div>
-        <button type="button" className="btn-secondary" onClick={onClose}>
-          Abbrechen
-        </button>
-      </header>
+    <section className="funding-inline-editor" aria-label="Förderkonditionen">
       <form
         onSubmit={handleSubmit}
         style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}
       >
+        {catalogStale && (
+          <div className="planning-note planning-note--warning">
+            <div className="planning-note__copy">
+              <strong>Katalogstand veraltet</strong>
+              <span>
+                Prüfe Betrag und Zinsen anhand der offiziellen Quelle. Gespeichert wird nur eine
+                Planungsannahme.
+              </span>
+              <label className="form-label">
+                <input
+                  type="checkbox"
+                  checked={acceptedStale}
+                  onChange={(event) => setAcceptedStale(event.target.checked)}
+                />{" "}
+                Ich verwende diesen Stand bewusst als Annahme.
+              </label>
+            </div>
+          </div>
+        )}
         {/* Was der Katalog zu diesem Programm hergibt - Hoechstbetraege,
             Fristen, Staffeln. Steht seit jeher in benefit_json/loan_terms_json,
             war aber nirgends sichtbar: wer ein Programm auswaehlte, sah nicht,
@@ -562,8 +619,8 @@ function FundingConditionsForm({
                       <strong>{variant.label}</strong>
                       <span>
                         {variant.repaymentType === "annuity"
-                          ? `10 Jahre Zinsbindung · ${variant.minRepaymentFreeMonths / 12}–${variant.maxRepaymentFreeMonths / 12} tilgungsfreie Jahre`
-                          : "10 Jahre Zinsbindung · Nur Zinsen, Gesamttilgung am Ende"}
+                          ? `${variant.fixedRateMonths / 12} Jahre Zinsbindung · ${variant.minRepaymentFreeMonths / 12}-${variant.maxRepaymentFreeMonths / 12} tilgungsfreie Jahre`
+                          : `${variant.fixedRateMonths / 12} Jahre Zinsbindung · Nur Zinsen, Gesamttilgung am Ende`}
                       </span>
                     </span>
                     <span className="funding-variant-rate">
@@ -715,10 +772,7 @@ function FundingConditionsForm({
           </div>
         )}
 
-        <div
-          className="funding-conditions-grid"
-          style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}
-        >
+        <div className="funding-conditions-grid">
           <div className="form-field">
             <label className="form-label" htmlFor="funding-amount">
               {isGrant ? "Zuschuss (€)" : "Darlehensbetrag (€)"}
@@ -775,14 +829,7 @@ function FundingConditionsForm({
         {!isGrant && (
           <>
             {!selectedVariant && !selectedRateOption && (
-              <div
-                className="funding-conditions-grid"
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr 1fr",
-                  gap: "var(--space-3)",
-                }}
-              >
+              <div className="funding-conditions-grid funding-conditions-grid--three">
                 <div className="form-field">
                   <label className="form-label" htmlFor="funding-repayment">
                     Anfangstilgung (%)
@@ -835,10 +882,7 @@ function FundingConditionsForm({
                 </div>
               </div>
             )}
-            <div
-              className="funding-conditions-grid"
-              style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--space-3)" }}
-            >
+            <div className="funding-conditions-grid">
               {(!selectedVariant || Number(termMonths) > selectedVariant.fixedRateMonths) && (
                 <div className="form-field">
                   <label className="form-label" htmlFor="funding-followup">
@@ -1019,14 +1063,12 @@ function FundingConditionsForm({
         )}
 
         <div className="funding-dialog-actions">
-          <button type="button" className="btn-secondary" onClick={onBack}>
-            Zurück zur Liste
-          </button>
           <button
             type="submit"
             className="btn-primary"
             disabled={
               isPending ||
+              (catalogStale && !acceptedStale) ||
               (variants.length > 0 && (!selectedVariant || !termMonths || !repaymentFreeMonths)) ||
               (rateOptions.length > 0 && !selectedRateOption)
             }

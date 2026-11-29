@@ -1,7 +1,7 @@
 import type { SplitProvenance } from "../api/types";
 import { provenanceExplanation, provenanceRuleName } from "./provenanceText";
 
-// docs/ANALYSE-EXPLORER-PLAN.md, Baustein A: die Oberflaeche muss aus den
+// Die Oberflaeche muss aus den
 // Herkunftsfeldern einen lesbaren Satz machen - und darf nichts behaupten,
 // was die Daten nicht hergeben.
 

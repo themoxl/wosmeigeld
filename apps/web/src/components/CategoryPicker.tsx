@@ -16,8 +16,7 @@ import {
   type CategoryGroup,
 } from "../lib/categoryTypes";
 
-// Gemeinsame, durchsuchbare Kategorieauswahl (docs/KATEGORISIERUNGSPLAN.md,
-// "Eine gemeinsame, durchsuchbare Kategorieauswahl"). Ersetzt das frühere
+// Gemeinsame, durchsuchbare Kategorieauswahl. Ersetzt das frühere
 // native <select> (CategorySelect) an allen Stellen: Buchungstabelle, neue
 // Buchung, Auswahl-Leiste, Split-Editor, Review, Regeln und Fixkosten.
 //
@@ -271,7 +270,7 @@ export function CategoryPicker({
 
     if (isSearching) {
       const hits = flatCategories.filter((entry) => entry.haystack.includes(normalizedQuery));
-      // Priorisieren, nicht filtern (Plan: "verstecken andere Kategorien aber nicht").
+      // Priorisieren, nicht filtern: andere Kategorien werden nicht versteckt.
       const ordered = preferredType
         ? [
             ...hits.filter((entry) => entry.category.default_type === preferredType),

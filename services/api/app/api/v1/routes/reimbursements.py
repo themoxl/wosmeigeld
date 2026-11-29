@@ -31,6 +31,12 @@ from app.auth.dependencies import (
 from app.auth.jwt import AuthenticatedUser
 from app.core.config import get_settings
 from app.schemas.reimbursement_chain import ReimbursementChain
+from app.schemas.reimbursement_folders import (
+    ReimbursementFolder,
+    ReimbursementFolderCreate,
+    ReimbursementFolderList,
+    ReimbursementFolderRename,
+)
 from app.schemas.reimbursements import (
     BulkReimbursementMarkInput,
     BulkReimbursementMarkResult,
@@ -67,6 +73,7 @@ from app.schemas.reimbursements import (
 from app.services import (
     health_document_service,
     reimbursement_chain_service,
+    reimbursement_folder_service,
     reimbursement_mark_service,
     reimbursement_service,
 )
@@ -171,6 +178,65 @@ async def list_documents(
     return await health_document_service.list_documents(
         db, household_id, person_id=person_id, case_id=case_id
     )
+
+
+@router.get("/document-folders", response_model=ReimbursementFolderList)
+async def list_document_folders(session_ctx: HouseholdSession) -> ReimbursementFolderList:
+    db, household_id = session_ctx
+    return await reimbursement_folder_service.list_folders(db, household_id)
+
+
+@router.post(
+    "/document-folders", response_model=ReimbursementFolder, status_code=status.HTTP_201_CREATED
+)
+async def create_document_folder(
+    payload: ReimbursementFolderCreate, session_ctx: HouseholdEditorSession
+) -> ReimbursementFolder:
+    db, household_id = session_ctx
+    return await reimbursement_folder_service.create_folder(db, household_id, payload)
+
+
+@router.patch("/document-folders/{folder_id}", response_model=ReimbursementFolder)
+async def rename_document_folder(
+    folder_id: UUID, payload: ReimbursementFolderRename, session_ctx: HouseholdEditorSession
+) -> ReimbursementFolder:
+    db, household_id = session_ctx
+    return await reimbursement_folder_service.rename_folder(db, household_id, folder_id, payload)
+
+
+@router.delete("/document-folders/{folder_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_document_folder(folder_id: UUID, session_ctx: HouseholdEditorSession) -> Response:
+    db, household_id = session_ctx
+    await reimbursement_folder_service.delete_folder(db, household_id, folder_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put(
+    "/document-folders/{folder_id}/documents/{document_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def add_document_to_folder(
+    folder_id: UUID, document_id: UUID, session_ctx: HouseholdEditorSession
+) -> Response:
+    db, household_id = session_ctx
+    await reimbursement_folder_service.change_membership(
+        db, household_id, folder_id, document_id, add=True
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "/document-folders/{folder_id}/documents/{document_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def remove_document_from_folder(
+    folder_id: UUID, document_id: UUID, session_ctx: HouseholdEditorSession
+) -> Response:
+    db, household_id = session_ctx
+    await reimbursement_folder_service.change_membership(
+        db, household_id, folder_id, document_id, add=False
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 async def _read_limited(upload: UploadFile) -> bytes:

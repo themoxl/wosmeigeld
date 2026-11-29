@@ -16,7 +16,7 @@ type Props = {
  * Bildschirm-Kopfzeile im Inhaltsbereich (22px, sehr fett), nicht die
  * Navigationsleiste.
  *
- * Der Showcase verzichtet auf die native Titelleiste: der Titel scrollt mit
+ * Bewusst ohne native Titelleiste: der Titel scrollt mit
  * und gibt oben im Bild Platz frei, den auf einem 6-Zoll-Display sonst eine
  * halb leere Leiste belegt.
  */

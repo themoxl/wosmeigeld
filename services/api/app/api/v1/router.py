@@ -15,9 +15,18 @@ from app.api.v1.routes import (
     data_explorer,
     debt_plans,
     devices,
+    document_automation,
+    document_email_import,
+    document_export,
+    document_history,
+    document_knowledge,
+    document_passages,
+    document_reminders,
+    document_versions,
     documents,
     forecast,
     funding,
+    global_search,
     goals,
     groceries,
     grocery,
@@ -71,7 +80,17 @@ router.include_router(reserves.router)
 router.include_router(forecast.router)
 router.include_router(scenarios.router)
 router.include_router(reimbursements.router)
+# Literale DMS-Pfade vor /documents/{document_id}.
+router.include_router(document_automation.router)
+router.include_router(document_email_import.router)
+router.include_router(document_export.router)
+router.include_router(document_history.router)
+router.include_router(document_knowledge.router)
+router.include_router(document_passages.router)
+router.include_router(document_reminders.router)
+router.include_router(document_versions.router)
 router.include_router(documents.router)
+router.include_router(global_search.router)
 # Policenregister. Liest den Vertragsbestand, schreibt ihn aber nur ueber die
 # Statuskopplung - der Beitrag bleibt Sache des Vertragsmoduls.
 router.include_router(insurance.router)

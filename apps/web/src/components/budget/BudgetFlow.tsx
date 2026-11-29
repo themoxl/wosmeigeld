@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { DetailPanel } from "../DetailPanel";
 import { ProgressBar } from "../ProgressBar";
 import { rateFixedCostsRatio } from "../../hooks/useContracts";
+import { formatMonthYear } from "../../lib/dates";
 import { formatMinorUnitsAsEuro } from "../../lib/money";
 import type { BudgetSummary } from "../../lib/types";
 import "./BudgetFlow.css";
@@ -46,6 +48,8 @@ export interface BudgetFlowProps {
   includeReserves: boolean;
   /** Wird mit dem neuen Zustand des Schalters gerufen. */
   onIncludeReservesChange: (value: boolean) => void;
+  forecastOpen: boolean;
+  onForecastOpenChange: (open: boolean) => void;
   /**
    * Oeffnet den Ruecklagen-Tab. Der Link daneben traegt zwar die passende
    * Adresse, aber der Tab der Budgetseite liegt in deren Zustand und liest die
@@ -143,17 +147,17 @@ function FlowStage({
       <span className="budget-flow__rank" aria-hidden="true">
         {rank}
       </span>
-      <div className="budget-flow__main">
-        <strong className="budget-flow__label">{label}</strong>
-        <small className="budget-flow__hint">{hint}</small>
-        {children}
-      </div>
-      <FlowMeter percent={sharePercent(amount, basis)} tone={tone} />
+      <strong className="budget-flow__label">{label}</strong>
       <span
         className={`budget-flow__amount ${amountTone ? `budget-flow__amount--${amountTone}` : ""}`}
       >
         {formatMinorUnitsAsEuro(amount)}
       </span>
+      <div className="budget-flow__main">
+        <small className="budget-flow__hint">{hint}</small>
+        {children}
+      </div>
+      <FlowMeter percent={sharePercent(amount, basis)} tone={tone} />
     </li>
   );
 }
@@ -188,15 +192,15 @@ function FlowDeduction({
       <span className="budget-flow__sign" aria-hidden="true">
         −
       </span>
+      <span className="budget-flow__label budget-flow__label--quiet">{label}</span>
+      <span className="budget-flow__amount budget-flow__amount--quiet">
+        −{formatMinorUnitsAsEuro(amount)}
+      </span>
       <div className="budget-flow__main">
-        <span className="budget-flow__label budget-flow__label--quiet">{label}</span>
         <small className="budget-flow__hint">{hint}</small>
         {children}
       </div>
       <FlowMeter percent={sharePercent(amount, basis)} tone={tone} />
-      <span className="budget-flow__amount budget-flow__amount--quiet">
-        −{formatMinorUnitsAsEuro(amount)}
-      </span>
     </li>
   );
 }
@@ -214,6 +218,8 @@ export function BudgetFlow({
   budget,
   includeReserves,
   onIncludeReservesChange,
+  forecastOpen,
+  onForecastOpenChange,
   onOpenReserves,
   year,
   month,
@@ -304,249 +310,34 @@ export function BudgetFlow({
   const uncategorized = num(budget.uncategorized_spent_minor);
   const planBasis = totalPlanned + totalRollover;
   const bookedOverspent = planBasis > 0 && totalSpent > planBasis;
+  const forecastAmount = includeReserves ? trulyFree : afterRegularFixed;
 
   return (
     <div className="budget-flow" data-testid="budget-flow">
-      <section
-        className="budget-flow__panel budget-flow__panel--forecast"
-        aria-label="Vorausschau aus Verträgen und Rücklagen"
-      >
-        <header className="budget-flow__panel-header">
-          <div>
-            <span className="status-badge status-badge--highlight">Kalkulatorisch</span>
-            <h2 className="budget-flow__title">Vorausschau (Verträge und Rücklagen)</h2>
-          </div>
-          <span className="budget-flow__panel-note">
-            Erwartungen, keine Buchungen · Bezugsgröße der Quoten{" "}
-            {formatMinorUnitsAsEuro(incomeBasis)}
-          </span>
-        </header>
-
-        <ol className="budget-flow__ledger">
-          <FlowStage
-            rank={1}
-            label="Einnahmen"
-            hint={`Erwartet ${incomeSourceHint}`}
-            amount={expectedIncome}
-            basis={expectedIncome}
-            tone="positive"
-            testId="budget-flow-stage-income"
-          >
-            <dl className="budget-flow__facts">
-              <Fact
-                label="Plan der Einnahmekategorien"
-                value={formatMinorUnitsAsEuro(plannedIncome)}
-              />
-              {/* Nicht "Diesen Monat gebucht": genau dieser Wortlaut ist weiter
-                  unten die Ueberschrift des Ausgabenblocks. Zwei gleich
-                  benannte Dinge mit verschiedener Bedeutung auf einer Seite
-                  sind der Fehler, den diese Seite gerade loswerden soll. */}
-              <Fact
-                label="Auf Einnahmekategorien gebucht"
-                value={formatMinorUnitsAsEuro(incomeOnCategories)}
-              />
-              {(plannedIncome !== 0 || rolloverIncome !== 0) && (
-                <Fact
-                  label={incomeRemaining >= 0 ? "Noch ausstehend" : "Mehr als geplant"}
-                  value={formatMinorUnitsAsEuro(Math.abs(incomeRemaining))}
-                />
-              )}
-              {uncategorizedIncome !== 0 && (
-                <Fact
-                  label="Zusätzlich ohne Kategorie eingegangen"
-                  value={formatMinorUnitsAsEuro(uncategorizedIncome)}
-                />
-              )}
-              <Fact label="Bezugsgröße aller Quoten" value={formatMinorUnitsAsEuro(incomeBasis)} />
-            </dl>
-          </FlowStage>
-
-          <FlowDeduction
-            label="Regelmäßige Fixkosten"
-            // fixed_costs_contract_count zaehlt ALLE laufenden
-            // Ausgabenvertraege, der Betrag daneben nur die woechentlichen und
-            // monatlichen. Die Zahl darf deshalb nicht so klingen, als gehoere
-            // sie zu diesem Betrag.
-            hint={`Nur wöchentliche und monatliche Ausgabenverträge · insgesamt ${budget.fixed_costs_contract_count} laufende Ausgabenverträge`}
-            amount={regularFixed}
-            basis={expectedIncome}
-            tone="warning"
-            testId="budget-flow-deduction-fixed"
-          >
-            <div className="budget-flow__ratio">
-              <span className="budget-flow__ratio-label">Fixkostenquote</span>
-              <span className="budget-flow__ratio-value" data-testid="budget-fixed-costs-ratio">
-                {ratioKnown ? `${budget.fixed_costs_ratio_percent.toFixed(1)} %` : "—"}
-              </span>
-              <ProgressBar
-                className="budget-flow__ratio-bar"
-                value={Math.min(100, Math.max(0, num(budget.fixed_costs_ratio_percent)))}
-                tone={ratio.tone}
-                testId="budget-fixed-costs-ratio-bar"
-              />
-              <span className={`status-badge status-badge--${ratio.tone}`}>{ratio.label}</span>
-            </div>
-            <small className="budget-flow__hint">
-              {ratioBasisHint} · Die Quote misst <em>alle</em> Verträge auf den Monat normiert (
-              {formatMinorUnitsAsEuro(num(budget.fixed_costs_monthly_minor))}); davon bleiben{" "}
-              {formatMinorUnitsAsEuro(num(budget.available_after_fixed_minor))} übrig. Diese Kette
-              zieht nur die regelmäßigen ab, damit Quartals- und Jahresverträge nicht doppelt
-              zählen.
-            </small>
-          </FlowDeduction>
-
-          <FlowStage
-            rank={2}
-            label="Nach regelmäßigen Fixkosten"
-            hint="Erwartete Einnahmen minus wöchentliche und monatliche Verträge"
-            amount={afterRegularFixed}
-            basis={expectedIncome}
-            tone="neutral"
-            variant={afterRegularFixed < 0 ? "gap" : "step"}
-            testId="budget-flow-stage-after-fixed"
-          />
-
-          {includeReserves && (
-            <>
-              <FlowDeduction
-                label="Fixkosten-Rücklagen"
-                hint={`${budget.fixed_cost_reserve_count} geglättete Quartals-, Halbjahres- oder Jahreskosten`}
-                amount={fixedReserves}
-                basis={expectedIncome}
-                tone="highlight"
-                reserve
-                testId="budget-flow-deduction-fixed-reserves"
-              />
-
-              <FlowDeduction
-                label="Variable Planbeträge"
-                hint={
-                  excludedHints.length > 0
-                    ? `Übrige Kategorie-Planbeträge · ${excludedHints.join(" · ")}`
-                    : "Übrige Kategorie-Planbeträge; nichts wurde herausgerechnet"
-                }
-                amount={variablePlanned}
-                basis={expectedIncome}
-                tone="neutral"
-                testId="budget-flow-deduction-variable"
-              />
-
-              <FlowStage
-                rank={3}
-                label="Frei vor Sparzielen"
-                hint="Nach Verträgen, Rücklagen und variablen Planbeträgen"
-                amount={surplusBeforeGoals}
-                basis={expectedIncome}
-                tone="neutral"
-                variant={surplusBeforeGoals < 0 ? "gap" : "step"}
-                testId="budget-flow-stage-surplus"
-              />
-
-              <FlowDeduction
-                label="Aktivierte Sparziele"
-                hint={`${budget.goal_reserve_count} Sparziel(e) im Monatsplan`}
-                amount={goalReserves}
-                basis={expectedIncome}
-                tone="highlight"
-                reserve
-                testId="budget-flow-deduction-goals"
-              />
-
-              <FlowStage
-                rank={4}
-                label="Wirklich frei nach Rücklagen"
-                hint={
-                  trulyFree < 0
-                    ? "Die Planung hat eine monatliche Lücke – so viel fehlt jeden Monat"
-                    : "Nach allen Planungsschichten übrig"
-                }
-                amount={trulyFree}
-                basis={expectedIncome}
-                tone={trulyFree < 0 ? "warning" : "positive"}
-                variant={trulyFree < 0 ? "gap" : "result"}
-                testId="budget-flow-stage-truly-free"
-              />
-            </>
-          )}
-        </ol>
-
-        <div className="budget-flow__toggle-row" data-testid="budget-flow-reserves-toggle">
-          <div className="budget-flow__toggle-main">
-            <label className="planning-checkbox">
-              <input
-                type="checkbox"
-                checked={includeReserves}
-                onChange={(event) => onIncludeReservesChange(event.target.checked)}
-              />
-              Rücklagen in den Monatsplan einrechnen
-            </label>
-            <p className="budget-flow__toggle-hint">
-              {/* Der Schalter blendet nicht nur die beiden Rücklagenzeilen ein,
-                  sondern die ganze Kette ab Stufe 3 - inklusive der variablen
-                  Planbeträge, die keine Rücklage sind. Das muss dranstehen,
-                  sonst sucht man den Posten vergeblich. */}
-              {includeReserves
-                ? "Die Kette läuft bis „wirklich frei“ durch, inklusive der variablen Planbeträge. Nur diese Ansicht ändert sich – Buchungen, Kontostände und Sparquote bleiben gleich."
-                : "Einrechnen, um Planbeträge, Fixkosten-Rücklagen und Sparziele abzuziehen und zu sehen, was wirklich frei bleibt."}
-            </p>
-          </div>
-          {includeReserves && (
-            <div className="budget-flow__toggle-aside">
-              <div className="budget-flow__aside-fact">
-                <span>Empfohlene Rücklagen</span>
-                <strong>
-                  {formatMinorUnitsAsEuro(num(budget.total_calculational_reserves_minor))}
-                </strong>
-              </div>
-              {/* Echter Link (Adresse teilbar, mittlere Maustaste oeffnet den
-                  Tab) plus Rueckruf: die Budgetseite haelt den aktiven Tab im
-                  Zustand und liest die Adresse nur beim Mounten. */}
-              <Link
-                className="btn-secondary"
-                to={`/budget?tab=reserves&year=${year}&month=${month}`}
-                onClick={onOpenReserves}
-              >
-                Rücklagen öffnen
-              </Link>
-            </div>
-          )}
-        </div>
-      </section>
-
-      <section
-        className="budget-flow__panel budget-flow__panel--booked"
-        aria-label="Gebuchte Ausgaben dieses Monats"
-      >
-        <header className="budget-flow__panel-header">
-          <div>
-            <span className="status-badge status-badge--neutral">Gebucht</span>
-            <h2 className="budget-flow__title">Diesen Monat gebucht</h2>
-          </div>
-        </header>
-        <p className="budget-flow__panel-note budget-flow__panel-note--block">
-          Andere Zahlen als oben, und das ist richtig so: oben stehen Erwartungen aus Verträgen und
-          Rücklagen, hier ausschließlich gebuchtes Geld. Addieren darf man beides nicht – eine
-          abgebuchte Vertragsrate steckt in beiden Blöcken.
-        </p>
-
-        <div className="budget-flow__booked-grid">
+      <section className="budget-flow__panel budget-flow__panel--booked" aria-label="Monatswerte">
+        <dl className="budget-flow__booked-grid">
           <div className="budget-flow__stat">
-            <span className="budget-flow__stat-label">Geplante Ausgaben</span>
-            <span className="budget-flow__stat-value">{formatMinorUnitsAsEuro(totalPlanned)}</span>
-            <span className="budget-flow__stat-hint">
-              {totalRollover !== 0
-                ? `zzgl. Übertrag ${formatMinorUnitsAsEuro(totalRollover)} = ${formatMinorUnitsAsEuro(planBasis)}`
-                : "Summe der Kategorie-Planbeträge"}
-            </span>
+            <dt className="budget-flow__stat-label" title="Geplante Ausgaben">
+              Plan
+            </dt>
+            <dd className="budget-flow__stat-value">{formatMinorUnitsAsEuro(totalPlanned)}</dd>
+            {totalRollover !== 0 && (
+              <dd className="budget-flow__stat-hint">
+                Übertrag: {formatMinorUnitsAsEuro(totalRollover)}
+              </dd>
+            )}
           </div>
           <div className="budget-flow__stat">
-            <span className="budget-flow__stat-label">Gebucht</span>
-            <span className="budget-flow__stat-value">{formatMinorUnitsAsEuro(totalSpent)}</span>
-            <span className="budget-flow__stat-hint">Tatsächliche Ausgaben, ohne Einnahmen</span>
+            <dt className="budget-flow__stat-label" title="Gebuchte Ausgaben">
+              Gebucht
+            </dt>
+            <dd className="budget-flow__stat-value">{formatMinorUnitsAsEuro(totalSpent)}</dd>
           </div>
           <div className="budget-flow__stat">
-            <span className="budget-flow__stat-label">Verbleibend</span>
-            <span
+            <dt className="budget-flow__stat-label" title="Plan plus Übertrag minus Gebucht">
+              Verbleibend
+            </dt>
+            <dd
               className={`budget-flow__stat-value ${
                 totalRemaining < 0
                   ? "budget-flow__amount--warning"
@@ -554,17 +345,17 @@ export function BudgetFlow({
               }`}
             >
               {formatMinorUnitsAsEuro(totalRemaining)}
-            </span>
-            <span className="budget-flow__stat-hint">Plan plus Übertrag minus Gebucht</span>
+            </dd>
           </div>
           <div className="budget-flow__stat">
-            <span className="budget-flow__stat-label">Sparquote</span>
-            <span className="budget-flow__stat-value">
-              {num(budget.savings_rate_percent).toFixed(1)} %
-            </span>
-            <span className="budget-flow__stat-hint">Einnahmen minus Ausgaben, je Einnahmen</span>
+            <dt className="budget-flow__stat-label" title="Einnahmen minus Ausgaben, je Einnahmen">
+              Sparquote
+            </dt>
+            <dd className="budget-flow__stat-value">
+              {num(budget.savings_rate_percent).toFixed(1).replace(".", ",")} %
+            </dd>
           </div>
-        </div>
+        </dl>
 
         <div className="budget-flow__booked-progress">
           <ProgressBar
@@ -573,21 +364,236 @@ export function BudgetFlow({
             tone={bookedOverspent ? "warning" : "positive"}
             testId="budget-booked-progress"
           />
-          <span className="budget-flow__share">
-            {planBasis > 0
-              ? `${formatMinorUnitsAsEuro(totalSpent)} von ${formatMinorUnitsAsEuro(planBasis)} gebucht`
-              : "Noch kein Planbetrag hinterlegt – ohne Plan gibt es keinen Fortschritt"}
-          </span>
+          {planBasis <= 0 && totalRollover === 0 && (
+            <span className="budget-flow__share">Kein Planbetrag</span>
+          )}
+          {totalRollover !== 0 && (
+            <span className="budget-flow__share">
+              {formatMinorUnitsAsEuro(planBasis)} inkl. Übertrag
+            </span>
+          )}
         </div>
 
         {uncategorized !== 0 && (
           <p className="budget-flow__warn" data-testid="budget-flow-uncategorized">
-            <span className="status-badge status-badge--warning">Ohne Kategorie</span>
-            davon {formatMinorUnitsAsEuro(uncategorized)} noch ohne Kategorie – genau diese
-            Differenz fehlt in der Summe der Gruppen weiter unten.
+            Ohne Kategorie: {formatMinorUnitsAsEuro(uncategorized)}
           </p>
         )}
       </section>
+
+      <section
+        className="budget-flow__panel budget-flow__panel--forecast"
+        aria-label="Vorausschau aus Verträgen und Rücklagen"
+      >
+        <div>
+          <h2 className="budget-flow__title">Vorausschau</h2>
+          <p className="budget-flow__stat-hint">
+            {includeReserves ? "Frei nach Rücklagen" : "Nach regelmäßigen Fixkosten"}
+          </p>
+        </div>
+        <strong
+          className={`budget-flow__stat-value ${
+            forecastAmount < 0 ? "budget-flow__amount--warning" : ""
+          }`}
+        >
+          {formatMinorUnitsAsEuro(forecastAmount)}
+        </strong>
+        <button
+          type="button"
+          className="btn-secondary budget-flow__forecast-action"
+          aria-haspopup="dialog"
+          aria-expanded={forecastOpen}
+          onClick={() => onForecastOpenChange(!forecastOpen)}
+        >
+          Berechnung
+        </button>
+      </section>
+
+      {forecastOpen && (
+        <DetailPanel
+          title="Vorausschau"
+          subtitle={formatMonthYear(new Date(year, month - 1, 1))}
+          className="budget-flow-detail"
+          onClose={() => onForecastOpenChange(false)}
+        >
+          <div className="budget-flow__toggle-row" data-testid="budget-flow-reserves-toggle">
+            <div className="budget-flow__toggle-main">
+              <label className="planning-checkbox">
+                <input
+                  type="checkbox"
+                  checked={includeReserves}
+                  onChange={(event) => onIncludeReservesChange(event.target.checked)}
+                />
+                Rücklagen in den Monatsplan einrechnen
+              </label>
+              <p className="budget-flow__toggle-hint">
+                Bezieht variable Planbeträge, Fixkosten-Rücklagen und Sparziele ein.
+              </p>
+            </div>
+            {includeReserves && (
+              <div className="budget-flow__toggle-aside">
+                <div className="budget-flow__aside-fact">
+                  <span>Empfohlene Rücklagen</span>
+                  <strong>
+                    {formatMinorUnitsAsEuro(num(budget.total_calculational_reserves_minor))}
+                  </strong>
+                </div>
+                <Link
+                  className="btn-secondary"
+                  to={`/budget?tab=reserves&year=${year}&month=${month}`}
+                  onClick={onOpenReserves}
+                >
+                  Rücklagen öffnen
+                </Link>
+              </div>
+            )}
+          </div>
+          <ol className="budget-flow__ledger">
+            <FlowStage
+              rank={1}
+              label="Einnahmen"
+              hint={`Erwartet ${incomeSourceHint}`}
+              amount={expectedIncome}
+              basis={expectedIncome}
+              tone="positive"
+              testId="budget-flow-stage-income"
+            >
+              <dl className="budget-flow__facts">
+                <Fact
+                  label="Plan der Einnahmekategorien"
+                  value={formatMinorUnitsAsEuro(plannedIncome)}
+                />
+                <Fact
+                  label="Auf Einnahmekategorien gebucht"
+                  value={formatMinorUnitsAsEuro(incomeOnCategories)}
+                />
+                {(plannedIncome !== 0 || rolloverIncome !== 0) && (
+                  <Fact
+                    label={incomeRemaining >= 0 ? "Noch ausstehend" : "Mehr als geplant"}
+                    value={formatMinorUnitsAsEuro(Math.abs(incomeRemaining))}
+                  />
+                )}
+                {uncategorizedIncome !== 0 && (
+                  <Fact
+                    label="Zusätzlich ohne Kategorie eingegangen"
+                    value={formatMinorUnitsAsEuro(uncategorizedIncome)}
+                  />
+                )}
+                <Fact
+                  label="Bezugsgröße aller Quoten"
+                  value={formatMinorUnitsAsEuro(incomeBasis)}
+                />
+              </dl>
+            </FlowStage>
+
+            <FlowDeduction
+              label="Regelmäßige Fixkosten"
+              // fixed_costs_contract_count zaehlt ALLE laufenden
+              // Ausgabenvertraege, der Betrag daneben nur die woechentlichen und
+              // monatlichen. Die Zahl darf deshalb nicht so klingen, als gehoere
+              // sie zu diesem Betrag.
+              hint={`Nur wöchentliche und monatliche Ausgabenverträge · insgesamt ${budget.fixed_costs_contract_count} laufende Ausgabenverträge`}
+              amount={regularFixed}
+              basis={expectedIncome}
+              tone="warning"
+              testId="budget-flow-deduction-fixed"
+            >
+              <div className="budget-flow__ratio">
+                <span className="budget-flow__ratio-label">Fixkostenquote</span>
+                <span className="budget-flow__ratio-value" data-testid="budget-fixed-costs-ratio">
+                  {ratioKnown ? `${budget.fixed_costs_ratio_percent.toFixed(1)} %` : "—"}
+                </span>
+                <ProgressBar
+                  className="budget-flow__ratio-bar"
+                  value={Math.min(100, Math.max(0, num(budget.fixed_costs_ratio_percent)))}
+                  tone={ratio.tone}
+                  testId="budget-fixed-costs-ratio-bar"
+                />
+                <span className={`status-badge status-badge--${ratio.tone}`}>{ratio.label}</span>
+              </div>
+              <small className="budget-flow__hint">
+                {ratioBasisHint}. Alle Verträge auf den Monat umgelegt:{" "}
+                {formatMinorUnitsAsEuro(num(budget.fixed_costs_monthly_minor))}. Danach übrig:{" "}
+                {formatMinorUnitsAsEuro(num(budget.available_after_fixed_minor))}.
+              </small>
+            </FlowDeduction>
+
+            <FlowStage
+              rank={2}
+              label="Nach regelmäßigen Fixkosten"
+              hint="Erwartete Einnahmen minus wöchentliche und monatliche Verträge"
+              amount={afterRegularFixed}
+              basis={expectedIncome}
+              tone="neutral"
+              variant={afterRegularFixed < 0 ? "gap" : "step"}
+              testId="budget-flow-stage-after-fixed"
+            />
+
+            {includeReserves && (
+              <>
+                <FlowDeduction
+                  label="Fixkosten-Rücklagen"
+                  hint={`${budget.fixed_cost_reserve_count} geglättete Quartals-, Halbjahres- oder Jahreskosten`}
+                  amount={fixedReserves}
+                  basis={expectedIncome}
+                  tone="highlight"
+                  reserve
+                  testId="budget-flow-deduction-fixed-reserves"
+                />
+
+                <FlowDeduction
+                  label="Variable Planbeträge"
+                  hint={
+                    excludedHints.length > 0
+                      ? `Übrige Kategorie-Planbeträge · ${excludedHints.join(" · ")}`
+                      : "Übrige Kategorie-Planbeträge; nichts wurde herausgerechnet"
+                  }
+                  amount={variablePlanned}
+                  basis={expectedIncome}
+                  tone="neutral"
+                  testId="budget-flow-deduction-variable"
+                />
+
+                <FlowStage
+                  rank={3}
+                  label="Frei vor Sparzielen"
+                  hint="Nach Verträgen, Rücklagen und variablen Planbeträgen"
+                  amount={surplusBeforeGoals}
+                  basis={expectedIncome}
+                  tone="neutral"
+                  variant={surplusBeforeGoals < 0 ? "gap" : "step"}
+                  testId="budget-flow-stage-surplus"
+                />
+
+                <FlowDeduction
+                  label="Aktivierte Sparziele"
+                  hint={`${budget.goal_reserve_count} Sparziel(e) im Monatsplan`}
+                  amount={goalReserves}
+                  basis={expectedIncome}
+                  tone="highlight"
+                  reserve
+                  testId="budget-flow-deduction-goals"
+                />
+
+                <FlowStage
+                  rank={4}
+                  label="Wirklich frei nach Rücklagen"
+                  hint={
+                    trulyFree < 0
+                      ? "Die Planung hat eine monatliche Lücke – so viel fehlt jeden Monat"
+                      : "Nach allen Planungsschichten übrig"
+                  }
+                  amount={trulyFree}
+                  basis={expectedIncome}
+                  tone={trulyFree < 0 ? "warning" : "positive"}
+                  variant={trulyFree < 0 ? "gap" : "result"}
+                  testId="budget-flow-stage-truly-free"
+                />
+              </>
+            )}
+          </ol>
+        </DetailPanel>
+      )}
     </div>
   );
 }

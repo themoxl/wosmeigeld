@@ -388,7 +388,7 @@ async def test_a_truncated_answer_is_a_named_budget_failure_without_escalation(
     ergebnis = _bewerten(kopf, zeile)
     assert ergebnis["available"] is False
     assert ergebnis["reason"] == reasons.MODEL_BUDGET_EXHAUSTED
-    # Kein zweiter Versuch mit groesserem Budget oder ohne Denken (E1).
+    # Kein zweiter Versuch mit groesserem Budget oder ohne Denken.
     assert senden.await_count == 1
 
 

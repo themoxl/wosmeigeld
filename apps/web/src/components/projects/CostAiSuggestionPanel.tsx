@@ -12,7 +12,7 @@ import { aiReasonCodeIn } from "../../lib/aiReasons";
 import { formatMinorUnitsAsEuro, parseAmountToMinorUnits } from "../../lib/money";
 import type { CostAiSuggestionPreview, CostAiSuggestionResult } from "../../lib/types";
 import { AiReasonNotice } from "../AiReasonNotice";
-import { Modal } from "../Modal";
+import { DetailPanel } from "../DetailPanel";
 
 // Vorschlaege ab dieser Konfidenz sind vorausgewaehlt - derselbe Schwellenwert
 // und dieselbe Begruendung wie bei den Kategorienvorschlaegen (CategoriesPage):
@@ -33,8 +33,7 @@ interface CostAiSuggestionPanelProps {
 /**
  * KI-Kostenschaetzung: aus einer Freitextbeschreibung des Vorhabens schlaegt
  * das lokale Modell Schaetzwerte fuer die bestehenden Kostenpositionen des
- * Szenarios vor (Nachtrag zum Plan nach P0-P5, siehe
- * VORHABEN-GROSSINVESTITIONEN-PLAN.md).
+ * Szenarios vor.
  *
  * Dieselbe zweistufige Vorschau/Uebernehmen-Mechanik wie die
  * Kategorienvorschlaege: der Lauf startet erst auf Knopfdruck, und
@@ -164,16 +163,18 @@ export function CostAiSuggestionPanel({
   };
 
   return (
-    <Modal title="KI-Kostenvorschlag" size="wide" onClose={onClose}>
+    <DetailPanel
+      title="KI-Kostenvorschlag"
+      className="project-work-panel"
+      size="wide"
+      onClose={onClose}
+    >
       <div className="edit-transaction-form">
         {!preview && !result && !working && (
           <>
             <p className="card-body">
-              Beschreibe das Vorhaben in eigenen Worten – zum Beispiel ob ein Grundstück bereits
-              vorhanden oder geerbt ist, ob es ein Neubau oder ein Hauskauf ist, und wo. Das lokale
-              Modell schlägt daraus Schätzwerte für die bestehenden Kostenpositionen dieses
-              Szenarios vor – in einem Aufruf mit Reasoning und Antwortbudget aus Einstellungen ›
-              KI. Übernommen wird nur, was du unten bestätigst.
+              Die KI schätzt bestehende Kostenpositionen anhand deiner Beschreibung. Wähle die Werte
+              aus, die du übernehmen möchtest.
             </p>
             <div className="form-field">
               <label className="form-label" htmlFor="cost-ai-description">
@@ -364,6 +365,6 @@ export function CostAiSuggestionPanel({
           </>
         )}
       </div>
-    </Modal>
+    </DetailPanel>
   );
 }

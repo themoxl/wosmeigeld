@@ -25,7 +25,7 @@ export function AiTaskQueueChip({
   const label = compact
     ? `KI ${running ? "arbeitet" : queued ? `wartet ${queued}` : review ? `prüfen ${review}` : latestFailed ? "Fehler" : "bereit"}`
     : running
-      ? `KI-Status · ${running} läuft${queued ? ` · ${queued} warten` : ""}`
+      ? `KI-Status · ${running} ${running === 1 ? "läuft" : "laufen"}${queued ? ` · ${queued} warten` : ""}`
       : queued
         ? `KI-Status · ${queued} warten`
         : review

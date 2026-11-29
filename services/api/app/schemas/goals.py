@@ -83,7 +83,7 @@ class SavingsGoalResponse(BaseModel):
     target_amount_minor: int
     starting_amount_minor: int
     # Berechnet aus starting_amount_minor + Summe der zugeordneten,
-    # nicht archivierten transaction_splits (Architekturplan 6.7). Kann durch
+    # nicht archivierten transaction_splits. Kann durch
     # zugeordnete Ausgabe-Splits theoretisch negativ werden, daher kein
     # ge=0-Constraint mehr wie beim frueheren, manuell gepflegten Feld.
     current_amount_minor: int
@@ -159,7 +159,7 @@ class WishlistItemResponse(BaseModel):
     goal_id: UUID | None
     status: WishlistStatus
     buy_traffic_light: TrafficLightStatus
-    # Kennzahlen der Kaufampel (Architekturplan 6.7): Anteil des Preises, der
+    # Kennzahlen der Kaufampel: Anteil des Preises, der
     # aus Sparzielguthaben plus freiem Monatsbudget gedeckt ist (0.0 - 1.0),
     # der danach offene Fehlbetrag und der fruehestmoegliche Kaufzeitpunkt.
     coverage_ratio: float

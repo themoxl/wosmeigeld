@@ -19,8 +19,8 @@ HouseholdEditorSession = Annotated[
 
 @router.post("/link", response_model=TransferLink, status_code=201)
 async def link_transfer(payload: TransferLinkCreate, ctx: HouseholdEditorSession) -> TransferLink:
-    """Verknuepft zwei Buchungen als internen Transfer (Abschnitt 9:
-    Transferpaare sind budgetneutral, keine Einnahme/Ausgabe)."""
+    """Verknuepft zwei Buchungen als internen Transfer
+    (Transferpaare sind budgetneutral, keine Einnahme/Ausgabe)."""
     session, household_id = ctx
 
     if payload.outgoing_transaction_id == payload.incoming_transaction_id:

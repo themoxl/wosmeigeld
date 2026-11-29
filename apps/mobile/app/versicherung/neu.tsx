@@ -27,7 +27,7 @@ import { formatMinorUnits, parseAmountToMinorUnits } from "../../src/utils/money
 
 /**
  * Eine einfache Police anlegen - die einzige schreibende Funktion der App
- * (docs/VERSICHERUNGEN-PLAN.md, Abschnitt 7, P2b).
+ * im Versicherungsbereich.
  *
  * GENAU VIER FELDER: Sparte, Versicherer, Policennummer, Geldfall. Das ist
  * keine abgespeckte Fassung des Webformulars, sondern eine andere Gattung: eine

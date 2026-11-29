@@ -1,4 +1,4 @@
-"""Erstattungsfaehigkeit am Buchungsstrom (docs/ERSTATTUNGSFAEHIGKEIT-PLAN.md).
+"""Erstattungsfaehigkeit am Buchungsstrom.
 
 Laeuft wie die uebrigen Tests gegen ein echtes lokales Supabase - inklusive RLS
 und des Triggers `validate_transaction_reimbursement_mark()`. Gerade die
@@ -156,7 +156,7 @@ def test_ausnehmen_bleibt_bestehen_neutralstellen_nicht(env: dict[str, Any]) -> 
 
 @pytest.mark.asyncio
 async def test_handentscheidung_ueberlebt_einen_regellauf(env: dict[str, Any]) -> None:
-    """Die Zusage aus Abschnitt 5 des Plans: Hand schlaegt Regel.
+    """Die zentrale Zusage: Hand schlaegt Regel.
 
     Ohne sie waere jede Handkorrektur wertlos, weil der naechste Import sie
     kassiert.
@@ -305,7 +305,7 @@ def test_regel_traegt_die_erstattungsaktion_durch_die_api(env: dict[str, Any]) -
 
 @pytest.mark.asyncio
 async def test_zweiter_durchlauf_ist_vom_ersten_unabhaengig(env: dict[str, Any]) -> None:
-    """Der Kern von Abschnitt 6: eine hoeher priorisierte Kategorieregel darf
+    """Der Kern des zweiten Regeldurchlaufs: eine hoeher priorisierte Kategorieregel darf
     eine tiefer stehende Erstattungsregel nicht verdecken."""
     from app.services import rules_service
 

@@ -1,16 +1,13 @@
 import {
   darkTheme,
   fontFamily,
+  householdBookTheme,
   lightTheme,
   radius,
   spacing,
   type ThemeTokens,
 } from "@finanzplaner/design-tokens";
 
-// Abschnitt 10.1 des Architekturplans: neutrale helle Arbeitsflaeche als
-// Standard, optionales dunkles Carbon-Theme - dazu seit der Designwahl die
-// Designs aus dem Designkasten (Dämmerung, OLED, ...).
-//
 // Farben setzt seitdem allein CSS (global.css, Abschnitt "Designs"): ein
 // Designwechsel ist nur ein Attribut am <html>, nichts muss neu gerechnet
 // werden. Die Werte der eigenen Designs sind die Tokens aus
@@ -19,7 +16,11 @@ import {
 // farbunabhaengigen Tokens (Schriften, Abstaende, Radien).
 
 /** Die eigenen Designs und die Tokens, aus denen ihre CSS-Bloecke bestehen. */
-export const OWN_DESIGN_TOKENS: Record<"klassisch" | "klassisch-dunkel", ThemeTokens> = {
+export const OWN_DESIGN_TOKENS: Record<
+  "haushaltsbuch" | "klassisch" | "klassisch-dunkel",
+  ThemeTokens
+> = {
+  haushaltsbuch: householdBookTheme,
   klassisch: lightTheme,
   "klassisch-dunkel": darkTheme,
 };

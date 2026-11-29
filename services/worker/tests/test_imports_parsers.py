@@ -1,6 +1,5 @@
 """Parser-Tests gegen anonymisierte, handgeschriebene Golden Fixtures
-(packages/test-fixtures/imports/) - keine echten Bankdaten (Architekturplan
-Abschnitt 5, Punkt 10 und Abschnitt 15)."""
+(packages/test-fixtures/imports/) - keine echten Bankdaten."""
 
 from datetime import date
 from pathlib import Path

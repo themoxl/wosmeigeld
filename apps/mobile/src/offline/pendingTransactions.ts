@@ -2,7 +2,7 @@ import type { Transaction, TransactionDirection } from "../api/types";
 import type { Queue } from "./queueTypes";
 
 /**
- * Client-only Marker fuer noch nicht synchronisierte Neuanlagen (Phase 9).
+ * Client-only Marker fuer noch nicht synchronisierte Neuanlagen.
  *
  * Diese werden bewusst NICHT in den React-Query-Cache geschrieben: ein
  * Refetch oder Pull-to-Refresh wuerde sie sonst kommentarlos wieder aus der
@@ -54,7 +54,7 @@ export function pendingCreatesAsTransactions(
     });
 }
 
-// --- Mobile-Redesign: Filter der paginierten Buchungsliste (Abschnitt 5) ---
+// --- Filter der paginierten Buchungsliste ------------------------------------
 //
 // Pending-Neuanlagen existieren nur lokal und koennen deshalb nicht Teil der
 // Server-Antwort von GET /v1/transactions/page sein. Damit sie trotzdem nur

@@ -1,9 +1,9 @@
 """Optimistische Nebenlaeufigkeit ueber ETag/If-Match.
 
-Buchungen tragen dieses Muster seit Phase 9 in `routes/transactions.py`, dort
+Buchungen tragen dieses Muster in `routes/transactions.py`, dort
 allerdings mit optionalem `expected_version` im Body. Die Kategorienverwaltung
-verlangt `If-Match` verpflichtend (Plan: "ein fehlender Header liefert 428,
-ein veralteter Stand 409"), weshalb die Parserlogik hier einmal zentral liegt
+verlangt `If-Match` verpflichtend (ein fehlender Header liefert 428, ein
+veralteter Stand 409), weshalb die Parserlogik hier einmal zentral liegt
 statt in jeder Route erneut.
 """
 

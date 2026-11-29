@@ -28,9 +28,17 @@ describe("safeTheaLink", () => {
     ["/versicherungen?claim_id=s1", "Schaden"],
     ["/buchungen?transaction_id=t1", "Buchung"],
     ["/dokumente?document_id=h1", "Dokument"],
+    ["/dokumente?collection_id=c1", "Sammlung"],
     ["/review", null],
     ["/erstattungen", null],
     ["/versicherungen", null],
+    ["/vorhaben", null],
+    ["/vorhaben/00000000-0000-0000-0000-000000000001?tab=kosten", "Vorhaben"],
+    ["/foerderungen?program_id=00000000-0000-0000-0000-000000000001", "Förderung"],
+    ["/foerderungen?tab=pruefung&project_id=p1&scenario_id=s1", "Fördercheck"],
+    ["/lebensmittel?dish_id=d1", "Gericht"],
+    ["/lebensmittel?tab=gerichte", null],
+    ["/lebensmittel?tab=essensplan&week_start=2026-11-23", "Essensplan"],
   ])("lässt %s durch", (path, kind) => {
     expect(safeTheaLink({ label: "Ziel", path })).toEqual({ label: "Ziel", path, kind });
   });
@@ -42,6 +50,7 @@ describe("safeTheaLink", () => {
     "javascript:alert(1)",
     "fixkosten?contract_id=1",
     "/einstellungen",
+    "/vorhaben/kein-uuid",
     "/fixkosten/../einstellungen",
     "/review extra",
     "/buchungen\n?transaction_id=1",

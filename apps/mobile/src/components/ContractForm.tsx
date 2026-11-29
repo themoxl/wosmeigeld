@@ -13,8 +13,7 @@ import { leading, space, typeScale, useTheme } from "../theme";
 import { parseAmountToMinorUnits } from "../utils/money";
 
 /**
- * Gemeinsames Formular fuer "Vertrag anlegen" und "Vertrag bearbeiten"
- * (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Phase 1).
+ * Gemeinsames Formular fuer "Vertrag anlegen" und "Vertrag bearbeiten".
  *
  * Der Betrag wird immer als positiver Wert erfasst; die Richtung ist ein
  * eigenes Feld. Damit ist die frueher widerspruechliche Vorzeichenmischung aus

@@ -1,7 +1,7 @@
-"""Abgleichsmotor fuer Vertraege (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Abschnitt 5).
+"""Abgleichsmotor fuer Vertraege.
 
-Phase 1 hat `contracts` samt Faelligkeiten, Betragsverlauf und Ereignissen
-angelegt, aber niemand hat sie je gefuellt. Dieses Modul ist der einzige
+Das Schema legt `contracts` samt Faelligkeiten, Betragsverlauf und Ereignissen
+an, fuellt sie aber nicht. Dieses Modul ist der einzige
 Schreibpfad, der `contract_occurrences` erzeugt, `next_due_date` fortschreibt,
 Preisaenderungen erkennt und ausgebliebene Zahlungen zaehlt.
 
@@ -52,9 +52,9 @@ _BACKFILL_MAX_TRANSACTIONS: Final = 200
 _MAX_REPAIR_PERIODS: Final = 24
 
 # Spiegel der Inbox-Schwelle (`rules_service._CONTRACT_ENDED_CHECK_MIN_MISSED`).
-# Entscheidung 17.3 des Plans verlangt die Zwischenstufe ausdruecklich: ab zwei
-# Fehlperioden erscheint das Review-Item "Laeuft dieser Vertrag noch?", "auch
-# wenn die Automatik spaeter ohnehin greifen wuerde". Ein einziger Nachholauf
+# Die Zwischenstufe ist gewollt: ab zwei Fehlperioden erscheint das
+# Review-Item "Laeuft dieser Vertrag noch?", auch wenn die Automatik spaeter
+# ohnehin greifen wuerde. Ein einziger Nachholauf
 # kann von 0 auf 3 zaehlen; ohne diese Schwelle waere der Vertrag beendet, bevor
 # die Frage je in der Inbox stand.
 _REVIEW_MIN_MISSED_PERIODS: Final = rules_service._CONTRACT_ENDED_CHECK_MIN_MISSED
@@ -111,6 +111,14 @@ _MONTHS_PER_PERIOD: Final[dict[str, int]] = {
 
 
 @dataclass(frozen=True)
+class ContractMergeAlias:
+    contract_id: UUID
+    contract_key: str | None
+    payee_id: UUID | None
+    identity_label_keys: frozenset[str]
+
+
+@dataclass(frozen=True)
 class ContractSpec:
     """Der Vertrag reduziert auf das, was der Abgleich braucht.
 
@@ -149,8 +157,11 @@ class ContractSpec:
     ever_matched: bool = True
     # Stammt der Vertrag aus der SQL-Uebernahme aus `recurring_rules`? Diese
     # Zeilen sind nie durch einen Anwendungsservice gelaufen und haben deshalb
-    # weder Schluessel noch Zeitraeume - siehe Plan 19.2.
+    # weder Schluessel noch Zeitraeume.
     legacy_import: bool = False
+    # Der Nutzer hat diese Identitaeten bereits demselben Vertrag zugeordnet.
+    # Sie bleiben auch bei einem spaeteren Merge des Ziels gueltig.
+    merge_aliases: tuple[ContractMergeAlias, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -241,7 +252,7 @@ class ReconcileResult:
     installments_completed_count: int
 
 
-# Der Plan nennt das Ergebnisobjekt an einer Stelle `ReconcileSummary`.
+# Zweiter Name desselben Ergebnisobjekts (`ReconcileSummary`).
 ReconcileSummary = ReconcileResult
 
 
@@ -362,20 +373,31 @@ def identity_score(contract: ContractSpec, tx: CandidateTx) -> float:
     `classify_hit` -> 'price_change' den Sollbetrag des Vertrags zu
     ueberschreiben.
     """
-    same_payee = (
-        contract.payee_id is not None and tx.payee_id == contract.payee_id
-    ) or bool(contract.identity_label_key and tx.payee_key == contract.identity_label_key)
-
+    same_payee_id = contract.payee_id is not None and tx.payee_id == contract.payee_id
+    same_label = bool(contract.identity_label_key and tx.payee_key == contract.identity_label_key)
     key = normalize_purpose(contract.contract_key)
     if (
         key
         and _key_stands_alone(key, tx.purpose_normalized)
-        and (len(key) >= _MIN_STANDALONE_KEY_LENGTH or same_payee)
+        and (len(key) >= _MIN_STANDALONE_KEY_LENGTH or same_payee_id or same_label)
     ):
         return _IDENTITY_CONTRACT_KEY
-    if contract.payee_id is not None and tx.payee_id == contract.payee_id:
+
+    for alias in contract.merge_aliases:
+        alias_id = alias.payee_id is not None and tx.payee_id == alias.payee_id
+        alias_label = tx.payee_key in alias.identity_label_keys
+        key = normalize_purpose(alias.contract_key)
+        if (
+            key
+            and _key_stands_alone(key, tx.purpose_normalized)
+            and (len(key) >= _MIN_STANDALONE_KEY_LENGTH or alias_id or alias_label)
+        ):
+            return _IDENTITY_CONTRACT_KEY
+        same_payee_id = same_payee_id or alias_id
+        same_label = same_label or alias_label
+    if same_payee_id:
         return _IDENTITY_PAYEE_ID
-    if contract.identity_label_key and tx.payee_key == contract.identity_label_key:
+    if same_label:
         return _IDENTITY_PAYEE_KEY
     return 0.0
 
@@ -479,7 +501,7 @@ def pick_best_candidate(
     return _best_of(_score_all(contract, candidates, due_date))
 
 
-# Der Plan nennt die Funktion an einer Stelle `pick_best`.
+# Zweiter Name derselben Funktion (`pick_best`).
 pick_best = pick_best_candidate
 
 
@@ -734,7 +756,7 @@ def _missing_outcome(
     user_decided = contract.ends_on is not None or contract.cancelled_on is not None
     # Uebernommene Altvertraege, die der Abgleich noch NIE getroffen hat, sind
     # nie durch einen Backfill gelaufen und haben ohne Schluessel keine Chance
-    # auf die Identitaetsschwelle (Plan 19.2). Ihre "ausgebliebenen" Zahlungen
+    # auf die Identitaetsschwelle. Ihre "ausgebliebenen" Zahlungen
     # beschreiben die Zuordnung, nicht den Vertrag - sie zu beenden waere ein
     # Fehlschluss aus einem Datenmangel.
     # Bewusst NUR fuer den Altbestand: ein von Hand angelegter Vertrag, auf den
@@ -846,6 +868,45 @@ def spec_from_contract(contract: Contract) -> ContractSpec:
     )
 
 
+async def _with_merge_aliases(
+    session: AsyncSession, household_id: UUID, specs: Sequence[ContractSpec]
+) -> list[ContractSpec]:
+    """Liest alle alten Identitaeten einmal pro Abgleich statt je Zahlung.
+
+    Verwendet die aktuelle Merge-Familie, damit nach einem Undo kein alter
+    Alias mehr Zahlungen fuer das falsche Ziel beansprucht.
+    """
+    if not specs:
+        return []
+    result = await session.execute(
+        text(
+            contract_service.CONTRACT_FAMILY_CTE
+            + "select family.root_id, c.id, c.contract_key, c.payee_id, "
+            "coalesce(c.provider_label, c.name) as identity_label, p.name as payee_name "
+            "from contract_family family join contracts c on c.id = family.contract_id "
+            "left join payees p on p.id = c.payee_id and p.household_id = c.household_id "
+            "where c.household_id = :household_id and c.id <> family.root_id "
+            "and family.root_id = any(cast(:root_ids as uuid[]))"
+        ),
+        {"household_id": str(household_id), "root_ids": [str(spec.contract_id) for spec in specs]},
+    )
+    aliases: dict[UUID, list[ContractMergeAlias]] = {}
+    for row in result:
+        aliases.setdefault(row.root_id, []).append(
+            ContractMergeAlias(
+                row.id,
+                row.contract_key,
+                row.payee_id,
+                frozenset(
+                    key
+                    for label in (row.identity_label, row.payee_name)
+                    if (key := payee_key(label))
+                ),
+            )
+        )
+    return [replace(spec, merge_aliases=tuple(aliases.get(spec.contract_id, ()))) for spec in specs]
+
+
 async def load_match_specs(
     session: AsyncSession,
     household_id: UUID,
@@ -876,7 +937,7 @@ async def load_match_specs(
         ),
         params,
     )
-    return [_spec_from_row(row) for row in result]
+    return await _with_merge_aliases(session, household_id, [_spec_from_row(row) for row in result])
 
 
 async def list_reconcilable_households(session: AsyncSession) -> list[UUID]:
@@ -947,15 +1008,16 @@ async def fetch_candidates(
             "  where o.household_id = :household_id and o.transaction_id = t.id"
             f"{own_condition}) "
             "and not (t.id = any(cast(:claimed as uuid[]))) "
-            # Eine manuelle Zuordnung schlaegt die Erkennung (Abschnitt 19.6,
-            # Leitsatz 5): eine Buchung, die der Nutzer einem ANDEREN Vertrag
-            # zugeordnet oder ausdruecklich geloest hat (contract_id is null),
-            # darf hier nicht erneut auftauchen. Zeigt der Override auf DIESEN
-            # Vertrag, steht die Buchung laengst in contract_occurrences und
-            # ist durch den Ausschluss oben bereits unsichtbar.
+            # Eine manuelle Zuordnung schlaegt die Erkennung: eine Buchung,
+            # die der Nutzer einem ANDEREN Vertrag zugeordnet oder
+            # ausdruecklich geloest hat (contract_id is null), darf hier nicht
+            # erneut auftauchen. Ein Override fuer eine Merge-Quelle gehoert
+            # dagegen ebenfalls zum Ziel. Beim Undo gilt automatisch wieder
+            # die alte Zuordnung, ohne den Override umzuschreiben.
             "and not exists (select 1 from contract_assignment_overrides ov "
             "  where ov.household_id = :household_id and ov.transaction_id = t.id "
-            "  and (ov.contract_id is null or ov.contract_id <> :contract_id)) "
+            "  and (ov.contract_id is null "
+            "    or not (ov.contract_id = any(cast(:member_ids as uuid[]))))) "
             "order by t.booked_date asc, t.id asc"
         ),
         {
@@ -964,6 +1026,10 @@ async def fetch_candidates(
             "window_from": window_from,
             "window_to": window_to,
             "claimed": [str(item) for item in claimed_transaction_ids],
+            "member_ids": [
+                str(contract.contract_id),
+                *(str(a.contract_id) for a in contract.merge_aliases),
+            ],
         },
     )
     return [
@@ -1657,8 +1723,9 @@ async def reconcile_contract(
     if setting is None:
         setting = (await contract_service.get_settings(session, household_id)).auto_end_after_missed
 
+    specs = await _with_merge_aliases(session, household_id, [contract])
     counters, final = await _run(
-        session, household_id, [contract], today=day, auto_end_after_missed=setting
+        session, household_id, specs, today=day, auto_end_after_missed=setting
     )
     result = final[contract.contract_id]
     return ReconcileOutcome(
@@ -1776,7 +1843,7 @@ async def backfill_contract(
     contract = await contract_service.load_contract(session, household_id, contract_id)
     if contract is None:
         return BackfillResult(contract_id, 0, 0, None, None)
-    spec = spec_from_contract(contract)
+    [spec] = await _with_merge_aliases(session, household_id, [spec_from_contract(contract)])
 
     due_dates = _backfill_due_dates(spec, day)
     if not due_dates:

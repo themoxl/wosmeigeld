@@ -50,7 +50,7 @@ type Props = {
 };
 
 /**
- * Listenzeile des Showcase: Kachel, zweizeiliger Text, rechts Betrag mit
+ * Listenzeile des Handy-Designsystems: Kachel, zweizeiliger Text, rechts Betrag mit
  * Fussnote.
  *
  * Genau diese Form wiederholt sich auf Heute, Buchungen, Vertraegen und in

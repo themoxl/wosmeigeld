@@ -1,7 +1,7 @@
-"""Request-/Response-Schemas fuer Tilgungsplaene (Plan Abschnitt 7.3).
+"""Request-/Response-Schemas fuer Tilgungsplaene.
 
 `debt_plans` ist das gemeinsame Modell fuer Projektdarlehen und
-Bestandsschulden (Plan 4.8) -- dieselben Schemas bedienen beide Pfade.
+Bestandsschulden -- dieselben Schemas bedienen beide Pfade.
 """
 
 from datetime import datetime

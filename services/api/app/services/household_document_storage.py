@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import AsyncIterator
 from pathlib import Path
 from uuid import UUID
 
@@ -132,6 +133,53 @@ class HouseholdDocumentStorage:
             return target.read_bytes()
 
         return await asyncio.to_thread(read_local)
+
+    async def iter_bytes(self, storage_key: str, *, max_bytes: int) -> AsyncIterator[bytes]:
+        """Begrenzter Download fuer Archive; nie die ganze Datei im RAM halten.
+
+        Aufrufer legen den erlaubten Umfang anhand des Datenbank-Metadatensatzes
+        fest. Auch ein beschaedigter Speicher darf nicht mehr Daten liefern.
+        """
+        if max_bytes <= 0:
+            raise HouseholdDocumentStorageError("ungueltige Download-Grenze")
+
+        chunk_size = 1024 * 1024
+        consumed = 0
+        if self.uses_supabase:
+            try:
+                async with httpx.AsyncClient(timeout=30.0) as client:
+                    async with client.stream(
+                        "GET", self._supabase_url(storage_key), headers=self._supabase_headers()
+                    ) as response:
+                        if response.status_code in {400, 404}:
+                            raise FileNotFoundError(storage_key)
+                        if response.status_code != 200:
+                            raise HouseholdDocumentStorageError("Speicher-Download fehlgeschlagen")
+                        async for chunk in response.aiter_bytes(chunk_size=chunk_size):
+                            consumed += len(chunk)
+                            if consumed > max_bytes:
+                                raise HouseholdDocumentStorageError("Dateigroesse weicht ab")
+                            yield chunk
+            except httpx.HTTPError as exc:
+                raise HouseholdDocumentStorageError(
+                    "Supabase Storage ist nicht erreichbar"
+                ) from exc
+            return
+
+        target = self._local_path(storage_key)
+        if not target.is_file():
+            raise FileNotFoundError(storage_key)
+        # Eine geoeffnete Datei halten, damit ein gleichzeitiger Austausch des
+        # Verzeichniseintrags nicht zwei unterschiedliche Inhalte mischt.
+        stream = await asyncio.to_thread(target.open, "rb")
+        try:
+            while chunk := await asyncio.to_thread(stream.read, chunk_size):
+                consumed += len(chunk)
+                if consumed > max_bytes:
+                    raise HouseholdDocumentStorageError("Dateigroesse weicht ab")
+                yield chunk
+        finally:
+            stream.close()
 
     async def delete(self, storage_key: str) -> None:
         """Loescht ein Objekt. Ein bereits fehlendes Objekt ist kein Fehler."""

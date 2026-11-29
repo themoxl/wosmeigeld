@@ -38,7 +38,7 @@ const meResponse = {
 };
 
 /**
- * Der Laufstatus liegt seit Ausbaustufe 0 des KI-Plans vollstaendig auf dem
+ * Der Laufstatus liegt vollstaendig auf dem
  * Server: die Seite fragt mit GET /v1/ai/classify-runs?limit=1 den juengsten
  * Lauf ab, statt eine Run-ID in lokalem State zu halten.
  */
@@ -195,11 +195,11 @@ const CATEGORY_GROUPS = [
 ];
 
 /** Rendert die Seite; fetch stubbt der jeweilige Test selbst. */
-function renderPage() {
+function renderPage(initialEntry = "/review") {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <AuthProvider>
           <HouseholdProvider>
             <ReviewInboxPage />
@@ -296,19 +296,70 @@ describe("ReviewInboxPage", () => {
     expect(screen.getByText("-15,99 €")).toBeInTheDocument();
     expect(
       screen.getByRole("button", {
-        name: "Bestand & Regeln prüfen (ohne KI)",
+        name: "Bestandsvorschläge finden",
       }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Bestand & Regeln prüfen (ohne KI)" }));
+    await user.click(screen.getByRole("button", { name: "Bestandsvorschläge finden" }));
     expect(await screen.findByText("1 von 1 ohne KI gefunden")).toBeInTheDocument();
     expect(screen.getByText("⚙ Regel „Regel für Netflix“ · Freizeit · Abos")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "⚙ Regelvorschlag übernehmen" })).toBeInTheDocument();
 
     expect(
       screen.getByRole("button", {
-        name: "✨ KI-Kategorisierung für alle offenen Buchungen starten",
+        name: "KI-Kategorisierung starten",
       }),
     ).toBeInTheDocument();
+  });
+
+  it("wechselt per Tastatur zu leeren Reitern und behält den Kategoriefilter", async () => {
+    const user = userEvent.setup();
+    renderReviewInboxPage();
+
+    const categories = await screen.findByRole("tab", { name: /Kategorien 1/ });
+    const duplicates = screen.getByRole("tab", { name: /Duplikate 0/ });
+    const search = screen.getByRole("searchbox", { name: /Empfänger oder Verwendungszweck/ });
+    await user.type(search, "Netflix");
+
+    categories.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(duplicates).toHaveFocus();
+    expect(categories).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{Enter}");
+    expect(duplicates).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel")).toHaveAccessibleName(/Duplikate/);
+    expect(screen.getByRole("button", { name: "Duplikate erneut prüfen" })).toBeVisible();
+    expect(screen.queryByRole("searchbox", { name: /Empfänger oder Verwendungszweck/ })).toBeNull();
+
+    await user.click(categories);
+    expect(screen.getByRole("searchbox", { name: /Empfänger oder Verwendungszweck/ })).toBe(search);
+    expect(search).toHaveValue("Netflix");
+  });
+
+  it.each([
+    ["/review?tab=kategorien", "Kategorien"],
+    ["/review#booked-duplicates", "Duplikate"],
+    ["/review#review-dubletten", "Duplikate"],
+    ["/review#review-umbuchungen", "Umbuchungen"],
+    ["/review#review-vertragsbetrag", "Verträge"],
+  ])("öffnet den Prüfbereich für %s", async (entry, tab) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) =>
+        Promise.resolve(
+          Response.json(
+            String(input).includes("/v1/me")
+              ? meResponse
+              : String(input).includes("/v1/review")
+                ? mockReviewInbox
+                : [],
+          ),
+        ),
+      ),
+    );
+    renderPage(entry);
+
+    expect(await screen.findByRole("tabpanel")).toHaveAccessibleName(new RegExp(tab));
+    expect(screen.getByRole("tab", { name: new RegExp(tab), selected: true })).toBeVisible();
   });
 
   it("zeigt die Gesamtzahl und filtert offene Buchungen serverseitig", async () => {
@@ -697,6 +748,7 @@ describe("ReviewInboxPage", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderPage();
 
+    await user.click(await screen.findByRole("tab", { name: /Verträge 1/ }));
     const dismiss = await screen.findByRole("button", { name: "Kein Vertrag" });
     await user.click(dismiss);
     const firstDialog = screen.getByRole("dialog", { name: /Kein Vertrag/ });
@@ -809,6 +861,11 @@ describe("ReviewInboxPage", () => {
         String(input).includes("/v1/review/contract-suggestions/txn-musterfunk-6"),
       ),
     ).toBe(true);
+    expect(screen.getByRole("dialog", { name: /Erkennungsdetails/ })).toHaveClass("detail-panel");
+
+    await user.click(screen.getByRole("button", { name: "Als Vertrag übernehmen" }));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(screen.getByRole("dialog", { name: "Vertrag übernehmen" })).toHaveClass("detail-panel");
   });
 
   it("übernimmt einen Vorschlag als EINEN Vertrag mit Betragsverlauf", async () => {
@@ -1029,7 +1086,7 @@ describe("ReviewInboxPage", () => {
 
     const user = userEvent.setup();
     const startButton = await screen.findByRole("button", {
-      name: "✨ KI-Kategorisierung für alle offenen Buchungen starten",
+      name: "KI-Kategorisierung starten",
     });
     // Der Knopf ist so lange deaktiviert, bis Sitzung und Haushalt geladen
     // sind - erst dann kann ein echter Klick etwas auslösen.
@@ -1045,7 +1102,7 @@ describe("ReviewInboxPage", () => {
   }, 8000);
 
   it("findet einen laufenden Lauf ohne vorherigen Klick wieder (Reload/Seitenwechsel)", async () => {
-    // Kern der Ausbaustufe 0: dieser Browser hat den Lauf nie gestartet - er
+    // Der Kern: dieser Browser hat den Lauf nie gestartet - er
     // liest ihn beim Mount vom Server. Vorher zeigte die neu geladene Seite
     // faelschlich wieder den Startknopf.
     vi.stubGlobal(
@@ -1097,7 +1154,7 @@ describe("ReviewInboxPage", () => {
     expect(screen.getByRole("button", { name: "Lauf abbrechen" })).toBeInTheDocument();
     expect(
       screen.queryByRole("button", {
-        name: "✨ KI-Kategorisierung für alle offenen Buchungen starten",
+        name: "KI-Kategorisierung starten",
       }),
     ).not.toBeInTheDocument();
   });
@@ -1166,7 +1223,7 @@ describe("ReviewInboxPage", () => {
 
     const user = userEvent.setup();
     const startButton = await screen.findByRole("button", {
-      name: "✨ KI-Kategorisierung für alle offenen Buchungen starten",
+      name: "KI-Kategorisierung starten",
     });
     // Der Knopf ist so lange deaktiviert, bis Sitzung und Haushalt geladen
     // sind - erst dann kann ein echter Klick etwas auslösen.
@@ -1182,7 +1239,7 @@ describe("ReviewInboxPage", () => {
     // Ein gescheiterter Lauf darf den Neustart nicht verdecken.
     expect(
       screen.getByRole("button", {
-        name: "✨ KI-Kategorisierung für alle offenen Buchungen starten",
+        name: "KI-Kategorisierung starten",
       }),
     ).toBeInTheDocument();
   });
@@ -1284,9 +1341,9 @@ describe("ReviewInboxPage", () => {
       </QueryClientProvider>,
     );
 
-    await user.click(await screen.findByRole("button", { name: "Korrigieren / Regel erstellen" }));
+    await user.click(await screen.findByRole("button", { name: "Korrigieren" }));
     expect(screen.getByRole("dialog", { name: "Fall korrigieren & Regel erstellen" })).toHaveClass(
-      "review-correction-modal",
+      "review-detail-panel--correction",
     );
 
     // Zuerst wird ohne Modellaufruf im bereits kategorisierten Bestand
@@ -1434,7 +1491,7 @@ describe("ReviewInboxPage", () => {
       </QueryClientProvider>,
     );
 
-    await user.click(await screen.findByRole("button", { name: "Offene KI-Vorschläge prüfen" }));
+    await user.click(await screen.findByRole("button", { name: "KI-Vorschläge prüfen" }));
 
     // Erst die Vorschau - sie darf noch nichts angewendet haben.
     await screen.findByRole("dialog", { name: "Offene KI-Vorschläge" });
@@ -1524,6 +1581,7 @@ describe("ReviewInboxPage", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderPage();
 
+    await user.click(await screen.findByRole("tab", { name: /Duplikate 2/ }));
     await screen.findByRole("heading", { name: "Mögliche Dubletten (2)" });
     for (const box of screen.getAllByRole("checkbox", { name: "Zeile vom 2026-08-01 auswählen" })) {
       await user.click(box);

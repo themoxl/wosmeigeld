@@ -1,10 +1,9 @@
 """Vertrag der Finanz-Empfehlungen ("KI-Empfehlungen").
 
 Grundregel, die dieser Vertrag erzwingt: **jede Zahl wird deterministisch
-berechnet, nie von einem Modell erzeugt.** Dieselbe Zusage steht in
-docs/KI-KATEGORISIERUNG.md ("ein LLM darf keine Salden oder Summen erfinden")
-und in docs/KI-FINANZASSISTENT-PLAN.md ("Periodizitaet und Transferpaare werden
-deterministisch berechnet. KI ordnet den fachlichen Typ ein und erklaert").
+berechnet, nie von einem Modell erzeugt.** Ein LLM darf keine Salden oder
+Summen erfinden; Periodizitaet und Transferpaare werden deterministisch
+berechnet, die KI ordnet nur den fachlichen Typ ein und erklaert.
 
 Deshalb die Trennung in zwei Felder:
 

@@ -6,7 +6,7 @@ Geteilte TypeScript-Typen für Web und Mobile.
 
 `src/generated/api-types.ts` wird aus dem OpenAPI-Schema von `services/api`
 generiert (kein handgepflegter Typ-Vertrag mehr - das war die Ursache
-mehrerer Contract-Bugs in früheren Phasen, siehe Backlog-Historie). Diese
+mehrerer Contract-Bugs). Diese
 Datei ist **auto-generiert und wird committet** wie eine Lockfile - nicht
 von Hand bearbeiten, Änderungen gehen bei der nächsten Generierung verloren.
 

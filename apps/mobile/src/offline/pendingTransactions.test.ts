@@ -8,9 +8,8 @@ import {
 } from "./pendingTransactions";
 import type { Queue } from "./queueTypes";
 
-// docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt 5: "Pending-Offlinedaten
-// durchlaufen lokal dieselben Konto-, Datums-, Such-, Kategorie- und
-// Richtungsfilter". Diese Tests decken sowohl die reine Filterfunktion als
+// Pending-Offlinedaten durchlaufen lokal dieselben Konto-, Datums-, Such-,
+// Kategorie- und Richtungsfilter. Diese Tests decken sowohl die reine Filterfunktion als
 // auch die Kombination mit pendingCreatesAsTransactions() ab, wie sie
 // useTransactionsPage() in ../hooks/useTransactions.ts verwendet.
 

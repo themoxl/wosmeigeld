@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantChat } from "../components/assistant/AssistantChat";
 import { TheaGestalt } from "../components/thea/TheaGestalt";
 import { TheaPill } from "../components/thea/TheaPill";
-import { assistantKeys } from "../hooks/useAssistant";
+import { assistantKeys, useAssistantChat } from "../hooks/useAssistant";
 import type { ChatDetail, ChatMessage } from "../lib/assistantTypes";
 import {
   THEA_MOOD_TEXT,
@@ -22,8 +22,13 @@ import {
 // Zustand von Thea: Verfuegbarkeit (GET /v1/ai/availability, docs/THEA.md
 // 4.6) -> Gestalt, Eingabefeld, Hinweise; dazu Pille und Alt+T.
 
+const authState = vi.hoisted(() => ({ userId: undefined as string | undefined }));
+
 vi.mock("../auth/AuthProvider", () => ({
-  useAuth: () => ({ session: { access_token: "tok" }, accessToken: "tok" }),
+  useAuth: () => ({
+    session: { access_token: "tok", user: { id: authState.userId } },
+    accessToken: "tok",
+  }),
 }));
 vi.mock("../household/HouseholdProvider", () => ({
   useHousehold: () => ({ selectedHouseholdId: "hh-1" }),
@@ -151,14 +156,19 @@ describe("isTheaShortcut", () => {
 
 let availabilityReply: { status: number; body: unknown } = { status: 200, body: {} };
 
-function stubFetch() {
+function stubFetch(chatReply?: ChatDetail) {
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
       const path = url.replace(/^https?:\/\/[^/]+/, "");
       const reply =
-        path === "/v1/ai/availability" ? availabilityReply : { status: 200, body: [] as unknown };
+        path === "/v1/ai/availability"
+          ? availabilityReply
+          : {
+              status: 200,
+              body: path === "/v1/assistant/chats/chat-1" && chatReply ? chatReply : [],
+            };
       const text = JSON.stringify(reply.body);
       return Promise.resolve({
         ok: reply.status < 400,
@@ -285,6 +295,15 @@ describe("Verfügbarkeit im Chat", () => {
     );
     expect(screen.queryByRole("button", { name: "Bescheid" })).not.toBeInTheDocument();
   });
+
+  it("bietet einen Fragevorschlag zur Bedienungshilfe an", async () => {
+    availability("ready");
+    renderChat();
+    fireEvent.click(await screen.findByRole("button", { name: "Hilfe" }));
+    expect(screen.getByRole("textbox", { name: "Frage an Thea" })).toHaveValue(
+      "Wie importiere ich meine Kontoauszüge, und welche Formate gehen?",
+    );
+  });
 });
 
 describe("Thea-Pille", () => {
@@ -357,7 +376,28 @@ describe("Thea-Pille: Zustand aus geladenen Chats", () => {
   });
 
   afterEach(() => {
+    authState.userId = undefined;
     vi.unstubAllGlobals();
+  });
+
+  it("zeigt beim Nutzerwechsel im selben Haushalt keine alten Chatdaten", async () => {
+    const firstChat = cachedChat({ content: "Privater Chat" });
+    authState.userId = "user-1";
+    stubFetch(firstChat);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result, rerender } = renderHook(() => useAssistantChat("chat-1"), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await waitFor(() => expect(result.current.data).toEqual(firstChat));
+
+    authState.userId = "user-2";
+    stubFetch(cachedChat({ content: "Eigener Chat" }));
+    rerender();
+
+    expect(result.current.data).toBeUndefined();
+    await waitFor(() => expect(result.current.data?.messages[0]?.content).toBe("Eigener Chat"));
   });
 
   it("wartet mit Zähler, solange die letzte Antwort eine offene Karte hat", async () => {

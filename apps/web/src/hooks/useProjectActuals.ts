@@ -18,7 +18,7 @@ import type {
 import { costItemsQueryKey } from "./useProjects";
 
 /**
- * Datenzugriff fuer die Ist-Kosten-Zuordnung (Plan 4.6/7.2, P4).
+ * Datenzugriff fuer die Ist-Kosten-Zuordnung.
  *
  * Die Ist-Liste ist je Kostenposition gecacht (`["cost-actuals", householdId,
  * itemId]`); jede Mutation invalidiert zusaetzlich `costItemsQueryKey`, weil

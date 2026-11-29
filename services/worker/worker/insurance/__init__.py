@@ -1,4 +1,4 @@
-"""Versicherungsseitige Worker-Laeufe (docs/VERSICHERUNGEN-PLAN.md, Abschnitt 8).
+"""Versicherungsseitige Worker-Laeufe.
 
 Dieses Paket enthaelt den naechtlichen Versicherungslauf (`scan.py`). Der
 zugehoerige Push liegt bei den uebrigen Benachrichtigungen in
@@ -7,7 +7,7 @@ und `due_recurring.py` schon stehen.
 
 **Warum hier der Fristenrechner der API benutzt wird und kein zweiter.**
 Der Fristenkern ist `services/api/app/services/insurance_deadline_service.py`
-(Plan 8.1: "ein Fristenrechner"). Ein zweiter im Worker lieferte fuer dieselbe
+(Grundsatz: genau ein Fristenrechner). Ein zweiter im Worker lieferte fuer dieselbe
 Police auf `/versicherungen` und im Push verschiedene Kuendigungstermine - der
 einzige Fehler, den der Nutzer sofort als Widerspruch sieht. Der Weg zum
 Original ist derselbe wie in `worker/contracts/reconcile.py`: `app.*` kommt
@@ -38,7 +38,7 @@ class PolicyDeadline:
     """Fristergebnis einer Police, verkuerzt auf das, was Lauf und Push brauchen.
 
     `certainty` gehoert bewusst dazu und nicht in die Anzeige: ein angenommenes
-    Datum darf nirgends wie ein bestaetigtes aussehen (Plan, Leitsatz 1). Der
+    Datum darf nirgends wie ein bestaetigtes aussehen. Der
     Push liest genau dieses Feld, statt die Herkunftsspalten selbst zu
     interpretieren.
     """

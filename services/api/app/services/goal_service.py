@@ -17,8 +17,8 @@ from app.services.budget_service import get_budget_summary
 
 async def fetch_goal_deposits_by_goal(session: AsyncSession, household_id: UUID) -> dict[UUID, int]:
     """Summe der amount_minor aller zugeordneten, nicht archivierten
-    transaction_splits je Sparziel (Architekturplan 6.7: Einzahlungen werden
-    aus zugeordneten Transaktionssplits abgeleitet)."""
+    transaction_splits je Sparziel (Einzahlungen werden aus zugeordneten
+    Transaktionssplits abgeleitet)."""
     res = await session.execute(
         text(
             "select ts.goal_id, coalesce(sum(ts.amount_minor), 0) as deposits_minor "
@@ -113,8 +113,8 @@ def calculate_payoff_months(
 
 @dataclass(frozen=True)
 class TrafficLightEvaluation:
-    """Ergebnis der Kaufampel inkl. der in Architekturplan 6.7 geforderten
-    Kennzahlen Deckungsgrad, Fehlbetrag und fruehester Kaufzeitpunkt."""
+    """Ergebnis der Kaufampel inkl. der Kennzahlen Deckungsgrad, Fehlbetrag und
+    fruehester Kaufzeitpunkt."""
 
     status: Literal["green", "yellow", "red"]
     coverage_ratio: float

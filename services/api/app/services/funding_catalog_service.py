@@ -1,4 +1,4 @@
-"""DB-Orchestrierung fuer den dynamischen Foerderkatalog (Plan 6/7.5):
+"""DB-Orchestrierung fuer den dynamischen Foerderkatalog:
 Foerderprofil, Katalogstatus, Matchlauf, Kombinationspruefung und Uebernahme
 eines Treffers als Finanzierungsquelle. Reine Regelauswertung lebt in
 `funding_matching_service.py`; dieser Dienst laedt/schreibt Zeilen und bindet
@@ -37,6 +37,7 @@ from app.schemas.funding import (
     FundingProgramDetail,
     FundingProgramSummary,
     FundingProgramVersionDetail,
+    FundingProgramVersionRef,
     ProviderCatalogStatus,
 )
 from app.schemas.projects import FinancingSourceCreate
@@ -434,6 +435,65 @@ async def get_funding_program(
     )
 
 
+async def list_funding_program_versions(
+    session: AsyncSession, household_id: UUID, program_id: UUID
+) -> list[FundingProgramVersionRef]:
+    """Unveraenderte, dem Leser sichtbare Versions-IDs fuer die Unterlagenakte."""
+    rows = (
+        await session.execute(
+            text(
+                "select pv.id, pv.source_version, pv.retrieved_at, pv.valid_from, pv.valid_to "
+                "from funding_programs p left join funding_program_versions pv "
+                "on pv.program_id = p.id and pv.household_id is not distinct from p.household_id "
+                "where p.id = :program_id and (p.household_id is null or "
+                "p.household_id = :household_id) order by pv.retrieved_at desc, pv.id desc"
+            ),
+            {"program_id": str(program_id), "household_id": str(household_id)},
+        )
+    ).all()
+    if not rows:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="funding_program_not_found"
+        )
+    return [
+        FundingProgramVersionRef.model_validate(dict(row._mapping))
+        for row in rows
+        if row.id is not None
+    ]
+
+
+async def get_funding_program_version(
+    session: AsyncSession, household_id: UUID, program_id: UUID, version_id: UUID
+) -> FundingProgramVersionDetail:
+    """Liest den konkreten gespeicherten Stand, ohne aktuelle Kompatibilitaets-Overlays.
+
+    Ein DMS-Verweis muss auch spaeter noch zu dem Stand fuehren, mit dem das
+    Dokument verknuepft wurde. Fremde oder anders zugeordnete Versionen sind
+    deshalb kein Treffer und werden nie durch die aktuelle Version ersetzt.
+    """
+    row = (
+        await session.execute(
+            text(
+                f"select {_PROGRAM_VERSION_COLUMNS} from funding_program_versions pv "
+                "join funding_programs p on p.id = pv.program_id "
+                "and pv.household_id is not distinct from p.household_id "
+                "where p.id = :program_id and pv.id = :version_id "
+                "and (p.household_id is null or p.household_id = :household_id)"
+            ),
+            {
+                "program_id": str(program_id),
+                "version_id": str(version_id),
+                "household_id": str(household_id),
+            },
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="funding_program_version_not_found"
+        )
+    return FundingProgramVersionDetail.model_validate(dict(row._mapping))
+
+
 async def get_catalog_status(session: AsyncSession, household_id: UUID) -> CatalogStatus:
     """Katalogstand je Traeger, ueber kuratierten und eigenen Katalog hinweg.
 
@@ -527,10 +587,11 @@ async def _current_program_versions(
             "from funding_program_versions pv "
             "join funding_programs p on p.id = pv.program_id "
             "join lateral ("
-            "  select max(retrieved_at) as latest from funding_program_versions "
+            "  select id as latest_id from funding_program_versions "
             "  where program_id = pv.program_id "
-            "  and household_id is not distinct from pv.household_id"
-            ") latest_pv on pv.retrieved_at = latest_pv.latest "
+            "  and household_id is not distinct from pv.household_id "
+            "  order by retrieved_at desc, id desc limit 1"
+            ") latest_pv on pv.id = latest_pv.latest_id "
             "where p.is_active and p.country_code = :country_code "
             "and (p.household_id is null or p.household_id = :household_id) "
             "and ((p.household_id is null and pv.household_id is null) or "
@@ -589,11 +650,24 @@ async def _eligible_cost_basis_minor(
 
 
 def _input_fingerprint(
-    scenario_version: int, facts: EligibilityFacts, program_version_ids: list[str]
+    scenario_version: int,
+    facts: EligibilityFacts,
+    program_version_ids: list[str],
+    *,
+    project_version: int,
+    region_code: str | None,
+    profile_version: int | None,
+    as_of: date,
+    eligible_costs: dict[str, int | None],
 ) -> str:
     payload = json.dumps(
         {
             "scenario_version": scenario_version,
+            "project_version": project_version,
+            "region_code": region_code,
+            "profile_version": profile_version,
+            "as_of": as_of.isoformat(),
+            "eligible_costs": eligible_costs,
             "facts": facts.model_dump(mode="json"),
             "program_version_ids": sorted(program_version_ids),
             "effective_content_version": EFFECTIVE_FUNDING_CONTENT_VERSION,
@@ -617,7 +691,25 @@ async def run_funding_check(
     version_rows = await _current_program_versions(
         session, household_id, project.country_code, project.project_type
     )
-    fingerprint = _input_fingerprint(scenario.version, facts, [str(row.id) for row in version_rows])
+    # Standort- und Kostenänderungen können die Treffer/Beträge ändern, ohne
+    # dass sich die Szenarioversion ändert. Dieselben tatsächlich verwendeten
+    # Kostenbasen gehören deshalb in den Schlüssel des Prüfstands.
+    eligible_costs = {
+        str(row.id): await _eligible_cost_basis_minor(
+            session, household_id, scenario_id, row.benefit_json.get("eligible_funding_tags")
+        )
+        for row in version_rows
+    }
+    fingerprint = _input_fingerprint(
+        scenario.version,
+        facts,
+        [str(row.id) for row in version_rows],
+        project_version=project.version,
+        region_code=project.region_code,
+        profile_version=profile.version if profile else None,
+        as_of=as_of,
+        eligible_costs=eligible_costs,
+    )
 
     existing = (
         await session.execute(
@@ -634,9 +726,7 @@ async def run_funding_check(
 
     match_results: list[tuple[Any, ProgramMatchResult]] = []
     for row in version_rows:
-        cost_basis = await _eligible_cost_basis_minor(
-            session, household_id, scenario_id, row.benefit_json.get("eligible_funding_tags")
-        )
+        cost_basis = eligible_costs[str(row.id)]
         program_input = ProgramMatchInput(
             program_version_id=str(row.id),
             program_semantic_key=row.program_semantic_key,

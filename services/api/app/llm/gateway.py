@@ -22,7 +22,7 @@ Was jeder Aufruf hier bekommt, ohne dass die Aufrufstelle es wiederholen muss:
   fehlt usage, Info-Ereignis model_usage_unavailable.
 * Genau eine llm_calls-Zeile je Aufruf mit Budgetzeile (app/llm/calls_log.py).
 
-Erweiterungspunkte fuer Etappe 2 (KI-Feld), ohne bestehende Aufrufer zu
+Erweiterungspunkte fuer das KI-Feld, ohne bestehende Aufrufer zu
 aendern:
 * Werkzeuge: ChatRequest.tools / tool_choice werden heute schon gesendet und
   gezaehlt (tool_defs), ChatResult.tool_calls traegt die Aufrufe.

@@ -153,6 +153,7 @@
 /* --- Tabelle ------------------------------------------------------------ */
 
 .bucket-split__scroll {
+  position: relative;
   overflow-x: auto;
   border-radius: var(--radius-sm);
 }

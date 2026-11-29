@@ -1,4 +1,4 @@
-"""Fingerprinting und Dublettenerkennung (Architekturplan Abschnitt 7.4)."""
+"""Fingerprinting und Dublettenerkennung."""
 
 import hashlib
 import re

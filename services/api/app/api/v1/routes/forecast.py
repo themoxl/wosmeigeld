@@ -1,7 +1,6 @@
-"""HTTP-API der Liquiditaetsvorschau
-(docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Abschnitt 7).
+"""HTTP-API der Liquiditaetsvorschau.
 
-Die Vorschau ist eine reine Ableitung und speichert nichts (Leitsatz 1);
+Die Vorschau ist eine reine Ableitung und speichert nichts;
 geschrieben wird ausschliesslich `forecast_settings`. Die Grenzen fuer
 Horizont und Tagesfenster stehen als Konstanten im Rechenkern, nicht als
 Zahlen hier - die `Query`-Schranken bilden sie nur ab.
@@ -105,8 +104,8 @@ async def simulate(
 ) -> ForecastSimulationResponse:
     """Basis, Simulation und Differenz aus EINEM Aufruf und derselben Eingabe.
 
-    Ausdruecklich lesend: ein Szenario aendert niemals Echtdaten (Leitsatz 3),
-    und es wird nichts gespeichert (Abschnitt 6.1).
+    Ausdruecklich lesend: ein Szenario aendert niemals Echtdaten,
+    und es wird nichts gespeichert.
     """
     db, household_id = session_ctx
     try:

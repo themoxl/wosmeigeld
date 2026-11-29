@@ -1,4 +1,4 @@
-"""Export-API fuer Vorhaben-Szenarien (Plan Abschnitt 10.3): XLSX-Arbeitsmappe
+"""Export-API fuer Vorhaben-Szenarien: XLSX-Arbeitsmappe
 und CSV der Kostenpositionen. Eigener Router aus demselben Grund wie
 `project_import.py`: routes/projects.py nicht weiter aufblaehen."""
 

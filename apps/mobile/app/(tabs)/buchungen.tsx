@@ -53,9 +53,7 @@ import { MIN_TOUCH, radii, space, typeScale, useTheme } from "../../src/theme";
 import { capSelection, selectAllLabel, summarizeBulkResult } from "../../src/utils/bulkCategory";
 import { formatMonthLabel, formatTransactionDayLabel } from "../../src/utils/dates";
 
-// Buchungen als kompletter Vertical Slice (docs/MOBILE-DESIGNSYSTEM.md und
-// docs/mobile_redesign_showcase.html, Abschnitt 7 "Buchungen (Feed)"):
-// mitscrollende Kopfzeile mit Filter- und Import-Knopf, Suchfeld in
+// Buchungen als kompletter Vertical Slice im Handy-Designsystem: mitscrollende Kopfzeile mit Filter- und Import-Knopf, Suchfeld in
 // Kartenoptik, kompakter Monatsnavigator, Sortier- und Filterpillen und eine
 // nach Tagen in Karten gegliederte (bei Datumssortierung) bzw. global
 // sortierte (bei Betrag/Empfaenger) Buchungsliste ueber `useInfiniteQuery`
@@ -177,8 +175,8 @@ export default function BuchungenScreen() {
 
   const isSearching = search.trim().length > 0;
 
-  // Eine aktive Suche gilt zeitraumuebergreifend (Abnahme: "Suche findet auch
-  // Buchungen ausserhalb der bisher letzten 100 Eintraege") - der
+  // Eine aktive Suche gilt zeitraumuebergreifend (die Suche findet auch
+  // Buchungen ausserhalb der bisher letzten 100 Eintraege) - der
   // Monatsnavigator bleibt dabei unveraendert sichtbar/bedienbar, wirkt sich
   // aber erst wieder aus, sobald der Suchtext geloescht wird.
   const { fromDate, toDate } = useMemo(() => {

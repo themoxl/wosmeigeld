@@ -19,7 +19,7 @@ import {
 } from "../../lib/assistantFormat";
 import { TheaLinks } from "../thea/TheaLinks";
 
-// Laufkarte einer Antwort (Vorbild: sia_public ki_protokoll_karte.js).
+// Laufkarte einer Antwort.
 //
 //   Kopf         Art, antwortendes Modell, Dauer, Status
 //   Messwerte    Aufrufe, Werkzeuge, Token, Fenster, Denken
@@ -256,12 +256,13 @@ const TOOL_GROUP_LABEL: Record<string, string> = {
   vertraege: "Verträge",
   erstattungen: "Erstattungen",
   versicherungen: "Versicherungen",
+  vorhaben: "Vorhaben & Förderung",
   fristen: "Fristen",
   vorschlaege: "Vorschläge",
 };
 
 /**
- * Voller oder kompakter Werkzeugmodus (4.8): bei kleinem Fenster bietet der
+ * Voller oder kompakter Werkzeugmodus (docs/THEA.md 4.8): bei kleinem Fenster bietet der
  * Lauf nur Gruppen zum Oeffnen an - hier steht, welche offen waren.
  */
 function ToolModeMetric({ log }: { log: RunLog }) {

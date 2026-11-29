@@ -1,23 +1,23 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { NavLink } from "react-router-dom";
-import { navGroups } from "../nav";
+import { footerNavItems, navGroups, type NavItem } from "../nav";
 import { useAuth } from "../auth/AuthProvider";
 import { useHousehold } from "../household/HouseholdProvider";
 import { getOverviewReport } from "../lib/api";
 import { AiTaskQueueChip } from "./AiTaskQueueChip";
 import { NavIcon } from "./NavIcon";
+import { GlobalSearchButton } from "./GlobalSearch";
 import { designwahl } from "../styles/design";
 
 interface SidebarProps {
   onNavigate?: () => void;
   onOpenAiTasks: () => void;
+  onOpenSearch?: () => void;
+  theaPill?: { visible: boolean; onToggle: () => void };
 }
 
-export function Sidebar({
-  onNavigate,
-  onOpenAiTasks,
-}: SidebarProps) {
+export function Sidebar({ onNavigate, onOpenAiTasks, onOpenSearch, theaPill }: SidebarProps) {
   const { session, signOut } = useAuth();
   const { households, selectedHouseholdId, selectHousehold } = useHousehold();
   const [filterQuery, setFilterQuery] = useState("");
@@ -37,13 +37,57 @@ export function Sidebar({
     setFilterQuery(e.target.value.toLowerCase());
   };
 
+  const matchesFilter = (item: NavItem) => item.label.toLowerCase().includes(filterQuery);
+  const visibleFooterItems = footerNavItems.filter(matchesFilter);
+
+  const renderNavItem = (item: NavItem) => {
+    const pill = item.path === "/assistent" ? theaPill : undefined;
+
+    return (
+      <li key={item.path} className={pill ? "sidebar-item--thea" : undefined}>
+        <NavLink
+          to={item.path}
+          end={item.path === "/"}
+          onClick={onNavigate}
+          data-testid={`nav-${item.path === "/" ? "home" : item.path.slice(1).replaceAll("/", "-")}`}
+          className={({ isActive }) =>
+            isActive ? "sidebar-link sidebar-link--active" : "sidebar-link"
+          }
+        >
+          <span className="sidebar-link-content">
+            <NavIcon name={item.icon} className="sidebar-link-icon" />
+            <span>{item.label}</span>
+          </span>
+          {item.path === "/review" && openReviewCount > 0 && (
+            <span className="status-badge status-badge--warning sidebar-link-badge">
+              {openReviewCount}
+            </span>
+          )}
+        </NavLink>
+        {pill && (
+          <button
+            type="button"
+            role="switch"
+            className="sidebar-thea-pill-switch"
+            aria-label="Thea-Pille anzeigen"
+            aria-checked={pill.visible}
+            title={pill.visible ? "Thea-Pille ausblenden" : "Thea-Pille einblenden"}
+            onClick={pill.onToggle}
+          >
+            Pille
+            <span className="sidebar-thea-pill-switch__track" aria-hidden="true" />
+          </button>
+        )}
+      </li>
+    );
+  };
+
   return (
     <aside className="sidebar" data-testid="app-sidebar">
       {/* Brand & Theme Header */}
       <div className="sidebar-brand">
         <div className="sidebar-brand-title">
           <span className="sidebar-brand-name">Finanzplaner</span>
-          <span className="sidebar-brand-tag">PRO</span>
         </div>
         {/* ◐ oeffnet das Designfenster mit allen Designs (public/designkasten/
             designwahl.js); aria-expanded fuehrt das Fenster selbst nach. */}
@@ -89,12 +133,13 @@ export function Sidebar({
       )}
 
       {/* Quick Search / Filter Input */}
+      {onOpenSearch && <GlobalSearchButton onOpen={onOpenSearch} />}
       <div className="sidebar-search">
         <NavIcon name="search" className="sidebar-search-icon" />
         <input
           type="text"
           className="sidebar-search-input"
-          placeholder="Filter..."
+          placeholder="Menüpunkt suchen"
           value={filterQuery}
           onChange={handleSearchChange}
           aria-label="Navigation filtern"
@@ -112,55 +157,29 @@ export function Sidebar({
       </div>
 
       {/* Main Navigation */}
-      <nav className="sidebar-nav" aria-label="Hauptnavigation">
-        {navGroups.map((group) => {
-          const headingId = `sidebar-nav-group-${group.id}`;
-          const filteredItems = group.items.filter((item) =>
-            item.label.toLowerCase().includes(filterQuery),
-          );
+      <nav
+        className={filterQuery ? "sidebar-nav sidebar-nav--filtered" : "sidebar-nav"}
+        aria-label="Hauptnavigation"
+      >
+        <div className="sidebar-nav-scroll">
+          {navGroups.map((group) => {
+            const headingId = `sidebar-nav-group-${group.id}`;
+            const filteredItems = group.items.filter(matchesFilter);
+            if (filteredItems.length === 0) return null;
 
-          if (filterQuery && filteredItems.length === 0) {
-            return null;
-          }
-
-          return (
-            <section className="sidebar-nav-group" key={group.id}>
-              <h2 className="sidebar-nav-group-title" id={headingId}>
-                <span className="sidebar-nav-group-code" aria-hidden="true">
-                  {group.code}
-                </span>
-                <span>{group.label}</span>
-              </h2>
-              <ul aria-labelledby={headingId}>
-                {filteredItems.map((item) => (
-                  <li key={item.path}>
-                    <NavLink
-                      to={item.path}
-                      end={item.path === "/"}
-                      onClick={onNavigate}
-                      data-testid={`nav-${
-                        item.path === "/" ? "home" : item.path.slice(1).replaceAll("/", "-")
-                      }`}
-                      className={({ isActive }) =>
-                        isActive ? "sidebar-link sidebar-link--active" : "sidebar-link"
-                      }
-                    >
-                      <span className="sidebar-link-content">
-                        <NavIcon name={item.icon} className="sidebar-link-icon" />
-                        <span>{item.label}</span>
-                      </span>
-                      {item.path === "/review" && openReviewCount > 0 && (
-                        <span className="status-badge status-badge--warning sidebar-link-badge">
-                          {openReviewCount}
-                        </span>
-                      )}
-                    </NavLink>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          );
-        })}
+            return (
+              <section className="sidebar-nav-group" key={group.id}>
+                <h2 className="sidebar-nav-group-title" id={headingId}>
+                  <span>{group.label}</span>
+                </h2>
+                <ul aria-labelledby={headingId}>{filteredItems.map(renderNavItem)}</ul>
+              </section>
+            );
+          })}
+        </div>
+        {visibleFooterItems.length > 0 && (
+          <ul className="sidebar-nav-utilities">{visibleFooterItems.map(renderNavItem)}</ul>
+        )}
       </nav>
 
       {/* Footer Telemetry & User Session */}

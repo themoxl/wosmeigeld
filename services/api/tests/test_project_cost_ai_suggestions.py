@@ -1,5 +1,4 @@
-"""KI-Kostenschaetzung fuer Vorhaben (Nachtrag zum Plan nach P0-P5, siehe
-VORHABEN-GROSSINVESTITIONEN-PLAN.md, Abschnitt "Nachtrag").
+"""KI-Kostenschaetzung fuer Vorhaben.
 
 Ersetzt sind Discovery, Modellserver (tests/ki_attrappe.py) und die
 SearXNG-Suche, alles andere laeuft echt: der Gateway des KI-Kerns (Budget aus
@@ -524,8 +523,8 @@ async def test_a_reasoning_memo_without_answer_is_named_not_reformatted(
     headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Endet der Aufruf im Denken ohne Antwort, gibt es keinen zweiten
-    "Formatierer"-Aufruf mit Reasoning aus (E2) und kein "ohne Denken
-    wiederholen" (E1): genau ein Aufruf, benannter Grund, keine Vorschlaege."""
+    "Formatierer"-Aufruf mit Reasoning aus und kein "ohne Denken
+    wiederholen": genau ein Aufruf, benannter Grund, keine Vorschlaege."""
     put = client.put("/v1/ai/settings", json={"reasoning": "high"}, headers=headers)
     assert put.status_code == 200, put.text
     project_id, scenario_id = _create_project_from_template(headers)

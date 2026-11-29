@@ -22,21 +22,20 @@ export type HouseholdMember = components["schemas"]["HouseholdMember"];
 export type HouseholdInvite = components["schemas"]["HouseholdInvite"];
 export type HouseholdInvitePreview = components["schemas"]["HouseholdInvitePreview"];
 
-// Personen des Haushalts (Liquiditaetsplan Stufe 6). Die App liest sie nur -
+// Personen des Haushalts. Die App liest sie nur -
 // angelegt, umbenannt und geloescht werden Personen im Web. Sie existieren
 // bewusst unabhaengig von einem Benutzerzugang: Partner und Kinder haben in
 // aller Regel keinen eigenen Login, zaehlen aber als Einnahmequelle.
 export type Person = components["schemas"]["Person"];
 
-// Die 8 erlaubten Kontotypen laut Auftrag/Architekturplan Abschnitt 6.2.
+// Die 8 erlaubten Kontotypen.
 export type AccountType = components["schemas"]["AccountCreate"]["account_type"];
 
 export type Account = components["schemas"]["Account"];
 export type CreateAccountInput = components["schemas"]["AccountCreate"];
 export type PatchAccountInput = components["schemas"]["AccountUpdate"];
 
-// Kategorien: seit der Kategorienverwaltung (docs/KATEGORISIERUNGSPLAN.md)
-// kommt der Vertrag NICHT mehr aus packages/contracts, sondern aus dem von
+// Kategorien: seit der Kategorienverwaltung kommt der Vertrag NICHT mehr aus packages/contracts, sondern aus dem von
 // Hand gepflegten ./categoryTypes.ts. Grund: die OpenAPI-Regenerierung laeuft
 // erst nach dieser Aenderung, das generierte `Category` kennt aber weder
 // `synonyms` noch `icon`/`version` - der Picker und die Verwaltung braeuchten
@@ -94,12 +93,11 @@ export type BudgetBucket = "needs" | "wants" | "savings" | null;
 // Literal-constrained) - siehe Kommentar bei CategoryDefaultType oben.
 export type TransactionStatus = "pending" | "booked" | "reconciled";
 
-// Phase 9 (Offline-Kern): Buchungen tragen serverseitig seit Migration 0004
+// Offline-Kern: Buchungen tragen serverseitig seit Migration 0004
 // ein Optimistic-Concurrency-Token (`version`, vom DB-Trigger hochgezaehlt)
 // und ein Soft-Delete-Kennzeichen (`is_archived`). Die generierten
 // Vertragstypen in packages/contracts sind dafuer noch nicht neu erzeugt
-// worden (das Paket liegt ausserhalb dieser Aenderung, siehe
-// Abschlussbericht) - deshalb hier lokal ergaenzt statt von Hand
+// worden - deshalb hier lokal ergaenzt statt von Hand
 // nachgepflegt. Sobald die Generierung nachgezogen ist, koennen die beiden
 // Schnittmengen-Typen ersatzlos entfallen.
 type VersionedTransactionFields = {
@@ -116,17 +114,16 @@ export type TransactionDetail = components["schemas"]["TransactionDetail"] &
 export type CreateTransactionInput = components["schemas"]["TransactionCreate"];
 
 // GET /v1/transactions/{id}/provenance - "warum ist diese Buchung in dieser
-// Kategorie" (docs/ANALYSE-EXPLORER-PLAN.md, Baustein A).
+// Kategorie".
 export type TransactionProvenance = components["schemas"]["TransactionProvenance"];
 export type SplitProvenance = components["schemas"]["SplitProvenance"];
 export type CategorySource = SplitProvenance["category_source"];
 
 // Betrag/Kategorie sind bewusst NICHT Teil dieses Typs - dafuer ist
-// PUT /v1/transactions/{id}/splits (PutTransactionSplitsInput) zustaendig
-// (siehe Phase-2-Auftrag, Backend-Kontrakt).
+// PUT /v1/transactions/{id}/splits (PutTransactionSplitsInput) zustaendig.
 // expected_version: siehe Transaction.version. Wird der Wert mitgeschickt,
 // antwortet der Server mit 409 statt eine fremde Aenderung zu ueberschreiben.
-// Fehlt er, schreibt der Server ungeprueft wie vor Phase 9.
+// Fehlt er, schreibt der Server ungeprueft.
 export type PatchTransactionInput = components["schemas"]["TransactionUpdate"] & {
   expected_version?: number;
 };
@@ -155,8 +152,8 @@ export interface TransactionConflict {
   current: TransactionDetail;
 }
 
-// Rueckwirkende Sparziel-Zuordnung (Architekturplan 6.7, Option (c) neben
-// der direkten Zuordnung am Split via SplitInput.goal_id).
+// Rueckwirkende Sparziel-Zuordnung (neben der direkten Zuordnung am Split
+// via SplitInput.goal_id).
 export type UnassignedGoalSplitCandidate = components["schemas"]["UnassignedGoalSplitCandidate"];
 export type BulkAssignGoalInput = components["schemas"]["BulkAssignGoalInput"];
 export type BulkAssignGoalResult = components["schemas"]["BulkAssignGoalResult"];
@@ -171,7 +168,7 @@ export interface ListTransactionsParams {
   limit?: number;
 }
 
-// GET /v1/transactions/page (docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt 5):
+// GET /v1/transactions/page:
 // additiver, cursorbasierter Paging-Endpunkt fuer die neue Buchungsliste.
 // sort/direction sind im OpenAPI-Dokument nur als Inline-Query-Parameter des
 // Endpunkts typisiert (kein eigener Schema-Name) - deshalb wie
@@ -208,7 +205,7 @@ export type ImportRow = components["schemas"]["ImportRow"];
 export type ImportRevertPreview = components["schemas"]["ImportRevertPreview"];
 export type ImportRevertResult = components["schemas"]["ImportRevertResult"];
 
-// Phase 4: Review-Inbox
+// Review-Inbox
 export type ReviewItemUnclassified = components["schemas"]["ReviewItemUnclassified"];
 export type ReviewItemDuplicate = components["schemas"]["ReviewItemDuplicate"];
 export type BookedDuplicateScanResult = components["schemas"]["BookedDuplicateScanResult"];
@@ -223,7 +220,7 @@ export type ReviewInboxResponse = components["schemas"]["ReviewInboxResponse"];
 // bereits ausgeliefertes App-Build den alten Zweig noch rendern kann.
 export type ReviewItemRecurring = components["schemas"]["ReviewItemRecurring"];
 
-// Erkennung v2 (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Abschnitt 6). Zwei
+// Erkennung v2. Zwei
 // Unterschiede zum abgeloesten ReviewItemRecurring sind bedeutungstragend:
 // `amount_minor` ist wie in `contracts` IMMER positiv (Richtung in
 // `direction`), waehrend das alte `expected_amount_minor` negativ war - und
@@ -277,11 +274,11 @@ export type ReviewCorrectInput =
   | components["schemas"]["CorrectDuplicate"]
   | components["schemas"]["CorrectTransfer"];
 
-// Phase 4: Regelengine
+// Regelengine
 export type ClassificationRule = components["schemas"]["ClassificationRule"];
 export type ClassificationRuleCreate = components["schemas"]["ClassificationRuleCreate"];
 
-// Phase 4: Wiederkehrende Regelmaessige Zahlungen & Abonnements (Fixkosten)
+// Wiederkehrende Regelmaessige Zahlungen & Abonnements (Fixkosten)
 // Vertraege loesen RecurringRule und Subscription ab (Migration 0014). Die
 // Alttypen bleiben nur fuer die Kompatibilitaetsschicht des Backends.
 export type RecurringRule = components["schemas"]["RecurringRule"];
@@ -300,7 +297,7 @@ export type ContractSource = Contract["source"];
 // und damit die belastbarste Zuordnung; `purpose_pattern` ist geraten, `manual`
 // vom Nutzer gesetzt - die Oberflaeche darf die drei nicht gleich darstellen.
 export type ContractKeySource = NonNullable<Contract["contract_key_source"]>;
-// Einnahmeart (Liquiditaetsplan Stufe 6). Bewusst getrennt von
+// Einnahmeart. Bewusst getrennt von
 // `contract_type`: der Vertragstyp sagt, WAS der Vertrag ist, die Einnahmeart,
 // WOHER das Geld kommt - ein Vertrag vom Typ "income" kann Gehalt, Rente oder
 // Mieteinnahme sein.
@@ -337,7 +334,7 @@ export type ContractProviderSuggestion = components["schemas"]["ContractProvider
 export type Subscription = components["schemas"]["Subscription"];
 export type SubscriptionCreate = components["schemas"]["SubscriptionCreate"];
 
-// Phase 5: Budgetkern & 50/30/20
+// Budgetkern & 50/30/20
 export type BudgetAllocationInput = components["schemas"]["BudgetAllocationInput"];
 export type BudgetUpdateInput = components["schemas"]["BudgetUpdateInput"];
 export type CategoryBudgetStatus = components["schemas"]["CategoryBudgetStatus"];
@@ -364,7 +361,7 @@ export type ReserveDistributionPreviewRequest =
 export type ReserveDistributionPreviewResponse =
   components["schemas"]["ReserveDistributionPreviewResponse"];
 
-// Phase 5: Reports / Overview
+// Reports / Overview
 export type CashflowMonthData = components["schemas"]["CashflowMonthData"];
 export type CategoryReportData = components["schemas"]["CategoryReportData"];
 export type OverviewReportResponse = components["schemas"]["OverviewReportResponse"];
@@ -379,7 +376,7 @@ export type FixedCostsTypeData = components["schemas"]["FixedCostsTypeData"];
 export type FixedCostsMonthData = components["schemas"]["FixedCostsMonthData"];
 export type FixedCostsTrendResponse = components["schemas"]["FixedCostsTrendResponse"];
 
-// Berichte (docs/ANALYSE-EXPLORER-PLAN.md, Baustein E). Die Monatsreihe des
+// Berichte. Die Monatsreihe des
 // Cashflows kommt fertig aggregiert vom Server - dieselbe Quelle, aus der die
 // Weboberflaeche ihr Kontrollbuch baut.
 export type CashflowTrendResponse = components["schemas"]["CashflowTrendResponse"];
@@ -399,14 +396,13 @@ export type AnalyticsFilterNode = components["schemas"]["FilterNode"];
 // nie von der Vorhaben-Detailseite abweichen.
 export type ProjectReportRow = components["schemas"]["ProjectReportRow"];
 
-// Liquiditaetsvorschau (GET /v1/forecast, /v1/forecast/upcoming;
-// docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Stufe 5). Die Vorschau speichert
-// nichts, sie ist eine reine Ableitung aus Konten, Vertraegen, Budget und
-// Ruecklagen (Leitsatz 1) - es gibt deshalb weder Create- noch Update-Formen.
+// Liquiditaetsvorschau (GET /v1/forecast, /v1/forecast/upcoming). Die Vorschau
+// speichert nichts, sie ist eine reine Ableitung aus Konten, Vertraegen, Budget
+// und Ruecklagen - es gibt deshalb weder Create- noch Update-Formen.
 //
 // Bewusst NICHT gespiegelt: ForecastSettings(-Input), ForecastChange,
 // ForecastComparison, ForecastContribution und die Simulationsformen. Mobile
-// ist lesend und kennt keine Szenariobearbeitung (Plan Abschnitt 9); ein hier
+// ist lesend und kennt keine Szenariobearbeitung; ein hier
 // mitgefuehrter Typ ohne Aufrufer waere nur eine Einladung, das zu aendern.
 export type ForecastResponse = components["schemas"]["ForecastResponse"];
 export type ForecastDay = components["schemas"]["ForecastDay"];
@@ -438,7 +434,7 @@ export type InsightReport = components["schemas"]["InsightReport"];
 // Explorer - der kennt keine Vertragsdimension.
 export type InsightDrilldown = components["schemas"]["InsightDrilldown"];
 
-// Phase 6: LM Studio / Lokale KI Integration
+// LM Studio / Lokale KI Integration
 export type AIHealthResponse = components["schemas"]["AIHealthResponse"];
 export type AIClassifyInput = components["schemas"]["AIClassifyInput"];
 export type AIClassifyResult = components["schemas"]["AIClassifyResult"];
@@ -448,7 +444,7 @@ export type AIDecisionLog = components["schemas"]["AIDecisionLog"];
 export type ClassificationRun = components["schemas"]["ClassificationRun"];
 export type ClassificationRunStatus = ClassificationRun["status"];
 
-// Phase 7: Ziele, Fixkosten und Vermoegen
+// Ziele, Fixkosten und Vermoegen
 export type GoalStatus = components["schemas"]["SavingsGoalResponse"]["status"];
 export type WishlistStatus = components["schemas"]["WishlistItemResponse"]["status"];
 export type AssetType = components["schemas"]["AssetDebtResponse"]["type"];
@@ -470,7 +466,7 @@ export type AssetDebtCreate = components["schemas"]["AssetDebtCreate"];
 
 export type NetWorthReportResponse = components["schemas"]["NetWorthReportResponse"];
 
-// Phase 8: Lebensmittelplanung (Essensplan, Einkaufsliste, Wochenbudget)
+// Lebensmittelplanung (Essensplan, Einkaufsliste, Wochenbudget)
 // app/schemas/grocery.py und app/schemas/groceries.py fuehren beide ein
 // `MealWeekResponse`/`MealWeekCreate`/`ShoppingListResponse`/`ShoppingListCreate`.
 // FastAPI qualifiziert bei Namensgleichheit mit dem Modulpfad, deshalb stehen
@@ -502,13 +498,12 @@ export type ShoppingItemUpdate = components["schemas"]["ShoppingItemUpdate"];
 export type PurchaseLink = components["schemas"]["PurchaseLinkResponse"];
 export type PurchaseLinkCreate = components["schemas"]["PurchaseLinkCreate"];
 
-// Phase 9: Push-Benachrichtigungen (Geraeteregistrierung)
+// Push-Benachrichtigungen (Geraeteregistrierung)
 export type PushTokenPlatform = components["schemas"]["PushTokenRegister"]["platform"];
 export type PushTokenRegisterInput = components["schemas"]["PushTokenRegister"];
 export type PushTokenResponse = components["schemas"]["PushTokenResponse"];
 
-// Vorhaben & Grossinvestitionen (docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md,
-// Abschnitt 9, P5). Mobile ist bewusst read-lastig - nur die fuer Liste,
+// Vorhaben & Grossinvestitionen. Mobile ist bewusst read-lastig - nur die fuer Liste,
 // Detail (Uebersicht/Kosten/Finanzierung/Foerderung) und die zwei erlaubten
 // Schnellaktionen (Kostenposition als bezahlt markieren, Banktransaktion
 // zuordnen) benoetigten Teilmengen der Web-Typen (apps/web/src/lib/types.ts).
@@ -535,7 +530,7 @@ export type FundingMatch = components["schemas"]["FundingMatch"];
 export type FundingMatchStatus = FundingMatch["status"];
 export type FundingCheckRunResponse = components["schemas"]["FundingCheckRunResponse"];
 export type CriterionResult = components["schemas"]["CriterionResultSchema"];
-// "Foerderquelle oeffnen und Datenstand sehen" (Plan Abschnitt 9): Versionen,
+// "Foerderquelle oeffnen und Datenstand sehen": Versionen,
 // Quellen und Frische eines Programms, unabhaengig vom zuletzt gelaufenen
 // Fördercheck.
 export type FundingProgramDetail = components["schemas"]["FundingProgramDetail"];
@@ -549,7 +544,7 @@ export type CostActualCreateInput = components["schemas"]["CostActualCreate"];
 export type TransactionCandidate =
   components["schemas"]["app__schemas__projects__TransactionCandidate"];
 
-// Versicherungen (docs/VERSICHERUNGEN-PLAN.md, Abschnitt 7, Phase P2b).
+// Versicherungen.
 //
 // Mobile ist die LESENDE Fassung des Moduls - Liste, Detail, Spartenkatalog,
 // Kennzahlen, plus das Anlegen einer einfachen Police. Ausdruecklich NICHT
@@ -575,7 +570,7 @@ export type ServiceChannel = components["schemas"]["InsurancePolicy"]["service_c
 // Oberflaeche tragen, und die deshalb nirgends optional werden duerfen:
 // `certainty` an der Frist sowie `main_due_source` und `notice_terms_source` an
 // der Police. Wer sie beim Rendern uebergeht, zeigt eine Annahme wie eine
-// Tatsache - genau das verhindert der Plan in Abschnitt 2.4.
+// Tatsache - genau das soll nie passieren.
 export type Certainty = components["schemas"]["PolicyDeadline"]["certainty"];
 export type DateSource = components["schemas"]["InsurancePolicy"]["main_due_source"];
 export type NoticeTermsSource = components["schemas"]["InsurancePolicy"]["notice_terms_source"];
@@ -586,7 +581,7 @@ export type PremiumPayer = components["schemas"]["ExternalPremiumInput"]["premiu
 export type PremiumFrequency = components["schemas"]["ExternalPremiumInput"]["external_frequency"];
 
 /**
- * `safe_service_holiday` steht seit dem Fristenkern (P2) im Pydantic-Modell
+ * `safe_service_holiday` steht seit dem Fristenkern im Pydantic-Modell
  * (services/api/app/schemas/insurance.py, PolicyDeadline), das generierte
  * OpenAPI-Schema ist dafuer aber noch nicht neu erzeugt worden. Bis dahin hier
  * lokal ergaenzt statt in den Komponenten weggecastet - gleiche Bauart wie

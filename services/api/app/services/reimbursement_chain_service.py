@@ -62,7 +62,7 @@ from app.services import health_document_service, reimbursement_service
 # Ab wann ein eingereichter Fall "laenger als ueblich" auf den Bescheid
 # wartet. Im Erstattungsmodul gab es dafuer keine Schwelle; uebernommen ist
 # die Schweigefrist der Schadenfaelle im naechtlichen Versicherungslauf
-# (worker/insurance/scan.py `_CLAIM_SILENCE_DAYS`, Plan 8.2 Schritt 5): nach
+# (worker/insurance/scan.py `_CLAIM_SILENCE_DAYS`): nach
 # dreissig Tagen sollte sich ein Sachbearbeiter gemeldet haben. Gezaehlt wird
 # ab dem Einreichungsdatum (submission_starts), nie ab dem Rechnungsdatum.
 DECISION_WAIT_DAYS: Final = 30

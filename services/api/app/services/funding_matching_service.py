@@ -1,11 +1,11 @@
-"""Reine Foerder-Matching-Engine (Plan 6.2-6.4): wertet die kleine, validierte
+"""Reine Foerder-Matching-Engine: wertet die kleine, validierte
 Regel-DSL aus `criteria_json`/`benefit_json`/`combination_rules_json` gegen ein
 privates Foerderprofil aus. Kein DB-Zugriff, kein Netz, kein LLM - deterministisch
 und zentgenau nachvollziehbar. `funding_catalog_service.py` bindet dies an echte
 Programmversionen und das Foerderprofil an.
 
 Vier-wertige Kriterienlogik (met/violated/missing/manual) statt einfachem
-Bool: eine fehlende Angabe darf laut Plan niemals zu `ineligible` fuehren,
+Bool: eine fehlende Angabe darf niemals zu `ineligible` fuehren,
 nur ein ausdruecklich verletztes Kriterium. `manual`-Kriterien werden nur dann
 als erfuellt gewertet, wenn der Nutzer sie im Foerderprofil ausdruecklich
 bestaetigt hat (`manual_confirmations`)."""
@@ -27,7 +27,7 @@ class FundingMatchingError(ValueError):
     """Eine Programmversion enthaelt eine nicht unterstuetzte Regelform.
 
     Fuehrt beim Aufrufer zu `unknown`, nie zu einem Absturz - eine kaputte
-    oder zu neue Regelform darf laut Plan 6.3 nur den Katalogtreffer selbst,
+    oder zu neue Regelform darf nur den Katalogtreffer selbst,
     nie die uebrige Anwendung stoeren."""
 
     def __init__(self, code: str, message: str) -> None:
@@ -36,7 +36,7 @@ class FundingMatchingError(ValueError):
 
 
 class EligibilityFacts(BaseModel):
-    """Privates Foerderprofil (Plan 4.10) - validierte, benannte Felder statt
+    """Privates Foerderprofil - validierte, benannte Felder statt
     beliebigem JSON. `extra` haelt programmspezifische Zusatzangaben, die noch
     kein benanntes Feld haben, ohne das Schema staendig brechen zu muessen."""
 
@@ -111,7 +111,7 @@ class ProgramMatchResult(BaseModel):
 
 
 def _prefilter_ok(program: ProgramMatchInput, facts: EligibilityFacts, project_type: str) -> bool:
-    """Plan 6.1: Land/Region, Projektart, Antragstellerart, Gueltigkeit und
+    """Vorfilter: Land/Region, Projektart, Antragstellerart, Gueltigkeit und
     Programmstatus werden VOR der Kriterienauswertung geprueft - ein
     bayerisches Programm taucht in einem BW-Projekt gar nicht erst auf."""
     if program.project_types and project_type not in program.project_types:
@@ -435,7 +435,7 @@ def match_program(
     as_of: date,
 ) -> ProgramMatchResult | None:
     """Wertet EIN Programm gegen das Foerderprofil aus. Gibt `None` zurueck,
-    wenn der Land-/Region-/Typ-/Gueltigkeits-Vorfilter (Plan 6.1) das Programm
+    wenn der Land-/Region-/Typ-/Gueltigkeits-Vorfilter das Programm
     ausschliesst - dann taucht es im Ergebnis gar nicht erst auf, statt als
     `ineligible` zu erscheinen."""
     if not _region_matches(program, country_code, region_code):
@@ -532,7 +532,7 @@ def _pair_combination(a: ProgramMatchInput, b: ProgramMatchInput) -> Combination
 
 
 def evaluate_combinations(programs: list[ProgramMatchInput]) -> list[CombinationResult]:
-    """Plan 6.4: bewertet hoechstens die zehn bestbewerteten (Aufrufreihenfolge
+    """Bewertet hoechstens die zehn bestbewerteten (Aufrufreihenfolge
     = bereits vorsortiert vom Aufrufer) Programme und hoechstens 50
     Paarkombinationen, damit die Engine nicht unbeschraenkt die Potenzmenge
     durchsucht. Nur explizit belegte Regeln liefern `compatible`; alles andere

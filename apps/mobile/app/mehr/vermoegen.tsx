@@ -20,7 +20,7 @@ import { useHousehold } from "../../src/household/HouseholdProvider";
 import { useAssetsAndDebts, useNetWorthReport } from "../../src/hooks/useGoals";
 import { space, typeScale, useTheme, type AccentTone } from "../../src/theme";
 
-// Vermoegen und Schulden laut Architekturplan Abschnitt 11.2 (Phase 7):
+// Vermoegen und Schulden:
 // Bewertungen, Nettovermoegensbericht und Schuldentilgungsprognose.
 
 const ASSET_CLASS_LABELS: Record<string, string> = {

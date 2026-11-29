@@ -65,11 +65,10 @@ import {
 } from "../../src/utils/money";
 
 /**
- * Liquiditaetsvorschau, lesend (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md,
- * Stufe 5). Mobile ist kein verkleinertes Web: es gibt keine Monatstabelle und
+ * Liquiditaetsvorschau, lesend. Mobile ist kein verkleinertes Web: es gibt keine Monatstabelle und
  * keine Szenariobearbeitung.
  *
- * Der Showcase stellt die Kurve nach vorn; hier steht die Aussage davor. Die
+ * Die Aussage steht vor der Kurve. Die
  * Kurve zeigt einen Verlauf, aber nicht, was daraus folgt - und die Frage, mit
  * der man diesen Bildschirm oeffnet, ist "wann wird es knapp", nicht "wie sah
  * der Monat aus".
@@ -180,7 +179,7 @@ function ForecastContent({
   const verdict = describeForecastVerdict(forecast);
 
   // Ohne Einnahmequelle kennt die Vorschau nur Ausgaben. Dann erscheint der
-  // Sperrhinweis STATT der Zahlen (Plan 8.3) - eine Kurve, die zwangslaeufig
+  // Sperrhinweis STATT der Zahlen - eine Kurve, die zwangslaeufig
   // ins Bodenlose faellt, waere keine Information, sondern eine Erschreckung.
   const showNumbers = !verdict.blocksNumbers;
   const trend = showNumbers ? buildTrend(forecast, horizon) : null;
@@ -809,7 +808,7 @@ function PaymentsCard({
 
 function MonthsSection({ forecast, horizon }: { forecast: ForecastResponse; horizon: Horizon }) {
   const theme = useTheme();
-  // Sechs Spalten laufen auf dem Telefon aus dem Bild (Plan 15.1) - jede
+  // Sechs Spalten laufen auf dem Telefon aus dem Bild - jede
   // Monatszeile ist deshalb eine eigene Karte mit Beschriftung je Wert.
   const limit = horizon === "12m" ? HORIZON_LONG_MONTHS : MONTH_CARD_LIMIT;
   const cards = describeForecastMonths(forecast, limit);

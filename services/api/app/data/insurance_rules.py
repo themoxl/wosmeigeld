@@ -1,4 +1,4 @@
-"""Regelkatalog des Bedarfsabgleichs (docs/VERSICHERUNGEN-PLAN.md, 10.3, P6).
+"""Regelkatalog des Bedarfsabgleichs.
 
 Diese Datei ist ein DATENPAKET, kein Rechenweg. Sie sagt, WANN eine Sparte
 einschlaegig ist und WORAUF diese Aussage sich stuetzt; ausgewertet wird sie von
@@ -23,7 +23,7 @@ Vier Leitsaetze, in dieser Reihenfolge verbindlich:
 
 ## Schreibregel fuer `headline` und `rationale`
 
-Dieselbe wie fuer die Zwecktexte des Spartenkatalogs (Plan 3.11), weil dieselben
+Dieselbe wie fuer die Zwecktexte des Spartenkatalogs, weil dieselben
 Redaktionstests darueber laufen: keine Anrede, keine Wertung, keine Superlative,
 keine Pflichtaussage ohne Fundstelle im selben Feld. Eine Wertung darf nur als
 zugeschriebene Fremdaussage mit Quelle und Datum vorkommen ("Stiftung Warentest
@@ -34,31 +34,31 @@ ausgeschrieben ("Paragraph 823 Absatz 1 BGB"), wortgleich zum Seed.
 
 Bedingungsseite: `all`, `any` und ein Vergleich `{"fact": ..., <op>: ...}` mit
 genau einem Operator aus `in`, `gt`, `lt`, `eq`, `is_null`. Die leere Bedingung
-ist die Zeile "immer" aus 10.3. Die Merkmalsnamen sind die des Auswerters
+bedeutet "immer". Die Merkmalsnamen sind die des Auswerters
 (`FACT_LABELS` in `insurance_needs_service`); ein Name, den er nicht kennt,
 erzeugt dort eine Rueckfrage und keine Luecke.
 
-Zielseite: `target_metric` aus der geschlossenen Liste in 10.1, dazu `special`
-fuer die beiden Ausschlussarten aus 10.3 ("Person setzt aus", "Police zaehlt
+Zielseite: `target_metric` aus der geschlossenen Liste des Schemas, dazu
+`special` fuer die beiden Ausschlussarten ("Person setzt aus", "Police zaehlt
 nicht als Erfuellung") und ihr Spiegelbild aus R24. Welche Zielfelder eine
 Metrik verlangt und welche sie nicht tragen darf, prueft der Modellvalidator von
 `InsuranceRule` beim Laden - eine Regel, die dagegen verstoesst, faellt aus und
 erzeugt keinen Befund.
 
-`depends_on_line_key` traegt die Anschlussbedingungen, die 10.3 in Prosa
-schreibt: "R2 erfuellt", "R4 erfuellt", "Hausrat vorhanden". Alle drei meinen
+`depends_on_line_key` traegt die Anschlussbedingungen, fachlich formuliert
+etwa "R2 erfuellt", "R4 erfuellt", "Hausrat vorhanden". Alle drei meinen
 dasselbe - die Anschlussregel prueft eine Hoehe und setzt deshalb die Police
 voraus, deren Fehlen die Basisregel bereits meldet. `required_facts` traegt die
-Pflichtangaben, die 10.3 als "... is not null" schreibt: fehlt eine, lautet das
+Pflichtangaben ("... is not null"): fehlt eine, lautet das
 Ergebnis `unclear` und nennt sie, statt die Regel schweigend fallen zu lassen.
 
-## Nicht uebernommene Zeilen aus 10.3
+## Nicht uebernommene Regeln
 
 Eine Regel, die nie auswerten kann, ist schlimmer als eine fehlende - eine
-fehlende meldet keine Luecke, das ist die sichere Richtung (10.3).
+fehlende meldet keine Luecke, das ist die sichere Richtung.
 
 * **R5** (Krankentagegeld, Berufshaftpflicht): `daily_sickness_allowance` und
-  `professional_liability` gehoeren zu Katalogwelle 3 und sind nicht geseedet.
+  `professional_liability` sind im Spartenkatalog noch nicht geseedet.
   Pruefung 5 des Seed-Tests verlangt einen existierenden `line_key`; die
   Merkmale (`employment_status`, `side_business`) waeren da, die Sparten nicht.
 * **R14a** (Tierhalterhaftpflicht neben Katze oder Kleintier): das geschlossene
@@ -120,7 +120,7 @@ def _lt(merkmal: str, wert: int) -> Condition:
     return {"fact": merkmal, "lt": wert}
 
 
-# "immer" aus 10.3. Der Auswerter liest die leere Bedingung als wahr; sie ist
+# Bedingung "immer". Der Auswerter liest die leere Bedingung als wahr; sie ist
 # der einzige Weg, "ohne Vorbedingung" zu schreiben, ohne ein Merkmal zu
 # erfinden, das es nicht gibt.
 IMMER: Final[Condition] = {}
@@ -358,7 +358,7 @@ INSURANCE_RULES: Final[tuple[Rule, ...]] = (
             "deshalb nicht mehr aus und erzeugen kein Ergebnis statt einer Luecke."
         ),
         note=(
-            "Ausschlussart 1 aus 10.3 und die einzige Zeile ohne Fundstelle: sie "
+            "Ausschlussart 1 (Person setzt aus) und die einzige Zeile ohne Fundstelle: sie "
             "behauptet nichts ueber Versicherungen, sie nimmt eine Person aus den "
             "personenbezogenen Regeln heraus."
         ),
@@ -401,9 +401,9 @@ INSURANCE_RULES: Final[tuple[Rule, ...]] = (
         source_url=_WARENTEST_HAFTPFLICHT,
         source_checked_on=GEPRUEFT,
         note=(
-            "warn_value ist die Anzeigeabstufung aus 10.3 und steht bewusst nicht im "
+            "warn_value ist eine Anzeigeabstufung und steht bewusst nicht im "
             "Begruendungstext: gepruefte Fremdaussage ist die Zehn-Millionen-Schwelle, "
-            "die fuenf Millionen sind eine Vorgabe des Plans."
+            "die fuenf Millionen sind eine eigene Festlegung."
         ),
     ),
     Rule(
@@ -447,7 +447,7 @@ INSURANCE_RULES: Final[tuple[Rule, ...]] = (
         source_url=_VZ_SCHULENDE,
         source_checked_on=GEPRUEFT,
         note=(
-            "10.3 nennt hier den Baustein 'mitversicherte_kinder'. Einen solchen "
+            "Naheliegend waere hier ein Baustein 'mitversicherte_kinder'. Einen solchen "
             "coverage_key gibt es im Katalog nicht, und gemeint ist auch nicht ein "
             "Baustein am Vertrag der Eltern, sondern die eigene Police dieser Person - "
             "deshalb policy_exists mit scope='person'."
@@ -626,7 +626,7 @@ INSURANCE_RULES: Final[tuple[Rule, ...]] = (
         source_url=_VZ_HOCHWASSER,
         source_checked_on=GEPRUEFT,
         note=(
-            "Baustein oder eigenstaendige Police sind nach Plan 3.9 derselbe "
+            "Baustein oder eigenstaendige Police sind derselbe "
             "Sachverhalt; Zielsparte und Bausteinschluessel heissen deshalb gleich."
         ),
     ),
@@ -648,7 +648,7 @@ INSURANCE_RULES: Final[tuple[Rule, ...]] = (
         source_url=_VZ_HAUSRAT,
         source_checked_on=GEPRUEFT,
         note=(
-            "10.3 vergleicht hier Hausratwert und Ruecklage. Ein Vergleich zweier "
+            "Fachlich waere hier Hausratwert gegen Ruecklage zu vergleichen. Ein Vergleich zweier "
             "Merkmale ist im geschlossenen Vokabular nicht ausdrueckbar (nur Merkmal "
             "gegen festen Wert), und eine erfundene Schwelle waere schlimmer als der "
             "Verzicht. Die Ruecklage steht deshalb als Pflichtangabe: fehlt sie, lautet "
@@ -713,7 +713,7 @@ INSURANCE_RULES: Final[tuple[Rule, ...]] = (
         ),
         source_url=_PFLVG_1,
         source_checked_on=GEPRUEFT,
-        note="Ausschlussart 2 aus 10.3: die Police zaehlt nicht als Erfuellung.",
+        note="Ausschlussart 2: die Police zaehlt nicht als Erfuellung.",
     ),
     Rule(
         rule_key="R9a",
@@ -732,8 +732,8 @@ INSURANCE_RULES: Final[tuple[Rule, ...]] = (
         source_url=_VZ_KFZ,
         source_checked_on=GEPRUEFT,
         note=(
-            "Stufe S4: neutral und eingeklappt, nie als Kuendigungsaufforderung (3.10, "
-            "17.3). Die Vollkasko als Baustein 'full_casco' ist nach 3.9 derselbe "
+            "Stufe S4: neutral und eingeklappt, nie als Kuendigungsaufforderung. "
+            "Die Vollkasko als Baustein 'full_casco' ist derselbe "
             "Sachverhalt wie die eigenstaendige Police."
         ),
     ),

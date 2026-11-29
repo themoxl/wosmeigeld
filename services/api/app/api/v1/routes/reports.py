@@ -1,4 +1,4 @@
-"""API-Endpunkte fuer Auswertungen und Dashboard (Phase 5)."""
+"""API-Endpunkte fuer Auswertungen und Dashboard."""
 
 import calendar
 from datetime import date, timedelta
@@ -28,7 +28,7 @@ HouseholdSession = Annotated[tuple[AsyncSession, UUID], Depends(get_household_se
 # Horizont, in dem eine Abbuchung noch disponierbar ist.
 _UPCOMING_DUE_DAYS: Final = 7
 
-# Vorlauf des Fixkostentrends: fuer den Vorjahresvergleich (I10) braucht auch
+# Vorlauf des Fixkostentrends: fuer den Vorjahresvergleich braucht auch
 # der aelteste ausgewiesene Monat seinen Vorjahresmonat. Zwoelf zusaetzliche
 # Monate fallen dadurch aus derselben Abfrage ab und kosten keine zweite.
 _FIXED_COSTS_YOY_LOOKBACK_MONTHS: Final = 12

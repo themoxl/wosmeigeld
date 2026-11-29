@@ -1,9 +1,9 @@
-"""P0-Abnahme (Plan 16, P0): Schema-/RLS-Isolationstests fuer das neue
-Vorhaben-Datenmodell. Es gibt noch keine API-Routen (die kommen erst ab P1);
-deshalb wird direkt gegen die Datenbank getestet -- mit einer psycopg-
+"""Schema-/RLS-Isolationstests fuer das Vorhaben-Datenmodell. Sie pruefen die
+Datenbank unabhaengig von den API-Routen; deshalb wird direkt gegen die
+Datenbank getestet -- mit einer psycopg-
 Superuser-Verbindung fuer den Testaufbau (RLS umgangen) und ueber die
 Async-Engine der App fuer die eigentliche RLS-/Rollenpruefung, genau wie
-`test_household_isolation.py` es fuer Phase 1 vorgemacht hat.
+`test_household_isolation.py` es fuer den Haushaltskern vormacht.
 """
 
 import json

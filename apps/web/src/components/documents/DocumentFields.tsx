@@ -36,7 +36,8 @@ function toDraft(fields: Partial<ContractFields>): Draft {
   for (const key of CONTRACT_FIELD_KEYS) {
     const value = fields[key];
     if (value == null) draft[key] = "";
-    else if (key === "amount_minor") draft[key] = ((value as number) / 100).toFixed(2).replace(".", ",");
+    else if (key === "amount_minor")
+      draft[key] = ((value as number) / 100).toFixed(2).replace(".", ",");
     else draft[key] = String(value);
   }
   return draft;
@@ -118,8 +119,8 @@ export function DocumentFields({
   if (!docType) {
     return (
       <p className="documents-muted">
-        Der Dokumenttyp steht noch nicht fest. Vertragsfelder gibt es für Verträge,
-        Preisanpassungen und Policen.
+        Der Dokumenttyp steht noch nicht fest. Vertragsfelder gibt es für Verträge, Preisanpassungen
+        und Policen.
       </p>
     );
   }
@@ -201,7 +202,11 @@ export function DocumentFields({
       )}
 
       {draft ? (
-        <form className="documents-fields-form" onSubmit={submit} aria-labelledby={`${baseId}-legend`}>
+        <form
+          className="documents-fields-form"
+          onSubmit={submit}
+          aria-labelledby={`${baseId}-legend`}
+        >
           <p id={`${baseId}-legend`} className="documents-visually-hidden">
             Vertragsfelder korrigieren
           </p>
@@ -234,7 +239,11 @@ export function DocumentFields({
                   className="form-input"
                   type={DATE_FIELDS.has(key) ? "date" : "text"}
                   inputMode={
-                    key === "amount_minor" ? "decimal" : INTEGER_FIELDS.has(key) ? "numeric" : undefined
+                    key === "amount_minor"
+                      ? "decimal"
+                      : INTEGER_FIELDS.has(key)
+                        ? "numeric"
+                        : undefined
                   }
                   placeholder={key === "amount_minor" ? "0,00" : undefined}
                   value={draft[key]}

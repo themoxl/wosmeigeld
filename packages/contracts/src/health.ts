@@ -1,6 +1,6 @@
 // Vertrag zwischen services/api (GET /v1/system/health) und den Clients
-// (apps/web Statusseite, apps/mobile "Heute"-Screen). Siehe Architekturplan
-// Abschnitt 16 (Observability und Support).
+// (apps/web Statusseite, apps/mobile "Heute"-Screen) fuer Observability und
+// Support.
 
 export type ServiceStatus = "ok" | "degraded" | "down" | "unknown";
 

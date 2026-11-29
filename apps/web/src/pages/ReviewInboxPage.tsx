@@ -1,5 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../auth/AuthProvider";
 import { useHousehold } from "../household/HouseholdProvider";
@@ -53,6 +60,8 @@ import type {
   RuleApplyResult,
 } from "../lib/types";
 import { Modal } from "../components/Modal";
+import { DetailPanel } from "../components/DetailPanel";
+import "./reviewDetailPanel.css";
 import { AiErrorNotice, AiReasonNotice } from "../components/AiReasonNotice";
 import { BookedDuplicatesPanel } from "../components/BookedDuplicatesPanel";
 import { CategoryPicker } from "../components/CategoryPicker";
@@ -100,8 +109,7 @@ const CONTRACT_KEY_SOURCE_LABELS: Record<ContractKeySource, string> = {
 };
 
 /**
- * Die fünf Bestandteile des Vertrags-Scores mit ihrem Gewicht
- * (docs/VERTRAEGE-FIXKOSTEN-PLAN.md Abschnitt 6.4).
+ * Die fünf Bestandteile des Vertrags-Scores mit ihrem Gewicht.
  *
  * Gewicht und Klartext stehen bewusst mit in der Oberfläche: „71 %" allein
  * begründet nichts, und ohne Begründung kann niemand beurteilen, ob der
@@ -147,6 +155,64 @@ const SCORE_PARTS: {
 ];
 
 const REVIEW_PAGE_SIZE = 100;
+
+const REVIEW_TABS = [
+  { id: "kategorien", label: "Kategorien" },
+  { id: "duplikate", label: "Duplikate" },
+  { id: "umbuchungen", label: "Umbuchungen" },
+  { id: "vertraege", label: "Verträge" },
+] as const;
+
+type ReviewTab = (typeof REVIEW_TABS)[number]["id"];
+
+const REVIEW_ANCHOR_TABS: Record<string, ReviewTab> = {
+  "review-buchungen": "kategorien",
+  "booked-duplicates": "duplikate",
+  "review-dubletten": "duplikate",
+  "review-umbuchungen": "umbuchungen",
+  "review-vertraege": "vertraege",
+  "review-vertragsdubletten": "vertraege",
+  "review-ausbleibende-zahlungen": "vertraege",
+  "review-vertragsbetrag": "vertraege",
+};
+
+function handleReviewTabKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+  const lastIndex = REVIEW_TABS.length - 1;
+  const indices: Record<string, number> = {
+    ArrowLeft: index === 0 ? lastIndex : index - 1,
+    ArrowRight: index === lastIndex ? 0 : index + 1,
+    Home: 0,
+    End: lastIndex,
+  };
+  const nextIndex = indices[event.key];
+  if (nextIndex === undefined) return;
+  event.preventDefault();
+  const tabs =
+    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+  tabs?.[nextIndex]?.focus();
+}
+
+function ReviewTabPanel({
+  id,
+  active,
+  children,
+}: {
+  id: ReviewTab;
+  active: ReviewTab;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      id={`review-panel-${id}`}
+      className="review-sections review-tab-panel"
+      role="tabpanel"
+      aria-labelledby={`review-tab-${id}`}
+      hidden={active !== id}
+    >
+      {children}
+    </section>
+  );
+}
 
 type ContractEndedAction = "ended" | "active" | "paused";
 
@@ -337,12 +403,28 @@ export function ReviewInboxPage() {
   const { selectedHouseholdId } = useHousehold();
   const queryClient = useQueryClient();
   const { formatDate } = useFormatDate();
+  const location = useLocation();
+  const navigate = useNavigate();
 
   const token = session?.access_token;
   const householdId = selectedHouseholdId ?? "";
+  const detailScope = JSON.stringify([session?.user?.id, householdId]);
+  const [initialTab, setInitialTab] = useState<{ scope: string; id: ReviewTab }>();
 
-  const [correctModal, setCorrectModal] = useState<CorrectModalState | null>(null);
-  const [suggestionDetailSourceId, setSuggestionDetailSourceId] = useState<string | null>(null);
+  const [work, setWork] = useState<
+    | ((
+        | { kind: "correction"; target: CorrectModalState }
+        | { kind: "recognition"; sourceId: string }
+        | { kind: "proposals" }
+      ) & { scope: string })
+    | null
+  >(null);
+  if (work && work.scope !== detailScope) setWork(null);
+  const correctModal = work?.kind === "correction" ? work.target : null;
+  const suggestionDetailSourceId = work?.kind === "recognition" ? work.sourceId : null;
+  const closeWork = () => setWork((current) => (current === work ? null : current));
+  const setCorrectModal = (target: CorrectModalState) =>
+    setWork({ kind: "correction", target, scope: detailScope });
   const [dismissSuggestion, setDismissSuggestion] = useState<ReviewItemContractSuggestion | null>(
     null,
   );
@@ -418,7 +500,8 @@ export function ReviewInboxPage() {
     // React Query behaelt die letzte Seite sichtbar, waehrend Filter oder
     // Seitenwechsel geladen werden. Dadurch bleibt insbesondere das
     // Suchfeld durchgehend montiert und fokussiert.
-    placeholderData: (previousData) => previousData,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[1] === householdId ? previousData : undefined,
   });
 
   // Der Vorschlag ist nirgends gespeichert: das Detail wird bei jedem Aufruf
@@ -441,8 +524,7 @@ export function ReviewInboxPage() {
   });
 
   // Bestehende Regeln werden gebraucht, um eine konkurrierende Regel fuer
-  // denselben Zahlungsempfaenger anzuzeigen, statt sie still zu ueberschreiben
-  // (docs/KATEGORISIERUNGSPLAN.md, "Review und Import").
+  // denselben Zahlungsempfaenger anzuzeigen, statt sie still zu ueberschreiben.
   const { data: existingRules } = useQuery<ClassificationRule[]>({
     queryKey: ["rules", householdId],
     queryFn: () => listClassificationRules(token!, householdId),
@@ -590,7 +672,6 @@ export function ReviewInboxPage() {
       correctReviewProposal(token!, householdId, input),
     onSuccess: () => {
       invalidateAfterAction();
-      setCorrectModal(null);
     },
   });
 
@@ -609,7 +690,6 @@ export function ReviewInboxPage() {
         match_account: ruleMatchAccount,
       });
     },
-    onSuccess: setRulePreview,
   });
 
   const historyMatchMutation = useMutation({
@@ -618,11 +698,6 @@ export function ReviewInboxPage() {
         throw new Error("Bitte zuerst eine Buchung wählen.");
       }
       return getReviewHistoryMatch(token!, householdId, correctModal.transactionId);
-    },
-    onSuccess: (result) => {
-      if (result.category_id) {
-        setSelectedCategoryId(result.category_id);
-      }
     },
   });
 
@@ -714,6 +789,7 @@ export function ReviewInboxPage() {
 
   const closeProposalModal = () => {
     if (proposalApplyMutation.isPending) return;
+    closeWork();
     setProposalBatch(null);
     setProposalApplied(false);
     proposalPreviewMutation.reset();
@@ -725,40 +801,73 @@ export function ReviewInboxPage() {
   // llm_calls protokolliert - das soll eine bewusste Handlung bleiben.
   const aiSuggestMutation = useMutation({
     mutationFn: (input: AIClassifyInput) => classifyWithAI(token!, householdId, input),
-    onSuccess: (result) => {
-      // Ein no_match (category_id === null) ist eine gueltige Antwort und darf
-      // die bestehende Auswahl NICHT ueberschreiben - sonst waere "kein
-      // passender Treffer" faktisch doch ein erzwungener Treffer.
-      if (result.category_id) {
-        setSelectedCategoryId(String(result.category_id));
-      }
-    },
   });
+  const resetCorrectionRequests = () => {
+    aiSuggestMutation.reset();
+    historyMatchMutation.reset();
+    rulePreviewMutation.reset();
+  };
+  const resetCorrectionFeedback = () => {
+    resetCorrectionRequests();
+    setRulePreview(null);
+    setShowRegexHelp(false);
+  };
+  const resetFeedbackForScope = useEffectEvent(resetCorrectionRequests);
+  useEffect(() => resetFeedbackForScope(), [detailScope]);
+  const closeCorrection = () => {
+    resetCorrectionFeedback();
+    closeWork();
+  };
+  const previewRule = () => rulePreviewMutation.mutate(undefined, { onSuccess: setRulePreview });
+  const openProposalPanel = () => {
+    if (
+      proposalPreviewMutation.isPending ||
+      proposalApplyMutation.isPending ||
+      correctMutation.isPending
+    )
+      return;
+    resetCorrectionFeedback();
+    setProposalBatch(null);
+    setWork({ kind: "proposals", scope: detailScope });
+    proposalPreviewMutation.mutate();
+  };
+  const openRecognitionPanel = (sourceId: string) => {
+    if (proposalApplyMutation.isPending || correctMutation.isPending) return;
+    resetCorrectionFeedback();
+    setWork({ kind: "recognition", sourceId, scope: detailScope });
+  };
 
   const handleRequestAISuggestion = () => {
     if (!correctModal) return;
     aiSuggestMutation.reset();
     const contractSuggestion =
       correctModal.kind === "contract_suggestion" ? correctModal.suggestion : null;
-    aiSuggestMutation.mutate({
-      transaction_id:
-        correctModal.kind === "unclassified"
-          ? correctModal.transactionId
-          : contractSuggestion?.source_transaction_id,
-      payee_raw:
-        correctModal.kind === "contract_suggestion"
-          ? correctModal.suggestion.payee_label
-          : correctModal.payee,
-      purpose: correctModal.kind === "unclassified" ? correctModal.purpose || null : null,
-      // Bei einem Vertrag bekommt die KI den echten letzten Betrag statt des
-      // bisherigen Platzhalters 0 EUR - mit dem Vorzeichen der Richtung, sonst
-      // schlüge sie für eine Ausgabe Einnahmekategorien vor.
-      amount_minor: contractSuggestion
-        ? signedAmountMinor(contractSuggestion.amount_minor, contractSuggestion.direction)
-        : correctModal.kind === "unclassified"
-          ? correctModal.amountMinor
-          : 0,
-    });
+    aiSuggestMutation.mutate(
+      {
+        transaction_id:
+          correctModal.kind === "unclassified"
+            ? correctModal.transactionId
+            : contractSuggestion?.source_transaction_id,
+        payee_raw:
+          correctModal.kind === "contract_suggestion"
+            ? correctModal.suggestion.payee_label
+            : correctModal.payee,
+        purpose: correctModal.kind === "unclassified" ? correctModal.purpose || null : null,
+        // Bei einem Vertrag bekommt die KI den echten letzten Betrag statt des
+        // bisherigen Platzhalters 0 EUR - mit dem Vorzeichen der Richtung, sonst
+        // schlüge sie für eine Ausgabe Einnahmekategorien vor.
+        amount_minor: contractSuggestion
+          ? signedAmountMinor(contractSuggestion.amount_minor, contractSuggestion.direction)
+          : correctModal.kind === "unclassified"
+            ? correctModal.amountMinor
+            : 0,
+      },
+      {
+        onSuccess: (result) => {
+          if (result.category_id) setSelectedCategoryId(String(result.category_id));
+        },
+      },
+    );
   };
 
   const handleOpenCorrectUnclassified = (
@@ -769,6 +878,8 @@ export function ReviewInboxPage() {
     accountId: string,
     currentCategoryId: string,
   ) => {
+    if (proposalApplyMutation.isPending || correctMutation.isPending) return;
+    resetCorrectionFeedback();
     setCorrectModal({
       kind: "unclassified",
       transactionId,
@@ -784,10 +895,6 @@ export function ReviewInboxPage() {
     setRuleMatchPurpose(false);
     setRuleMatchExactAmount(true);
     setRuleMatchAccount(false);
-    setRulePreview(null);
-    rulePreviewMutation.reset();
-    historyMatchMutation.reset();
-    aiSuggestMutation.reset();
     // Gibt es fuer diesen Zahlungsempfaenger bereits eine aktive Regel, ist
     // "kuenftig immer" bewusst NICHT vorbelegt - die vorhandene Regel wird
     // stattdessen angezeigt und muss ausdruecklich bestaetigt werden.
@@ -795,15 +902,17 @@ export function ReviewInboxPage() {
   };
 
   const handleOpenCorrectDuplicate = (importRowId: string, payee: string) => {
+    if (proposalApplyMutation.isPending || correctMutation.isPending) return;
+    resetCorrectionFeedback();
     setCorrectModal({ kind: "possible_duplicate", importRowId, payee });
     setSelectedCategoryId("");
-    aiSuggestMutation.reset();
   };
 
   const handleOpenAcceptContract = (suggestion: ReviewItemContractSuggestion) => {
+    if (proposalApplyMutation.isPending || correctMutation.isPending) return;
+    resetCorrectionFeedback();
     setCorrectModal({ kind: "contract_suggestion", suggestion });
     setSelectedCategoryId(suggestion.suggested_category_id ?? "");
-    aiSuggestMutation.reset();
   };
 
   const openDismissContract = (suggestion: ReviewItemContractSuggestion) => {
@@ -818,27 +927,33 @@ export function ReviewInboxPage() {
     if (!correctModal || !selectedCategoryId) return;
     if (correctModal.kind === "unclassified") {
       if (createRule && rulePreview === null) {
-        rulePreviewMutation.mutate();
+        previewRule();
         return;
       }
-      correctMutation.mutate({
-        type: "unclassified",
-        transaction_id: correctModal.transactionId,
-        category_id: selectedCategoryId,
-        payee_label: payeePattern || undefined,
-        create_rule_always: createRule,
-        rule_match_payee: ruleMatchPayee,
-        rule_match_purpose: ruleMatchPurpose,
-        rule_match_exact_amount: ruleMatchExactAmount,
-        rule_match_account: ruleMatchAccount,
-        apply_rule_to_existing: createRule && rulePreview !== null,
-      });
+      correctMutation.mutate(
+        {
+          type: "unclassified",
+          transaction_id: correctModal.transactionId,
+          category_id: selectedCategoryId,
+          payee_label: payeePattern || undefined,
+          create_rule_always: createRule,
+          rule_match_payee: ruleMatchPayee,
+          rule_match_purpose: ruleMatchPurpose,
+          rule_match_exact_amount: ruleMatchExactAmount,
+          rule_match_account: ruleMatchAccount,
+          apply_rule_to_existing: createRule && rulePreview !== null,
+        },
+        { onSuccess: closeCorrection },
+      );
     } else if (correctModal.kind === "possible_duplicate") {
-      correctMutation.mutate({
-        type: "possible_duplicate",
-        import_row_id: correctModal.importRowId,
-        category_id: selectedCategoryId,
-      });
+      correctMutation.mutate(
+        {
+          type: "possible_duplicate",
+          import_row_id: correctModal.importRowId,
+          category_id: selectedCategoryId,
+        },
+        { onSuccess: closeCorrection },
+      );
     } else {
       acceptMutation.mutate(
         {
@@ -846,7 +961,7 @@ export function ReviewInboxPage() {
           source_transaction_id: correctModal.suggestion.source_transaction_id,
           category_id: selectedCategoryId,
         },
-        { onSuccess: () => setCorrectModal(null) },
+        { onSuccess: closeCorrection },
       );
     }
   };
@@ -956,23 +1071,54 @@ export function ReviewInboxPage() {
     contractDuplicates.length +
     contractEndedChecks.length +
     contractAmountChanges.length;
-  const contractTarget = contractSuggestions.length
-    ? "review-vertraege"
-    : contractDuplicates.length
-      ? "review-vertragsdubletten"
-      : contractEndedChecks.length
-        ? "review-ausbleibende-zahlungen"
-        : "review-vertragsbetrag";
-  const reviewGroups = [
-    { label: "Kategorien", count: unclassifiedOpenCount, target: "review-buchungen" },
-    {
-      label: "Dubletten",
-      count: bookedDuplicateCount + duplicates.length,
-      target: bookedDuplicateCount ? "booked-duplicates" : "review-dubletten",
-    },
-    { label: "Umbuchungen", count: transfers.length, target: "review-umbuchungen" },
-    { label: "Verträge", count: contractCount, target: contractTarget },
-  ];
+  const reviewCounts: Record<ReviewTab, number> = {
+    kategorien: unclassifiedOpenCount,
+    duplikate: bookedDuplicateCount + duplicates.length,
+    umbuchungen: transfers.length,
+    vertraege: contractCount,
+  };
+  const firstOpenTab = REVIEW_TABS.find(({ id }) => reviewCounts[id] > 0)?.id ?? "kategorien";
+  const hasInboxData = Boolean(inboxData);
+  if (hasInboxData && initialTab?.scope !== detailScope) {
+    setInitialTab({ scope: detailScope, id: firstOpenTab });
+  }
+
+  const anchor = location.hash.slice(1);
+  const anchorTab = Object.hasOwn(REVIEW_ANCHOR_TABS, anchor)
+    ? REVIEW_ANCHOR_TABS[anchor]
+    : undefined;
+  const tabInUrl = new URLSearchParams(location.search).get("tab");
+  const explicitTab = REVIEW_TABS.find(({ id }) => id === tabInUrl)?.id;
+  const activeTab =
+    anchorTab ?? explicitTab ?? (initialTab?.scope === detailScope ? initialTab.id : firstOpenTab);
+  const correctionTab: ReviewTab =
+    correctModal?.kind === "contract_suggestion"
+      ? "vertraege"
+      : correctModal?.kind === "possible_duplicate"
+        ? "duplikate"
+        : "kategorien";
+  const firstContractSection = [
+    ["review-vertraege", contractSuggestions.length],
+    ["review-vertragsdubletten", contractDuplicates.length],
+    ["review-ausbleibende-zahlungen", contractEndedChecks.length],
+    ["review-vertragsbetrag", contractAmountChanges.length],
+  ].find(([, count]) => Boolean(count))?.[0];
+
+  function chooseTab(id: ReviewTab) {
+    if (activeTab === id && !anchorTab) return;
+    const params = new URLSearchParams(location.search);
+    params.set("tab", id);
+    navigate({ pathname: location.pathname, search: `?${params.toString()}`, hash: "" });
+  }
+
+  useEffect(() => {
+    if (anchorTab && hasInboxData) {
+      const target =
+        document.getElementById(anchor) ?? document.getElementById(`review-panel-${anchorTab}`);
+      if (target instanceof HTMLDetailsElement) target.open = true;
+      target?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [anchor, anchorTab, hasInboxData]);
 
   // Schreibende Aktionen dieser Seite duerfen nicht still scheitern: jede
   // fehlgeschlagene Mutation wird sichtbar gemeldet, statt nur die Inbox
@@ -1002,159 +1148,25 @@ export function ReviewInboxPage() {
         </div>
       </div>
 
-      {inboxData && (
-        <nav className="review-overview" aria-label="Zu den offenen Fällen springen">
-          <ul>
-            {reviewGroups.map(({ label, count, target }) => (
-              <li key={target}>
-                {count > 0 ? (
-                  <a href={`#${target}`} className="review-overview__entry">
-                    <span>{label}</span>
-                    <strong>{count}</strong>
-                  </a>
-                ) : (
-                  <span className="review-overview__entry review-overview__entry--empty">
-                    <span>{label}</span>
-                    <strong>0</strong>
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </nav>
-      )}
-
-      <section
-        id="review-buchungen"
-        className="review-control-panel"
-        aria-label="Buchungen kategorisieren"
-      >
-        {/* Block 1: Bestands- & Regelabgleich */}
-        <div className="review-control-card">
-          <div className="review-control-card__header">
-            <div className="review-control-card__title">
-              <div>
-                <h3>Bestand und Regeln</h3>
-                <p>Findet Kategorien aus früheren Buchungen und aktiven Regeln.</p>
-              </div>
-            </div>
-            {historyMatchesMutation.data && (
-              <span
-                className={`status-badge ${
-                  historyMatchesMutation.data.matched_count > 0
-                    ? "status-badge--positive"
-                    : "status-badge--neutral"
-                }`}
-                role="status"
-              >
-                {historyMatchesMutation.data.matched_count} von{" "}
-                {historyMatchesMutation.data.checked_count} ohne KI gefunden
-              </span>
-            )}
-          </div>
-          <div className="review-control-card__actions">
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => historyMatchesMutation.mutate()}
-              disabled={historyMatchesMutation.isPending || !token || !householdId}
-            >
-              {historyMatchesMutation.isPending
-                ? "Prüfe Bestand und Regeln…"
-                : "Bestand & Regeln prüfen (ohne KI)"}
-            </button>
-
-            {historyMatchedCount > 0 && (
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() => bulkAcceptHistoryMatchesMutation.mutate()}
-                disabled={bulkAcceptHistoryMatchesMutation.isPending || !token || !householdId}
-              >
-                {bulkAcceptHistoryMatchesMutation.isPending
-                  ? `Übernehme ${historyMatchedCount} Vorschläge…`
-                  : `✓ Alle ${historyMatchedCount} Bestandsvorschläge übernehmen`}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Block 2: KI-Kategorisierung */}
-        <div className="review-control-card review-control-card--ai">
-          <div className="review-control-card__header">
-            <div className="review-control-card__title">
-              <div>
-                <h3>KI-Kategorisierung</h3>
-                <p>Erstellt und prüft Vorschläge für offene Buchungen.</p>
-              </div>
-            </div>
-            {isClassifyRunActive && classifyRun ? (
-              <div className="status-badge status-badge--neutral">
-                ✨ {classifyRun.processed_count} von {classifyRun.total_count} klassifiziert…
-              </div>
-            ) : (
-              <>
-                {classifyRun?.status === "completed" && (
-                  <div className="status-badge status-badge--positive">
-                    ✅ Klassifizierung abgeschlossen ({classifyRun.success_count} erfolgreich)
-                  </div>
-                )}
-                {classifyRun?.status === "failed" && (
-                  <div className="status-badge status-badge--error">
-                    Klassifizierung fehlgeschlagen
-                    {classifyRun.error_message ? `: ${classifyRun.error_message}` : ""}
-                  </div>
-                )}
-                {classifyRun?.status === "cancelled" && (
-                  <div className="status-badge status-badge--neutral">
-                    Klassifizierung abgebrochen ({classifyRun.processed_count} verarbeitet)
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-          <div className="review-control-card__actions">
-            {isClassifyRunActive && classifyRun ? (
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => cancelClassificationMutation.mutate(classifyRun.id)}
-                disabled={cancelClassificationMutation.isPending || classifyRun.cancel_requested}
-              >
-                {classifyRun.cancel_requested ? "Abbruch angefordert…" : "Lauf abbrechen"}
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() =>
-                    startClassificationMutation.mutate({ task_type: "transaction_classification" })
-                  }
-                  disabled={
-                    startClassificationMutation.isPending ||
-                    !token ||
-                    !householdId ||
-                    unclassifiedOpenCount === 0
-                  }
-                >
-                  ✨ KI-Kategorisierung für alle offenen Buchungen starten
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => proposalPreviewMutation.mutate()}
-                  disabled={proposalPreviewMutation.isPending || !token || !householdId}
-                >
-                  {proposalPreviewMutation.isPending
-                    ? "Prüfe KI-Vorschläge…"
-                    : "Offene KI-Vorschläge prüfen"}
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      </section>
+      <div className="review-tabs" role="tablist" aria-label="Prüfbereiche">
+        {REVIEW_TABS.map(({ id, label }, index) => (
+          <button
+            key={id}
+            type="button"
+            id={`review-tab-${id}`}
+            role="tab"
+            aria-label={hasInboxData ? `${label} ${reviewCounts[id]}` : label}
+            aria-selected={activeTab === id}
+            aria-controls={`review-panel-${id}`}
+            tabIndex={activeTab === id ? 0 : -1}
+            onClick={() => chooseTab(id)}
+            onKeyDown={(event) => handleReviewTabKey(event, index)}
+          >
+            {label}
+            {hasInboxData && <span className="review-tabs__count">{reviewCounts[id]}</span>}
+          </button>
+        ))}
+      </div>
 
       {isLoading && <p className="placeholder-note">Lade Review-Inbox...</p>}
 
@@ -1179,650 +1191,814 @@ export function ReviewInboxPage() {
         </p>
       )}
 
-      {!isLoading && !error && totalItems === 0 && (
-        <div className="card" style={{ textAlign: "center", padding: "var(--space-6)" }}>
-          <h2 className="card-heading">Alles erledigt</h2>
-          <p className="card-body">Es gibt aktuell keine offenen Review-Fälle.</p>
-        </div>
-      )}
+      {hasInboxData && !error && (
+        <>
+          <ReviewTabPanel id="kategorien" active={activeTab}>
+            <section
+              id="review-buchungen"
+              className="review-classification-tools"
+              aria-label="Buchungen kategorisieren"
+            >
+              {/* Block 1: Bestands- & Regelabgleich */}
+              <div className="review-control-card">
+                <div className="review-control-card__header">
+                  <div className="review-control-card__title">
+                    <div>
+                      <h3>Bestand und Regeln</h3>
+                    </div>
+                  </div>
+                  {historyMatchesMutation.data && (
+                    <span
+                      className={`status-badge ${
+                        historyMatchesMutation.data.matched_count > 0
+                          ? "status-badge--positive"
+                          : "status-badge--neutral"
+                      }`}
+                      role="status"
+                    >
+                      {historyMatchesMutation.data.matched_count} von{" "}
+                      {historyMatchesMutation.data.checked_count} ohne KI gefunden
+                    </span>
+                  )}
+                </div>
+                <div className="review-control-card__actions">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => historyMatchesMutation.mutate()}
+                    disabled={historyMatchesMutation.isPending || !token || !householdId}
+                  >
+                    {historyMatchesMutation.isPending
+                      ? "Suche Vorschläge …"
+                      : "Bestandsvorschläge finden"}
+                  </button>
 
-      {!isLoading && !error && (
-        <div className="review-sections">
-          {/* Section 1: Unklassifizierte Umsätze */}
-          {unclassifiedOpenCount > 0 && (
-            <div className="card">
-              <h2 className="card-heading">
-                Unklassifizierte Umsätze (
-                {unclassifiedSearch
-                  ? `${unclassifiedTotalCount} Treffer von ${unclassifiedOpenCount}`
-                  : unclassifiedOpenCount}
-                )
-              </h2>
-              <p className="card-body" style={{ marginBottom: "var(--space-3)" }}>
-                Weisen Sie diesen Buchungen direkt eine Kategorie zu oder korrigieren Sie sie.
-              </p>
-              <div className="review-unclassified-toolbar">
-                <label className="form-field review-unclassified-search">
-                  <span className="form-label">Empfänger oder Verwendungszweck filtern</span>
-                  <input
-                    type="search"
-                    className="form-input"
-                    value={unclassifiedSearchInput}
-                    placeholder="z. B. GitHub, Miete, Rechnung…"
-                    onChange={(event) => setUnclassifiedSearchInput(event.target.value)}
-                  />
-                </label>
-                <span className="placeholder-note" role="status" aria-live="polite">
-                  {isFetching && !isLoading ? "Aktualisiere… · " : ""}
-                  {unclassifiedTotalCount > 0
-                    ? `${unclassifiedOffset + 1}–${unclassifiedPageEnd} von ${unclassifiedTotalCount}`
-                    : "Keine Treffer"}
-                </span>
+                  {historyMatchedCount > 0 && (
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      onClick={() => bulkAcceptHistoryMatchesMutation.mutate()}
+                      disabled={
+                        bulkAcceptHistoryMatchesMutation.isPending || !token || !householdId
+                      }
+                    >
+                      {bulkAcceptHistoryMatchesMutation.isPending
+                        ? `Übernehme ${historyMatchedCount} Vorschläge…`
+                        : `${historyMatchedCount} Vorschläge übernehmen`}
+                    </button>
+                  )}
+                </div>
               </div>
 
-              {unclassified.length > 0 ? (
+              {/* Block 2: KI-Kategorisierung */}
+              <div className="review-control-card review-control-card--ai">
+                <div className="review-control-card__header">
+                  <div className="review-control-card__title">
+                    <div>
+                      <h3>KI-Kategorisierung</h3>
+                    </div>
+                  </div>
+                  {isClassifyRunActive && classifyRun ? (
+                    <div className="status-badge status-badge--neutral">
+                      ✨ {classifyRun.processed_count} von {classifyRun.total_count} klassifiziert…
+                    </div>
+                  ) : (
+                    <>
+                      {classifyRun?.status === "completed" && (
+                        <div className="status-badge status-badge--positive">
+                          ✅ Klassifizierung abgeschlossen ({classifyRun.success_count} erfolgreich)
+                        </div>
+                      )}
+                      {classifyRun?.status === "failed" && (
+                        <div className="status-badge status-badge--error">
+                          Klassifizierung fehlgeschlagen
+                          {classifyRun.error_message ? `: ${classifyRun.error_message}` : ""}
+                        </div>
+                      )}
+                      {classifyRun?.status === "cancelled" && (
+                        <div className="status-badge status-badge--neutral">
+                          Klassifizierung abgebrochen ({classifyRun.processed_count} verarbeitet)
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+                <div className="review-control-card__actions">
+                  {isClassifyRunActive && classifyRun ? (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => cancelClassificationMutation.mutate(classifyRun.id)}
+                      disabled={
+                        cancelClassificationMutation.isPending || classifyRun.cancel_requested
+                      }
+                    >
+                      {classifyRun.cancel_requested ? "Abbruch angefordert…" : "Lauf abbrechen"}
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() =>
+                          startClassificationMutation.mutate({
+                            task_type: "transaction_classification",
+                          })
+                        }
+                        disabled={
+                          startClassificationMutation.isPending ||
+                          !token ||
+                          !householdId ||
+                          unclassifiedOpenCount === 0
+                        }
+                      >
+                        KI-Kategorisierung starten
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={openProposalPanel}
+                        disabled={!token || !householdId}
+                        aria-disabled={proposalPreviewMutation.isPending || undefined}
+                      >
+                        {proposalPreviewMutation.isPending
+                          ? "Prüfe KI-Vorschläge…"
+                          : "KI-Vorschläge prüfen"}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </section>
+            {/* Section 1: Unklassifizierte Umsätze */}
+            {unclassifiedOpenCount > 0 && (
+              <div className="card">
+                <h2 className="card-heading">
+                  Unklassifizierte Umsätze (
+                  {unclassifiedSearch
+                    ? `${unclassifiedTotalCount} Treffer von ${unclassifiedOpenCount}`
+                    : unclassifiedOpenCount}
+                  )
+                </h2>
+                <div className="review-unclassified-toolbar">
+                  <label className="form-field review-unclassified-search">
+                    <span className="form-label">Empfänger oder Verwendungszweck filtern</span>
+                    <input
+                      type="search"
+                      className="form-input"
+                      value={unclassifiedSearchInput}
+                      placeholder="z. B. GitHub, Miete, Rechnung…"
+                      onChange={(event) => setUnclassifiedSearchInput(event.target.value)}
+                    />
+                  </label>
+                  <span className="placeholder-note" role="status" aria-live="polite">
+                    {isFetching && !isLoading ? "Aktualisiere… · " : ""}
+                    {unclassifiedTotalCount > 0
+                      ? `${unclassifiedOffset + 1}–${unclassifiedPageEnd} von ${unclassifiedTotalCount}`
+                      : "Keine Treffer"}
+                  </span>
+                </div>
+
+                {unclassified.length > 0 ? (
+                  <div className="txn-table-wrapper review-unclassified-table">
+                    <table className="txn-table" role="table" aria-label="Unklassifizierte Umsätze">
+                      <thead role="rowgroup">
+                        <tr role="row">
+                          <th className="txn-th txn-th--date" scope="col">
+                            Datum
+                          </th>
+                          <th className="txn-th" scope="col">
+                            Empfänger / Betreff
+                          </th>
+                          <th className="txn-th txn-th--amount" scope="col">
+                            Betrag
+                          </th>
+                          <th className="txn-th review-unclassified-table__category" scope="col">
+                            Kategorie
+                          </th>
+                          <th
+                            className="txn-th txn-th--actions"
+                            scope="col"
+                            style={{ textAlign: "right" }}
+                          >
+                            Aktionen
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody role="rowgroup">
+                        {unclassified.map((txn) => {
+                          const aiDec = aiDecisionsMap[txn.transaction_id];
+                          const historyMatch = historyMatchesByTransaction[txn.transaction_id];
+                          const aiSuggestion = aiDec
+                            ? {
+                                category_id: aiDec.category_id,
+                                confidence: aiDec.confidence,
+                                reason_code: aiDec.reason_code,
+                                payee_name: aiDec.payee_name ?? "",
+                                source: aiDec.source,
+                                model_name: aiDec.model_name,
+                              }
+                            : null;
+                          const suggestedCategoryId =
+                            historyMatch?.category_id ?? aiSuggestion?.category_id ?? "";
+
+                          return (
+                            <tr key={txn.transaction_id} className="txn-tr" role="row">
+                              <td className="txn-td txn-td--date" role="cell">
+                                {formatDate(txn.booked_date)}
+                              </td>
+                              <td className="txn-td review-unclassified-table__payee" role="cell">
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: "var(--space-2)",
+                                    flexWrap: "wrap",
+                                  }}
+                                >
+                                  <div className="txn-payee">{txn.payee_label || "Unbekannt"}</div>
+                                  {aiSuggestion && (
+                                    <AIBadge
+                                      confidence={aiSuggestion.confidence}
+                                      reasonCode={aiSuggestion.reason_code}
+                                      source={aiSuggestion.source}
+                                    />
+                                  )}
+                                  {historyMatch?.matched && (
+                                    <span
+                                      className="status-badge status-badge--positive"
+                                      title={
+                                        historyMatch.source === "rule"
+                                          ? `Aktive Regel: ${historyMatch.rule_name}`
+                                          : `${historyMatch.evidence_count} bestätigte Buchung(en) desselben Empfängers`
+                                      }
+                                    >
+                                      {historyMatch.source === "rule"
+                                        ? `⚙ Regel „${historyMatch.rule_name}“ · ${historyMatch.category_label}`
+                                        : `↩ Bestand · ${historyMatch.category_label}`}
+                                    </span>
+                                  )}
+                                </div>
+                                {(txn.purpose ?? txn.note) && (
+                                  <div className="txn-note">{txn.purpose ?? txn.note}</div>
+                                )}
+                              </td>
+                              <td
+                                className={`txn-td txn-td--amount ${txn.amount_minor >= 0 ? "transaction-amount--positive" : "transaction-amount--negative"}`}
+                                role="cell"
+                              >
+                                {formatMinorUnitsAsEuro(txn.amount_minor)}
+                              </td>
+                              <td
+                                className="txn-td review-unclassified-table__category"
+                                role="cell"
+                              >
+                                <div
+                                  style={{ display: "flex", flexDirection: "column", gap: "4px" }}
+                                >
+                                  <CategoryPicker
+                                    categoryGroups={categoryGroups}
+                                    value={suggestedCategoryId}
+                                    amountMinor={txn.amount_minor}
+                                    aria-label={`Kategorie für ${txn.payee_label || "diese Buchung"}`}
+                                    onChange={(catId) => {
+                                      if (catId) {
+                                        acceptMutation.mutate({
+                                          type: "unclassified",
+                                          transaction_id: txn.transaction_id,
+                                          category_id: catId,
+                                        });
+                                      }
+                                    }}
+                                    noneLabel="Kategorie wählen"
+                                  />
+                                  {suggestedCategoryId && (
+                                    <button
+                                      type="button"
+                                      className="btn-secondary"
+                                      style={{
+                                        fontSize: "11px",
+                                        padding: "2px 6px",
+                                        alignSelf: "flex-start",
+                                      }}
+                                      onClick={() => {
+                                        acceptMutation.mutate({
+                                          type: "unclassified",
+                                          transaction_id: txn.transaction_id,
+                                          category_id: suggestedCategoryId,
+                                        });
+                                      }}
+                                    >
+                                      {historyMatch?.matched
+                                        ? historyMatch.source === "rule"
+                                          ? "⚙ Regelvorschlag übernehmen"
+                                          : "↩ Bestandsvorschlag übernehmen"
+                                        : "✨ KI-Vorschlag übernehmen"}
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                              <td
+                                className="txn-td txn-td--actions"
+                                role="cell"
+                                style={{ textAlign: "right" }}
+                              >
+                                <button
+                                  type="button"
+                                  className="btn-secondary review-row-correction"
+                                  onClick={() =>
+                                    handleOpenCorrectUnclassified(
+                                      txn.transaction_id,
+                                      txn.payee_label || "",
+                                      txn.purpose ?? txn.note ?? "",
+                                      txn.amount_minor,
+                                      txn.account_id,
+                                      suggestedCategoryId,
+                                    )
+                                  }
+                                >
+                                  Korrigieren
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="review-unclassified-empty">
+                    Keine offene Buchung passt zu „{unclassifiedSearch}“.
+                  </div>
+                )}
+
+                {unclassifiedTotalCount > REVIEW_PAGE_SIZE && (
+                  <div className="review-pagination" aria-label="Seitennavigation offene Buchungen">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={unclassifiedOffset === 0}
+                      onClick={() =>
+                        setUnclassifiedOffset((current) => Math.max(0, current - REVIEW_PAGE_SIZE))
+                      }
+                    >
+                      Vorherige 100
+                    </button>
+                    <span>
+                      {unclassifiedOffset + 1}–{unclassifiedPageEnd} von {unclassifiedTotalCount}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={unclassifiedPageEnd >= unclassifiedTotalCount}
+                      onClick={() => setUnclassifiedOffset((current) => current + REVIEW_PAGE_SIZE)}
+                    >
+                      Nächste 100
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+            {unclassifiedOpenCount === 0 && (
+              <p className="review-empty">Alle Buchungen sind kategorisiert.</p>
+            )}
+          </ReviewTabPanel>
+
+          <ReviewTabPanel id="duplikate" active={activeTab}>
+            <BookedDuplicatesPanel
+              key={householdId}
+              items={inboxData?.booked_duplicates ?? []}
+              total={bookedDuplicateCount}
+              compact
+            />
+            {duplicates.length > 0 && (
+              <div className="card" id="review-dubletten">
+                <h2 className="card-heading">Mögliche Dubletten ({duplicates.length})</h2>
+                <p className="card-body" style={{ marginBottom: "var(--space-3)" }}>
+                  Beim Bestätigen wird die Importzeile verworfen. Die vorhandene Buchung bleibt.
+                </p>
+
+                {/* Sammelaktion. Ein Import bringt Dubletten zu Dutzenden; einzeln
+                  geklickt bleibt die Liste liegen, und dann ist auch die echte
+                  Dublette darin verloren. */}
+                <div
+                  className="flex flex-wrap items-center gap-3"
+                  style={{ marginBottom: "var(--space-3)" }}
+                >
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={alleDublettenGewaehlt}
+                      onChange={(event) =>
+                        setGewaehlteDubletten(
+                          event.target.checked
+                            ? new Set(duplicates.map((d) => d.import_row_id))
+                            : new Set(),
+                        )
+                      }
+                    />
+                    <span>Alle auswählen</span>
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    disabled={gewaehlteDubletten.size === 0 || bulkDuplicatesMutation.isPending}
+                    onClick={() => bulkDuplicatesMutation.mutate(Array.from(gewaehlteDubletten))}
+                  >
+                    {bulkDuplicatesMutation.isPending
+                      ? "Wird bestätigt ..."
+                      : `${gewaehlteDubletten.size} als Dublette bestätigen`}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={gewaehlteDubletten.size === 0 || assessMutation.isPending}
+                    onClick={() => {
+                      setKiHinweis(null);
+                      assessMutation.mutate(Array.from(gewaehlteDubletten).slice(0, 25));
+                    }}
+                    title="Fragt das lokale Modell, ob die ausgewählten Paare derselbe Vorgang sind. Es entscheidet nichts - der Hinweis steht neben der Zeile."
+                  >
+                    {assessMutation.isPending ? "KI prüft ..." : "Von KI einschätzen lassen"}
+                  </button>
+                  {suggestedDuplicates.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={bulkDuplicatesMutation.isPending || assessMutation.isPending}
+                      onClick={() => bulkDuplicatesMutation.mutate(suggestedDuplicates)}
+                    >
+                      {suggestedDuplicates.length} KI-Dubletten bestätigen
+                    </button>
+                  )}
+                  {bulkDuplicatesMessage && (
+                    <span className="status-success">{bulkDuplicatesMessage}</span>
+                  )}
+                  {kiHinweis && (
+                    <AiReasonNotice
+                      as="span"
+                      className="placeholder-note"
+                      role="status"
+                      code={kiHinweis.code}
+                      message={kiHinweis.text}
+                    />
+                  )}
+                  {assessMutation.isError && (
+                    <AiErrorNotice
+                      as="span"
+                      className="placeholder-note"
+                      role="alert"
+                      error={assessMutation.error}
+                      prefix="Die Einschätzung konnte nicht geholt werden:"
+                      suffix="Die Dubletten lassen sich unverändert von Hand entscheiden."
+                    />
+                  )}
+                </div>
+
                 <div className="txn-table-wrapper">
                   <table className="txn-table">
                     <thead>
                       <tr>
+                        <th className="txn-th" style={{ width: "2rem" }} />
                         <th className="txn-th">Datum</th>
-                        <th className="txn-th">Empfänger / Betreff</th>
+                        <th className="txn-th">Neue Zeile aus dem Import</th>
                         <th className="txn-th txn-th--amount">Betrag</th>
-                        <th className="txn-th">Kategorie-Zuordnung</th>
+                        <th className="txn-th">Bereits vorhanden</th>
                         <th className="txn-th" style={{ textAlign: "right" }}>
                           Aktionen
                         </th>
                       </tr>
                     </thead>
                     <tbody>
-                      {unclassified.map((txn) => {
-                        const aiDec = aiDecisionsMap[txn.transaction_id];
-                        const historyMatch = historyMatchesByTransaction[txn.transaction_id];
-                        const aiSuggestion = aiDec
-                          ? {
-                              category_id: aiDec.category_id,
-                              confidence: aiDec.confidence,
-                              reason_code: aiDec.reason_code,
-                              payee_name: aiDec.payee_name ?? "",
-                              source: aiDec.source,
-                              model_name: aiDec.model_name,
-                            }
-                          : null;
-                        const suggestedCategoryId =
-                          historyMatch?.category_id ?? aiSuggestion?.category_id ?? "";
-
-                        return (
-                          <tr key={txn.transaction_id} className="txn-tr">
-                            <td className="txn-td">{txn.booked_date}</td>
-                            <td className="txn-td">
-                              <div
-                                style={{
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: "var(--space-2)",
-                                  flexWrap: "wrap",
-                                }}
-                              >
-                                <div className="txn-payee">{txn.payee_label || "Unbekannt"}</div>
-                                {aiSuggestion && (
-                                  <AIBadge
-                                    confidence={aiSuggestion.confidence}
-                                    reasonCode={aiSuggestion.reason_code}
-                                    source={aiSuggestion.source}
-                                  />
+                      {duplicates.map((dup) => (
+                        <tr key={dup.import_row_id} className="txn-tr">
+                          <td className="txn-td">
+                            <input
+                              type="checkbox"
+                              aria-label={`Zeile vom ${dup.booked_date ?? "unbekannt"} auswählen`}
+                              checked={gewaehlteDubletten.has(dup.import_row_id)}
+                              onChange={(event) =>
+                                setGewaehlteDubletten((bisher) => {
+                                  const naechste = new Set(bisher);
+                                  if (event.target.checked) naechste.add(dup.import_row_id);
+                                  else naechste.delete(dup.import_row_id);
+                                  return naechste;
+                                })
+                              }
+                            />
+                          </td>
+                          <td className="txn-td">{dup.booked_date ?? "–"}</td>
+                          <td className="txn-td">
+                            <div className="txn-payee">{dup.payee_raw || "Unbekannt"}</div>
+                            {dup.purpose && <div className="txn-note">{dup.purpose}</div>}
+                          </td>
+                          <td className="txn-td txn-td--amount">
+                            {dup.amount_minor !== null
+                              ? formatMinorUnitsAsEuro(dup.amount_minor)
+                              : "–"}
+                          </td>
+                          {/* Ohne diese Spalte war die Frage nicht zu beantworten:
+                            die Liste verlangte "Dublette oder nicht", ohne zu
+                            sagen, wovon. */}
+                          <td className="txn-td">
+                            {dup.duplicate_of ? (
+                              <>
+                                <div className="txn-payee">
+                                  {dup.duplicate_of.payee_label || "Ohne Empfänger"}
+                                </div>
+                                <div className="txn-note">
+                                  {dup.duplicate_of.booked_date}
+                                  {dup.duplicate_of.amount_minor !== null &&
+                                  dup.duplicate_of.amount_minor !== undefined
+                                    ? ` · ${formatMinorUnitsAsEuro(dup.duplicate_of.amount_minor)}`
+                                    : ""}
+                                  {dup.duplicate_of.account_name
+                                    ? ` · ${dup.duplicate_of.account_name}`
+                                    : ""}
+                                </div>
+                                {dup.duplicate_of.purpose && (
+                                  <div className="txn-note">{dup.duplicate_of.purpose}</div>
                                 )}
-                                {historyMatch?.matched && (
+                              </>
+                            ) : (
+                              <span className="placeholder-note">
+                                Die verglichene Buchung steht nicht mehr im Bestand - hier ist
+                                nichts mehr doppelt.
+                              </span>
+                            )}
+                          </td>
+                          <td className="txn-td" style={{ textAlign: "right" }}>
+                            {/* Das Urteil der KI steht NEBEN der Aktion, nicht
+                              anstelle: entschieden wird weiter per Knopf. */}
+                            {(() => {
+                              const urteil = dublettenUrteile[dup.import_row_id];
+                              if (!urteil) return null;
+                              const beschriftung = urteil.unassessed
+                                ? "KI: nicht beurteilt"
+                                : urteil.verdict === "same"
+                                  ? "KI: dieselbe Buchung"
+                                  : urteil.verdict === "different"
+                                    ? "KI: verschieden"
+                                    : "KI: unsicher";
+                              return (
+                                <div style={{ marginBottom: "var(--space-2)" }}>
                                   <span
-                                    className="status-badge status-badge--positive"
-                                    title={
-                                      historyMatch.source === "rule"
-                                        ? `Aktive Regel: ${historyMatch.rule_name}`
-                                        : `${historyMatch.evidence_count} bestätigte Buchung(en) desselben Empfängers`
+                                    className={
+                                      urteil.verdict === "same"
+                                        ? "status-badge status-badge--warning"
+                                        : "status-badge"
                                     }
                                   >
-                                    {historyMatch.source === "rule"
-                                      ? `⚙ Regel „${historyMatch.rule_name}“ · ${historyMatch.category_label}`
-                                      : `↩ Bestand · ${historyMatch.category_label}`}
+                                    {beschriftung}
                                   </span>
-                                )}
-                              </div>
-                              {(txn.purpose ?? txn.note) && (
-                                <div className="txn-note">{txn.purpose ?? txn.note}</div>
-                              )}
-                            </td>
-                            <td
-                              className={`txn-td txn-td--amount ${txn.amount_minor >= 0 ? "transaction-amount--positive" : "transaction-amount--negative"}`}
-                            >
-                              {formatMinorUnitsAsEuro(txn.amount_minor)}
-                            </td>
-                            <td className="txn-td">
-                              <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                                <CategoryPicker
-                                  categoryGroups={categoryGroups}
-                                  value={suggestedCategoryId}
-                                  amountMinor={txn.amount_minor}
-                                  aria-label={`Kategorie für ${txn.payee_label || "diese Buchung"}`}
-                                  onChange={(catId) => {
-                                    if (catId) {
-                                      acceptMutation.mutate({
-                                        type: "unclassified",
-                                        transaction_id: txn.transaction_id,
-                                        category_id: catId,
-                                      });
-                                    }
-                                  }}
-                                  noneLabel="-- Kategorie wählen --"
-                                />
-                                {suggestedCategoryId && (
-                                  <button
-                                    type="button"
-                                    className="btn-secondary"
-                                    style={{
-                                      fontSize: "11px",
-                                      padding: "2px 6px",
-                                      alignSelf: "flex-start",
-                                    }}
-                                    onClick={() => {
-                                      acceptMutation.mutate({
-                                        type: "unclassified",
-                                        transaction_id: txn.transaction_id,
-                                        category_id: suggestedCategoryId,
-                                      });
-                                    }}
-                                  >
-                                    {historyMatch?.matched
-                                      ? historyMatch.source === "rule"
-                                        ? "⚙ Regelvorschlag übernehmen"
-                                        : "↩ Bestandsvorschlag übernehmen"
-                                      : "✨ KI-Vorschlag übernehmen"}
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                            <td className="txn-td" style={{ textAlign: "right" }}>
+                                  <div className="txn-note">{urteil.reason}</div>
+                                </div>
+                              );
+                            })()}
+                            <div className="actions-cell" style={{ justifyContent: "flex-end" }}>
+                              <button
+                                type="button"
+                                className="btn-primary"
+                                style={{ padding: "4px 8px", fontSize: "12px" }}
+                                onClick={() =>
+                                  acceptMutation.mutate({
+                                    type: "possible_duplicate",
+                                    import_row_id: dup.import_row_id,
+                                  })
+                                }
+                              >
+                                Als Dublette bestätigen
+                              </button>
                               <button
                                 type="button"
                                 className="btn-secondary"
                                 onClick={() =>
-                                  handleOpenCorrectUnclassified(
-                                    txn.transaction_id,
-                                    txn.payee_label || "",
-                                    txn.purpose ?? txn.note ?? "",
-                                    txn.amount_minor,
-                                    txn.account_id,
-                                    suggestedCategoryId,
-                                  )
+                                  handleOpenCorrectDuplicate(dup.import_row_id, dup.payee_raw || "")
                                 }
                               >
-                                Korrigieren / Regel erstellen
+                                Doch übernehmen
                               </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
-              ) : (
-                <div className="review-unclassified-empty">
-                  Keine offene Buchung passt zu „{unclassifiedSearch}“.
-                </div>
-              )}
-
-              {unclassifiedTotalCount > REVIEW_PAGE_SIZE && (
-                <div className="review-pagination" aria-label="Seitennavigation offene Buchungen">
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    disabled={unclassifiedOffset === 0}
-                    onClick={() =>
-                      setUnclassifiedOffset((current) => Math.max(0, current - REVIEW_PAGE_SIZE))
-                    }
-                  >
-                    Vorherige 100
-                  </button>
-                  <span>
-                    {unclassifiedOffset + 1}–{unclassifiedPageEnd} von {unclassifiedTotalCount}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    disabled={unclassifiedPageEnd >= unclassifiedTotalCount}
-                    onClick={() => setUnclassifiedOffset((current) => current + REVIEW_PAGE_SIZE)}
-                  >
-                    Nächste 100
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          <BookedDuplicatesPanel
-            key={householdId}
-            items={inboxData?.booked_duplicates ?? []}
-            total={bookedDuplicateCount}
-          />
-          {duplicates.length > 0 && (
-            <div className="card" id="review-dubletten">
-              <h2 className="card-heading">Mögliche Dubletten ({duplicates.length})</h2>
-              <p className="card-body" style={{ marginBottom: "var(--space-3)" }}>
-                Buchungen aus einem Import, die einer bereits vorhandenen Buchung stark ähneln.
-                Rechts daneben steht, um welche Buchung es geht - bestätigen heißt: die neue Zeile
-                wird verworfen, die vorhandene bleibt.
-              </p>
-
-              {/* Sammelaktion. Ein Import bringt Dubletten zu Dutzenden; einzeln
-                  geklickt bleibt die Liste liegen, und dann ist auch die echte
-                  Dublette darin verloren. */}
-              <div
-                className="flex flex-wrap items-center gap-3"
-                style={{ marginBottom: "var(--space-3)" }}
-              >
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={alleDublettenGewaehlt}
-                    onChange={(event) =>
-                      setGewaehlteDubletten(
-                        event.target.checked
-                          ? new Set(duplicates.map((d) => d.import_row_id))
-                          : new Set(),
-                      )
-                    }
-                  />
-                  <span>Alle auswählen</span>
-                </label>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  disabled={gewaehlteDubletten.size === 0 || bulkDuplicatesMutation.isPending}
-                  onClick={() => bulkDuplicatesMutation.mutate(Array.from(gewaehlteDubletten))}
-                >
-                  {bulkDuplicatesMutation.isPending
-                    ? "Wird bestätigt ..."
-                    : `${gewaehlteDubletten.size} als Dublette bestätigen`}
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  disabled={gewaehlteDubletten.size === 0 || assessMutation.isPending}
-                  onClick={() => {
-                    setKiHinweis(null);
-                    assessMutation.mutate(Array.from(gewaehlteDubletten).slice(0, 25));
-                  }}
-                  title="Fragt das lokale Modell, ob die ausgewählten Paare derselbe Vorgang sind. Es entscheidet nichts - der Hinweis steht neben der Zeile."
-                >
-                  {assessMutation.isPending ? "KI prüft ..." : "Von KI einschätzen lassen"}
-                </button>
-                {suggestedDuplicates.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    disabled={bulkDuplicatesMutation.isPending || assessMutation.isPending}
-                    onClick={() => bulkDuplicatesMutation.mutate(suggestedDuplicates)}
-                  >
-                    {suggestedDuplicates.length} KI-Dubletten bestätigen
-                  </button>
-                )}
-                {bulkDuplicatesMessage && (
-                  <span className="status-success">{bulkDuplicatesMessage}</span>
-                )}
-                {kiHinweis && (
-                  <AiReasonNotice
-                    as="span"
-                    className="placeholder-note"
-                    role="status"
-                    code={kiHinweis.code}
-                    message={kiHinweis.text}
-                  />
-                )}
-                {assessMutation.isError && (
-                  <AiErrorNotice
-                    as="span"
-                    className="placeholder-note"
-                    role="alert"
-                    error={assessMutation.error}
-                    prefix="Die Einschätzung konnte nicht geholt werden:"
-                    suffix="Die Dubletten lassen sich unverändert von Hand entscheiden."
-                  />
-                )}
               </div>
+            )}
 
-              <div className="txn-table-wrapper">
-                <table className="txn-table">
-                  <thead>
-                    <tr>
-                      <th className="txn-th" style={{ width: "2rem" }} />
-                      <th className="txn-th">Datum</th>
-                      <th className="txn-th">Neue Zeile aus dem Import</th>
-                      <th className="txn-th txn-th--amount">Betrag</th>
-                      <th className="txn-th">Bereits vorhanden</th>
-                      <th className="txn-th" style={{ textAlign: "right" }}>
-                        Aktionen
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {duplicates.map((dup) => (
-                      <tr key={dup.import_row_id} className="txn-tr">
-                        <td className="txn-td">
-                          <input
-                            type="checkbox"
-                            aria-label={`Zeile vom ${dup.booked_date ?? "unbekannt"} auswählen`}
-                            checked={gewaehlteDubletten.has(dup.import_row_id)}
-                            onChange={(event) =>
-                              setGewaehlteDubletten((bisher) => {
-                                const naechste = new Set(bisher);
-                                if (event.target.checked) naechste.add(dup.import_row_id);
-                                else naechste.delete(dup.import_row_id);
-                                return naechste;
-                              })
-                            }
-                          />
-                        </td>
-                        <td className="txn-td">{dup.booked_date ?? "–"}</td>
-                        <td className="txn-td">
-                          <div className="txn-payee">{dup.payee_raw || "Unbekannt"}</div>
-                          {dup.purpose && <div className="txn-note">{dup.purpose}</div>}
-                        </td>
-                        <td className="txn-td txn-td--amount">
-                          {dup.amount_minor !== null
-                            ? formatMinorUnitsAsEuro(dup.amount_minor)
-                            : "–"}
-                        </td>
-                        {/* Ohne diese Spalte war die Frage nicht zu beantworten:
-                            die Liste verlangte "Dublette oder nicht", ohne zu
-                            sagen, wovon. */}
-                        <td className="txn-td">
-                          {dup.duplicate_of ? (
-                            <>
-                              <div className="txn-payee">
-                                {dup.duplicate_of.payee_label || "Ohne Empfänger"}
-                              </div>
-                              <div className="txn-note">
-                                {dup.duplicate_of.booked_date}
-                                {dup.duplicate_of.amount_minor !== null &&
-                                dup.duplicate_of.amount_minor !== undefined
-                                  ? ` · ${formatMinorUnitsAsEuro(dup.duplicate_of.amount_minor)}`
-                                  : ""}
-                                {dup.duplicate_of.account_name
-                                  ? ` · ${dup.duplicate_of.account_name}`
-                                  : ""}
-                              </div>
-                              {dup.duplicate_of.purpose && (
-                                <div className="txn-note">{dup.duplicate_of.purpose}</div>
-                              )}
-                            </>
-                          ) : (
-                            <span className="placeholder-note">
-                              Die verglichene Buchung steht nicht mehr im Bestand - hier ist nichts
-                              mehr doppelt.
-                            </span>
-                          )}
-                        </td>
-                        <td className="txn-td" style={{ textAlign: "right" }}>
-                          {/* Das Urteil der KI steht NEBEN der Aktion, nicht
-                              anstelle: entschieden wird weiter per Knopf. */}
-                          {(() => {
-                            const urteil = dublettenUrteile[dup.import_row_id];
-                            if (!urteil) return null;
-                            const beschriftung = urteil.unassessed
-                              ? "KI: nicht beurteilt"
-                              : urteil.verdict === "same"
-                                ? "KI: dieselbe Buchung"
-                                : urteil.verdict === "different"
-                                  ? "KI: verschieden"
-                                  : "KI: unsicher";
-                            return (
-                              <div style={{ marginBottom: "var(--space-2)" }}>
-                                <span
-                                  className={
-                                    urteil.verdict === "same"
-                                      ? "status-badge status-badge--warning"
-                                      : "status-badge"
-                                  }
-                                >
-                                  {beschriftung}
-                                </span>
-                                <div className="txn-note">{urteil.reason}</div>
-                              </div>
-                            );
-                          })()}
-                          <div className="actions-cell" style={{ justifyContent: "flex-end" }}>
+            {/* Section 3: Transfers */}
+          </ReviewTabPanel>
+
+          <ReviewTabPanel id="umbuchungen" active={activeTab}>
+            {transfers.length > 0 && (
+              <div className="card" id="review-umbuchungen">
+                <h2 className="card-heading">
+                  Gefundene Umbuchungen / Transfers ({transfers.length})
+                </h2>
+                <div className="txn-table-wrapper">
+                  <table className="txn-table">
+                    <thead>
+                      <tr>
+                        <th className="txn-th">Datum</th>
+                        <th className="txn-th">Empfänger / Zweck</th>
+                        <th className="txn-th txn-th--amount">Betrag</th>
+                        <th className="txn-th" style={{ textAlign: "right" }}>
+                          Aktionen
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {transfers.map((tr) => (
+                        <tr key={tr.import_row_id} className="txn-tr">
+                          <td className="txn-td">{tr.booked_date}</td>
+                          <td className="txn-td">
+                            <div className="txn-payee">{tr.payee_label || "Unbekannt"}</div>
+                          </td>
+                          <td className="txn-td txn-td--amount">
+                            {formatMinorUnitsAsEuro(tr.amount_minor)}
+                          </td>
+                          <td className="txn-td" style={{ textAlign: "right" }}>
                             <button
                               type="button"
                               className="btn-primary"
                               style={{ padding: "4px 8px", fontSize: "12px" }}
                               onClick={() =>
                                 acceptMutation.mutate({
-                                  type: "possible_duplicate",
-                                  import_row_id: dup.import_row_id,
+                                  type: "transfer_candidate",
+                                  import_row_id: tr.import_row_id,
                                 })
                               }
                             >
-                              Als Dublette bestätigen
+                              Als Transfer verknüpfen
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+            {transfers.length === 0 && (
+              <p id="review-umbuchungen" className="review-empty">
+                Keine Umbuchungen zur Prüfung.
+              </p>
+            )}
+          </ReviewTabPanel>
+
+          <ReviewTabPanel id="vertraege" active={activeTab}>
+            {/* Section 4: Erkannte Verträge */}
+            {contractSuggestions.length > 0 && (
+              <details
+                className="card review-contract-group"
+                id="review-vertraege"
+                open={firstContractSection === "review-vertraege" || anchor === "review-vertraege"}
+              >
+                <summary>
+                  <h2 className="card-heading">Erkannte Verträge ({contractSuggestions.length})</h2>
+                </summary>
+                <div className="review-contract-group__body">
+                  <ul className="contract-suggestions">
+                    {contractSuggestions.map((sug) => {
+                      const percent = Math.round(sug.detection_confidence * 100);
+                      const isBusy = busySuggestionId === sug.source_transaction_id;
+                      return (
+                        <li
+                          key={sug.source_transaction_id}
+                          className={
+                            sug.is_uncertain
+                              ? "contract-suggestion contract-suggestion--uncertain"
+                              : "contract-suggestion"
+                          }
+                        >
+                          <div className="contract-suggestion__head">
+                            <div>
+                              <h3 className="contract-suggestion__name">{sug.display_name}</h3>
+                              <div className="txn-note">
+                                {sug.occurrences_count} Zahlungen von {formatDate(sug.first_date)}{" "}
+                                bis {formatDate(sug.last_date)}
+                                {sug.display_name !== sug.payee_label
+                                  ? ` · ${sug.payee_label}`
+                                  : ""}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="recurring-amount-button"
+                              aria-label={`Details und zugehörige Buchungen für ${sug.display_name} anzeigen`}
+                              title="Erkennungsdetails und zugehörige Buchungen anzeigen"
+                              onClick={() => openRecognitionPanel(sug.source_transaction_id)}
+                            >
+                              <span className="recurring-amount-button__value">
+                                {formatMinorUnitsAsEuro(
+                                  signedAmountMinor(sug.amount_minor, sug.direction),
+                                )}
+                              </span>
+                              <span className="recurring-amount-button__hint">
+                                {sug.amount_tolerance_minor > 0
+                                  ? `± ${formatMinorUnitsAsEuro(sug.amount_tolerance_minor)}`
+                                  : "exakter Betrag"}
+                                {" · Details"}
+                              </span>
+                            </button>
+                          </div>
+
+                          <div className="contract-suggestion__badges">
+                            <span
+                              className={`status-badge status-badge--${sug.is_uncertain ? "warning" : "positive"}`}
+                            >
+                              {sug.is_uncertain ? "Unsicher · " : ""}
+                              {percent} % Erkennungsgüte
+                            </span>
+                            <span className="status-badge status-badge--neutral">
+                              {CONTRACT_TYPE_LABELS[sug.contract_type]}
+                            </span>
+                            <span className="status-badge status-badge--neutral">
+                              {sug.is_uncertain
+                                ? `Vermutet · ${FREQUENCY_LABELS[sug.frequency]}`
+                                : FREQUENCY_LABELS[sug.frequency]}
+                            </span>
+                            {sug.installments_total !== null && (
+                              <span className="status-badge status-badge--neutral">
+                                Rate {sug.installments_paid ?? "?"} von {sug.installments_total}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="actions-cell">
+                            <button
+                              type="button"
+                              className="btn-primary"
+                              disabled={isBusy}
+                              onClick={() => handleOpenAcceptContract(sug)}
+                            >
+                              Als Vertrag übernehmen
                             </button>
                             <button
                               type="button"
                               className="btn-secondary"
-                              onClick={() =>
-                                handleOpenCorrectDuplicate(dup.import_row_id, dup.payee_raw || "")
-                              }
+                              disabled={isBusy}
+                              onClick={() => openDismissContract(sug)}
                             >
-                              Doch übernehmen
+                              Kein Vertrag
                             </button>
                           </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* Section 3: Transfers */}
-          {transfers.length > 0 && (
-            <div className="card" id="review-umbuchungen">
-              <h2 className="card-heading">
-                Gefundene Umbuchungen / Transfers ({transfers.length})
-              </h2>
-              <p className="card-body" style={{ marginBottom: "var(--space-3)" }}>
-                Diese Buchungen entsprechen vermutlich gegenseitigen Umbuchungen.
-              </p>
-              <div className="txn-table-wrapper">
-                <table className="txn-table">
-                  <thead>
-                    <tr>
-                      <th className="txn-th">Datum</th>
-                      <th className="txn-th">Empfänger / Zweck</th>
-                      <th className="txn-th txn-th--amount">Betrag</th>
-                      <th className="txn-th" style={{ textAlign: "right" }}>
-                        Aktionen
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {transfers.map((tr) => (
-                      <tr key={tr.import_row_id} className="txn-tr">
-                        <td className="txn-td">{tr.booked_date}</td>
-                        <td className="txn-td">
-                          <div className="txn-payee">{tr.payee_label || "Unbekannt"}</div>
-                        </td>
-                        <td className="txn-td txn-td--amount">
-                          {formatMinorUnitsAsEuro(tr.amount_minor)}
-                        </td>
-                        <td className="txn-td" style={{ textAlign: "right" }}>
-                          <button
-                            type="button"
-                            className="btn-primary"
-                            style={{ padding: "4px 8px", fontSize: "12px" }}
-                            onClick={() =>
-                              acceptMutation.mutate({
-                                type: "transfer_candidate",
-                                import_row_id: tr.import_row_id,
-                              })
-                            }
-                          >
-                            Als Transfer verknüpfen
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* Section 4: Erkannte Verträge */}
-          {contractSuggestions.length > 0 && (
-            <div className="card" id="review-vertraege">
-              <h2 className="card-heading">Erkannte Verträge ({contractSuggestions.length})</h2>
-              <p className="card-body" style={{ marginBottom: "var(--space-3)" }}>
-                Übernimm regelmäßige Zahlungen als Vertrag oder verwirf unpassende Vorschläge.
-              </p>
-              <ul className="contract-suggestions">
-                {contractSuggestions.map((sug) => {
-                  const percent = Math.round(sug.detection_confidence * 100);
-                  const isBusy = busySuggestionId === sug.source_transaction_id;
-                  return (
-                    <li
-                      key={sug.source_transaction_id}
-                      className={
-                        sug.is_uncertain
-                          ? "contract-suggestion contract-suggestion--uncertain"
-                          : "contract-suggestion"
-                      }
-                    >
-                      <div className="contract-suggestion__head">
-                        <div>
-                          <h3 className="contract-suggestion__name">{sug.display_name}</h3>
-                          <div className="txn-note">
-                            {sug.occurrences_count} Zahlungen von {formatDate(sug.first_date)} bis{" "}
-                            {formatDate(sug.last_date)}
-                            {sug.display_name !== sug.payee_label ? ` · ${sug.payee_label}` : ""}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          className="recurring-amount-button"
-                          aria-label={`Details und zugehörige Buchungen für ${sug.display_name} anzeigen`}
-                          title="Erkennungsdetails und zugehörige Buchungen anzeigen"
-                          onClick={() => setSuggestionDetailSourceId(sug.source_transaction_id)}
-                        >
-                          <span className="recurring-amount-button__value">
-                            {formatMinorUnitsAsEuro(
-                              signedAmountMinor(sug.amount_minor, sug.direction),
+                          <details className="contract-suggestion__evidence">
+                            <summary>Erkennungsgrund</summary>
+                            {sug.contract_key && sug.contract_key_source && (
+                              <p className="contract-suggestion__reference">
+                                {CONTRACT_KEY_SOURCE_LABELS[sug.contract_key_source]} ·{" "}
+                                {sug.contract_key}
+                              </p>
                             )}
-                          </span>
-                          <span className="recurring-amount-button__hint">
-                            {sug.amount_tolerance_minor > 0
-                              ? `± ${formatMinorUnitsAsEuro(sug.amount_tolerance_minor)}`
-                              : "exakter Betrag"}
-                            {" · Details"}
-                          </span>
-                        </button>
-                      </div>
+                            {sug.amount_steps.length > 1 && (
+                              <p className="contract-suggestion__steps">
+                                Beobachtete Beträge ·{" "}
+                                {describeAmountSteps(sug.amount_steps, sug.direction)}
+                              </p>
+                            )}
+                            <ScoreBreakdown score={sug.score_breakdown} />
+                          </details>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              </details>
+            )}
 
-                      <div className="contract-suggestion__badges">
-                        <span
-                          className={`status-badge status-badge--${sug.is_uncertain ? "warning" : "positive"}`}
-                        >
-                          {sug.is_uncertain ? "Unsicher · " : ""}
-                          {percent} % Erkennungsgüte
-                        </span>
-                        <span className="status-badge status-badge--neutral">
-                          {CONTRACT_TYPE_LABELS[sug.contract_type]}
-                        </span>
-                        <span className="status-badge status-badge--neutral">
-                          {sug.is_uncertain
-                            ? `Vermutet · ${FREQUENCY_LABELS[sug.frequency]}`
-                            : FREQUENCY_LABELS[sug.frequency]}
-                        </span>
-                        {sug.installments_total !== null && (
-                          <span className="status-badge status-badge--neutral">
-                            Rate {sug.installments_paid ?? "?"} von {sug.installments_total}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="actions-cell">
-                        <button
-                          type="button"
-                          className="btn-primary"
-                          disabled={isBusy}
-                          onClick={() => handleOpenAcceptContract(sug)}
-                        >
-                          Als Vertrag übernehmen
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          disabled={isBusy}
-                          onClick={() => openDismissContract(sug)}
-                        >
-                          Kein Vertrag
-                        </button>
-                      </div>
-                      <details className="contract-suggestion__evidence">
-                        <summary>Wie kam der Vorschlag zustande?</summary>
-                        {sug.contract_key && sug.contract_key_source && (
-                          <p className="contract-suggestion__reference">
-                            {CONTRACT_KEY_SOURCE_LABELS[sug.contract_key_source]} ·{" "}
-                            {sug.contract_key}
-                          </p>
-                        )}
-                        {sug.amount_steps.length > 1 && (
-                          <p className="contract-suggestion__steps">
-                            Beobachtete Beträge ·{" "}
-                            {describeAmountSteps(sug.amount_steps, sug.direction)}
-                          </p>
-                        )}
-                        <ScoreBreakdown score={sug.score_breakdown} />
-                      </details>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-
-          {/* Section 5: Vermutlich derselbe Vertrag */}
-          {contractDuplicates.length > 0 && (
-            <div className="card" id="review-vertragsdubletten">
-              <h2 className="card-heading">
-                Vermutlich derselbe Vertrag ({contractDuplicates.length})
-              </h2>
-              <p className="card-body" style={{ marginBottom: "var(--space-3)" }}>
-                Gleicher Empfänger, gleicher Rhythmus – und der ältere Eintrag endet, bevor der
-                jüngere beginnt. Das Zusammenführen überträgt Buchungen und Betragsverlauf auf den
-                jüngeren Vertrag; laufen zwei Verträge desselben Anbieters wirklich parallel,
-                antworten Sie mit „Sind verschieden“.
-              </p>
-              <div className="txn-table-wrapper">
-                <table className="txn-table">
-                  <thead>
-                    <tr>
-                      <th className="txn-th">Vertrag</th>
-                      <th className="txn-th">Zeiträume</th>
-                      <th className="txn-th txn-th--amount">Betragsänderung</th>
-                      <th className="txn-th" style={{ textAlign: "right" }}>
-                        Aktionen
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
+            {/* Section 5: Vermutlich derselbe Vertrag */}
+            {contractDuplicates.length > 0 && (
+              <details
+                className="card review-contract-group"
+                id="review-vertragsdubletten"
+                open={
+                  firstContractSection === "review-vertragsdubletten" ||
+                  anchor === "review-vertragsdubletten"
+                }
+              >
+                <summary>
+                  <h2 className="card-heading">
+                    Vermutlich derselbe Vertrag ({contractDuplicates.length})
+                  </h2>
+                </summary>
+                <div className="review-contract-group__body">
+                  <p className="review-contract-group__hint">
+                    Überträgt Buchungen und Betragsverlauf auf den jüngeren Vertrag.
+                  </p>
+                  <ul className="review-contract-list">
                     {contractDuplicates.map((item) => (
-                      <tr key={item.target_id} className="txn-tr">
-                        <td className="txn-td">
+                      <li key={item.target_id} className="review-contract-row">
+                        <div className="review-contract-row__info">
                           <div className="txn-payee">{item.payee_label}</div>
                           <div className="txn-note">
                             {FREQUENCY_LABELS[item.frequency]} · „{item.older.name}“ → „
                             {item.newer.name}“
                           </div>
-                        </td>
-                        <td className="txn-td">
+                        </div>
+                        <div className="review-contract-row__info">
                           <div className="txn-note">
                             Alt: bis{" "}
                             {item.older.last_seen_date
@@ -1844,18 +2020,18 @@ export function ReviewInboxPage() {
                             )}
                           </div>
                           <div className="txn-note">{item.gap_days} Tage dazwischen</div>
-                        </td>
-                        <td className="txn-td txn-td--amount">
+                        </div>
+                        <div className="review-contract-row__amount">
                           {item.amount_delta_minor === 0
                             ? "unverändert"
                             : `${item.amount_delta_minor > 0 ? "+" : ""}${formatMinorUnitsAsEuro(item.amount_delta_minor)}`}
-                        </td>
-                        <td className="txn-td" style={{ textAlign: "right" }}>
-                          <div className="actions-cell" style={{ justifyContent: "flex-end" }}>
+                        </div>
+                        <div className="review-contract-row__action">
+                          <div className="actions-cell">
                             <button
                               type="button"
                               className="btn-primary"
-                              style={{ padding: "4px 8px", fontSize: "12px" }}
+
                               disabled={busyDuplicateId === item.target_id}
                               onClick={() => answerContractDuplicate(item, false)}
                             >
@@ -1870,49 +2046,43 @@ export function ReviewInboxPage() {
                               Sind verschieden
                             </button>
                           </div>
-                        </td>
-                      </tr>
+                        </div>
+                      </li>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+                  </ul>
+                </div>
+              </details>
+            )}
 
-          {/* Section 6: Verträge ohne Zahlung */}
-          {contractEndedChecks.length > 0 && (
-            <div className="card" id="review-ausbleibende-zahlungen">
-              <h2 className="card-heading">
-                Läuft dieser Vertrag noch? ({contractEndedChecks.length})
-              </h2>
-              <p className="card-body" style={{ marginBottom: "var(--space-3)" }}>
-                Für diese Verträge ist mehrfach keine passende Zahlung mehr eingegangen. Der
-                Abgleich kann nur zählen, dass nichts kam — ob gekündigt, gestundet oder nur
-                verschoben, wissen nur Sie. Bis zur Antwort zählen sie unverändert in den Fixkosten
-                mit.
-              </p>
-              <div className="txn-table-wrapper">
-                <table className="txn-table">
-                  <thead>
-                    <tr>
-                      <th className="txn-th">Vertrag</th>
-                      <th className="txn-th">Warum wir fragen</th>
-                      <th className="txn-th txn-th--amount">Betrag</th>
-                      <th className="txn-th" style={{ textAlign: "right" }}>
-                        Aktionen
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
+            {/* Section 6: Verträge ohne Zahlung */}
+            {contractEndedChecks.length > 0 && (
+              <details
+                className="card review-contract-group"
+                id="review-ausbleibende-zahlungen"
+                open={
+                  firstContractSection === "review-ausbleibende-zahlungen" ||
+                  anchor === "review-ausbleibende-zahlungen"
+                }
+              >
+                <summary>
+                  <h2 className="card-heading">
+                    Läuft dieser Vertrag noch? ({contractEndedChecks.length})
+                  </h2>
+                </summary>
+                <div className="review-contract-group__body">
+                  <p className="review-contract-group__hint">
+                    Bis zur Antwort bleibt der Vertrag in den Fixkosten.
+                  </p>
+                  <ul className="review-contract-list">
                     {contractEndedChecks.map((check) => (
-                      <tr key={check.contract_id} className="txn-tr">
-                        <td className="txn-td">
+                      <li key={check.contract_id} className="review-contract-row">
+                        <div className="review-contract-row__info">
                           <div className="txn-payee">{check.name}</div>
                           {check.provider_label && check.provider_label !== check.name && (
                             <div className="txn-note">{check.provider_label}</div>
                           )}
-                        </td>
-                        <td className="txn-td">
+                        </div>
+                        <div className="review-contract-row__info">
                           <span className="status-badge status-badge--warning">
                             {check.missed_periods} Fälligkeit(en) ohne Zahlung
                           </span>
@@ -1922,8 +2092,8 @@ export function ReviewInboxPage() {
                               : "Seit Anlage des Vertrags keine passende Zahlung gefunden"}
                             {` · nächste erwartete Fälligkeit ${formatDate(check.next_due_date)}`}
                           </div>
-                        </td>
-                        <td className="txn-td txn-td--amount">
+                        </div>
+                        <div className="review-contract-row__amount">
                           {/* Beträge liegen immer positiv in der DB, die Richtung
                               steht getrennt - Ausgaben hier negativ darstellen. */}
                           {formatMinorUnitsAsEuro(
@@ -1932,9 +2102,9 @@ export function ReviewInboxPage() {
                               : check.amount_minor,
                           )}
                           <div className="txn-note">{FREQUENCY_LABELS[check.frequency]}</div>
-                        </td>
-                        <td className="txn-td" style={{ textAlign: "right" }}>
-                          <div className="actions-cell" style={{ justifyContent: "flex-end" }}>
+                        </div>
+                        <div className="review-contract-row__action">
+                          <div className="actions-cell">
                             {CONTRACT_ENDED_ACTIONS.map((option) => (
                               <button
                                 key={option.action}
@@ -1948,50 +2118,44 @@ export function ReviewInboxPage() {
                               </button>
                             ))}
                           </div>
-                        </td>
-                      </tr>
+                        </div>
+                      </li>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+                  </ul>
+                </div>
+              </details>
+            )}
 
-          {/* Section 7: erheblich geänderter Betrag */}
-          {contractAmountChanges.length > 0 && (
-            <div className="card" id="review-vertragsbetrag">
-              <h2 className="card-heading">
-                Stimmt dieser neue Betrag? ({contractAmountChanges.length})
-              </h2>
-              <p className="card-body" style={{ marginBottom: "var(--space-3)" }}>
-                Der Abgleich hat den neuen Betrag bereits übernommen. Er kann aber nicht
-                unterscheiden, ob der Anbieter den Preis wirklich geändert hat oder ob eine fremde
-                Zahlung desselben Empfängers versehentlich auf diesen Vertrag gebucht wurde — in den
-                Daten sieht beides gleich aus. Stimmt der Betrag nicht, lässt er sich auf der
-                Verträge-Seite über „Betrag korrigieren“ richtigstellen.
-              </p>
-              <div className="txn-table-wrapper">
-                <table className="txn-table">
-                  <thead>
-                    <tr>
-                      <th className="txn-th">Vertrag</th>
-                      <th className="txn-th">Was sich geändert hat</th>
-                      <th className="txn-th txn-th--amount">Neuer Betrag</th>
-                      <th className="txn-th" style={{ textAlign: "right" }}>
-                        Aktionen
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
+            {/* Section 7: erheblich geänderter Betrag */}
+            {contractAmountChanges.length > 0 && (
+              <details
+                className="card review-contract-group"
+                id="review-vertragsbetrag"
+                open={
+                  firstContractSection === "review-vertragsbetrag" ||
+                  anchor === "review-vertragsbetrag"
+                }
+              >
+                <summary>
+                  <h2 className="card-heading">
+                    Stimmt dieser neue Betrag? ({contractAmountChanges.length})
+                  </h2>
+                </summary>
+                <div className="review-contract-group__body">
+                  <p className="review-contract-group__hint">
+                    Der neue Betrag ist bereits übernommen. Falsche Zuordnungen lassen sich im
+                    Vertrag korrigieren.
+                  </p>
+                  <ul className="review-contract-list">
                     {contractAmountChanges.map((check) => (
-                      <tr key={check.event_id} className="txn-tr">
-                        <td className="txn-td">
+                      <li key={check.event_id} className="review-contract-row">
+                        <div className="review-contract-row__info">
                           <div className="txn-payee">{check.name}</div>
                           {check.provider_label && check.provider_label !== check.name && (
                             <div className="txn-note">{check.provider_label}</div>
                           )}
-                        </td>
-                        <td className="txn-td">
+                        </div>
+                        <div className="review-contract-row__info">
                           <span
                             className={`status-badge ${
                               check.delta_minor < 0
@@ -2005,8 +2169,8 @@ export function ReviewInboxPage() {
                             {formatSignedPercent(check.delta_pct)} ·{" "}
                             {`erstmals am ${formatDate(check.occurred_on)} gebucht`}
                           </div>
-                        </td>
-                        <td className="txn-td txn-td--amount">
+                        </div>
+                        <div className="review-contract-row__amount">
                           {/* Beträge liegen immer positiv in der DB, die Richtung
                               steht getrennt - Ausgaben hier negativ darstellen. */}
                           {formatMinorUnitsAsEuro(
@@ -2015,9 +2179,9 @@ export function ReviewInboxPage() {
                               : check.new_amount_minor,
                           )}
                           <div className="txn-note">{FREQUENCY_LABELS[check.frequency]}</div>
-                        </td>
-                        <td className="txn-td" style={{ textAlign: "right" }}>
-                          <div className="actions-cell" style={{ justifyContent: "flex-end" }}>
+                        </div>
+                        <div className="review-contract-row__action">
+                          <div className="actions-cell">
                             <button
                               type="button"
                               className="btn-secondary"
@@ -2028,22 +2192,29 @@ export function ReviewInboxPage() {
                               Stimmt so
                             </button>
                           </div>
-                        </td>
-                      </tr>
+                        </div>
+                      </li>
                     ))}
-                  </tbody>
-                </table>
+                  </ul>
+                </div>
+              </details>
+            )}
+            {contractCount === 0 && (
+              <div className="review-empty">
+                <p>Keine Verträge zur Prüfung.</p>
+                <Link to="/vertraege">Zu den Verträgen</Link>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </ReviewTabPanel>
+        </>
       )}
 
       {/* Sammeluebernahme sicherer KI-Vorschlaege: Vorschau -> Anwenden */}
-      {proposalBatch && (
-        <Modal
+      {activeTab === "kategorien" && work?.kind === "proposals" && proposalBatch && (
+        <DetailPanel
           title={proposalApplied ? "Ergebnis der Übernahme" : "Offene KI-Vorschläge"}
           size="wide"
+          className="review-detail-panel"
           onClose={closeProposalModal}
         >
           <p className="card-body" style={{ margin: 0 }}>
@@ -2072,7 +2243,11 @@ export function ReviewInboxPage() {
           </div>
 
           {proposalBatch.items.length > 0 && (
-            <div className="table-scroll" style={{ maxHeight: "42vh", overflowY: "auto" }}>
+            <div
+              className="table-scroll review-detail-table"
+              tabIndex={0}
+              aria-label="KI-Vorschläge"
+            >
               <table className="txn-table">
                 <thead>
                   <tr>
@@ -2131,16 +2306,16 @@ export function ReviewInboxPage() {
             </p>
           )}
 
-          <div className="modal-actions">
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={proposalApplyMutation.isPending}
-              onClick={closeProposalModal}
-            >
-              {proposalApplied ? "Schließen" : "Abbrechen"}
-            </button>
-            {!proposalApplied && (
+          {!proposalApplied && (
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={proposalApplyMutation.isPending}
+                onClick={closeProposalModal}
+              >
+                Abbrechen
+              </button>
               <button
                 type="button"
                 className="btn-primary"
@@ -2153,12 +2328,12 @@ export function ReviewInboxPage() {
                     ? "1 Buchung übernehmen"
                     : `${proposalBatch.applied} Buchungen übernehmen`}
               </button>
-            )}
-          </div>
-        </Modal>
+            </div>
+          )}
+        </DetailPanel>
       )}
 
-      {dismissSuggestion && (
+      {activeTab === "vertraege" && dismissSuggestion && (
         <Modal
           title={`Kein Vertrag · ${dismissSuggestion.payee_label || dismissSuggestion.display_name}`}
           className="review-dismiss-dialog"
@@ -2242,15 +2417,17 @@ export function ReviewInboxPage() {
         </Modal>
       )}
 
-      {suggestionDetailSourceId && (
-        <Modal
+      {activeTab === "vertraege" && suggestionDetailSourceId && (
+        <DetailPanel
+          key={suggestionDetailSourceId}
           title={
             suggestionDetail
               ? `Erkennungsdetails · ${suggestionDetail.suggestion.display_name}`
               : "Erkennungsdetails"
           }
           size="wide"
-          onClose={() => setSuggestionDetailSourceId(null)}
+          className="review-detail-panel"
+          onClose={closeWork}
         >
           {isSuggestionDetailLoading && (
             <p className="card-body" role="status">
@@ -2314,7 +2491,11 @@ export function ReviewInboxPage() {
                 </p>
               )}
 
-              <div className="txn-table-wrapper recurring-detail__table-wrapper">
+              <div
+                className="txn-table-wrapper recurring-detail__table-wrapper review-detail-table"
+                tabIndex={0}
+                aria-label="Erkannte Buchungen"
+              >
                 <table className="txn-table">
                   <thead>
                     <tr>
@@ -2355,32 +2536,28 @@ export function ReviewInboxPage() {
                   </tbody>
                 </table>
               </div>
-
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => setSuggestionDetailSourceId(null)}
-                >
-                  Schließen
-                </button>
-              </div>
             </div>
           )}
-        </Modal>
+        </DetailPanel>
       )}
 
-      {/* Korrektur-Modal */}
-      {correctModal && (
-        <Modal
+      {activeTab === correctionTab && correctModal && (
+        <DetailPanel
+          key={
+            correctModal.kind === "contract_suggestion"
+              ? correctModal.suggestion.source_transaction_id
+              : correctModal.kind === "unclassified"
+                ? correctModal.transactionId
+                : correctModal.importRowId
+          }
           title={
             correctModal.kind === "contract_suggestion"
               ? "Vertrag übernehmen"
               : "Fall korrigieren & Regel erstellen"
           }
           size="wide"
-          className="review-correction-modal"
-          onClose={() => setCorrectModal(null)}
+          className="review-detail-panel review-detail-panel--correction"
+          onClose={closeCorrection}
         >
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
             {correctModal.kind === "contract_suggestion" ? (
@@ -2554,7 +2731,13 @@ export function ReviewInboxPage() {
                 <button
                   type="button"
                   className="btn-secondary"
-                  onClick={() => historyMatchMutation.mutate()}
+                  onClick={() =>
+                    historyMatchMutation.mutate(undefined, {
+                      onSuccess: (result) => {
+                        if (result.category_id) setSelectedCategoryId(result.category_id);
+                      },
+                    })
+                  }
                   disabled={historyMatchMutation.isPending}
                 >
                   {historyMatchMutation.isPending
@@ -2701,7 +2884,7 @@ export function ReviewInboxPage() {
                     <div style={{ fontSize: "12px", color: "var(--color-text-secondary)" }}>
                       Kriterien für die neue Regel:
                     </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                    <div className="review-detail-fields">
                       <label
                         style={{
                           fontSize: "13px",
@@ -2793,7 +2976,7 @@ export function ReviewInboxPage() {
                         type="button"
                         className="btn-secondary"
                         style={{ fontSize: "12px", padding: "4px 10px" }}
-                        onClick={() => rulePreviewMutation.mutate()}
+                        onClick={previewRule}
                         disabled={
                           rulePreviewMutation.isPending ||
                           (!ruleMatchPayee &&
@@ -2869,7 +3052,7 @@ export function ReviewInboxPage() {
                 marginTop: "var(--space-3)",
               }}
             >
-              <button type="button" className="btn-secondary" onClick={() => setCorrectModal(null)}>
+              <button type="button" className="btn-secondary" onClick={closeCorrection}>
                 Abbrechen
               </button>
               {correctModal.kind === "unclassified" &&
@@ -2885,7 +3068,7 @@ export function ReviewInboxPage() {
                           transaction_id: correctModal.transactionId,
                           category_id: selectedCategoryId,
                         },
-                        { onSuccess: () => setCorrectModal(null) },
+                        { onSuccess: closeCorrection },
                       )
                     }
                   >
@@ -2921,7 +3104,7 @@ export function ReviewInboxPage() {
               </button>
             </div>
           </div>
-        </Modal>
+        </DetailPanel>
       )}
     </section>
   );

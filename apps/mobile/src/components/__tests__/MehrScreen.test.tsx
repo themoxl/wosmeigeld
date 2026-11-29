@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type { ReviewInboxResponse } from "../../api/types";
 import { useAuth } from "../../auth/AuthProvider";
 // Seit der Umstellung auf das Handy-Designsystem baut der Mehr-Tab aus
-// <Card> + <DataRow> (docs/MOBILE-DESIGNSYSTEM.md). Die Zeile traegt keinen href mehr,
+// <Card> + <DataRow>. Die Zeile traegt keinen href mehr,
 // sondern navigiert ueber onPress.
 import { Badge, Card, DataRow } from "../../components/ui";
 import { isHostElementOfType } from "../../components/testUtils";
@@ -12,8 +12,7 @@ import { useReviewInbox } from "../../hooks/useReview";
 import { useQueueConflicts } from "../../hooks/useTransactionQueue";
 import MehrScreen from "../../../app/(tabs)/mehr";
 
-// Component-Tests fuer die neue Informationsarchitektur auf Mehr
-// (docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt 8 und 12): genau vier
+// Component-Tests fuer die neue Informationsarchitektur auf Mehr: genau vier
 // verstaendliche Gruppen, Badge auf "Buchungen pruefen" ueber denselben
 // Review-Inbox-Datenstand wie Heute, Sync-Konflikt-Hinweis nur bei
 // vorhandenen Konflikten und ein ruhiger Accountblock im Footer.
@@ -109,12 +108,13 @@ const EXPECTED_HREFS = [
   "/buchungen",
   "/mehr/vorschau",
   // "Berichte" steht bewusst NICHT mehr in dieser Liste: der Bildschirm ist
-  // seit dem Redesign ein Bottom-Tab (docs/MOBILE-DESIGNSYSTEM.md, Abschnitt 6).
+  // seit dem Redesign ein Bottom-Tab.
   "/mehr/konten",
   // Versicherungen steht bewusst neben "Konten" und nicht bei den
   // Buchungswerkzeugen: beides sind Verzeichnisse, die nachgeschlagen statt
-  // bearbeitet werden (docs/VERSICHERUNGEN-PLAN.md, Abschnitt 7.1).
+  // bearbeitet werden.
   "/mehr/versicherungen",
+  "/mehr/dokumente",
   "/mehr/kategorien",
   "/mehr/import",
   "/mehr/review",
@@ -191,7 +191,7 @@ describe("MehrScreen", () => {
     const chevrons = tree.root.findAll(
       (node) => isHostElementOfType(node, "Text") && node.props.children === "icon:chevron-forward",
     );
-    // 14 Navigationszeilen; die Sync-Konflikt-Zeile ist bei 0 Konflikten ausgeblendet.
+    // Die Sync-Konflikt-Zeile ist bei 0 Konflikten ausgeblendet.
     expect(chevrons.length).toBe(EXPECTED_HREFS.length);
   });
 
@@ -240,7 +240,7 @@ describe("MehrScreen", () => {
       .filter((card) => card.findAllByType(DataRow).length > 0);
 
     expect(groups).toHaveLength(4);
-    expect(groups.map((group) => group.findAllByType(DataRow).length)).toEqual([7, 3, 2, 2]);
+    expect(groups.map((group) => group.findAllByType(DataRow).length)).toEqual([8, 3, 2, 2]);
 
     // n Zeilen ergeben n-1 Trennlinien: die letzte Zeile einer Gruppe traegt
     // keine, damit am Kartenrand keine doppelte Kante steht.

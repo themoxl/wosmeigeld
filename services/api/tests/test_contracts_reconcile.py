@@ -1,7 +1,8 @@
-"""Abgleichsmotor fuer Vertraege (Phase 2) gegen ein laufendes lokales Supabase.
+"""Abgleichsmotor fuer Vertraege gegen ein laufendes lokales Supabase.
 
-Phase 1 hat `contract_occurrences`, `contract_amount_history` und
-`contract_events` angelegt, ohne dass sie je jemand gefuellt haette. Hier wird
+Die Vertragsverwaltung allein legt `contract_occurrences`,
+`contract_amount_history` und `contract_events` nur an, gefuellt werden sie
+erst vom Abgleichsmotor. Hier wird
 geprueft, dass der Motor genau das tut - und vor allem, dass er es zweimal
 hintereinander gleich tut: `test_running_twice_changes_nothing` ist der
 wichtigste Test dieser Datei, weil der naechtliche Actor, der Post-Import-Hook
@@ -628,7 +629,7 @@ async def test_the_automation_ends_a_contract_after_the_configured_gaps(
 ) -> None:
     """Beendet wird fruehestens im Lauf NACH dem Erreichen der Inbox-Schwelle.
 
-    Entscheidung 17.3 des Plans verlangt die Zwischenstufe ausdruecklich: ab
+    Die Zwischenstufe ist ausdruecklich gewollt: ab
     zwei Fehlperioden erscheint das Review-Item, "auch wenn die Automatik
     spaeter ohnehin greifen wuerde". Ein einziger Nachholauf zaehlt aber
     beliebig viele Perioden hoch - ohne diese Trennung waere der Vertrag
@@ -857,7 +858,7 @@ async def _snapshot(household_id: str) -> dict[str, list[dict[str, Any]]]:
 async def test_running_twice_changes_nothing(
     household_headers: dict[str, str], account_id: str
 ) -> None:
-    """Der wichtigste Test dieser Phase.
+    """Der wichtigste Test dieser Datei.
 
     Naechtlicher Actor, Post-Import-Hook und Rescan-Knopf koennen denselben Lauf
     kurz hintereinander ausloesen. Ein zweiter Durchgang darf weder eine zweite
@@ -1120,8 +1121,8 @@ async def test_missed_contracts_become_a_question_in_the_review_inbox(
     assert checks[really_over["id"]]["missed_periods"] == 2
     assert checks[really_over["id"]]["amount_minor"] == 990
     assert checks[really_over["id"]]["direction"] == "expense"
-    # Das Feld heisst wie die Spalte und wie `Contract.next_due_date`; der Plan
-    # nennt es an einer Stelle `expected_due_date`. Hier festgenagelt, damit
+    # Das Feld heisst wie die Spalte und wie `Contract.next_due_date` (und nicht
+    # `expected_due_date`). Hier festgenagelt, damit
     # Web und Mobile eine verbindliche Schreibweise haben.
     open_due = (await _contract_row(really_over["id"]))["next_due_date"]
     assert checks[really_over["id"]]["next_due_date"] == open_due.isoformat()

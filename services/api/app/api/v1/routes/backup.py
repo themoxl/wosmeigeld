@@ -45,26 +45,23 @@ from app.schemas.backup import (
     TablePreview,
 )
 from app.services import audit_service, backup_service
-from app.services import data_explorer_service as explorer
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/backup", tags=["backup"])
 
-HouseholdEditorSession = Annotated[
-    tuple[AsyncSession, UUID], Depends(require_household_editor)
-]
-HouseholdOwnerSession = Annotated[
-    tuple[AsyncSession, UUID], Depends(require_household_owner)
-]
+HouseholdEditorSession = Annotated[tuple[AsyncSession, UUID], Depends(require_household_editor)]
+HouseholdOwnerSession = Annotated[tuple[AsyncSession, UUID], Depends(require_household_owner)]
 CurrentUser = Annotated[AuthenticatedUser, Depends(get_current_user)]
 
 # Was eine Haushaltssicherung ausdruecklich nicht enthaelt. Steht in der
 # Antwort, damit die Oberflaeche es nennen kann.
 NICHT_ENTHALTEN = [
     "Hochgeladene Dokumente (Rechnungen, Belege) - die liegen im Dateispeicher, "
-    "nicht in der Datenbank.",
+    "nicht in der Datenbank. Haushalts-DMS-Originale koennen separat im DMS als ZIP "
+    "exportiert werden (kein automatischer Datei-Restore).",
     "Zugangsdaten und Nutzerkonten.",
+    "Regenerierbare lokale Dokumentsuchvektoren (OCR-Texte bleiben in der Sicherung).",
     "Andere Haushalte.",
 ]
 
@@ -76,9 +73,7 @@ def _fehler(error: backup_service.BackupError) -> HTTPException:
 async def _lies_datei(file: UploadFile) -> bytes:
     daten = await file.read()
     if not daten:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Die Datei ist leer."
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Die Datei ist leer.")
     return daten
 
 
@@ -89,7 +84,7 @@ async def backup_info(ctx: HouseholdEditorSession) -> BackupInfoResponse:
     Wird vor dem Herunterladen angezeigt, damit "Sicherung" eine Zahl hat und
     nicht nur ein Versprechen ist."""
     session, household_id = ctx
-    bestand = await explorer.table_counts(session, household_id)
+    bestand = await backup_service.bestand_fuer_sicherung(session, household_id)
     gefuellt = {name: anzahl for name, anzahl in bestand.items() if anzahl > 0}
 
     return BackupInfoResponse(

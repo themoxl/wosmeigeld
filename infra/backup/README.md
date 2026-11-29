@@ -2,9 +2,7 @@
 
 Verschluesselte Postgres-Backups plus ein automatisierter Restoretest, der
 tatsaechlich beweist, dass ein Backup wiederhergestellt werden kann - nicht
-nur, dass die Datei existiert (Architekturplan Abschnitt 15 "Betrieb" und
-Abschnitt 17, Phase 10, Abnahmekriterium "Backup wurde tatsaechlich
-wiederhergestellt").
+nur, dass die Datei existiert.
 
 Einzige harte Host-Abhaengigkeit ist **Docker** (ohnehin Grundvoraussetzung
 fuer dieses Repo). `pg_dump`/`pg_restore`/`psql` laufen immer ueber
@@ -12,6 +10,10 @@ fuer dieses Repo). `pg_dump`/`pg_restore`/`psql` laufen immer ueber
 Repo gepinnten Server-Image), Verschluesselung ueber ein selbst gebautes
 Alpine-Image mit [`age`](https://github.com/FiloSottile/age)
 (`Dockerfile.age`). Kein `pg_dump`/`age`-Install auf dem Host noetig.
+
+Fuer die optionale Sicherung und Pruefung des lokalen Dokumentenspeichers
+wird zusaetzlich Python 3.10+ (nur Standardbibliothek) auf dem Backup-Host
+benoetigt.
 
 ## Dateien
 
@@ -37,6 +39,74 @@ Supabases eigene, unabhaengige Backup-Strategie. Ein Restore-Ziel muss daher
 `supabase db reset` bzw. Anwenden von `0001_schema.sql` gegen eine leere
 Datenbank) - das gilt fuer `restore.sh` (manuell) genauso wie fuer
 `restore_test.sh` (baut das Schema automatisch inkl. `auth`-Stub selbst auf).
+
+**Foerderprogramme:** Global mitgelieferte Seeds werden weiterhin nicht
+verdoppelt. Eigene Foerderprogramme und ihre exakten Versionen (`household_id`
+gesetzt) liegen jetzt in `household_funding.csv` mit JSONB-Datenspalte. Der
+Restore setzt diese nach dem Hauptdump in einer Transaktion ein, ohne den
+globalen Katalog zu veraendern. Im Manifest stehen zwei zusaetzliche
+gefilterte Pruefsummen. Dynamisch ausserhalb der Seeds bezogene **globale**
+Katalogstaende muessen gegebenenfalls gesondert gesichert werden. Alte
+Archive ohne Sidecar behalten ihren eingeschraenkten Umfang.
+
+## Dokumentenspeicher: Originale gehoeren in einen gesonderten Backup-Teil
+
+Die Haushaltssicherung in der Web-App enthaelt Tabellen, nicht die Dateien
+des DMS. Die Datenbank speichert Metadaten, Akten, Verknuepfungen, OCR und
+Referenzen auf Originale. Sie ersetzt keine Dateisicherung.
+Die optionale lokale semantische DMS-Suchindex-Tabelle (Embeddings) gehoert
+nicht ins portable Haushaltssicherungs-ZIP und wird aus alten ZIPs nicht
+zurueckgespielt; sie ist aus erhaltenen OCR-Texten neu aufbaubar. Der
+administrative pg_dump sichert sie weiterhin als Teil des Datenbanksnapshots.
+
+- **Portables Haushalts-DMS-ZIP:** Im DMS unter „Originale exportieren“
+  herunterladen. `manifest.json` beschreibt Haushalt, exportierte Dokumente,
+  Dateinamen, SHA-256/Speichergroessen, Versionen, Verknuepfungen und passende
+  Akten. Die Archive werden in expliziten Abschnitten bis 200 Dateien/128 MiB
+  angeboten; nie still Dateien auslassen. Das ZIP ist ein nicht
+  verschluesseltes Lesearchiv. Offline pruefen:
+
+  ```bash
+  python3 infra/backup/dms_storage.py verify-portable --archive wosmeigeld-dms-2026-01-01-1.zip
+  ```
+
+  Fuer eine manuelle Wiederaufnahme Originale ueber den DMS-Upload erfassen;
+  die archivierten IDs/Verknuepfungen sind Nachschlageinformationen. Kein
+  automatischer Import in eine vorhandene Datenbank.
+
+- **Lokaler Speicher im verschluesselten Instanz-Backup:** `backup.sh`
+  optional mit `--household-documents-root PATH` aufrufen (oder
+  `BACKUP_HOUSEHOLD_DOCUMENTS_ROOT` setzen). `PATH` ist die tatsaechliche lokale
+  Ablage mit dem Unterverzeichnis `households/`, z.B. ein lesbarer Zugriff auf
+  das Docker-Volume `household-documents-data`. Nur exakt in der Datenbank
+  referenzierte Dateien werden gelesen, jede Groesse und SHA-256 geprueft.
+  Fehlt eine einzige Datei oder weicht sie ab, scheitert der Backuplauf.
+  `household_documents.zip` liegt anschliessend **innerhalb** des
+  age-verschluesselten Archivs. Ohne diese Option meldet die Sicherung,
+  dass die Originale nicht enthalten sind.
+- **Restoretest:** Ist der Speicherteil enthalten, verifiziert
+  `restore_test.sh` nach dem DB-Restore die exakten Originalreferenzen und
+  SHA-256-Werte in der isolierten Testumgebung. Der Test benoetigt keine
+  produktive Dateiablagerechte und extrahiert nichts in die Produktivablage.
+- **Manueller Disaster-Recovery:** Bei einer Sicherung mit Originalen verlangt
+  `restore.sh --dms-staging-dir PATH` ein bereits vorhandenes, leeres,
+  separates Verzeichnis. Es prueft und schreibt die Dateien dorthin, nie
+  direkt in die produktive Ablage. Erst nach erfolgreichem DB-/Datei-Abgleich
+  den wiederhergestellten Dienst gezielt auf den geprueften Staging-Speicher
+  umstellen. Der Restore gehoert in eine isolierte Umgebung.
+- **Supabase-Speicher:** Das lokale Companion-Verfahren ist nicht fuer einen
+  entfernten Supabase-Bucket bestimmt. Die Dateisicherung und der Restore der
+  privaten Buckets bleiben Teil der eigenstaendigen Supabase-Betriebsstrategie.
+  Private Gesundheitsbelege duerfen nicht in die Haushalts-DMS-Sicherung
+  oder in einen portablen Export von Originalen geraten; ihr eigener Speicher
+  muss getrennt gesichert werden und seine ACLs erhalten.
+
+Fuer einen konsistenten Stand von Datenbank und Dateiablage Schreibzugriffe
+und Worker waehrend der Sicherung pausieren. Der Manifestvergleich erkennt
+abweichende Snapshots im Restoretest, ersetzt aber keinen transaktionalen
+Speicher-Snapshot. Der lokale Companion und die Foerder-Sidecar-Logik sind
+mit synthetischen Dateien bzw. statischen Pruefungen vorbereitet; ein echter
+Ende-zu-Ende-Docker-/Datenbank-Restore ist im Zielbetrieb noch zu verifizieren.
 
 ## Schluesselverwaltung (age)
 

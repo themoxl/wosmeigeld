@@ -6,12 +6,12 @@ import { getTransactionProvenance } from "../lib/api";
 import { formatMinorUnitsAsEuro } from "../lib/money";
 import type { SplitProvenance, TransactionProvenance } from "../lib/types";
 
-// docs/ANALYSE-EXPLORER-PLAN.md, Baustein A ("Warum diese Kategorie?").
+// Herkunft einer Kategoriezuordnung ("Warum diese Kategorie?").
 //
 // Der Server liefert bewusst Felder statt eines fertigen Satzes; hier entsteht
 // der Klartext. Rohe reason_code-Werte oder Modellprozente werden nicht als
-// Erklaerung ausgegeben - das ist eine ausdrueckliche Vorgabe aus
-// docs/KI-FINANZASSISTENT-PLAN.md ("Zielbild der Oberflaeche").
+// Erklaerung ausgegeben - das ist eine ausdrueckliche Vorgabe fuer die
+// Oberflaeche.
 
 const FIELD_LABELS: Record<string, string> = {
   payee_raw: "der Zahlungsempfänger",

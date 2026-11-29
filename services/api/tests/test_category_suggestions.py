@@ -1,5 +1,4 @@
-"""KI-Kategorievorschlaege (docs/KATEGORISIERUNGSPLAN.md, Entscheidung 8
-"KI darf vorschlagen, nicht erfinden").
+"""KI-Kategorievorschlaege ("KI darf vorschlagen, nicht erfinden").
 
 Ersetzt ist nur der Modellserver (tests/ki_modell_attrappe.py), alles andere
 laeuft echt: Clustering ueber den Buchungsbestand, der Gateway des KI-Kerns
@@ -174,8 +173,8 @@ def test_concrete_names_are_accepted() -> None:
 def test_single_bookings_never_become_a_category(
     headers: dict[str, str], account_id: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Planentscheidung 8: "niemals aus einer einzelnen Buchung automatisch
-    erzeugt". Ein Einzelbeleg wird gar nicht erst gefragt."""
+    """Grundsatz "KI darf vorschlagen, nicht erfinden": "niemals aus einer
+    einzelnen Buchung automatisch erzeugt". Ein Einzelbeleg wird gar nicht erst gefragt."""
     _booking(headers, account_id, "EINMALIGER HAENDLER")
     stub = _stub_model(monkeypatch, {})
 
@@ -259,7 +258,7 @@ def test_preview_needs_a_reachable_model(
 
 
 # ---------------------------------------------------------------------------
-# Benannte Fehlschlaege statt leerer Vorschau (Befund K2)
+# Benannte Fehlschlaege statt leerer Vorschau
 # ---------------------------------------------------------------------------
 
 
@@ -357,7 +356,7 @@ async def test_a_truncated_answer_is_budget_exhausted_and_ends_the_run(
     """finish_reason=length: die Antwort ist unvollstaendig, auch wenn sie wie
     JSON beginnt. Das ist ein Zustand der Einstellung (Denken frisst das
     Budget), kein Zufall des Clusters - kein zweiter Cluster, kein
-    automatisches "ohne Denken" (E1)."""
+    automatisches "ohne Denken"."""
     for day in ("2026-05-15", "2026-06-15"):
         _booking(headers, account_id, "ANTHROPIC PBC", booked_date=day)
     for day in ("2026-05-16", "2026-06-16"):

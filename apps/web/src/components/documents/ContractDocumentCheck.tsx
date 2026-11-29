@@ -192,7 +192,9 @@ export function ContractDocumentCheckView({
         return `Die Felder von „${titleOf(finding.document_id)}“ sind ein KI-Vorschlag und noch nicht bestätigt.`;
       case "notice_deadline_upcoming":
         return `Kündigung laut Vertrag noch bis ${date(finding.deadline_on)} möglich${
-          finding.days_left != null ? ` (${finding.days_left} ${finding.days_left === 1 ? "Tag" : "Tage"})` : ""
+          finding.days_left != null
+            ? ` (${finding.days_left} ${finding.days_left === 1 ? "Tag" : "Tage"})`
+            : ""
         } – sonst verlängert er sich zum ${date(finding.term_ends_on)}.`;
       default:
         return finding.message;
@@ -213,7 +215,9 @@ export function ContractDocumentCheckView({
     const documentId = row.document.evidence?.document_id ?? row.document.document_id;
     const key = `${row.field}:${documentId ?? ""}`;
     return (
-      <span className={unconfirmed ? "check-doc-value check-doc-value--unconfirmed" : "check-doc-value"}>
+      <span
+        className={unconfirmed ? "check-doc-value check-doc-value--unconfirmed" : "check-doc-value"}
+      >
         <span className="check-doc-figure">{value}</span>
         {unconfirmed && <span className="check-unconfirmed">unbestätigt</span>}
         {location && documentId && (
@@ -273,14 +277,18 @@ export function ContractDocumentCheckView({
           <h4 id={`${baseId}-findings`}>Befunde</h4>
           <ul>
             {check.findings.map((finding, index) => (
-              <li key={`${finding.code}-${finding.document_id ?? index}`} data-finding={finding.code}>
+              <li
+                key={`${finding.code}-${finding.document_id ?? index}`}
+                data-finding={finding.code}
+              >
                 <span>{findingText(finding)}</span>
                 {finding.code === "no_document" && onAddDocument && (
                   <button type="button" className="btn-primary" onClick={onAddDocument}>
                     Dokument hinzufügen
                   </button>
                 )}
-                {(finding.code === "document_not_read" || finding.code === "document_unconfirmed") &&
+                {(finding.code === "document_not_read" ||
+                  finding.code === "document_unconfirmed") &&
                   finding.document_id && (
                     <Link
                       className="btn-secondary"
@@ -319,7 +327,10 @@ export function ContractDocumentCheckView({
               const bankValue = format(row.field, row.bank.value);
               const meta = STATUS_META[row.status];
               return (
-                <tr key={row.field} className={`contract-check-row contract-check-row--${row.status}`}>
+                <tr
+                  key={row.field}
+                  className={`contract-check-row contract-check-row--${row.status}`}
+                >
                   <th scope="row">
                     {FIELD_LABEL[row.field]}
                     {row.note && <span className="contract-check-note">{row.note}</span>}
@@ -333,7 +344,9 @@ export function ContractDocumentCheckView({
                       <>
                         {bankValue}
                         {row.bank.since && (
-                          <span className="contract-check-since">seit {formatDate(row.bank.since)}</span>
+                          <span className="contract-check-since">
+                            seit {formatDate(row.bank.since)}
+                          </span>
                         )}
                       </>
                     ) : (
@@ -387,7 +400,9 @@ export function ContractDocumentCheckView({
             page={shown.page}
             onPage={(page) => setShown({ ...shown, page })}
             loadPage={loadShownPage}
-            rotation={shown.page === shown.location.page_number ? (shown.location.rotation ?? 0) : 0}
+            rotation={
+              shown.page === shown.location.page_number ? (shown.location.rotation ?? 0) : 0
+            }
             highlights={
               shown.page === shown.location.page_number && shown.location.box.length === 4
                 ? [
@@ -419,7 +434,9 @@ export function ContractDocumentCheckView({
                   {item.title}
                 </Link>
                 <span className="documents-muted">
-                  {item.effective_from ? `gilt ab ${formatDate(item.effective_from)}` : date(item.document_date)}
+                  {item.effective_from
+                    ? `gilt ab ${formatDate(item.effective_from)}`
+                    : date(item.document_date)}
                   {item.amount_minor != null ? ` · ${money(item.amount_minor)}` : ""}
                   {item.extraction_status === "confirmed"
                     ? " · bestätigt"
@@ -447,7 +464,8 @@ export function ContractDocumentCheckView({
                   {stage.valid_to
                     ? `vom ${formatDate(stage.valid_from)} bis ${formatDate(stage.valid_to)}`
                     : `seit ${formatDate(stage.valid_from)}`}{" "}
-                  · {stage.transaction_count} {stage.transaction_count === 1 ? "Buchung" : "Buchungen"}
+                  · {stage.transaction_count}{" "}
+                  {stage.transaction_count === 1 ? "Buchung" : "Buchungen"}
                 </span>
               </li>
             ))}

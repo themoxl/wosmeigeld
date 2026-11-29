@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     api_cors_origins: str = "http://localhost:5173,http://localhost:8081"
 
     database_url: str = "postgresql+psycopg://postgres:postgres@postgres:5432/finanzplaner"
+    # Pro API-Prozess. Im Mehrprozessbetrieb multipliziert sich die maximale
+    # Verbindungszahl mit der Anzahl der API-Worker. Die Vorgaben entsprechen
+    # den bisherigen SQLAlchemy-Defaults; 0 beim Overflow begrenzt strikt.
+    database_pool_size: int = Field(default=5, ge=1, le=32)
+    database_max_overflow: int = Field(default=10, ge=0, le=32)
     redis_url: str = "redis://redis:6379/0"
 
     supabase_url: str = ""
@@ -109,6 +114,12 @@ class Settings(BaseSettings):
     household_documents_local_path: str = ".household-storage"
     household_document_max_bytes: int = 25 * 1024 * 1024
     household_document_max_pages: int = 250
+
+    # Optionaler lokaler Embedding-Dienst nur fuer das Haushalts-DMS.
+    # Leer = ausschliesslich Volltext. Muss bewusst durch den Betreiber
+    # konfiguriert werden, nicht aus Haushaltseinstellungen oder vom Client.
+    household_document_embeddings_url: str = ""
+    household_document_embeddings_model: str = ""
 
     # Ab dieser Gesamtkonfidenz uebernimmt der Worker eine Extraktion ohne
     # Rueckfrage. Die Konfidenz erreicht 0.80 erst, wenn Anbieter, Datum und

@@ -1,9 +1,7 @@
 """KI-Kategorievorschlaege aus dem vorhandenen Buchungsbestand.
 
-Umsetzung von Planentscheidung 8 aus docs/KATEGORISIERUNGSPLAN.md ("KI darf
-vorschlagen, nicht erfinden") und der bis hierhin offenen Frage aus
-docs/KI-FINANZASSISTENT-PLAN.md ("Soll die KI neue Kategorien anlegen?
-Vorschlagen: ja. Automatisch anlegen: nein.").
+Grundsatz: die KI darf vorschlagen, nicht erfinden. Neue Kategorien schlaegt
+sie vor, legt sie aber nie automatisch an.
 
 Abgrenzung zur Klassifikation
 -----------------------------

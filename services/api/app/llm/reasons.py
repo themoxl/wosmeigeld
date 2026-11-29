@@ -48,7 +48,7 @@ MODEL_HTTP_ERROR: Final = "model_http_error"
 MODEL_CANCELLED: Final = "model_cancelled"
 MODEL_SETTINGS_INVALID: Final = "model_settings_invalid"
 MODEL_CAP_ABOVE_WINDOW: Final = "model_cap_above_window"
-# Anbieter mit API-Schluessel (Etappe 3, app/llm/providers.py)
+# Anbieter mit API-Schluessel (app/llm/providers.py)
 MODEL_NOT_CHOSEN: Final = "model_not_chosen"
 MODEL_KEY_MISSING: Final = "model_key_missing"
 MODEL_KEY_REJECTED: Final = "model_key_rejected"

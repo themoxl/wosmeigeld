@@ -14,8 +14,7 @@ type Props = {
 };
 
 /**
- * Schwebender Schnellzugriff (Showcase: gruener Verlaufskreis ueber der
- * Tableiste). Loest beim Tippen eine kurze Vibration aus - bei einer
+ * Schwebender Schnellzugriff (gruener Verlaufskreis ueber der Tableiste). Loest beim Tippen eine kurze Vibration aus - bei einer
  * Erfassung an der Supermarktkasse schaut man aufs Display, nicht auf die
  * Bestaetigung.
  */

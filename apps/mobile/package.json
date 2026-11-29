@@ -2,7 +2,7 @@
   "name": "@finanzplaner/mobile",
   "version": "0.1.0",
   "private": true,
-  "description": "Expo/React-Native-App fuer iOS und Android. Siehe FINANZ_APP_ARCHITEKTURPLAN.md Abschnitt 11.",
+  "description": "Expo/React-Native-App fuer iOS und Android.",
   "main": "index.js",
   "scripts": {
     "start": "expo start",

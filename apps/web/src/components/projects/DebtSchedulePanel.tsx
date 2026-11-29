@@ -14,7 +14,7 @@ import {
 
 // Tilgungsverlauf einer Finanzierungsquelle (Zins, Tilgung, Restschuld je Jahr).
 //
-// Der Rechenkern liefert das seit P2 monatsgenau ueber
+// Der Rechenkern liefert das monatsgenau ueber
 // GET /v1/debt-plans/{id}/schedule; bis hierher gab es dafuer keine Ansicht -
 // `useDebtSchedule` war Tote-Hook-Code. Bewusst INLINE statt als Modal: der
 // Sinn der Ansicht ist der Vergleich zwischen Varianten, und ein Dialog

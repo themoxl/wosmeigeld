@@ -86,107 +86,6 @@
 .forecast-verdict--watch .forecast-verdict-kicker {
   color: var(--color-highlight);
 }
-.forecast-verdict-headline {
-  font-family: var(--font-heading);
-  font-size: 24px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-  margin: 0;
-  text-wrap: balance;
-}
-.forecast-figures {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: var(--space-4);
-  flex: 1 1 320px;
-}
-.forecast-figure {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.forecast-figure-label {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-weight: 600;
-}
-.forecast-figure-value {
-  font-family: var(--font-mono);
-  font-size: 19px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-}
-.forecast-figure-hint {
-  font-size: 11px;
-  color: var(--color-text-secondary);
-}
-
-/* --- Ursachenkette -------------------------------------------------------- */
-.forecast-chain {
-  display: flex;
-  overflow-x: auto;
-  border-top: 1px solid var(--color-border);
-  background: var(--color-surface);
-}
-.forecast-chain-step {
-  flex: 1 1 0;
-  min-width: 146px;
-  padding: var(--space-3) var(--space-4);
-  border-right: 1px solid var(--color-border);
-  position: relative;
-}
-.forecast-chain-step:last-child {
-  border-right: none;
-}
-.forecast-chain-step::after {
-  content: "";
-  position: absolute;
-  right: -5px;
-  top: 50%;
-  transform: translateY(-50%) rotate(45deg);
-  width: 8px;
-  height: 8px;
-  background: var(--color-surface);
-  border-top: 1px solid var(--color-border);
-  border-right: 1px solid var(--color-border);
-  z-index: 2;
-}
-.forecast-chain-step:last-child::after {
-  display: none;
-}
-.forecast-chain-when {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--color-text-secondary);
-}
-.forecast-chain-what {
-  font-size: 12.5px;
-  font-weight: 550;
-  margin-top: 1px;
-}
-.forecast-chain-step--bad .forecast-chain-what {
-  color: var(--color-warning-strong);
-}
-.forecast-chain-step--good .forecast-chain-what {
-  color: var(--color-positive);
-}
-.forecast-chain-amount {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  margin-top: 2px;
-}
-.forecast-verdict-actions {
-  display: flex;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-5);
-  border-top: 1px solid var(--color-border);
-  flex-wrap: wrap;
-}
-
 /* --- Hinweiszeilen -------------------------------------------------------- */
 .forecast-hints {
   display: flex;
@@ -216,121 +115,6 @@
   flex-wrap: wrap;
   align-items: flex-end;
 }
-.forecast-scale-group {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.forecast-scale-label {
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-weight: 700;
-  color: var(--color-text-secondary);
-}
-
-/* --- Tagesdetail ---------------------------------------------------------- */
-.forecast-day {
-  margin-top: var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-}
-.forecast-day-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-border);
-  flex-wrap: wrap;
-}
-.forecast-day-date {
-  font-weight: 650;
-}
-.forecast-day-rows {
-  padding: var(--space-2) var(--space-4) var(--space-3);
-}
-.forecast-day-row {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: 3px 0;
-  font-size: 13px;
-  align-items: baseline;
-}
-.forecast-day-row--sum {
-  border-top: 1px solid var(--color-border);
-  margin-top: var(--space-2);
-  padding-top: var(--space-2);
-  font-weight: 650;
-}
-.forecast-day-row--open {
-  color: var(--color-text-secondary);
-}
-.forecast-day-row--estimate {
-  color: var(--color-text-secondary);
-  font-style: italic;
-}
-
-/* --- Zahlungen, nach Tagen gruppiert -------------------------------------- */
-.forecast-group {
-  border-bottom: 1px solid var(--color-border);
-}
-.forecast-group:last-child {
-  border-bottom: none;
-}
-.forecast-group-head {
-  width: 100%;
-  appearance: none;
-  background: none;
-  border: none;
-  font-family: inherit;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-1);
-  cursor: pointer;
-  color: var(--color-text-primary);
-  text-align: left;
-}
-.forecast-group-head:hover {
-  background: var(--color-surface);
-}
-.forecast-group--heavy .forecast-group-date {
-  color: var(--color-warning-strong);
-  font-weight: 650;
-}
-.forecast-group-date {
-  font-weight: 600;
-  font-size: 13px;
-}
-.forecast-group-sum {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-weight: 650;
-  font-size: 13px;
-}
-.forecast-group-items {
-  padding: 0 var(--space-1) var(--space-2);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.forecast-group-item,
-.forecast-group-after {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-3);
-  font-size: 12.5px;
-  color: var(--color-text-secondary);
-}
-.forecast-group-after {
-  padding: 0 var(--space-1) var(--space-2);
-  font-size: 11px;
-}
-
 /* --- Was waere wenn ------------------------------------------------------- */
 .forecast-sim {
   display: grid;
@@ -494,7 +278,7 @@
 }
 .forecast-milestones {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
   gap: var(--space-2);
 }
 .forecast-milestone {
@@ -527,9 +311,6 @@
   }
 }
 @media (max-width: 900px) {
-  .forecast-verdict-headline {
-    font-size: 20px;
-  }
   .forecast-verdict-top {
     padding: var(--space-4);
     gap: var(--space-4);
@@ -554,21 +335,6 @@
   justify-content: space-between;
   gap: var(--space-4);
   flex-wrap: wrap;
-  margin-bottom: var(--space-3);
-}
-
-/* --- Blockierender Befund (fehlende Grundlage) ---------------------------- */
-.forecast-verdict--blocked {
-  border-left-color: var(--color-text-secondary);
-}
-
-/* --- Berechnungsgrundlage als Aufklapper ---------------------------------- */
-.forecast-basis > summary {
-  cursor: pointer;
-  font-size: 14px;
-  font-weight: 600;
-}
-.forecast-basis[open] > summary {
   margin-bottom: var(--space-3);
 }
 
@@ -880,7 +646,7 @@
   margin-top: var(--space-3);
 }
 
-/* --- Gespeicherte Szenarien (Plan Stufe 7) -------------------------------- */
+/* --- Gespeicherte Szenarien ----------------------------------------------- */
 .scenario-bar-head {
   display: flex;
   align-items: baseline;

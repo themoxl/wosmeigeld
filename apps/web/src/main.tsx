@@ -13,8 +13,7 @@ import "./styles/global.css";
 // Mutation zu invalidieren waere zwangslaeufig unvollstaendig - vergessene
 // Stellen zeigen dann stumm veraltete Zahlen, und das ist bei einer
 // Warnfunktion schlimmer als ein Nachladen. Deshalb genau eine zentrale
-// Regel: jede erfolgreiche Mutation verwirft die Vorschau
-// (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Abschnitt 14, Pflichtschritt 2).
+// Regel: jede erfolgreiche Mutation verwirft die Vorschau.
 const queryClient = new QueryClient({
   mutationCache: new MutationCache({
     onSuccess: (_data, _variables, _context, mutation) => {

@@ -10,10 +10,9 @@ import type {
 import { useForecast, useForecastUpcoming } from "../../hooks/useForecast";
 import VorschauScreen from "../../../app/mehr/vorschau";
 
-// Component-Tests fuer den lesenden Vorschau-Screen
-// (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Stufe 5). Beide Daten-Hooks
+// Component-Tests fuer den lesenden Vorschau-Screen. Beide Daten-Hooks
 // werden gemockt, damit der Screen ohne Auth-/Haushalts-Provider rendert.
-// Der Schwerpunkt liegt auf den Zustaenden aus Plan-Abschnitt 8.3 - der
+// Der Schwerpunkt liegt auf den Sonder- und Sperrzustaenden der Vorschau - der
 // Idealfall ist nur einer von sechs.
 
 jest.mock("../../hooks/useForecast", () => ({
@@ -435,8 +434,7 @@ describe("VorschauScreen", () => {
       banner.props.onPress();
     });
 
-    // Der Showcase raet an dieser Stelle zu Ratenzahlung und einem spaeteren
-    // Kaufdatum. Die App sagt, was passiert - entscheiden tut der Nutzer.
+    // Kein Rat zu Ratenzahlung oder einem spaeteren Kaufdatum. Die App sagt, was passiert - entscheiden tut der Nutzer.
     const joined = textsOf(tree).join(" ");
     expect(joined).not.toContain("Ratenzahlung");
     expect(joined).not.toContain("Raten");

@@ -7,8 +7,7 @@ export const TRANSACTION_PROVENANCE_QUERY_KEY = "transactionProvenance" as const
 
 /**
  * Herkunft einer Buchung (GET /v1/transactions/{id}/provenance) - Bankrohtext,
- * Importherkunft und je Split, wodurch die Kategorie zustande kam
- * (docs/ANALYSE-EXPLORER-PLAN.md, Baustein A).
+ * Importherkunft und je Split, wodurch die Kategorie zustande kam.
  */
 export function useTransactionProvenance(transactionId: string | undefined) {
   const { accessToken } = useAuth();

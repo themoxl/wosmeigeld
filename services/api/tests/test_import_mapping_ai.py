@@ -1,4 +1,4 @@
-"""KI-Spaltenvorschlag ueber den Gateway des KI-Kerns (Etappe 1b).
+"""KI-Spaltenvorschlag ueber den Gateway des KI-Kerns.
 
 Was frueher im Code stand und jetzt nicht mehr: ein eigenes Denkbudget
 (6000 + 500 je Spalte, Decke 12000), eine Eskalation nach abgeschnittener
@@ -11,7 +11,7 @@ dem Denktext derselben Antwort, und benannte Gruende, wenn etwas nicht passt.
 Ersetzt wird nur der Modellserver (httpx.AsyncClient.get/post); Gateway,
 Budgetrechnung und llm_calls laufen echt gegen die lokale Datenbank. Die
 Grundfaelle (Vorschlag bleibt Vorschlag, Maskierung, Ausfall ohne Server)
-stehen in tests/test_imports_phase3.py.
+stehen in tests/test_import_platform.py.
 """
 
 import json
@@ -31,17 +31,17 @@ from app.llm.discovery import Target
 from app.llm.window import ReasoningCapability, WindowInfo
 from app.schemas.import_platform import MappingSuggestionReason
 from app.services import ai_settings_service, import_mapping_ai
-from tests import test_imports_phase3 as phase3
+from tests import test_import_platform as import_tests
 
-client = phase3.client
-household_headers = phase3.household_headers
-account_id = phase3.account_id
+client = import_tests.client
+household_headers = import_tests.household_headers
+account_id = import_tests.account_id
 
 _RESERVE = 0.25
 _ZEICHEN_JE_TOKEN = 3.0
 _SCHAETZABSTAND = 0.15
 
-_ANTWORT = json.loads(phase3._MAPPING_ANSWER)
+_ANTWORT = json.loads(import_tests._MAPPING_ANSWER)
 
 
 async def _sql(query: str, params: dict[str, Any]) -> Any:
@@ -137,10 +137,10 @@ def _breite_datei(spalten: int) -> bytes:
 
 
 async def _hochladen(
-    headers: dict[str, str], konto: str, inhalt: bytes = phase3._MAPPING_CSV
+    headers: dict[str, str], konto: str, inhalt: bytes = import_tests._MAPPING_CSV
 ) -> str:
     """Hochladen und Verarbeitung abwarten - aus einem async-Test heraus."""
-    return await phase3._upload_from_async_test(
+    return await import_tests._upload_from_async_test(
         headers, "mapping.csv", content=inhalt, account_id=konto
     )
 
@@ -156,7 +156,7 @@ async def test_the_whole_free_window_is_the_budget_and_no_reasoning_is_forced(
 ) -> None:
     run_id = await _hochladen(household_headers, account_id)
     await _einstellungen(household_headers)
-    _lesen, senden = _server(monkeypatch, _antwort(phase3._MAPPING_ANSWER))
+    _lesen, senden = _server(monkeypatch, _antwort(import_tests._MAPPING_ANSWER))
 
     daten = _vorschlag(household_headers, run_id)
     assert daten["available"] is True and daten["reason"] == "ok"
@@ -187,7 +187,7 @@ async def test_the_household_reasoning_setting_is_sent_unchanged(
     Einstellung des Haushalts gilt, auch hier."""
     run_id = await _hochladen(household_headers, account_id)
     await _einstellungen(household_headers, reasoning="on")
-    _lesen, senden = _server(monkeypatch, _antwort(phase3._MAPPING_ANSWER))
+    _lesen, senden = _server(monkeypatch, _antwort(import_tests._MAPPING_ANSWER))
 
     assert _vorschlag(household_headers, run_id)["available"] is True
     [aufruf] = senden.await_args_list
@@ -229,7 +229,7 @@ async def test_json_only_in_the_reasoning_text_is_taken_from_the_same_answer(
     entwurf = dict(_ANTWORT, amount_column="Empfaenger")
     denktext = (
         f"Erster Entwurf: {json.dumps(entwurf)} - nein, Betrag ist die Betragsspalte. "
-        f"Endgueltig: {phase3._MAPPING_ANSWER}"
+        f"Endgueltig: {import_tests._MAPPING_ANSWER}"
     )
     _lesen, senden = _server(monkeypatch, _antwort("", denktext=denktext))
 
@@ -249,7 +249,7 @@ async def test_many_columns_are_not_cut(
     Position 41 waere still verschwunden."""
     run_id = await _hochladen(household_headers, account_id, _breite_datei(45))
     await _einstellungen(household_headers)
-    _lesen, senden = _server(monkeypatch, _antwort(phase3._MAPPING_ANSWER))
+    _lesen, senden = _server(monkeypatch, _antwort(import_tests._MAPPING_ANSWER))
 
     daten = _vorschlag(household_headers, run_id)
     assert len(daten["source_columns"]) == 45
@@ -336,7 +336,7 @@ def test_the_reasoning_prompt_rule_follows_setting_and_model(
 
 
 def test_a_mapping_answer_is_found_after_other_objects() -> None:
-    text_ = 'Beispielzeile {"Buchungstag": "02.01.2026"} dann ' + phase3._MAPPING_ANSWER
+    text_ = 'Beispielzeile {"Buchungstag": "02.01.2026"} dann ' + import_tests._MAPPING_ANSWER
     assert import_mapping_ai.parse_mapping_content(text_) == _ANTWORT
     assert import_mapping_ai.parse_mapping_content('{"Buchungstag": "x"}') is None
     assert import_mapping_ai.parse_mapping_content("kein JSON") is None

@@ -1,6 +1,6 @@
-"""Haushaltsweiter Reparaturlauf fuer Legacy-Vertraege (P5.1b).
+"""Haushaltsweiter Reparaturlauf fuer Legacy-Vertraege.
 
-docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Abschnitt 19.9. Reichert Vertraege an, die
+Reichert Vertraege an, die
 aus `recurring_rules`/`subscriptions` uebernommen wurden und deshalb ohne
 Vertragsschluessel und ohne Zeitraum dastehen (`contracts.first_seen_date is
 null`) - die Fachlogik steckt vollstaendig in

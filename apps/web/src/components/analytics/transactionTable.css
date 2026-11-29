@@ -1,0 +1,33 @@
+.analytics-transaction-table__open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.analytics-transaction-table--compact .txn-th,
+.analytics-transaction-table--compact .txn-td {
+  padding-inline: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.analytics-transaction-table--compact .analytics-transaction-table__column--date {
+  width: 90px;
+}
+
+.analytics-transaction-table--compact .analytics-transaction-table__column--amount {
+  width: 96px;
+}
+
+.analytics-transaction-table-wrapper:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}

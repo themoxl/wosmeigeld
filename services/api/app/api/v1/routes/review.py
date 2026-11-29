@@ -1,5 +1,4 @@
-"""API-Endpunkte fuer die Review-Inbox (Phase 4, Vertragsvorschlaege ab Phase 3
-der Vertragsplanung)."""
+"""API-Endpunkte fuer die Review-Inbox (inklusive Vertragsvorschlaege)."""
 
 from datetime import date
 from types import SimpleNamespace
@@ -233,8 +232,7 @@ async def _create_review_rule(
 
     Die Zielkategorie laeuft auch hier durch den zentralen Resolver: eine Regel
     wirkt in die Zukunft und darf niemals auf eine archivierte oder
-    haushaltsfremde Kategorie zeigen (docs/KATEGORISIERUNGSPLAN.md,
-    "Zentraler Kategorie-Resolver")."""
+    haushaltsfremde Kategorie zeigen."""
     resolved_category_id = await resolve_category_id(
         db, household_id, category_id, allow_none=False
     )
@@ -1150,7 +1148,7 @@ async def _confirm_contract_amount_change(
 ) -> None:
     """Beantwortet die Inbox-Frage "der Betrag hat sich geaendert - stimmt das?".
 
-    AUSDRUECKLICH FESTGEHALTEN (Plan Abschnitt 19.11): die Bestaetigung setzt
+    AUSDRUECKLICH FESTGEHALTEN: die Bestaetigung setzt
     `contract_events.acknowledged_at` - dieselbe Spalte, die der naechtliche
     Push-Filter liest (`worker/notifications/contract_alerts.py`,
     `_PENDING_QUERY`: "and ce.acknowledged_at is null"). Wer die Aenderung hier

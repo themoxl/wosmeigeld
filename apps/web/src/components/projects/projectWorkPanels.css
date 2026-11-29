@@ -1,0 +1,134 @@
+.project-work-panel .detail-panel__body {
+  container: project-work / inline-size;
+}
+
+.project-work-panel fieldset,
+.project-work-panel .form-field {
+  min-width: 0;
+}
+
+.project-work-panel .txn-table-wrapper {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.project-work-panel .modal-actions {
+  flex-wrap: wrap;
+}
+
+.project-work-panel .funding-inline-editor {
+  min-width: 0;
+}
+
+.project-work-panel .funding-conditions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.project-work-panel .funding-conditions-grid--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@container project-work (max-width: 28rem) {
+  .project-work-panel .funding-conditions-grid,
+  .project-work-panel .funding-conditions-grid--three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.project-list-filters,
+.project-scenario-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.project-list-filters > input {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.project-list-filters > select {
+  flex: 0 1 9rem;
+  min-width: 0;
+}
+
+.project-list-filters__archived,
+.project-scenario-controls__picker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.project-scenario-controls__picker select {
+  min-width: 0;
+  max-width: 16rem;
+}
+
+.project-register .txn-table {
+  min-width: 40rem;
+}
+
+.project-row-link {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.funding-register .funding-register__table {
+  min-width: 56rem;
+  table-layout: auto;
+}
+
+.funding-register__table :is(th, td):first-child {
+  width: 16rem;
+  min-width: 13rem;
+}
+
+.funding-register__terms {
+  margin-top: var(--space-2);
+}
+
+@media (max-width: 680px) {
+  .project-register .page-header {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .project-detail-page .project-detail-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    border: 0;
+    overflow: visible;
+  }
+
+  .project-detail-tabs .filter-tab {
+    min-height: 36px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+  }
+
+  .funding-register .funding-register__metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .funding-register__metrics .metric-card {
+    padding: var(--space-3);
+  }
+
+  .project-work-panel .funding-editor__actions {
+    position: sticky;
+    z-index: 1;
+    bottom: calc(-1 * max(var(--space-4), env(safe-area-inset-bottom)));
+    margin-inline: calc(-1 * var(--space-4));
+    padding: var(--space-2) var(--space-4) max(var(--space-2), env(safe-area-inset-bottom));
+    border-top: 1px solid var(--color-border);
+    background: var(--color-surface);
+  }
+}

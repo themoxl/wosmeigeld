@@ -28,8 +28,8 @@ from app.services.funding_matching_service import (
 )
 
 # Zwei Faktenprofile pruefen die DSL an ihren Raendern: leer deckt jeden Zweig
-# ab, der bei fehlenden Angaben "missing" statt eines Absturzes liefern muss
-# (Plan 6.3); vollstaendig deckt jeden Vergleichs-/Stufen-/Betragsknoten mit
+# ab, der bei fehlenden Angaben "missing" statt eines Absturzes liefern muss;
+# vollstaendig deckt jeden Vergleichs-/Stufen-/Betragsknoten mit
 # echten Werten ab.
 EMPTY_FACTS = EligibilityFacts()
 

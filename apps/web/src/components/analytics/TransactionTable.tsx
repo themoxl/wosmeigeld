@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import { dimensionLabel } from "../../lib/analytics";
 import { formatMinorUnitsAsEuro } from "../../lib/money";
 import type { AnalyticsColumn, AnalyticsResult, AnalyticsRow } from "../../lib/types";
+import "./transactionTable.css";
 
 // Ergebnistabelle einer Analyse-Abfrage.
 //
@@ -12,8 +13,9 @@ import type { AnalyticsColumn, AnalyticsResult, AnalyticsRow } from "../../lib/t
 
 interface TransactionTableProps {
   result: AnalyticsResult;
-  onRowClick: (row: AnalyticsRow) => void;
+  onRowClick?: (row: AnalyticsRow) => void;
   emptyText?: string;
+  compact?: boolean;
   /**
    * Ersetzt die Kopfzelle einer Spalte durch einen interaktiven Kopf
    * (Sortierung, Spaltenfilter).
@@ -47,6 +49,7 @@ export function TransactionTable({
   emptyText,
   renderHeader,
   visibleKeys,
+  compact = false,
 }: TransactionTableProps) {
   // Label-Spalten werden nicht eigenstaendig angezeigt: sie gehoeren zur
   // Dimension daneben und wuerden die Tabelle sonst verdoppeln. Technische
@@ -65,11 +68,22 @@ export function TransactionTable({
     return <p className="placeholder-note">{emptyText ?? "Keine Buchungen für diese Filter."}</p>;
   }
 
+  const actionKey = columns.find((column) => column.key === "payee")?.key ?? columns[0]?.key;
+
   return (
-    <div className="txn-table-wrapper analytics-transaction-table-wrapper">
+    <div
+      className="txn-table-wrapper analytics-transaction-table-wrapper"
+      tabIndex={compact ? undefined : 0}
+      role={compact ? undefined : "region"}
+      aria-label={compact ? undefined : "Buchungstabelle"}
+    >
       <table
         className={`txn-table analytics-transaction-table ${
-          result.grain === "rows" ? "analytics-transaction-table--rows" : ""
+          compact
+            ? "analytics-transaction-table--compact"
+            : result.grain === "rows"
+              ? "analytics-transaction-table--rows"
+              : ""
         }`}
       >
         <thead>
@@ -89,29 +103,52 @@ export function TransactionTable({
           </tr>
         </thead>
         <tbody>
-          {result.rows.map((row, index) => (
-            <tr
-              key={String(row.split_id ?? row.transaction_id ?? index)}
-              className="txn-tr explorer-row"
-              onClick={() => onRowClick(row)}
-            >
-              {columns.map((column) => (
-                <td
-                  key={column.key}
-                  className={`txn-td ${column.kind === "num" ? "txn-td--amount" : ""} ${
-                    column.is_money && Number(row[column.key]) < 0
-                      ? "transaction-amount--negative"
-                      : column.is_money
-                        ? "transaction-amount--positive"
-                        : ""
-                  }${analyticsColumnClass(column.key)}`}
-                  style={column.kind === "num" ? { fontFamily: "var(--font-mono)" } : undefined}
-                >
-                  {renderCell(row, column.key, column.is_money ?? false)}
-                </td>
-              ))}
-            </tr>
-          ))}
+          {result.rows.map((row, index) => {
+            const clickable = Boolean(onRowClick) && typeof row.transaction_id === "string";
+            return (
+              <tr
+                key={String(row.split_id ?? row.transaction_id ?? index)}
+                className={`txn-tr${clickable ? " explorer-row" : ""}`}
+                onClick={
+                  clickable
+                    ? (event) => {
+                        event.currentTarget.querySelector("button")?.focus({ preventScroll: true });
+                        onRowClick?.(row);
+                      }
+                    : undefined
+                }
+              >
+                {columns.map((column) => {
+                  const cell = renderCell(row, column.key, column.is_money ?? false);
+                  return (
+                    <td
+                      key={column.key}
+                      className={`txn-td ${column.kind === "num" ? "txn-td--amount" : ""} ${
+                        column.is_money && Number(row[column.key]) < 0
+                          ? "transaction-amount--negative"
+                          : column.is_money
+                            ? "transaction-amount--positive"
+                            : ""
+                      }${analyticsColumnClass(column.key)}`}
+                      style={column.kind === "num" ? { fontFamily: "var(--font-mono)" } : undefined}
+                    >
+                      {clickable && column.key === actionKey ? (
+                        <button
+                          type="button"
+                          className="analytics-transaction-table__open"
+                          aria-haspopup="dialog"
+                        >
+                          {cell}
+                        </button>
+                      ) : (
+                        cell
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
         </tbody>
         {result.total_row && (
           <tfoot>

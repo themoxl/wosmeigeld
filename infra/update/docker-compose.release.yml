@@ -1,0 +1,51 @@
+# Ueberlagerung fuer Installationen, die fertige Images aus den Releases
+# nutzen statt selbst zu bauen - und sich auf Wunsch selbst aktualisieren.
+# Einrichtung und Ablauf: infra/update/README.md.
+#
+# In der .env des Stacks (Beispiel):
+#   COMPOSE_FILE=docker-compose.yml:infra/update/docker-compose.release.yml
+#   WOSMEIGELD_IMAGES=ghcr.io/<konto>/wosmeigeld
+#   WOSMEIGELD_VERSION=0.2.0
+#   UPDATE_STACK_DIR=/absoluter/pfad/zum/stack
+#
+# Mit fertigen Images immer ohne Bauen starten:
+#   docker compose pull && docker compose up -d --no-build
+
+services:
+  web:
+    image: ${WOSMEIGELD_IMAGES:?WOSMEIGELD_IMAGES fehlt in der .env}-web:${WOSMEIGELD_VERSION:?WOSMEIGELD_VERSION fehlt in der .env}
+    environment:
+      # Liest das Web-Image beim Start (runtime-config.js) - ein Image fuer
+      # alle Installationen statt fest eingebauter Adressen.
+      WOSMEIGELD_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
+      WOSMEIGELD_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:-}
+      WOSMEIGELD_API_BASE_URL: ${VITE_API_BASE_URL:-/}
+
+  api:
+    image: ${WOSMEIGELD_IMAGES}-api:${WOSMEIGELD_VERSION}
+    environment:
+      UPDATE_STATE_DIR: /update-state
+    volumes:
+      - ./update-daten:/update-state:ro
+
+  worker:
+    image: ${WOSMEIGELD_IMAGES}-worker:${WOSMEIGELD_VERSION}
+
+  periodiq:
+    image: ${WOSMEIGELD_IMAGES}-worker:${WOSMEIGELD_VERSION}
+
+  updater:
+    image: ${WOSMEIGELD_IMAGES}-updater:${WOSMEIGELD_VERSION}
+    restart: unless-stopped
+    # Steuert Docker auf diesem Host. Wer diesen Container kontrolliert,
+    # kontrolliert den Host - siehe "Sicherheit" in infra/update/README.md.
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Gleicher Pfad innen wie aussen: Compose loest relative Pfade der
+      # Stack-Dateien zu Host-Pfaden auf, die der Docker-Engine stimmen muessen.
+      - ${UPDATE_STACK_DIR:?UPDATE_STACK_DIR fehlt in der .env}:${UPDATE_STACK_DIR}
+      - ./update-daten:/update-state
+    working_dir: ${UPDATE_STACK_DIR}
+    environment:
+      UPDATE_STACK_DIR: ${UPDATE_STACK_DIR}
+      TZ: ${TZ:-Europe/Berlin}

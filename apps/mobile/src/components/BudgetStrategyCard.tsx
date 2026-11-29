@@ -4,7 +4,7 @@ import { leading, space, typeScale, useTheme } from "../theme";
 import { SPENDING_MIX_LABEL } from "../utils/financeLabels";
 import { Badge, Card, CardLabel, Money, SplitMeter, type SplitSegment } from "./ui";
 
-// 50/30/20-Karte des Showcase, Abschnitt "3. SCREEN: BUDGET & ENVELOPES".
+// 50/30/20-Karte der Budgetseite.
 //
 // Die Zahlen kommen ausschliesslich aus den bucket_*-Feldern der
 // Budgetauskunft (budget_service.py: needs/wants/savings der kategorisierten

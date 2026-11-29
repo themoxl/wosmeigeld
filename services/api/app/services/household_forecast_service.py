@@ -1,16 +1,10 @@
-"""Tagesgenaue Liquiditaetsvorschau des Haushalts
-(docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Stufe 1 und 2).
+"""Tagesgenaue Liquiditaetsvorschau des Haushalts.
 
 Aufbau wie `household_cashflow_service.py`: ein reiner, DB-freier Rechenkern
 mit `frozen=True`-Modellen und `tuple`-Kollektionen, davor ein Loader, der die
 Eingaben aus Konten, Vertraegen, Budget und Ruecklagen zusammentraegt. `as_of`
 wird immer hereingereicht und nie aus `date.today()` gezogen - sonst waere kein
 Referenzfall reproduzierbar.
-
-Die Rechenlogik ist eine Portierung des lauffaehigen Prototyps
-`docs/mockups/vorschau-prototyp.html` (`dueDatesInWindow`, `variablePerDay`,
-`calculateForecast`, `causeOf`, `applyChanges`), nicht eine zweite Erfindung
-derselben Regeln.
 
 Vier Fallen, die diese Rechnung systematisch verfaelschen wuerden und deshalb
 je einen eigenen Test haben:
@@ -74,13 +68,13 @@ from app.services.cashflow_semantics import CASHFLOW_EXPENSE_PREDICATE
 # Konstanten - die Grenzen stehen hier und nicht als Zahlen in der Route
 # ---------------------------------------------------------------------------
 
-# Jenseits von zwoelf Monaten ist die Tageslage nicht mehr belastbar
-# (Plan 5.1). Der Default fuer die Anzeige sind 90 Tage, geliefert wird
+# Jenseits von zwoelf Monaten ist die Tageslage nicht mehr belastbar.
+# Der Default fuer die Anzeige sind 90 Tage, geliefert wird
 # trotzdem bis zu dieser Grenze, damit die Umschalter 30/90/365 im Web ohne
 # zweiten Abruf funktionieren.
 _DAILY_DETAIL_MONTHS: Final = 12
 # 120 Monate ohne Inflationsmodell und ohne belastbare Vertraege waeren
-# Scheingenauigkeit (Plan 5.1).
+# Scheingenauigkeit.
 _MAX_HORIZON_MONTHS: Final = 60
 # Ab 250 EUR Tagesbewegung ein Ereignispunkt im Diagramm.
 _BIG_EVENT_MINOR: Final = 25_000
@@ -89,15 +83,15 @@ _HEAVY_ITEM_MINOR: Final = 10_000
 # Ab 1.000 EUR Tagessumme ist der Tag auch mit einer einzigen Position schwer.
 _HEAVY_DAY_TOTAL_MINOR: Final = 100_000
 # Juengster Umsatz aelter als zwei Wochen: eine Prognose auf veralteten Daten
-# ist eine Luege und muss sich als solche zeigen (Leitsatz 6).
+# ist eine Luege und muss sich als solche zeigen.
 _STALE_DAYS: Final = 14
 # Gepflegte Einnahmen mehr als 10 % unter dem gebuchten Durchschnitt: es fehlt
-# eine Quelle (Plan Abschnitt 10).
+# eine Quelle.
 _INCOME_GAP_RATIO: Final = Decimal("0.9")
 
 # Kontoarten, die ohne ausdrueckliche Entscheidung als liquide gelten.
 # Ein Tagesgeldkonto und ein Bausparvertrag sind beide 'savings' - deshalb
-# entscheidet dort `accounts.forecast_liquidity` (Plan 4.5).
+# entscheidet dort `accounts.forecast_liquidity`.
 _LIQUID_ACCOUNT_TYPES: Final = ("checking", "cash")
 # Kontoart, die der Schnellschalter "Tagesgeld einbeziehen" zusaetzlich
 # hereinnimmt, ohne die gespeicherte Auswahl zu aendern.
@@ -161,7 +155,7 @@ class VariableMonth(BaseModel):
     """Variabler Monatsansatz und das, was in diesem Monat bereits gebucht ist.
 
     `booked_minor` zaehlt ALLE variablen Splits des Monats, auch zukuenftig
-    datierte. Fuer den laufenden Monat ist das genau die Formel aus Plan 4.2;
+    datierte. Fuer den laufenden Monat ist das genau die Monatsformel;
     fuer kuenftige Monate verhindert es, dass eine vorgemerkte Buchung einmal
     als `ScheduledFlow` und ein zweites Mal im Monatsansatz steckt.
     """
@@ -185,8 +179,8 @@ class ForecastContractTerm(BaseModel):
     direction: ForecastDirection
     amount_minor: int = Field(gt=0)
     frequency: str
-    # Seit Stufe 6 am Vertrag: nur damit laesst sich ein Gehalt von einer Miete
-    # oder einer Rente unterscheiden - und nur beim Gehalt haengt die
+    # Steht am Vertrag, weil sich nur damit ein Gehalt von einer Miete
+    # oder einer Rente unterscheiden laesst - und nur beim Gehalt haengt die
     # Steuerklasse daran (tax_class_hint_applies).
     income_kind: str | None = None
     person_id: UUID | None = None
@@ -248,7 +242,7 @@ class _DayPoint(BaseModel):
 def _variable_per_day_minor(data: ForecastInput, year: int, month: int) -> int:
     """Gleichmaessige Verteilung des variablen Rests auf die Tage des Monats.
 
-    Bewusst kein historisches Wochentagsprofil (Plan 5.4) - das waere
+    Bewusst kein historisches Wochentagsprofil - das waere
     Genauigkeit, die die Datenlage nicht traegt.
     """
     entry = next(
@@ -680,7 +674,7 @@ def _changed_amount_minor(original_minor: int, change: ForecastChange) -> int:
 
     Das Vorzeichen (die Richtung) bleibt erhalten; `amount_minor` und
     `amount_percent` wirken auf den BETRAG. Nur so ist eine Kostenreduktion mit
-    negativem Delta ausdrueckbar (Plan 6.2) - mit reiner Vorzeichenaddition
+    negativem Delta ausdrueckbar - mit reiner Vorzeichenaddition
     wuerde derselbe negative Delta eine Ausgabe teurer machen.
     """
     sign = 1 if original_minor >= 0 else -1
@@ -739,7 +733,7 @@ def _is_permanent(change: ForecastChange, horizon_end: date) -> bool:
 
 def apply_changes(base: ForecastInput, changes: tuple[ForecastChange, ...]) -> ForecastInput:
     """Reine Funktion vor dem Kern: dieselbe Vorschau mit veraenderten
-    Annahmen (Leitsatz 2). Ohne Aenderungen liefert sie die Eingabe
+    Annahmen (genau ein Rechenkern). Ohne Aenderungen liefert sie die Eingabe
     unveraendert zurueck - das ist ein Test, keine Zusicherung auf Zuruf.
 
     `variable_monthly` wird ausdruecklich NICHT angefasst (kritische Regel 4).
@@ -843,9 +837,9 @@ def tax_class_hint_applies(base: ForecastInput, changes: tuple[ForecastChange, .
     """Kommt ein zweites GEHALT einer ZWEITEN Person hinzu?
 
     Die App sagt dann, dass beide Nettobetraege zu pruefen sind, statt so zu
-    tun, als kenne sie die neue Steuerklassenkombination (Plan 12.1).
+    tun, als kenne sie die neue Steuerklassenkombination.
 
-    Bis Stufe 6 loeste der Hinweis aus, sobald irgendein Einnahmevertrag
+    Frueher loeste der Hinweis aus, sobald irgendein Einnahmevertrag
     existierte - `contracts` kannte weder Art noch Person, und "bereits eine
     Einnahme vorhanden" war das genaueste verfuegbare Signal. Seither ist es
     das nicht mehr, und die alte Fassung war in zwei Faellen schlicht falsch:
@@ -1063,7 +1057,7 @@ async def _load_contract_flows(
 ) -> tuple[list[ScheduledFlow], list[ForecastContractTerm], int, int, int]:
     """Vertragsfaelligkeiten beider Richtungen, dazu die normierten
     Monatssummen. Erst je Vertrag normieren, dann summieren - sonst weichen
-    Vorschau, Budget und Berichte um Rundungscent voneinander ab (Plan 5.2)."""
+    Vorschau, Budget und Berichte um Rundungscent voneinander ab."""
     result = await session.execute(
         text(
             "select id, name, amount_minor, frequency, direction, due_rule, due_day, "
@@ -1085,7 +1079,7 @@ async def _load_contract_flows(
     )
 
     # Bereits abgeglichene oder ausdruecklich uebersprungene Faelligkeiten
-    # erzeugen keinen Forecast-Flow mehr (Plan 4.2 und 5.2, Punkt 2).
+    # erzeugen keinen Forecast-Flow mehr.
     settled = await session.execute(
         text(
             "select contract_id, due_date from contract_occurrences "
@@ -1260,7 +1254,7 @@ async def _load_variable_months(
 ) -> tuple[tuple[VariableMonth, ...], bool, bool]:
     """Variabler Monatsansatz je Monat des Horizonts.
 
-    Reihenfolge nach Plan 4.3: Budgetplan des Monats, sonst Durchschnitt der
+    Reihenfolge: Budgetplan des Monats, sonst Durchschnitt der
     letzten `variable_lookback_months` aus den tatsaechlichen Buchungen, sonst
     0 mit Warnung. `variable_basis` entscheidet, welcher Weg gilt.
     """
@@ -1462,7 +1456,7 @@ async def _load_bound_reserve_minor(
 
     Wird bewusst NICHT vom Kontostand abgezogen: `reserve_pots` hat keinen
     Kontobezug, und laege die Ruecklage auf einem ausgeschlossenen Konto,
-    entstuende ein kuenstlich negatives "frei verfuegbar" (Plan 4.4).
+    entstuende ein kuenstlich negatives "frei verfuegbar".
     """
     overview = await reserve_service.get_reserve_overview(
         session, household_id, year=as_of.year, month=as_of.month, today=as_of
@@ -1720,7 +1714,7 @@ async def run_simulation(
 
     `simulate_forecast` reicht einen Request-Body herein, der Szenariodienst
     eine gespeicherte Zeilenliste. Beide muessen denselben Weg nehmen
-    (Leitsatz 2), duerfen sich aber nicht ueber `ForecastSimulationRequest`
+    (genau ein Rechenkern), duerfen sich aber nicht ueber `ForecastSimulationRequest`
     treffen: dessen erneute Pruefung wuerde gespeicherte Zeilen ablehnen, die
     die Tabelle ausdruecklich erlaubt (etwa `amount_minor = 0` aus der
     Uebernahme der Fixkostenszenarien).

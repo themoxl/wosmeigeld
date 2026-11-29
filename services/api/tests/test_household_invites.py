@@ -1,4 +1,4 @@
-"""Stage 2e: Mitglieder-Einladung per Link/Code (Vorschau, Einloesung,
+"""Mitglieder-Einladung per Link/Code (Vorschau, Einloesung,
 Widerruf, Owner-Restriktion, Fehlerzustaende)."""
 
 import uuid

@@ -16,7 +16,9 @@ import { useDebtSchedule } from "../../hooks/useDebtPlans";
 import { formatMinorUnitsAsEuro, parseAmountToMinorUnits } from "../../lib/money";
 import type { FinancingSource, FinancingSourceStatus, FinancingSourceType } from "../../lib/types";
 import { AddFundingSourceDialog } from "./AddFundingSourceDialog";
+import { useProjectWorkPanel } from "./projectWorkPanel";
 import { DebtSchedulePanel } from "./DebtSchedulePanel";
+import { EntityDocuments } from "../documents/EntityDocuments";
 import { LoanConfigurationEditor } from "./LoanConfigurationEditor";
 
 const SOURCE_TYPE_LABELS: Record<FinancingSourceType, string> = {
@@ -54,14 +56,19 @@ export function FinancingPanel({
   const { accessToken } = useAuth();
   const { selectedHouseholdId } = useHousehold();
   const { data: sources, isLoading, isError } = useFinancingSources(projectId, scenarioId);
-  const { data: summary } = useFinancialSummary(projectId, scenarioId);
+  const {
+    data: summary,
+    isError: summaryError,
+    isLoading: summaryLoading,
+  } = useFinancialSummary(projectId, scenarioId);
   const { data: equity } = useEquityAvailability(projectId);
   const { data: project } = useProject(projectId);
   const deleteMutation = useDeleteFinancingSource();
   const [editingId, setEditingId] = useState<string | null>(focusSourceId ?? null);
   const [expandedScheduleId, setExpandedScheduleId] = useState<string | null>(null);
+  const [expandedDocumentsId, setExpandedDocumentsId] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
-  const [isFundingOpen, setIsFundingOpen] = useState(false);
+  const fundingPanel = useProjectWorkPanel();
 
   const accountsQuery = useQuery({
     queryKey: ["accounts", selectedHouseholdId],
@@ -98,8 +105,10 @@ export function FinancingPanel({
     );
 
   const cost = summary?.funding_gap.cash_required_until_completion_minor ?? 0;
-  const financed = Math.max(cost - (summary?.funding_gap.planned_gap_minor ?? cost), 0);
+  const financed = summary?.funding_gap.planned_cash_funding_minor ?? 0;
   const gap = Math.max(summary?.funding_gap.planned_gap_minor ?? 0, 0);
+  const secured = summary?.funding_gap.secured_cash_funding_minor ?? 0;
+  const securedGap = Math.max(summary?.funding_gap.secured_gap_minor ?? 0, 0);
   const coverage = cost > 0 ? Math.min(financed / cost, 1) * 100 : 0;
 
   return (
@@ -107,16 +116,11 @@ export function FinancingPanel({
       <section className="coverage-file" aria-label="Finanzierungsdeckung">
         <div className="coverage-file__header">
           <div>
-            <span className="eyebrow">Finanzierungsakte</span>
-            <h2>Geld folgt Kosten</h2>
+            <h2>Finanzierungsstand</h2>
           </div>
           <div className="coverage-file__actions">
             {project && (
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => setIsFundingOpen(true)}
-              >
+              <button type="button" className="btn-secondary" onClick={fundingPanel.open}>
                 + Förderung wählen
               </button>
             )}
@@ -127,28 +131,54 @@ export function FinancingPanel({
         </div>
         <div
           className="coverage-strip"
-          aria-label={`${Math.round(coverage)} Prozent der Projektkosten finanziert`}
+          aria-label={
+            summary && cost > 0
+              ? `${Math.round(coverage)} Prozent der Projektkosten mit geplanten Quellen abgedeckt`
+              : "Noch keine Deckungsberechnung"
+          }
         >
           <span className="coverage-strip__fill" style={{ width: `${coverage}%` }} />
         </div>
         <dl className="coverage-totals">
           <div>
             <dt>Projektkosten</dt>
-            <dd>{formatMinorUnitsAsEuro(cost)}</dd>
+            <dd>{summary ? formatMinorUnitsAsEuro(cost) : "–"}</dd>
           </div>
           <div>
-            <dt>Davon finanziert</dt>
-            <dd>{formatMinorUnitsAsEuro(financed)}</dd>
+            <dt>Geplante Quellen</dt>
+            <dd>{summary ? formatMinorUnitsAsEuro(financed) : "–"}</dd>
+            {summary && (
+              <small className="metric-hint">
+                Davon gesichert: {formatMinorUnitsAsEuro(secured)}
+              </small>
+            )}
           </div>
-          <div className={gap > 0 ? "coverage-totals__gap" : "coverage-totals__covered"}>
+          <div
+            className={
+              !summary || cost <= 0 || gap > 0 ? "coverage-totals__gap" : "coverage-totals__covered"
+            }
+          >
             <dt>Offene Lücke</dt>
-            <dd>{formatMinorUnitsAsEuro(gap)}</dd>
+            <dd>{summary && cost > 0 ? formatMinorUnitsAsEuro(gap) : "–"}</dd>
+            {summary && cost > 0 && (
+              <small className="metric-hint">
+                Ungesichert: {formatMinorUnitsAsEuro(securedGap)}
+              </small>
+            )}
           </div>
         </dl>
         <p className="coverage-file__statement">
-          {gap > 0
-            ? `Kauf und frühe Zahlungen können zuerst belegt werden; für spätere Maßnahmen bleiben ${formatMinorUnitsAsEuro(gap)} offen.`
-            : "Kauf und geplante Maßnahmen sind durch die eingetragenen Quellen gedeckt."}
+          {summaryError
+            ? "Die Finanzierungsberechnung konnte nicht geladen werden."
+            : summaryLoading || !summary
+              ? "Berechne die Finanzierung …"
+              : cost <= 0
+                ? "Erfasse zuerst Projektkosten, um die Deckung zu beurteilen."
+                : gap > 0
+                  ? `Mit den geplanten Quellen fehlen noch ${formatMinorUnitsAsEuro(gap)}.`
+                  : securedGap > 0
+                    ? `Geplant ist das Vorhaben gedeckt; ${formatMinorUnitsAsEuro(securedGap)} sind jedoch noch nicht gesichert.`
+                    : "Die eingetragenen gesicherten Quellen decken die berechneten Projektkosten. Die zeitliche Leistbarkeit separat prüfen."}
         </p>
       </section>
 
@@ -181,6 +211,21 @@ export function FinancingPanel({
                 />
               )}
               <div className="financing-source__toolbar">
+                {source.debt_plan && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    aria-expanded={expandedDocumentsId === source.id}
+                    aria-controls={`loan-documents-${source.id}`}
+                    onClick={() =>
+                      setExpandedDocumentsId((current) =>
+                        current === source.id ? null : source.id,
+                      )
+                    }
+                  >
+                    Dokumente
+                  </button>
+                )}
                 {isLoan && source.debt_plan && (
                   <button
                     type="button"
@@ -254,6 +299,15 @@ export function FinancingPanel({
                   />
                 </div>
               )}
+              {expandedDocumentsId === source.id && source.debt_plan && (
+                <div id={`loan-documents-${source.id}`} className="financing-source__editor">
+                  <EntityDocuments
+                    entityType="debt"
+                    entityId={source.debt_plan.id}
+                    entityLabel={`dem Darlehen "${source.name}"`}
+                  />
+                </div>
+              )}
             </article>
           );
         })}
@@ -289,11 +343,11 @@ export function FinancingPanel({
         </details>
       )}
 
-      {isFundingOpen && project && (
+      {fundingPanel.isOpen && project && (
         <AddFundingSourceDialog
           project={project}
           scenarioId={scenarioId}
-          onClose={() => setIsFundingOpen(false)}
+          onClose={fundingPanel.close}
         />
       )}
     </div>

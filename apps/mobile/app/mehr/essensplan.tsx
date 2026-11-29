@@ -105,7 +105,7 @@ function mealSubtitle(meal: Meal): string {
   return parts.join(" · ");
 }
 
-// Essensplan laut Architekturplan Abschnitt 6.8 (Phase 8): Woche, Tag,
+// Essensplan: Woche, Tag,
 // Mahlzeit, Gericht, Portionen, geschaetzte Kosten je Woche.
 export default function EssensplanScreen() {
   const theme = useTheme();
@@ -120,8 +120,8 @@ export default function EssensplanScreen() {
   const { data: summary } = useMealWeekSummary(currentWeekId);
   const mealsQuery = useMeals(currentWeekId);
 
-  // Filter nach Mahlzeitentyp (Redesign-Auftrag Punkt 5: "Gerichte" mit
-  // wischbaren Kategorie-Chips filtern) - das Datenmodell fuehrt bislang
+  // Filter nach Mahlzeitentyp ("Gerichte" mit wischbaren Kategorie-Chips
+  // filtern) - das Datenmodell fuehrt bislang
   // keine frei vergebenen Gerichte-Kategorien, meal_type ist das naechst-
   // liegende vorhandene Feld dafuer.
   const [mealTypeFilter, setMealTypeFilter] = useState<string>("all");

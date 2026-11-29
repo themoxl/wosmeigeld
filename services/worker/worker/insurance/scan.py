@@ -1,12 +1,10 @@
-"""Naechtlicher Versicherungslauf (docs/VERSICHERUNGEN-PLAN.md, Abschnitt 8.2).
+"""Naechtlicher Versicherungslauf.
 
-**Neun Schritte, nicht elf.** Der Plan zaehlt elf; zwei davon lesen Tabellen,
-die es auch in P5 nicht gibt (`insurance_needs_profile` und
-`insurance_person_profile` ab P6). Ein Schritt ohne Quelltabelle waere kein
-vorbereiteter Schritt, sondern toter Code mit einer falschen Zusage im Namen.
-Die zwei fehlen deshalb vollstaendig und kommen mit ihrer Quelle. Schritt 2a ist
-mit `insurance_premium_notices` in P3 dazugekommen, die Schritte 2b und 5 mit
-`insurance_claims` in P5.
+**Neun Schritte.** Die Luecken in der Nummerierung sind Absicht: Schritte, die
+`insurance_needs_profile` oder `insurance_person_profile` lesen wuerden, stehen
+nicht in diesem Lauf. Ein Schritt ohne Quelle im Lauf waere kein vorbereiteter
+Schritt, sondern toter Code mit einer falschen Zusage im Namen. Schritt 2a liest
+`insurance_premium_notices`, die Schritte 2b und 5 lesen `insurance_claims`.
 
 | # | Schritt                  | liest / schreibt                              |
 | - | ------------------------ | --------------------------------------------- |
@@ -21,32 +19,32 @@ mit `insurance_premium_notices` in P3 dazugekommen, die Schritte 2b und 5 mit
 | 9 | Statusdivergenz          | meldet, korrigiert NICHT                       |
 
 **Genau ein Schritt schreibt.** Schritt 1 haengt eine Police vom Grabstein auf
-den Zielvertrag um ([Plan 4.12](docs/VERSICHERUNGEN-PLAN.md)); ohne ihn verloere
-die Police lautlos ihren Beitrag. Alle uebrigen acht sind Befunde. Das ist
-keine Zurueckhaltung aus Bequemlichkeit, sondern Plan 4.16 Punkt 3: eine still
-korrigierte Divergenz nimmt dem Nutzer die Entscheidung, die nur er treffen
-kann. Bei Schritt 2b ist es sogar ausdrueckliches Recht: das Werkzeug erklaert
-ein Sonderkuendigungsrecht niemals von sich aus fuer verfallen (Plan 3.12,
-Pruefung 3).
+den Zielvertrag um; ohne ihn verloere die Police lautlos ihren Beitrag. Alle
+uebrigen acht sind Befunde. Das ist keine Zurueckhaltung aus Bequemlichkeit,
+sondern Grundsatz: eine still korrigierte Divergenz nimmt dem Nutzer die
+Entscheidung, die nur er treffen kann. Bei Schritt 2b ist es sogar
+ausdrueckliches Recht: das Werkzeug erklaert ein Sonderkuendigungsrecht niemals
+von sich aus fuer verfallen.
 
-**Wohin die Befunde gehen.** In P2 gibt es keine Befundtabelle - `build_tasks`
+**Wohin die Befunde gehen.** Es gibt keine Befundtabelle - `build_tasks`
 (services/api/app/services/insurance_service.py) rechnet die Aufgabenliste bei
 jedem Aufruf frisch aus dem Policenzustand. Der Lauf gibt seine Befunde deshalb
 strukturiert zurueck und protokolliert sie; wer sie speichern will, bekommt mit
 `InsuranceFinding` bereits die Form dafuer. Ein eigener Cache waere genau die
-Befundtabelle, die Plan 8.4 fuer den Bedarfsabgleich ausschliesst.
+Befundtabelle, die auch der Bedarfsabgleich bewusst nicht hat.
 
 **Warum die Befunde keine Bezeichnung tragen, nur IDs.** Ein Befund landet im
 Protokoll. "Barmenia PKV" oder "Berufsunfaehigkeit" darin waere eine
-Gesundheitsangabe in einer Datei, die niemand als solche behandelt (Plan 7.1
-begruendet dieselbe Strenge fuer den Sperrbildschirm). Die Oberflaeche loest
-`policy_id` selbst auf - sie liest ohnehin schon die Police.
+Gesundheitsangabe in einer Datei, die niemand als solche behandelt (dieselbe
+Strenge gilt fuer den Sperrbildschirm, siehe notifications/insurance_alerts.py).
+Die Oberflaeche loest `policy_id` selbst auf - sie liest ohnehin schon die
+Police.
 
-**Warum ein eigener Actor und kein dritter Schritt in `reconcile.py`.** Plan 8.2
-sieht den Aufruf dort vor. `worker/contracts/reconcile.py` laeuft aber ueber
-`list_reconcilable_households` - Haushalte mit mindestens einem laufenden
-Vertrag. Eine Police in Geldfall (b) oder (c) hat per Definition keinen Vertrag
-(Plan 2.1); ein Haushalt, der ausschliesslich solche Policen fuehrt, kaeme in
+**Warum ein eigener Actor und kein dritter Schritt in `reconcile.py`.**
+`worker/contracts/reconcile.py` laeuft ueber `list_reconcilable_households` -
+Haushalte mit mindestens einem laufenden Vertrag. Eine Police, deren Beitrag
+der Arbeitgeber zahlt oder die beitragsfrei ist, hat per Definition keinen
+Vertrag; ein Haushalt, der ausschliesslich solche Policen fuehrt, kaeme in
 dieser Liste nie vor und wuerde nie geprueft. Genau diese Haushalte sind der
 Grund, warum die Police ein eigenes Fachobjekt ist. Der Lauf holt sich seine
 Haushalte deshalb selbst aus `insurance_policies`.
@@ -75,16 +73,15 @@ logger = logging.getLogger(__name__)
 _LIVE_STATUSES: Final[list[str]] = ["active", "suspended", "paid_up", "dormant"]
 
 # Alle drei Kfz-Zeilen, obwohl der Kernkatalog nur `motor_liability` seedet
-# (Plan 8.2 Schritt 6). Die beiden Kaskozeilen kommen mit Welle 2 in P4 - dann
-# greift der Schritt ohne Aenderung, statt beim Seed-Nachtrag vergessen zu
-# werden.
+# (Schritt 6). Kommen die beiden Kaskozeilen in den Katalog, greift der Schritt
+# ohne Aenderung, statt beim Seed-Nachtrag vergessen zu werden.
 _MOTOR_LINES: Final[list[str]] = ["motor_liability", "motor_comprehensive", "motor_partial"]
 
-# Vorlauf der Ruhendstellungsmeldung. Aus Plan 8.2 Schritt 7 ("dormant_until <=
+# Vorlauf der Ruhendstellungsmeldung (Schritt 7: "dormant_until <=
 # today + 30"): wer sein Fahrzeug wieder anmelden will, braucht die
 # Versicherungsbestaetigung vor dem Termin, nicht danach. Der Wert ist bewusst
 # ein Fenster und kein Stichtag - dadurch erfasst er auch die bereits
-# abgelaufenen Ruhendstellungen, nach denen der Auftrag ausdruecklich fragt.
+# abgelaufenen Ruhendstellungen, die ebenfalls gemeldet werden sollen.
 _DORMANT_HORIZON_DAYS: Final = 30
 
 # Die Kfz-Wiedervorlage gehoert zum 01.01. Sie laeuft trotzdem die erste
@@ -104,20 +101,20 @@ _DEFAULT_LEAD_DAYS_SPECIAL: Final[list[int]] = [0, 7, 2]
 # Wie lange ein bereits verstrichenes Sonderkuendigungsfenster noch gemeldet
 # wird. Ohne Deckel wiederholte sich der Befund jede Nacht bis in alle Ewigkeit -
 # eine unbestaetigte Mitteilung altert nicht von selbst. Zwei Wochen sind
-# derselbe Altersdeckel, den Plan 8.3 dem Push gegen den Schwall beim ersten
-# Lauf gibt.
+# derselbe Altersdeckel, den der Push gegen den Schwall beim ersten Lauf
+# hat.
 _SPECIAL_EXPIRED_LOOKBACK_DAYS: Final = 14
 
-# Schweigefrist eines gemeldeten Vorgangs (Plan 8.2 Schritt 5: "reported_on <
+# Schweigefrist eines gemeldeten Vorgangs (Schritt 5: "reported_on <
 # today - 30"). Dreissig Tage sind die Spanne, nach der ein Sachbearbeiter sich
 # gemeldet haben sollte - kuerzer waere eine Mahnung an den Versicherer fuer
 # etwas, das noch in Bearbeitung ist, laenger liesse den Vorgang liegen.
 _CLAIM_SILENCE_DAYS: Final = 30
 
 # SQLSTATE "undefined_table". Worker-Image und Datenbankschema werden getrennt
-# ausgerollt; ein Worker, der vor der P3-Migration startet, findet
-# `insurance_premium_notices` noch nicht vor - einer vor der P5-Migration
-# `insurance_claims` und `insurance_claim_payments`.
+# ausgerollt; ein Worker, der vor der passenden Migration startet, findet
+# `insurance_premium_notices` bzw. `insurance_claims` und
+# `insurance_claim_payments` noch nicht vor.
 _UNDEFINED_TABLE: Final = "42P01"
 
 # Merges koennen ketten (A in B, B in C). Der Deckel begrenzt die Rekursion
@@ -134,9 +131,9 @@ class InsuranceFinding:
     (services/api): was zu tun ist und warum es sonst schiefgeht. Bewusst ohne
     Bezeichnung der Police, siehe Modulkopf.
 
-    **`policy_id` ist seit P5 optional, und das ist keine Bequemlichkeit.** Ein
+    **`policy_id` ist optional, und das ist keine Bequemlichkeit.** Ein
     Schadenvorgang kann sich gegen eine FREMDE Versicherung richten
-    (Plan 4.8: `insurance_claims.policy_id` ist nullable) - der Vorgang liegt
+    (`insurance_claims.policy_id` ist nullable) - der Vorgang liegt
     dann genauso liegen, aber es gibt keine eigene Police, auf die der Befund
     zeigen koennte. Ein Platzhalter dort waere eine erfundene Zuordnung.
 
@@ -232,8 +229,9 @@ _TEXTS: Final[dict[str, tuple[str, str]]] = {
         "Police pruefen",
         "Der Vertrag ist beendet, die Police gilt weiter als laufender Schutz.",
     ),
-    # --- Schritt 2b: Sonderkuendigungsrecht nach einem Schadenfall (P5) ------
-    # Die beiden "pending"-Texte sind der Kern von Leitsatz 3: sie sagen, dass
+    # --- Schritt 2b: Sonderkuendigungsrecht nach einem Schadenfall ----------
+    # Die beiden "pending"-Texte sind der Kern des Grundsatzes "keine Frist
+    # behaupten, die nicht belegt ist": sie sagen, dass
     # eine Frist NICHT laeuft, statt eine zu behaupten. Keiner von beiden nennt
     # die Sparte, obwohl der Anker aus ihr stammt - das Protokoll bekommt die
     # Rechtslage, nicht die Versicherungsart (Modulkopf).
@@ -264,7 +262,7 @@ _TEXTS: Final[dict[str, tuple[str, str]]] = {
         "Das Sonderkuendigungsrecht nach dem Schadenfall ist abgelaufen; der "
         "Schutz laeuft unveraendert weiter.",
     ),
-    # --- Schritt 5: Vorgaenge ohne Rueckmeldung (P5) -------------------------
+    # --- Schritt 5: Vorgaenge ohne Rueckmeldung ------------------------------
     "claim_awaiting_response": (
         "Beim Versicherer nachfassen",
         "Seit der Meldung ist am Vorgang nichts geschehen - ohne Nachfrage "
@@ -390,8 +388,8 @@ _ASSUMED_TERMS_QUERY = text(
     "order by p.created_at"
 )
 
-# Schritt 2a: Sonderkuendigungsfenster einer Beitragsanpassung (Plan 8.2
-# Punkt 2, Quelle `insurance_premium_notices` aus Plan 4.7).
+# Schritt 2a: Sonderkuendigungsfenster einer Beitragsanpassung (Quelle
+# `insurance_premium_notices`).
 #
 # Die beiden ersten Bedingungen sind woertlich der Teilindex der Tabelle
 # (`insurance_premium_notices_open_idx`): "offenes Fenster" heisst dort
@@ -409,7 +407,7 @@ _ASSUMED_TERMS_QUERY = text(
 # Bauart wie `contract_id is null` im Fristen-Push: Paragraph 40 Abs. 1 VVG
 # greift nur bei einer Erhoehung OHNE entsprechende Leistungserweiterung.
 #
-# `not p.dynamic_agreed` ist Leitsatz 3: eine vereinbarte Dynamik in BU,
+# `not p.dynamic_agreed`: eine vereinbarte Dynamik in BU,
 # Ruerup oder Risikoleben ist planmaessig und keine Erhoehung im Sinne des
 # Paragraphen 40 - sie darf keine Rueckfrage ausloesen.
 #
@@ -441,8 +439,8 @@ _SPECIAL_TERMINATION_QUERY = text(
     "order by n.special_termination_until, n.id"
 )
 
-# Schritt 2b: Sonderkuendigungsfenster nach einem Schadenfall (Plan 8.2 Punkt
-# 2b, Quelle `insurance_claims` aus Plan 4.8).
+# Schritt 2b: Sonderkuendigungsfenster nach einem Schadenfall (Quelle
+# `insurance_claims`).
 #
 # Die erste Bedingung ist woertlich der Teilindex der Tabelle
 # (`insurance_claims_termination_idx`): "ein Recht, das noch etwas bedeutet"
@@ -453,24 +451,25 @@ _SPECIAL_TERMINATION_QUERY = text(
 #
 # `c.termination_basis <> 'none'` ist die zweite Sicherung daneben, dieselbe
 # Bauart wie `not n.with_benefit_increase` in Schritt 2a: die Sparte entscheidet
-# ueber den Anker (Plan 4.8, `insurance_lines.default_claim_termination_basis`),
+# ueber den Anker (`insurance_lines.default_claim_termination_basis`),
 # und 'none' - Kranken/PKV - heisst kein Sonderrecht.
 #
 # **Der Join auf die Police ist ein INNER JOIN, und das ist eine fachliche
-# Aussage.** Ein Vorgang gegen eine FREMDE Versicherung (policy_id null, Plan
-# 4.8) begruendet kein Recht, den EIGENEN Vertrag zu kuendigen - Paragraph 92
+# Aussage.** Ein Vorgang gegen eine FREMDE Versicherung (policy_id null)
+# begruendet kein Recht, den EIGENEN Vertrag zu kuendigen - Paragraph 92
 # VVG gibt es in dem Vertrag, in dem der Versicherungsfall eingetreten ist.
 # Schritt 5 sieht denselben Vorgang trotzdem, denn liegenbleiben kann er auch
 # ohne eigene Police.
 #
-# `not p.is_health_scoped` ist kein Misstrauen gegen den Trigger aus Plan 4.8:
+# `not p.is_health_scoped` ist kein Misstrauen gegen den Trigger auf
+# `insurance_claims`:
 # der prueft beim Schreiben des VORGANGS. Wandert eine Police spaeter auf eine
 # gesundheitsnahe Sparte, bleibt ein alter Vorgang stehen - und der gehoert dann
-# zum Erstattungsmodul (Leitsatz 2), nicht in diesen Lauf.
+# zum Erstattungsmodul, nicht in diesen Lauf.
 #
 # Der Zahlungsvorschlag steht als Unterabfrage daneben und nicht als weiterer
 # Join: er darf die Zeile nicht vervielfachen. Er nimmt nur Zahlungen MIT
-# Kontoumsatz, denn nur die tragen `certainty = 'belegt'` (Plan 4.8, CHECK auf
+# Kontoumsatz, denn nur die tragen `certainty = 'belegt'` (CHECK auf
 # `negotiations_closed_transaction_id`), und nur eingehende - eine
 # Selbstbeteiligung nach draussen schliesst keine Verhandlung ab.
 _CLAIM_SPECIAL_TERMINATION_QUERY = text(
@@ -498,8 +497,7 @@ _CLAIM_SPECIAL_TERMINATION_QUERY = text(
     "order by c.special_termination_until nulls last, c.id"
 )
 
-# Schritt 5: Vorgaenge ohne Rueckmeldung (Plan 8.2 Punkt 5). Die drei Status
-# und die beiden Bedingungen stehen dort woertlich; die Statusliste ist eine
+# Schritt 5: Vorgaenge ohne Rueckmeldung. Die Statusliste ist eine
 # Teilmenge des Teilindex `insurance_claims_open_idx` (alles ausser
 # 'paid','closed','withdrawn'), der Schritt liest also ueber ihn.
 #
@@ -531,7 +529,7 @@ _CLAIM_FOLLOWUP_QUERY = text(
 
 # Schritt 3: Wartezeitende, tagesgenau und nicht als Fenster. Der Befund sagt
 # "ab heute geschuetzt"; an jedem anderen Tag waere derselbe Satz falsch, und
-# einen Dedup-Anker fuer eine mehrtaegige Wiederholung gibt es in P2 nicht.
+# einen Dedup-Anker fuer eine mehrtaegige Wiederholung gibt es nicht.
 _WAITING_END_QUERY = text(
     "select p.id as policy_id, (p.starts_on + p.waiting_period_days) as protected_from "
     "from insurance_policies p "
@@ -601,7 +599,7 @@ async def _repair_gravestones(
     Sammel-Updates. Grund: der Fachtrigger `validate_insurance_policy` prueft
     beim Umhaengen die Summe der Beitragsanteile am Zielvertrag und wirft bei
     Ueberschreitung 23514. Trugen beide zusammengefuehrten Vertraege je eine
-    Police mit vollem Anteil - der Normalfall in P1, wo jede Police 10000 bp
+    Police mit vollem Anteil - der Normalfall, wenn jede Police 10000 bp
     haelt -, dann kippt genau dieser Fall. Ohne Sicherungsmarke risse er den
     gesamten Haushaltslauf mit und die uebrigen acht Schritte lieferten nichts.
     """
@@ -678,7 +676,8 @@ async def _ask_instead_of_deadline(
 ) -> list[InsuranceFinding]:
     """Schritt 1a: Rueckfrage statt Frist bei angenommenem Anker.
 
-    Der Kern von P2 und der einzige Schritt, dessen Wirkung im WEGLASSEN liegt:
+    Der Kern des Fristenregisters und der einzige Schritt, dessen Wirkung im
+    WEGLASSEN liegt:
     hier entsteht ausdruecklich KEINE Frist und KEIN Fristen-Push, sondern eine
     Rueckfrage. Ein Countdown auf ein Datum, das der Katalog geraten hat, saehe
     von einem bestaetigten nicht zu unterscheiden aus - und ein Push darauf
@@ -721,17 +720,17 @@ async def _ask_instead_of_deadline(
 async def _special_termination_windows(
     session: AsyncSession, household_id: str, *, today: date
 ) -> list[InsuranceFinding]:
-    """Schritt 2a: Sonderkuendigungsfenster der Beitragsanpassung (P3).
+    """Schritt 2a: Sonderkuendigungsfenster der Beitragsanpassung.
 
-    **Der Schritt schreibt nichts, auch kein 'expired'.** Plan 8.2 Punkt 2
-    formuliert das Fortschreiben als Markierung; die Tabelle aus Plan 4.7 hat
+    **Der Schritt schreibt nichts, auch kein 'expired'.** Naheliegend waere, das
+    Fortschreiben als Markierung zu speichern; `insurance_premium_notices` hat
     dafuer keine Statusspalte, und sie braucht auch keine: verstrichen ist
     `special_termination_until < today`, also ein Vergleich und kein Zustand.
     Eine Statusspalte daneben waere eine zweite Wahrheit ueber dasselbe Datum,
     und ihre naechtliche Fortschreibung genau die stille Korrektur, die
-    Leitsatz 4 des Plans ausschliesst. Was der Plan mit der Markierung erreichen
-    will - "der Nutzer soll sehen, dass ein Recht verfallen ist" - leistet der
-    Befund, ohne den Datenbestand anzufassen.
+    grundsaetzlich ausgeschlossen ist. Was eine Markierung erreichen soll -
+    "der Nutzer soll sehen, dass ein Recht verfallen ist" - leistet der Befund,
+    ohne den Datenbestand anzufassen.
 
     **Offen und verstrichen sind zwei Befundarten, nicht eine mit einem
     Merkmal.** Das eine verlangt eine Entscheidung und bekommt deshalb einen
@@ -742,7 +741,7 @@ async def _special_termination_windows(
     Gerechnet wird hier nichts: `special_termination_until`,
     `recommended_action_on` und `safe_service_on` stehen fertig in der Zeile,
     weil der Fachdienst sie beim Erfassen der Mitteilung gerechnet und
-    gespeichert hat (Plan 4.7: "gespeichert nur fuer den Push-Dedup"). Die
+    gespeichert hat ("gespeichert nur fuer den Push-Dedup"). Die
     Zuordnung `special_law` -> Fristlaenge (Paragraph 40 VVG ein Monat,
     Paragraph 205 Abs. 4 VVG zwei Monate bei PKV) bleibt damit an ihrer
     einzigen Stelle in `insurance_deadline_service`; der Lauf liest ein
@@ -767,7 +766,7 @@ async def _special_termination_windows(
             raise
         # Sicherungsmarke aus demselben Grund wie in Schritt 1, nur gegen einen
         # anderen Fehler: ohne sie risse ein Worker-Rollout VOR der
-        # P3-Migration den ganzen Haushaltslauf mit - samt der
+        # Migration mit `insurance_premium_notices` den ganzen Haushaltslauf mit - samt der
         # Grabstein-Reparatur, dem einzigen Schritt, der etwas schreibt.
         logger.info(
             "Schritt 2a uebersprungen (household_id=%s): "
@@ -821,7 +820,7 @@ async def _claim_rows(
     beiden gerade fehlt.
 
     Die Sicherungsmarke ist nicht Hoeflichkeit: ohne sie risse ein Worker, der
-    vor der P5-Migration startet, den gesamten Haushaltslauf mit - samt der
+    vor der Migration mit `insurance_claims` startet, den gesamten Haushaltslauf mit - samt der
     Grabstein-Reparatur, dem einzigen Schritt, der etwas schreibt.
     """
     try:
@@ -843,10 +842,10 @@ async def _claim_rows(
 async def _claim_special_termination_windows(
     session: AsyncSession, household_id: str, *, today: date
 ) -> list[InsuranceFinding]:
-    """Schritt 2b: Sonderkuendigungsrecht nach einem Schadenfall (P5).
+    """Schritt 2b: Sonderkuendigungsrecht nach einem Schadenfall.
 
-    **Der Schritt schreibt nichts - hier weniger als irgendwo sonst.** Plan 8.2
-    Punkt 2b und Plan 3.12 Pruefung 3 sagen es woertlich: der Uebergang nach
+    **Der Schritt schreibt nichts - hier weniger als irgendwo sonst.** Der
+    Uebergang nach
     `expired` erfolgt ausschliesslich ueber einen belegten oder vom Nutzer
     bestaetigten Anker. Ein Nachtlauf, der `special_termination_state` selbst
     fortschriebe, erklaerte ein bestehendes Recht fuer verfallen - bei
@@ -863,8 +862,8 @@ async def _claim_special_termination_windows(
     nichts.
 
     **Welcher Anker gilt, entscheidet die Sparte, nicht der Vorgang.**
-    `termination_basis` kommt aus `insurance_lines.default_claim_termination_basis`
-    (Plan 4.8): 'vvg_92' knuepft an den Abschluss der Verhandlungen, 'vvg_111'
+    `termination_basis` kommt aus `insurance_lines.default_claim_termination_basis`:
+    'vvg_92' knuepft an den Abschluss der Verhandlungen, 'vvg_111'
     an Anerkennung, Ablehnung oder Rechtskraft. Deshalb zwei Befundarten und
     nicht eine - die Rueckfrage lautet verschieden, weil der Nutzer zwei
     verschiedene Dinge nachschlagen muss. 'contract' laeuft mit 'vvg_92': beide
@@ -873,7 +872,8 @@ async def _claim_special_termination_windows(
 
     **Kein Horizont wie in Schritt 2a.** Dort war er die Zusage, dass Protokoll
     und Push dasselbe Fenster meinen. Zu diesem Fenster gibt es keinen Push
-    (Plan 8.3 kennt drei Typen; der dritte ist der Vorgang ohne Rueckmeldung) -
+    (der Versicherungs-Push kennt dafuer keinen Typ; zu Vorgaengen gibt es nur
+    den Vorgang ohne Rueckmeldung) -
     ein Horizont haette hier nichts, worauf er sich einstellen koennte, und
     verschwiege ein offenes Recht wochenlang. Der Altersdeckel fuer das
     verstrichene Fenster bleibt derselbe wie in 2a.
@@ -901,7 +901,7 @@ async def _claim_special_termination_windows(
         if row["termination_state"] == "open_until":
             if window_ends_on is None:
                 # Zustand und Datum widersprechen sich: 'open_until' setzt einen
-                # Anker voraus (CHECK in Plan 4.8), aus dem der Fachdienst das
+                # Anker voraus (CHECK auf `insurance_claims`), aus dem der Fachdienst das
                 # Fensterende ableitet. Der Lauf rechnet den Monat NICHT selbst
                 # nach - das waere ein zweiter Fristenrechner fuer denselben
                 # Paragraphen, und er stuende dann gegen den der Detailseite.
@@ -937,10 +937,10 @@ async def _claim_special_termination_windows(
             and row["status"] == "paid"
             and row["last_payment_on"] is not None
         ):
-            # Der einzige Vorschlag, den der Plan diesem Lauf zugesteht (8.2
-            # Punkt 2b, letzter Satz). Er ersetzt die allgemeine Rueckfrage,
-            # statt neben ihr zu stehen - zwei Befunde zu einem Vorgang waeren
-            # zwei Aufgaben fuer dieselbe Handlung. Nur bei 'vvg_92': bei
+            # Der einzige Vorschlag, den dieser Lauf machen darf. Er ersetzt
+            # die allgemeine Rueckfrage, statt neben ihr zu stehen - zwei
+            # Befunde zu einem Vorgang waeren zwei Aufgaben fuer dieselbe
+            # Handlung. Nur bei 'vvg_92': bei
             # Haftung zahlt der Versicherer an den Dritten, der Zahltag sagt
             # dort nichts ueber Anerkennung oder Ablehnung.
             findings.append(
@@ -960,8 +960,7 @@ async def _claim_special_termination_windows(
                     "claim_decision_pending",
                     household_id=household_id,
                     policy_id=policy_id,
-                    # `decided_on` ist hier der richtige Anker (Plan 4.8,
-                    # Vorschlagstabelle) und darf deshalb mit - aber als Datum
+                    # `decided_on` ist hier der richtige Anker und darf deshalb mit - aber als Datum
                     # des Befundes, nicht als Frist: uebertragen wird es nur
                     # durch den Nutzer.
                     due_on=row["decided_on"],
@@ -987,7 +986,7 @@ async def _claim_special_termination_windows(
 async def _claims_awaiting_response(
     session: AsyncSession, household_id: str, *, today: date
 ) -> list[InsuranceFinding]:
-    """Schritt 5: Vorgaenge ohne Rueckmeldung (P5).
+    """Schritt 5: Vorgaenge ohne Rueckmeldung.
 
     Zwei Anlaesse, ein Schritt: seit der Meldung ist nichts passiert, oder ein
     vorgemerkter naechster Schritt ist ueberfaellig. Sie bekommen zwei
@@ -1063,9 +1062,9 @@ async def _motor_annual_review(
     """Schritt 6: Kfz-Wiedervorlage zum Jahreswechsel.
 
     Kein fester 30.11. und kein gespeicherter Termin - der Kfz-Stichtag entsteht
-    aus `term_end` und der Hauptfaelligkeit und wird gerechnet (Plan 3.12,
-    Pruefung 4). Dieser Schritt fragt deshalb genau das, was der Rechner nicht
-    wissen kann: ob die Hauptfaelligkeit nach einem Fahrzeugwechsel noch stimmt.
+    aus `term_end` und der Hauptfaelligkeit und wird gerechnet. Dieser Schritt
+    fragt deshalb genau das, was der Rechner nicht wissen kann: ob die
+    Hauptfaelligkeit nach einem Fahrzeugwechsel noch stimmt.
     """
     if today.month != 1 or today.day > _MOTOR_REVIEW_LAST_DAY:
         return []
@@ -1120,7 +1119,7 @@ async def _status_divergences(
 ) -> list[InsuranceFinding]:
     """Schritt 9: Divergenz zwischen Police und Vertrag - als Befund.
 
-    Ausdruecklich ohne Korrektur (Plan 4.16 Punkt 3). Beide Richtungen sind
+    Ausdruecklich ohne Korrektur (siehe Modulkopf). Beide Richtungen sind
     verschieden schlimm und bekommen deshalb verschiedene Texte: eine beendete
     Police auf einem laufenden Vertrag kostet weiter Geld, ein beendeter Vertrag
     unter einer laufenden Police taeuscht Schutz vor. Welches von beiden richtig

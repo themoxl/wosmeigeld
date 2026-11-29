@@ -18,7 +18,7 @@ import type {
 import { costItemsQueryKey, costSectionsQueryKey } from "./useProjects";
 
 /**
- * Datenzugriff fuer den Excel-/CSV-Kostenplanimport (Plan 10, P4): gespeicherte
+ * Datenzugriff fuer den Excel-/CSV-Kostenplanimport: gespeicherte
  * Mappingprofile sowie der Preview-/Apply-Fluss. Preview ist bewusst eine
  * Mutation statt einer Query - sie haengt vom hochgeladenen File-Objekt ab,
  * das sich nicht als stabiler Query-Key eignet, und darf nie im Hintergrund
@@ -99,7 +99,7 @@ export interface CostImportApplyVars extends CostImportPreviewVars {
 }
 
 /**
- * Idempotenzschluessel fuer den Apply-Aufruf (Plan 10.2). `crypto.randomUUID`
+ * Idempotenzschluessel fuer den Apply-Aufruf. `crypto.randomUUID`
  * fehlt in aelteren Testumgebungen, deshalb mit Rueckfallebene (analog zu
  * hooks/useContracts.ts).
  */

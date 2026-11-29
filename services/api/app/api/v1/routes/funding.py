@@ -1,5 +1,5 @@
 """Dynamischer Foerderkatalog: kuratierter Katalog plus eigener Katalog des
-Haushalts (Plan 7.5, Import-Plan S4).
+Haushalts.
 
 Der Katalog ist nicht mehr rein global: `funding_programs.household_id is null`
 ist der mitgelieferte, unveraenderliche Bestand, ein gesetzter Wert gehoert dem
@@ -28,6 +28,8 @@ from app.schemas.funding import (
     FundingProgramDetail,
     FundingProgramSummary,
     FundingProgramTermsUpdate,
+    FundingProgramVersionDetail,
+    FundingProgramVersionRef,
 )
 from app.services import funding_catalog_service, funding_import_export_service
 
@@ -72,6 +74,28 @@ async def list_funding_programs(
 async def get_funding_program(program_id: UUID, ctx: HouseholdSessionDep) -> FundingProgramDetail:
     session, household_id = ctx
     return await funding_catalog_service.get_funding_program(session, household_id, program_id)
+
+
+@router.get("/programs/{program_id}/versions", response_model=list[FundingProgramVersionRef])
+async def list_funding_program_versions(
+    program_id: UUID, ctx: HouseholdSessionDep
+) -> list[FundingProgramVersionRef]:
+    session, household_id = ctx
+    return await funding_catalog_service.list_funding_program_versions(
+        session, household_id, program_id
+    )
+
+
+@router.get(
+    "/programs/{program_id}/versions/{version_id}", response_model=FundingProgramVersionDetail
+)
+async def get_funding_program_version(
+    program_id: UUID, version_id: UUID, ctx: HouseholdSessionDep
+) -> FundingProgramVersionDetail:
+    session, household_id = ctx
+    return await funding_catalog_service.get_funding_program_version(
+        session, household_id, program_id, version_id
+    )
 
 
 @router.put("/programs/{program_id}/terms", response_model=FundingProgramDetail)

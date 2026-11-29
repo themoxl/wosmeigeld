@@ -26,7 +26,7 @@ def test_system_health_returns_all_services() -> None:
 
 
 def test_me_requires_authentication() -> None:
-    # Funktionale Tests fuer /v1/me (Phase 1) siehe test_household_isolation.py -
+    # Funktionale Tests fuer /v1/me siehe test_household_isolation.py -
     # hier nur der Zugriffsschutz ohne Bearer-Token.
     response = client.get("/v1/me")
     assert response.status_code == 401
@@ -61,13 +61,13 @@ def test_instance_config_prefers_public_url_over_internal_url() -> None:
     # request failed" scheitern liess, obwohl die API selbst erreichbar war.
     app.dependency_overrides[get_settings] = lambda: Settings(
         supabase_url="http://127.0.0.1:55321",
-        supabase_public_url="http://192.168.1.23:55321",
+        supabase_public_url="http://192.168.0.23:55321",
         supabase_anon_key="anon-key-value",
     )
     try:
         response = client.get("/v1/system/instance-config")
         assert response.status_code == 200
-        assert response.json()["supabase_url"] == "http://192.168.1.23:55321"
+        assert response.json()["supabase_url"] == "http://192.168.0.23:55321"
     finally:
         app.dependency_overrides.pop(get_settings, None)
 

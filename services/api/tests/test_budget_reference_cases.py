@@ -460,8 +460,7 @@ def test_case_d_uncategorized_positive_split_counts_as_income(
     negativer Split ohne Kategorie gehoert zu keinem Budgettopf (keiner
     Gruppe, keinem 50/30/20-Bucket) - er zaehlt trotzdem als Ausgabe auf
     Gesamtebene, sonst wuerde eine unkategorisierte Importausgabe den
-    Budgetrest kuenstlich erhoehen (docs/MOBILE-APP-REDESIGN-PLAN.md,
-    Abschnitt 2 und 6). Er landet zusaetzlich noch in der Review-Inbox.
+    Budgetrest kuenstlich erhoehen. Er landet zusaetzlich noch in der Review-Inbox.
     Ist-Ausgaben gesamt: 10.000 (Lebensmittel) + 8.000 (unkategorisiert) =
     18.000 Cent. Sparquote = (25.000 - 18.000) / 25.000 = 28,0 %.
     """

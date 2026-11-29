@@ -1,20 +1,19 @@
-// Mobile-Designsystem: Farbwelt aus docs/mobile_redesign_showcase.html.
+// Mobile-Designsystem: Farbwelt der Handy-App.
 //
 // Warum eigene Palette statt @finanzplaner/design-tokens?
 // Die Web-Tokens (gedecktes Waldgruen #1F6D4C auf hellem Papier, 2-6px Radien)
 // sind auf eine Desktop-Arbeitsflaeche mit Maus und viel Platz gebaut. Der
-// Showcase fuer die Handy-App ist bewusst das Gegenteil: dunkler Grund,
+// Entwurf fuer die Handy-App ist bewusst das Gegenteil: dunkler Grund,
 // leuchtende Statusfarben, grosse Radien, kraeftige Zahlen. Beides in EINEN
-// Tokensatz zu pressen wuerde die Web-App mitverbiegen (siehe Erinnerung
-// "Mobile kommt nach Web" - Web ist fachlich fertig und soll optisch stabil
-// bleiben). Deshalb liegt die Handy-Palette hier, und nur hier.
+// Tokensatz zu pressen wuerde die Web-App mitverbiegen (Web ist fachlich
+// fertig und soll optisch stabil bleiben). Deshalb liegt die Handy-Palette hier, und nur hier.
 //
 // Aufbau je Akzentfarbe drei Stufen:
 //   *Strong  - Flaechenfarbe (Fuellung, Button, Balken)
 //   *        - Textfarbe auf dem jeweiligen Grund (kontraststark)
 //   *Muted   - transparente Hinterlegung fuer Badges/Banner
 
-/** Rohfarben des Showcase (Tailwind-nahe Skala). */
+/** Rohfarben des Handy-Designsystems (Tailwind-nahe Skala). */
 export const raw = {
   forest500: "#22C55E",
   forest400: "#4ADE80",
@@ -184,7 +183,7 @@ export const darkTheme: MobileThemeTokens = {
   focusRing: raw.forest500,
 };
 
-// Hellmodus: der Showcase setzt Karten (#f8f9fa) auf einen grauen Grund
+// Hellmodus: der Designentwurf setzt Karten (#f8f9fa) auf einen grauen Grund
 // (#f1f3f5). Auf einem Handydisplay bei Sonnenlicht traegt dieser Unterschied
 // nicht - deshalb hier weisse Karten auf grauem Grund und eine leicht graue
 // Innenkachel. Die Rollenverteilung (Grund < Karte < Innenkachel unterscheidbar)

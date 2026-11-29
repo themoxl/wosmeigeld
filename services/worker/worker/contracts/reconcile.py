@@ -1,5 +1,4 @@
-"""Worker-seitiger Einstieg in den Vertragsabgleich
-(docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Abschnitt 5).
+"""Worker-seitiger Einstieg in den Vertragsabgleich.
 
 Der Motor selbst liegt in `services/api/app/services/contract_matching_service.py`
 und wird von hier nur angesteuert. Er ist zugleich der Schreibpfad des synchronen

@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.tracing import configure_tracing
+from app.core.version import app_version
 from app.middleware.request_id import RequestIdMiddleware
 
 if sys.platform == "win32":
@@ -35,8 +36,8 @@ def create_app() -> FastAPI:
 
     app = FastAPI(
         title="Finanzplaner API",
-        version="0.1.0",
-        description="BFF fuer Web und Mobile. Siehe FINANZ_APP_ARCHITEKTURPLAN.md.",
+        version=app_version(),
+        description="BFF fuer Web und Mobile.",
     )
 
     app.add_middleware(

@@ -1,7 +1,6 @@
 """KI-Kostenschaetzung fuer Vorhaben: Freitext -> Schaetzwertvorschlaege.
 
-Nachtrag zum Vorhaben-Plan nach Abschluss von P0-P5 (siehe
-VORHABEN-GROSSINVESTITIONEN-PLAN.md, Abschnitt "Nachtrag"). Der Nutzer
+Der Nutzer
 beschreibt sein Vorhaben in eigenen Worten ("Grundstueck geerbt, kein
 Kaufpreis", "normaler Hauskauf, Altbau Baujahr 1985"); das lokale Modell
 schlaegt daraus Schaetzwerte fuer die VORHANDENEN Kostenpositionen des
@@ -21,10 +20,10 @@ Dieselbe Vorschau/Anwenden-Mechanik wie Kategorienvorschlaege
 statt baumweit, und `source_id`/`target_id`/`taxonomy_revision` aus
 category_operations passen fachlich nicht. "KI schlaegt vor, Mensch
 entscheidet" gilt genauso: nichts wird ohne ausdrueckliche Bestaetigung pro
-Position uebernommen (Plan 13.8 "kein unbelegter KI-Text").
+Position uebernommen (kein unbelegter KI-Text).
 
-Modellaufruf (relatives KI-Budget, docs/KI-BUDGET-UND-KI-FELD-PLAN.md)
----------------------------------------------------------------------
+Modellaufruf (relatives KI-Budget)
+----------------------------------
 EIN Aufruf ueber den Gateway des KI-Kerns (app/llm) mit dem ganzen freien
 Platz des geladenen Fensters und der Reasoning-Einstellung des Haushalts.
 Frueher war das zweigeteilt: ein Analyseaufruf mit gedeckeltem Memo
@@ -164,7 +163,7 @@ def build_cost_ai_system_prompt(
     reasoning_enabled: bool,
 ) -> str:
     """`reasoning_enabled` steuert zwei Anweisungen, die sich NICHT kombinieren
-    lassen (direkt getestet, siehe Nachtrag im Plan, Abschnitt 23): der
+    lassen (direkt getestet): der
     Gesamtsummen-Anker hilft ohne Reasoning (verankert die Groessenordnung vor
     der Verteilung), reisst das Modell mit Reasoning aber in eine echte
     Wiederholungsschleife ("Final check X again" - dieselbe Sequenz identisch
@@ -245,7 +244,7 @@ def build_cost_ai_json_schema(valid_item_ids: set[str], reasoning_enabled: bool)
     beim lauten Denken einen zusaetzlichen Punkt zum "nochmal pruefen" und
     kippt es direkt getestet in eine echte Wiederholungsschleife (identische
     "Final check X again"-Sequenz endlos wiederholt, ignoriert jede
-    Stop-Anweisung) - siehe Nachtrag im Plan, Abschnitt 23."""
+    Stop-Anweisung)."""
     properties: dict[str, Any] = {}
     required = []
     if not reasoning_enabled:

@@ -1,5 +1,5 @@
 /**
- * Register "Personen" (docs/VERSICHERUNGEN-PLAN.md, 2.3 Punkt 5 und 4.4; P4).
+ * Register "Personen".
  *
  * **Es gibt keine zweite Personenliste.** Versicherte Personen sind dieselben
  * Menschen, die das Erstattungsmodul fuehrt (`health_insured_persons`) - eine
@@ -10,7 +10,7 @@
  * **Die Sichtbarkeit haengt an diesen Zeilen, und das steht hier auch so.**
  * Bei einer gesundheitsnahen Police (`is_health_scoped`) darf sie nur lesen,
  * wer Zugriff auf mindestens eine der genannten Personen hat; ohne jede Person
- * bleibt sie fuer alle Haushaltsmitglieder sichtbar (Plan 4.3, P4-Nachtrag).
+ * bleibt sie fuer alle Haushaltsmitglieder sichtbar.
  * Beide Uebergaenge - die erste Person hinein, die letzte Person heraus -
  * aendern also, wer diese Police morgen noch findet. Das vor dem Speichern zu
  * verschweigen waere die bequemere Oberflaeche und der schlechtere Umgang mit
@@ -214,19 +214,15 @@ export function PersonsEditor({ policy, canEdit }: PersonsEditorProps) {
 
   return (
     <section className="insurance-panel" aria-labelledby="insurance-persons-title">
-      <h3 id="insurance-persons-title">Wer ist hier versichert?</h3>
-      <p className="card-body">
-        Personen kommen aus derselben Liste wie im Erstattungsmodul. Eine Police kann mehrere
-        Beteiligte tragen – versichert, Versicherungsnehmer, Beitragszahler, bezugsberechtigt.
-      </p>
+      <h3 id="insurance-persons-title">Beteiligte Personen</h3>
 
-      {healthScoped && (
+      {healthScoped && personsQuery.isSuccess && (
         <p className="insurance-scope-note" role="note">
-          <strong>Diese Police ist gesundheitsnah.</strong> Ab der ersten hier genannten Person
-          entscheidet die Gesundheitsfreigabe für diese Person darüber, wer die Police überhaupt
-          noch sieht – Eigentümer sehen sie immer. Solange keine Person genannt ist, ist sie für
-          alle Mitglieder des Haushalts sichtbar. Die Freigaben selbst werden im Erstattungsmodul
-          verwaltet; dieses Register vergibt keine.
+          <strong>Gesundheitsdaten.</strong>{" "}
+          {entries.length === 0
+            ? "Ohne Personenbezug sieht der ganze Haushalt diese Police. Ab der ersten Person sehen sie Eigentümer und Mitglieder mit Gesundheitsfreigabe für diese Person."
+            : "Diese Police sehen Eigentümer und Mitglieder mit passender Gesundheitsfreigabe."}{" "}
+          Freigaben unter „Erstattungen“.
         </p>
       )}
 
@@ -238,12 +234,7 @@ export function PersonsEditor({ policy, canEdit }: PersonsEditorProps) {
       {personsQuery.isLoading && <p className="card-body">Die Beteiligten werden geladen …</p>}
 
       {!personsQuery.isLoading && entries.length === 0 && (
-        <p className="insurance-empty-note">
-          Noch keine Person erfasst.
-          {healthScoped
-            ? " Die Police ist damit für alle Mitglieder des Haushalts sichtbar."
-            : " Ohne Personenbezug lässt sich die Frage „welche Policen betreffen dieses Kind?“ nicht beantworten."}
-        </p>
+        <p className="insurance-empty-note">Noch keine Person erfasst.</p>
       )}
 
       {entries.length > 0 && (
@@ -309,7 +300,7 @@ export function PersonsEditor({ policy, canEdit }: PersonsEditorProps) {
                     ) : (
                       <button
                         type="button"
-                        className="insurance-inline-button"
+                        className="insurance-quiet-action"
                         onClick={() => setPendingRemoval(entry.id)}
                       >
                         Entfernen
@@ -453,8 +444,7 @@ export function PersonsEditor({ policy, canEdit }: PersonsEditorProps) {
           <p className="insurance-form-help">{POLICY_PERSON_ROLE_HINT[role]}</p>
           {shareLabel === "Beihilfebemessungssatz" && (
             <p className="insurance-form-help">
-              Der Bemessungssatz sagt, welchen Anteil die Beihilfe trägt – 70 heißt 70 %. Er ist
-              kein Geldbetrag und verändert keinen Beitrag.
+              Anteil der Beihilfe in Prozent. Der Beitrag bleibt gleich.
             </p>
           )}
 
@@ -467,14 +457,6 @@ export function PersonsEditor({ policy, canEdit }: PersonsEditorProps) {
               onChange={(event) => setNote(event.target.value)}
             />
           </label>
-
-          {healthScoped && entries.length === 0 && (
-            <p className="insurance-form-help">
-              <strong>Was sich damit ändert:</strong> Mit der ersten Person verengt sich die
-              Sichtbarkeit dieser Police auf Eigentümer und auf alle mit Freigabe für diese Person.
-              Mitglieder ohne Freigabe finden sie danach nicht mehr in ihrer Liste.
-            </p>
-          )}
 
           {problems.length > 0 && (
             <ul className="insurance-error" role="alert">

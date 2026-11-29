@@ -149,6 +149,14 @@ function renderAt(path: string) {
       if (url.includes("/v1/contracts/duplicate-suggestions")) {
         return json({ items: [], total: 0, truncated: false });
       }
+      if (url.includes("/amount-history/evidence")) {
+        return json({
+          stages: [],
+          transactions_outside_stages: [],
+          stages_without_evidence: 0,
+          assigned_transaction_count: 0,
+        });
+      }
       if (url.includes("/v1/contracts/summary")) return json(summary);
       if (url.includes("/v1/contracts/settings")) return json({ auto_end_after_missed: "3" });
       if (url.includes("/v1/contracts/income-summary")) {
@@ -165,9 +173,7 @@ function renderAt(path: string) {
         // Wie der Server: beendete Vertraege nur mit include_ended.
         const includeEnded =
           new URL(url, "http://localhost").searchParams.get("include_ended") === "true";
-        return json(
-          includeEnded ? contracts : contracts.filter((item) => item.status !== "ended"),
-        );
+        return json(includeEnded ? contracts : contracts.filter((item) => item.status !== "ended"));
       }
       return json([]);
     }),
@@ -208,6 +214,27 @@ describe("Verträge: Deep-Link", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(currentLocation()).toBe("/fixkosten");
+  });
+
+  it("öffnet die Betragskorrektur in der Vertragsleiste und kehrt zum gewählten Register zurück", async () => {
+    const user = userEvent.setup();
+    renderAt("/fixkosten?contract_id=contract-1");
+
+    const contractPanel = await screen.findByRole("dialog", { name: "Musterfunk Festnetz" });
+    const historyTab = within(contractPanel).getByRole("tab", { name: "Betragsverlauf" });
+    const trigger = within(contractPanel).getByRole("button", { name: "Betrag korrigieren" });
+    await user.click(historyTab);
+    await user.click(trigger);
+
+    const amountPanel = screen.getByRole("dialog", { name: "Betrag korrigieren" });
+    expect(amountPanel).toBe(contractPanel);
+    expect(within(amountPanel).getByLabelText(/Neuer Betrag/)).toBeVisible();
+    expect(within(amountPanel).getByLabelText(/Gültig ab/)).toBeVisible();
+    await user.keyboard("{Escape}");
+
+    expect(screen.getAllByRole("dialog")).toEqual([contractPanel]);
+    expect(historyTab).toHaveAttribute("aria-selected", "true");
+    expect(trigger).toHaveFocus();
   });
 
   it("öffnet einen Einnahmevertrag mit richtung=einnahmen und behält die Richtung", async () => {

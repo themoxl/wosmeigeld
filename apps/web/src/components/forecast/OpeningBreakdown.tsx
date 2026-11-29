@@ -2,7 +2,7 @@ import { formatMinorUnitsAsEuro } from "../../lib/money";
 import type { ForecastOpeningAccount, ForecastResponse } from "../../lib/types";
 import { excludedTotalMinor } from "./openingHelpers";
 
-// Woraus der Startpunkt besteht (Nachtrag zu Plan 4.1 und 4.5).
+// Woraus der Startpunkt besteht.
 //
 // Der Startsaldo war eine einzelne Zahl ohne Herkunft. Steht dort ein
 // unerwarteter Wert, konnte der Nutzer nicht sehen, welches Konto ihn

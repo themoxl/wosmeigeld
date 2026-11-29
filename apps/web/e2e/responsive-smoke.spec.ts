@@ -5,8 +5,8 @@ import { test, expect } from "./fixtures/household-fixture";
 // (1920x1080, 1280x800 "schmaler Laptop") - das primaere chromium-Projekt
 // (1440x900) deckt die volle funktionale Suite ab, hier bewusst nur Layout/
 // Screenshot/Tastatur-Stichprobe statt vollstaendiger CRUD-Wiederholung.
-// Erfuellt Abschnitt 15 ("Screenshots bei 1440x900, 1920x1080 und schmalem
-// Laptop") als tatsaechliches Artefakt, nicht nur bei Fehlern.
+// Legt Screenshots bei 1440x900, 1920x1080 und schmalem Laptop als
+// tatsaechliches Artefakt ab, nicht nur bei Fehlern.
 test.describe("Responsive Smoke-Test (Buchungsregister)", () => {
   test("Layout ohne horizontales Overflow, Tastaturnavigation funktioniert", async ({
     page,

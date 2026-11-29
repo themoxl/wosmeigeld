@@ -1,5 +1,5 @@
 # Reverse Proxy fuer die Betriebsprofile "Privat/Home-Server" und
-# "Produktiv/SaaS" (Architekturplan Abschnitt 4). Im Development-Profil
+# "Produktiv/SaaS" (siehe docs/BETRIEB.md). Im Development-Profil
 # (docker-compose.dev.yml) wird Caddy nicht gestartet; Web und API sind dort
 # direkt ueber ihre Ports erreichbar.
 

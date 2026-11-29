@@ -16,7 +16,7 @@ import type {
 } from "../lib/types";
 
 /**
- * Personen des Haushalts (Plan Stufe 6).
+ * Personen des Haushalts.
  *
  * Bewusst nicht an `household_members` gekoppelt: Partner und Kinder haben in
  * aller Regel keinen eigenen Zugang, sollen aber als Einnahmequelle zaehlen.

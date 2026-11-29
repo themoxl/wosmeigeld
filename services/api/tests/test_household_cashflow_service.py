@@ -1,4 +1,4 @@
-"""Reine Haushalts-Cashflow-/Leistbarkeitstests (Plan 5.7/5.8)."""
+"""Reine Haushalts-Cashflow-/Leistbarkeitstests."""
 
 from app.services.household_cashflow_service import (
     CashflowAssumptionsInput,

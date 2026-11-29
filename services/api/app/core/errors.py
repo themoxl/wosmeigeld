@@ -1,8 +1,8 @@
 """Globale Abbildung von Datenbankfehlern auf HTTP-Statuscodes.
 
 Alle Requests laufen unter `SET LOCAL ROLE authenticated` (siehe
-app/auth/dependencies.py), RLS greift also wirklich - so ist es in
-docs/SICHERHEIT.md auch als gewaehltes Mittel beschrieben. Lehnt Postgres
+app/auth/dependencies.py), RLS greift also wirklich - das ist das gewaehlte
+Mittel der Mandantentrennung. Lehnt Postgres
 einen Zugriff ab, kommt das als SQLSTATE 42501 (insufficient_privilege) hoch,
 u. a. bei "new row violates row-level security policy". Ohne Handler wuerde
 daraus ein 500, obwohl es fachlich ein 403 ist.

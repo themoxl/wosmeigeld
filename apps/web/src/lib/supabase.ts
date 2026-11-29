@@ -1,12 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
 
-// Architekturplan Abschnitt 2: Auth laeuft client-seitig direkt gegen
+import { runtimeSupabaseAnonKey, runtimeSupabaseUrl } from "./runtimeConfig";
+
+// Auth laeuft client-seitig direkt gegen
 // Supabase Auth (JWT wird nur durch die BFF-API validiert, nicht dort
-// ausgestellt). Konfiguration kommt ausschliesslich aus Env-Variablen, die
-// Docker Compose bereits durchreicht (siehe .env.example) - hier wird an der
-// Konfiguration selbst nichts veraendert, nur konsumiert.
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+// ausgestellt). Die Werte kommen aus runtime-config.js des Web-Containers oder,
+// in der Entwicklung, aus den VITE_-Variablen (siehe lib/runtimeConfig.ts).
+const supabaseUrl = runtimeSupabaseUrl();
+const supabaseAnonKey = runtimeSupabaseAnonKey();
 
 if (!supabaseUrl || !supabaseAnonKey) {
   console.warn(

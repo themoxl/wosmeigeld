@@ -5,9 +5,8 @@ import {
   type BulkSkipReason,
 } from "../api/categoryTypes";
 
-// Reine Auswertung der Mehrfachzuordnung (docs/KATEGORISIERUNGSPLAN.md,
-// "Manuelle Mehrfachzuordnung"). Der Plan verlangt sowohl vor dem Anwenden
-// eine Vorschau als auch danach eine Rueckmeldung pro Buchung - beides
+// Reine Auswertung der manuellen Mehrfachzuordnung. Vor dem Anwenden gibt es
+// eine Vorschau und danach eine Rueckmeldung pro Buchung - beides
 // benutzt dieselbe Zusammenfassung, deshalb liegt sie hier und nicht im
 // Screen.
 
@@ -114,8 +113,8 @@ export function summarizeBulkResult(result: BulkCategoryResult): BulkResultSumma
 }
 
 /**
- * Beschriftung von `Alle auswaehlen`. Der Plan verlangt ausdruecklich, dass
- * der Geltungsbereich benannt wird - verdeckte Seiten oder Filtertreffer
+ * Beschriftung von `Alle auswaehlen`. Der Geltungsbereich wird bewusst
+ * ausdruecklich benannt - verdeckte Seiten oder Filtertreffer
  * duerfen nicht still mitgemeint sein.
  */
 export function selectAllLabel(visibleCount: number): string {

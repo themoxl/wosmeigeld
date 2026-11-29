@@ -35,10 +35,10 @@ describe("DesignCard", () => {
       const user = userEvent.setup();
       render(<DesignCard />);
       const items = screen.getAllByRole("menuitemradio");
-      expect(items).toHaveLength(8);
-      const klassisch = items.find((item) => item.dataset.design === "klassisch");
-      expect(klassisch).toHaveAttribute("aria-checked", "true");
-      expect(klassisch).toHaveTextContent("Standard");
+      expect(items).toHaveLength(window.Designkasten!.designs().length);
+      const haushaltsbuch = screen.getByRole("menuitemradio", { name: /Haushaltsbuch/ });
+      expect(haushaltsbuch).toHaveAttribute("aria-checked", "true");
+      expect(haushaltsbuch).toHaveTextContent("Standard");
 
       await user.click(screen.getByRole("menuitemradio", { name: /Dämmerung/ }));
 
@@ -49,6 +49,29 @@ describe("DesignCard", () => {
         "true",
       );
       expect(window.localStorage.getItem("finanzplaner:web:design")).toBe("daemmerung");
+    });
+
+    it("zeigt die Motive bei Hover und mit der Tastatur, bevor die Wahl übernommen wird", async () => {
+      const user = userEvent.setup();
+      const { container } = render(<DesignCard />);
+      const preview = container.querySelector(".dk-vorschau img");
+      const astralnebel = screen.getByRole("menuitemradio", { name: /Astralnebel/ });
+
+      await user.hover(astralnebel);
+      expect(preview).toHaveAttribute("src", "/designkasten/theme-art/astralnebel.webp");
+      expect(astralnebel).toHaveAttribute("aria-checked", "false");
+
+      await user.tab();
+      await user.keyboard("{End}");
+      const nachtdschungel = screen.getByRole("menuitemradio", { name: /Nachtdschungel/ });
+      expect(nachtdschungel).toHaveFocus();
+      expect(preview).toHaveAttribute("src", "/designkasten/theme-art/nachtdschungel.webp");
+      expect(document.documentElement.dataset.design).toBe("haushaltsbuch");
+      expect(window.localStorage.getItem("finanzplaner:web:design")).toBeNull();
+
+      await user.keyboard("{Enter}");
+      expect(nachtdschungel).toHaveAttribute("aria-checked", "true");
+      expect(window.localStorage.getItem("finanzplaner:web:design")).toBe("nachtdschungel");
     });
   });
 });

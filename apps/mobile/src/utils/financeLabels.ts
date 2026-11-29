@@ -1,11 +1,9 @@
-// Zentrale fachliche Labels und Begriffe fuer die mobile App
-// (docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt 2 "Fachliche Begriffe und
-// Zahlen" und Abschnitt 3 "Zentrale Formatter statt weiterer
-// ASCII-Labelkopien"). Frequenzen und Vertragsstatus standen bisher nur als
+// Zentrale fachliche Labels und Begriffe fuer die mobile App (zentrale
+// Formatter statt weiterer ASCII-Labelkopien). Frequenzen und Vertragsstatus standen bisher nur als
 // lokale `Record<string, string>` in app/(tabs)/vertraege.tsx; die fuenf
 // Budgetbegriffe (Budgetrest, Nach Fixkosten, Vertragssaldo, Monatssaldo,
 // Ist-Ausgabenmix) werden in mehreren kommenden Screens gebraucht und duerfen
-// laut Plan-Abschnitt 2 nicht synonym verwendet werden - deshalb hier als
+// nicht synonym verwendet werden - deshalb hier als
 // benannte Konstanten statt wiederholter Freitext-Strings je Screen.
 import type {
   ContractDirection,
@@ -50,8 +48,8 @@ export function toMonthlyMinor(amountMinor: number, frequency: ContractFrequency
 }
 
 // Werte entsprechen dem generierten Contract-Schema; "active" wird bewusst
-// nicht als Textbadge angezeigt (Redesign-Plan Abschnitt 7: "Nicht aktive
-// Stati erscheinen als Textbadge"), bleibt hier aber vollstaendig, damit
+// nicht als Textbadge angezeigt (nur nicht aktive Stati erscheinen als
+// Textbadge), bleibt hier aber vollstaendig, damit
 // jeder Aufrufer denselben Text fuer denselben Status erhaelt.
 export const CONTRACT_STATUS_LABELS: Record<ContractStatus, string> = {
   active: "Aktiv",
@@ -105,7 +103,7 @@ export function formatContractDirection(direction: ContractDirection): string {
   return CONTRACT_DIRECTION_LABELS[direction];
 }
 
-// Einnahmeart (Liquiditaetsplan Stufe 6). Nicht mit dem Vertragstyp
+// Einnahmeart. Nicht mit dem Vertragstyp
 // verwechseln: der sagt, WAS der Vertrag ist, die Art, WOHER das Geld kommt.
 // Werte entsprechen dem generierten Contract-Schema.
 export const INCOME_KIND_LABELS: Record<ContractIncomeKind, string> = {
@@ -120,8 +118,8 @@ export const INCOME_KIND_LABELS: Record<ContractIncomeKind, string> = {
 };
 
 /**
- * `null` heisst "noch keine Art gepflegt" - das ist der Bestand vor Stufe 6
- * und wird ausdruecklich benannt, statt still unter "Sonstige Einnahme" zu
+ * `null` heisst "noch keine Art gepflegt" - das ist der Altbestand ohne
+ * Einnahmeart und wird ausdruecklich benannt, statt still unter "Sonstige Einnahme" zu
  * verschwinden: sonst sieht eine offene Aufgabe wie eine Entscheidung aus.
  */
 export function formatIncomeKind(kind: ContractIncomeKind | null | undefined): string {
@@ -129,8 +127,8 @@ export function formatIncomeKind(kind: ContractIncomeKind | null | undefined): s
 }
 
 // -----------------------------------------------------------------------
-// Fachliche Budgetbegriffe (Redesign-Plan Abschnitt 2). Die Tabellenspalte
-// "Verbindliche UI-Bezeichnung" wird hier woertlich als Konstante abgebildet,
+// Fachliche Budgetbegriffe. Die verbindlichen UI-Bezeichnungen werden hier
+// woertlich als Konstanten abgebildet,
 // damit kein Screen eigene Synonyme erfindet.
 
 /**
@@ -168,7 +166,7 @@ export const MONTH_BALANCE_LABEL = "Monatssaldo";
 export const SPENDING_MIX_LABEL = "Ist-Ausgabenmix";
 
 // Einnahmekategorien verwenden `income_actual_minor`; die Werte heissen
-// bewusst nicht "Ausgegeben" oder pauschal "Rest" (Redesign-Plan Abschnitt 2).
+// bewusst nicht "Ausgegeben" oder pauschal "Rest".
 export const INCOME_EXPECTED_LABEL = "Erwartet";
 export const INCOME_RECEIVED_LABEL = "Eingegangen";
 export const INCOME_STILL_EXPECTED_LABEL = "Noch erwartet";
@@ -176,7 +174,7 @@ export const INCOME_STILL_EXPECTED_LABEL = "Noch erwartet";
 /**
  * Formatiert den Erstattungsueberschuss-Text fuer negative `spent_minor`-
  * Werte: ein negativer `spent_minor` ist kein negativer Einkauf, sondern eine
- * Erstattung, die die Ausgaben uebersteigt (Redesign-Plan Abschnitt 2). Die UI
+ * Erstattung, die die Ausgaben uebersteigt. Die UI
  * zeigt dann z. B. "36,60 EUR mehr erstattet als ausgegeben" statt eines
  * negativen Werts unter "Ausgegeben".
  *
@@ -189,7 +187,7 @@ export function formatReimbursementSurplus(formattedOverpayment: string): string
 
 /**
  * Sichtbar unterschiedene Herkunft der Fixkosten-Einkommensbasis
- * (`fixed_costs_income_basis`, Redesign-Plan Abschnitt 2): entweder auf Basis
+ * (`fixed_costs_income_basis`): entweder auf Basis
  * gebuchter Einnahmen oder als Schaetzung aus Einnahmevertraegen.
  */
 export const INCOME_BASIS_ACTUAL_LABEL = "auf Basis gebuchter Einnahmen";

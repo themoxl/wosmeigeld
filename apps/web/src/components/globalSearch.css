@@ -1,0 +1,119 @@
+.global-search-launch {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.global-search-launch:not(.global-search-launch--compact) {
+  margin: var(--space-2) var(--space-3) 0;
+  width: calc(100% - 2 * var(--space-3));
+}
+
+.global-search-launch kbd {
+  white-space: nowrap;
+  font-size: 10px;
+  color: var(--color-text-secondary);
+  margin-inline-start: auto;
+}
+
+.global-search-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+}
+
+.global-search-launch--compact {
+  padding: var(--space-1);
+  min-width: 34px;
+  min-height: 34px;
+  justify-content: center;
+}
+
+.global-search-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.global-search-fields label {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.global-search-fields .form-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.global-search-results {
+  display: grid;
+  gap: var(--space-3);
+  max-height: min(54vh, 480px);
+  overflow-y: auto;
+  margin-block: var(--space-3);
+  min-height: 4rem;
+}
+
+.global-search-group h3 {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin: 0 0 var(--space-1);
+}
+
+.global-search-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.global-search-hit {
+  display: grid;
+  gap: 3px;
+  text-decoration: none;
+  color: var(--color-text-primary);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  border-bottom: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.global-search-hit:hover,
+.global-search-hit:focus-visible {
+  background: var(--color-surface-raised, var(--color-surface));
+  outline: 2px solid var(--color-focus-ring);
+}
+
+.global-search-hit small,
+.global-search-more,
+.global-search-message,
+.global-search-footer {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.global-search-error {
+  color: var(--color-warning-strong);
+}
+
+.global-search-footer {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-2);
+}
+
+@media (max-width: 540px) {
+  .global-search-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -229,7 +229,7 @@ MAPPING_FIELDS: tuple[str, ...] = ("booked_date", "amount", "payee", "purpose")
 # Warum der Vorschlag (nicht) verfuegbar ist. Maschinenlesbar - die Oberflaeche
 # zeigt daneben `message` an. Ein KI-seitiger Fehlschlag traegt den benannten
 # Grund des KI-Kerns (app/llm/reasons.py, vollstaendig gespiegelt - geprueft in
-# tests/test_imports_phase3.py).
+# tests/test_import_platform.py).
 MappingSuggestionReason = Literal[
     "ok",  # Vorschlag verwendbar (mindestens Datum und Betrag zugeordnet)
     "no_sample_rows",  # keine Staging-Zeilen und keine mitgeschickten Beispielzeilen

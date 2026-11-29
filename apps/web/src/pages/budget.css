@@ -1,11 +1,130 @@
-/* Budgetseite: nur das, was es ausserhalb der Komponenten wirklich neu gibt.
-   BudgetFlow, BucketSplit und AnnualMatrixTable bringen ihr eigenes CSS mit;
-   hier steht ausschliesslich die Gruppenzeile der Kategorietabelle.
+.budget-page {
+  container: budget / inline-size;
+}
 
-   Wie in reimbursements.css: Vite buendelt global, es gibt keine Kapselung -
-   deshalb ausnahmslos das Praefix .budget-group-*. Farben kommen nur aus den
-   Semantik-Tokens oder aus color-mix() gegen --color-surface, damit hell und
-   dunkel ohne Zusatzregel mitkippen. */
+.budget-page > .page-header {
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.budget-page .page-heading {
+  margin-bottom: 0;
+}
+
+.budget-page .budget-header-actions,
+.budget-page .budget-month-navigation {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.budget-page .budget-header-actions {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.budget-month-navigation__label {
+  min-width: 8rem;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.budget-view-controls,
+.budget-category-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.budget-view-controls {
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+
+.budget-category-controls--monthly {
+  margin: var(--space-3) 0 var(--space-2);
+}
+
+.budget-category-register {
+  margin-bottom: var(--space-4);
+}
+
+.budget-category-table {
+  min-width: 62rem;
+}
+
+.budget-category-table th:first-child {
+  width: clamp(6.625rem, 16cqw, 14rem);
+}
+
+.budget-category-table th:nth-child(2) {
+  width: clamp(5.25rem, 9cqw, 8rem);
+}
+
+.budget-category-table th:nth-child(3),
+.budget-category-table th:nth-child(4) {
+  width: clamp(6rem, 9cqw, 8rem);
+}
+
+.budget-category-table th:nth-child(9) {
+  width: 9.5rem;
+}
+
+.budget-category-table th {
+  z-index: 2;
+}
+
+.budget-category-table th:first-child,
+.budget-category-table td:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--color-surface);
+}
+
+.budget-category-table th:first-child {
+  z-index: 3;
+}
+
+.budget-category-table td:first-child {
+  z-index: 1;
+}
+
+.budget-category-table .budget-group-row td:first-child {
+  background: var(--color-background);
+}
+
+.budget-category-table__category {
+  padding-inline-start: var(--space-4);
+  hyphens: auto;
+}
+
+.budget-category-table__plan-input {
+  max-width: 7rem;
+  min-height: 30px;
+  text-align: right;
+}
+
+@container budget (max-width: 29rem) {
+  .budget-category-table .txn-th,
+  .budget-category-table .txn-td {
+    padding-inline: 6px;
+  }
+
+  .budget-category-table .budget-category-table__category {
+    padding-inline-start: var(--space-3);
+  }
+
+  .budget-category-table .txn-td--amount {
+    font-size: 12px;
+  }
+
+  .budget-category-table__plan-input {
+    min-height: 36px;
+  }
+}
 
 .budget-group-row {
   background: var(--color-background);
@@ -23,7 +142,7 @@
    Tabellenrolle und die Spaltenbreiten laufen auseinander. Das Badge ist
    ohnehin inline-flex. */
 .budget-group-row__name .status-badge {
-  margin-left: var(--space-2);
+  margin-inline-start: var(--space-1);
   font-size: 10px;
   font-weight: 600;
   vertical-align: middle;
@@ -31,6 +150,7 @@
 
 .budget-group-row__note {
   font-weight: 400;
+  text-align: right;
 }
 
 /* Plan-, Ist- und Restspalte: eine Zeile je Geldart, nie eine Summe daraus. */
@@ -50,11 +170,58 @@
 /* Das Kurzwort vor der Einnahmezahl. Klein und leise, aber vorhanden: zwei
    blanke Betraege untereinander waeren nicht zuzuordnen. */
 .budget-group-amounts__tag {
-  margin-right: var(--space-1);
+  display: block;
   font-family: var(--font-ui);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.03em;
   text-transform: uppercase;
   color: var(--color-text-secondary);
+}
+
+@media (max-width: 560px) {
+  .budget-page .budget-month-navigation button {
+    min-width: 44px;
+    min-height: 40px;
+  }
+
+  .budget-page .budget-header-actions > button {
+    flex: 1 1 0;
+    min-height: 38px;
+    padding-inline: var(--space-2);
+  }
+}
+
+@container budget (max-width: 20rem) {
+  .budget-page > .page-header {
+    display: grid;
+    grid-template-columns: 5rem repeat(3, minmax(0, 1fr));
+    align-items: center;
+  }
+
+  .budget-page .budget-header-actions {
+    display: contents;
+  }
+
+  .budget-page .budget-month-navigation {
+    grid-column: span 3;
+    gap: var(--space-1);
+  }
+
+  .budget-month-navigation__label {
+    min-width: 0;
+  }
+
+  .budget-page .budget-header-actions > button {
+    grid-column: span 2;
+    align-self: stretch;
+  }
+
+  .budget-view-controls__matrix-year {
+    display: none;
+  }
+
+  .budget-category-controls--monthly .direction-btn {
+    padding-inline: var(--space-2);
+  }
 }

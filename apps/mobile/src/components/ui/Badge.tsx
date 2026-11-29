@@ -11,7 +11,7 @@ type Props = {
 };
 
 /**
- * Statuspille des Showcase ("Im Plan", "83% aufgebraucht", "+5,00 €/Monat").
+ * Statuspille ("Im Plan", "83% aufgebraucht", "+5,00 €/Monat").
  *
  * Farbe traegt hier Bedeutung, deshalb steht der Text IMMER ausgeschrieben
  * daneben - eine Pille, die nur durch Gruen/Rot unterscheidbar waere, koennte

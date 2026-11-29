@@ -13,6 +13,7 @@ import json
 import os
 import uuid
 import zipfile
+from email.message import EmailMessage
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -31,7 +32,12 @@ from app.main import app
 from app.services import household_document_queries as queries
 from tests import ki_attrappe
 from tests.conftest import _drain_stub_queue
-from tests.test_household_isolation import _auth_headers, _signup, _user_id_from_token
+from tests.test_household_isolation import (
+    _auth_headers,
+    _invite_member,
+    _signup,
+    _user_id_from_token,
+)
 
 client = TestClient(app)
 _DSN = os.environ.get(
@@ -243,6 +249,19 @@ def test_upload_ohne_ki_liest_text_und_laesst_felder_leer(storage_root: Path) ->
     assert page.status_code == 200
     assert page.headers["content-type"] == "image/png"
     assert page.content.startswith(b"\x89PNG")
+    thumbnail = client.get(
+        f"/v1/documents/{document['id']}/pages/1", params={"max_edge": 384}, headers=headers
+    )
+    assert thumbnail.status_code == 200
+    with Image.open(io.BytesIO(thumbnail.content)) as image:
+        assert max(image.size) <= 385
+    assert len(thumbnail.content) < len(page.content)
+    assert (
+        client.get(
+            f"/v1/documents/{document['id']}/pages/1", params={"max_edge": 5000}, headers=headers
+        ).status_code
+        == 422
+    )
     assert client.get(f"/v1/documents/{document['id']}/pages/2", headers=headers).status_code == 404
 
     download = client.get(f"/v1/documents/{document['id']}/download", headers=headers)
@@ -289,6 +308,141 @@ def test_liste_suche_und_filter() -> None:
 
     incomplete = client.get("/v1/documents?entity_type=contract", headers=headers)
     assert incomplete.status_code == 422
+
+
+def test_tags_speichern_suchen_filtern_und_leeren() -> None:
+    owner = _household()
+    viewer = _invite_member(client, owner, owner["X-Household-Id"], "viewer", "document-tags")
+    foreign = _household("Fremde Ablage")
+    source = _pdf(CONTRACT_LINES)
+    first = _upload(owner, source, filename="Dokument Eins.pdf").json()["document"]
+    second = _upload(owner, source, filename="Dokument Zwei.pdf").json()["document"]
+    first_url = f"/v1/documents/{first['id']}"
+    second_url = f"/v1/documents/{second['id']}"
+
+    assert first["tags"] == []
+    assert client.get("/v1/documents/tags", headers=owner).json() == []
+    tagged = client.patch(
+        first_url,
+        json={"tags": ["  Steuer   2026  ", "STEUER 2026", "U\u0308berblick", "Ablagecode"]},
+        headers=owner,
+    )
+    assert tagged.status_code == 200, tagged.text
+    assert tagged.json()["tags"] == ["Steuer 2026", "Überblick", "Ablagecode"]
+    tagged_second = client.patch(
+        second_url, json={"tags": ["steuer 2026", "ÜBERBLICK NORD"]}, headers=owner
+    )
+    assert tagged_second.status_code == 200, tagged_second.text
+
+    tags = client.get("/v1/documents/tags", headers=viewer)
+    assert tags.status_code == 200, tags.text
+    assert {tag.lower() for tag in tags.json()} == {
+        "ablagecode",
+        "steuer 2026",
+        "überblick",
+        "überblick nord",
+    }
+    assert len(tags.json()) == 4
+    assert client.get("/v1/documents/tags", headers=foreign).json() == []
+    assert client.patch(first_url, json={"tags": []}, headers=viewer).status_code == 403
+    assert client.patch(first_url, json={"tags": []}, headers=foreign).status_code == 404
+
+    filtered = client.get("/v1/documents", params={"tag": "üBERBLICK"}, headers=viewer).json()
+    assert filtered["total"] == 1
+    assert [item["id"] for item in filtered["items"]] == [first["id"]]
+    assert filtered["items"][0]["tags"] == tagged.json()["tags"]
+    search = client.get("/v1/documents", params={"q": "Ablagecode"}, headers=owner).json()
+    assert [item["id"] for item in search["items"]] == [first["id"]]
+
+    for invalid in (None, [" "], ["a" * 49], ["\x00"], [str(index) for index in range(21)]):
+        rejected = client.patch(first_url, json={"tags": invalid}, headers=owner)
+        assert rejected.status_code == 422, rejected.text
+
+    retained = client.patch(first_url, json={"notes": "Neue Notiz"}, headers=owner).json()
+    assert retained["tags"] == tagged.json()["tags"]
+    cleared = client.patch(first_url, json={"tags": []}, headers=owner).json()
+    assert cleared["tags"] == []
+    assert cleared["notes"] == "Neue Notiz"
+    assert client.get("/v1/documents/tags", headers=owner).json() == [
+        "steuer 2026",
+        "ÜBERBLICK NORD",
+    ]
+    assert (
+        client.get("/v1/documents", params={"q": "Ablagecode"}, headers=owner).json()["total"] == 0
+    )
+
+
+def test_sortierung_und_verknuepfungsfilter_vor_paginierung() -> None:
+    headers = _household()
+    contract_id = _contract(headers)
+    source = _pdf(INVOICE_LINES)
+    document_ids = []
+    for title, document_date in (
+        ("Zebra", "2026-02-15"),
+        ("alpha", None),
+        ("Mitte", "2026-08-20"),
+        ("Alpha", "2026-06-10"),
+    ):
+        link = (
+            {"entity_type": "contract", "entity_id": contract_id}
+            if title in {"Zebra", "Mitte"}
+            else {}
+        )
+        uploaded = _upload(headers, source, title=title, **link)
+        assert uploaded.status_code == 201, uploaded.text
+        document_id = uploaded.json()["document"]["id"]
+        updated = client.patch(
+            f"/v1/documents/{document_id}",
+            json={"document_date": document_date, "tags": ["Ablagecode"]},
+            headers=headers,
+        )
+        assert updated.status_code == 200, updated.text
+        document_ids.append(document_id)
+
+    zebra, alpha_without_date, middle, alpha = document_ids
+    tied_titles = sorted([alpha_without_date, alpha])
+    orderings = {
+        "uploaded_desc": list(reversed(document_ids)),
+        "uploaded_asc": document_ids,
+        "document_date_desc": [middle, alpha, zebra, alpha_without_date],
+        "document_date_asc": [zebra, alpha, middle, alpha_without_date],
+        "title_asc": [*tied_titles, middle, zebra],
+        "title_desc": [zebra, middle, *tied_titles],
+    }
+    for sort, expected in orderings.items():
+        for offset in (0, 2):
+            response = client.get(
+                "/v1/documents",
+                params={"sort": sort, "limit": 2, "offset": offset},
+                headers=headers,
+            )
+            assert response.status_code == 200, response.text
+            listing = response.json()
+            assert listing["total"] == 4
+            assert [item["id"] for item in listing["items"]] == expected[offset : offset + 2], sort
+
+    linked = client.get(
+        "/v1/documents",
+        params={
+            "q": "Ablagecode",
+            "tag": "ablagecode",
+            "link_state": "linked",
+            "sort": "title_asc",
+            "limit": 1,
+        },
+        headers=headers,
+    )
+    assert linked.status_code == 200, linked.text
+    assert linked.json()["total"] == 2
+    assert [item["id"] for item in linked.json()["items"]] == [middle]
+    unlinked = client.get(
+        "/v1/documents", params={"link_state": "unlinked", "sort": "title_asc"}, headers=headers
+    ).json()
+    assert unlinked["total"] == 2
+    assert [item["id"] for item in unlinked["items"]] == tied_titles
+    assert (
+        client.get("/v1/documents", params={"sort": "unknown"}, headers=headers).status_code == 422
+    )
 
 
 def test_verknuepfen_beim_hochladen_und_danach() -> None:
@@ -945,3 +1099,390 @@ def test_eingespielte_sicherung_behaelt_dokument_und_datei(storage_root: Path) -
     assert [item["id"] for item in found["items"]] == [document["id"]]
     download = client.get(f"/v1/documents/{document['id']}/download", headers=headers)
     assert download.status_code == 200 and download.content == stored.read_bytes()
+
+
+def test_metadatenvorschlag_bleibt_bis_zum_patch_ein_entwurf(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server = ki_attrappe.install(
+        monkeypatch,
+        ki_attrappe.json_server(
+            {
+                "title": "Treppenhaus-Anstrich · Mai 2026",
+                "doc_type": "invoice",
+                "document_date": "2026-05-12",
+                "tags": ["Renovierung", "Rechnung", "renovierung"],
+            }
+        ),
+    )
+    owner = _household(ai=True)
+    viewer = _invite_member(client, owner, owner["X-Household-Id"], "viewer", "metadata")
+    foreign = _household("Andere Ablage")
+    document = _upload(owner, _pdf(INVOICE_LINES)).json()["document"]
+    document_path = f"/v1/documents/{document['id']}"
+    suggestion_path = f"{document_path}/metadata/suggest"
+
+    assert client.post(suggestion_path, headers=viewer).status_code == 403
+    assert client.post(suggestion_path, headers=foreign).status_code == 404
+    not_ready = client.post(suggestion_path, headers=owner)
+    assert not_ready.status_code == 409
+    assert not_ready.json()["detail"] == "household_document_not_ready"
+    assert server.bodies == []
+
+    _process()
+    before = client.get(document_path, headers=owner).json()
+    assert before["status"] == "ready"
+    proposed = client.post(suggestion_path, headers=owner)
+    assert proposed.status_code == 200, proposed.text
+    assert proposed.json() == {
+        "title": "Treppenhaus-Anstrich · Mai 2026",
+        "doc_type": "invoice",
+        "document_date": "2026-05-12",
+        "tags": ["Renovierung", "Rechnung"],
+    }
+    assert len(server.user_prompts) == 1
+    assert "Malerbetrieb Pinsel & Rolle" in server.user_prompts[0]
+    assert client.get(document_path, headers=owner).json() == before
+
+    saved = client.patch(document_path, json=proposed.json(), headers=owner)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["title"] == proposed.json()["title"]
+    assert saved.json()["tags"] == proposed.json()["tags"]
+    assert saved.json()["original_filename"] == before["original_filename"]
+
+    assert (
+        client.put("/v1/ai/settings", json={"is_enabled": False}, headers=owner).status_code == 200
+    )
+    disabled = client.post(suggestion_path, headers=owner)
+    assert disabled.status_code == 503
+    assert disabled.json()["detail"]["code"] == "ai_disabled"
+    assert len(server.bodies) == 1
+    rows = asyncio.run(ki_attrappe.llm_calls(owner["X-Household-Id"]))
+    assert [row.reason_code for row in rows if row.stage == "household_document_metadata"] == [
+        None,
+        "ai_disabled",
+    ]
+
+
+def test_eingang_ablage_sammelaktion_und_neuverarbeitung() -> None:
+    owner = _household()
+    viewer = _invite_member(client, owner, owner["X-Household-Id"], "viewer", "document-review")
+    foreign = _household("Fremder Eingang")
+    first = _upload(owner, _pdf(CONTRACT_LINES), filename="Erster.pdf").json()["document"]
+    second = _upload(owner, _pdf(INVOICE_LINES), filename="Zweiter.pdf").json()["document"]
+    ids = [first["id"], second["id"]]
+    assert first["filed_at"] is None and second["filed_at"] is None
+    assert client.get("/v1/documents/summary", headers=owner).json() == {
+        "total": 2,
+        "inbox": 2,
+        "inbox_ready": 0,
+        "inbox_waiting": 2,
+        "inbox_failed": 0,
+        "failed": 0,
+    }
+    _process()
+    pending = _upload(owner, _pdf(CONTRACT_LINES), filename="Wartet.pdf").json()["document"]
+    assert client.get("/v1/documents/summary", headers=viewer).json()["inbox_ready"] == 2
+    mixed = client.post(
+        "/v1/documents/review",
+        headers=owner,
+        json={"document_ids": [ids[0], pending["id"]], "state": "filed"},
+    )
+    assert mixed.status_code == 409 and mixed.json()["detail"] == "household_document_not_finished"
+    assert client.get(f"/v1/documents/{ids[0]}", headers=owner).json()["filed_at"] is None
+    batch = {"document_ids": ids, "state": "filed"}
+    assert client.post("/v1/documents/review", headers=viewer, json=batch).status_code == 403
+    assert client.post("/v1/documents/review", headers=foreign, json=batch).status_code == 404
+    response = client.post("/v1/documents/review", headers=owner, json=batch)
+    assert response.status_code == 200, response.text
+    assert all(item["filed_at"] for item in response.json()["items"])
+    assert client.post("/v1/documents/review", headers=owner, json=batch).json() == response.json()
+    ready = client.get(
+        "/v1/documents", params={"review_state": "filed", "limit": 1}, headers=owner
+    ).json()
+    assert ready["total"] == 2 and len(ready["items"]) == 1
+    inbox = client.get("/v1/documents", params={"review_state": "inbox"}, headers=owner).json()
+    assert [item["id"] for item in inbox["items"]] == [pending["id"]]
+    assert client.get("/v1/documents/summary", headers=owner).json()["inbox"] == 1
+    # Ablage bestaetigt keine KI-/Vertragsfelder implizit.
+    assert (
+        client.get(f"/v1/documents/{ids[0]}/extraction", headers=owner).json()["status"]
+        == "skipped"
+    )
+    reopened = client.post(
+        "/v1/documents/review", headers=owner, json={"document_ids": [ids[0]], "state": "inbox"}
+    )
+    assert reopened.status_code == 200 and reopened.json()["items"][0]["filed_at"] is None
+    reprocessed = client.post(f"/v1/documents/{ids[1]}/reprocess", headers=owner)
+    assert reprocessed.status_code == 200 and reprocessed.json()["filed_at"] is None
+    assert client.get("/v1/documents/summary", headers=owner).json()["inbox"] == 3
+    _process()
+
+
+def test_manuelle_dokumentensammlungen_ohne_kopien_und_mit_haushaltsgrenzen() -> None:
+    owner = _household()
+    viewer = _invite_member(client, owner, owner["X-Household-Id"], "viewer", "collections")
+    foreign = _household("Andere Ablage")
+    doc = _upload(owner, _pdf(INVOICE_LINES)).json()["document"]["id"]
+    other_doc = _upload(foreign, _pdf(CONTRACT_LINES)).json()["document"]["id"]
+    url = "/v1/documents/collections"
+    payload = {"name": " Barmenia ", "kind": "manual"}
+    assert client.post(url, headers=viewer, json=payload).status_code == 403
+    created = client.post(url, headers=owner, json=payload)
+    assert created.status_code == 201, created.text
+    collection = created.json()
+    key = collection["id"]
+    collection_url = f"{url}/{key}"
+    membership = f"{collection_url}/documents/{doc}"
+    assert collection["name"] == "Barmenia" and collection["document_count"] == 0
+    assert client.get(url, headers=foreign).json() == []
+    assert client.get(url, headers=viewer).json() == [collection]
+    assert client.put(membership, headers=viewer).status_code == 403
+    assert client.put(membership, headers=foreign).status_code == 404
+    assert client.put(f"{collection_url}/documents/{other_doc}", headers=owner).status_code == 404
+    assert client.put(membership, headers=owner).status_code == 204
+    assert client.put(membership, headers=owner).status_code == 204
+    matching = client.get(url, params={"document_id": doc}, headers=viewer).json()
+    assert matching[0]["id"] == key and matching[0]["document_count"] == 1
+    assert client.get(url, params={"document_id": doc}, headers=foreign).status_code == 404
+    results = client.get("/v1/documents", params={"collection_id": key}, headers=viewer).json()
+    assert results["total"] == 1 and results["items"][0]["id"] == doc
+    assert (
+        client.get("/v1/documents", params={"collection_id": key}, headers=foreign).status_code
+        == 404
+    )
+    assert client.patch(collection_url, json={"kind": "smart"}, headers=owner).status_code == 422
+    assert client.patch(collection_url, json={"name": "Akten"}, headers=viewer).status_code == 403
+    renamed = client.patch(collection_url, json={"name": "Akten"}, headers=owner).json()
+    assert renamed["name"] == "Akten" and renamed["document_count"] == 1
+    assert client.delete(membership, headers=owner).status_code == 204
+    assert client.delete(membership, headers=owner).status_code == 204
+    assert client.get(url, params={"document_id": doc}, headers=owner).json() == []
+    assert client.put(membership, headers=owner).status_code == 204
+    assert client.delete(collection_url, headers=foreign).status_code == 404
+    assert client.delete(collection_url, headers=viewer).status_code == 403
+    assert client.delete(collection_url, headers=owner).status_code == 204
+    assert client.get(f"/v1/documents/{doc}", headers=owner).status_code == 200
+
+
+def test_intelligente_sammlung_verknuepft_alle_filter_und_aktualisiert_sich() -> None:
+    owner = _household()
+    url = "/v1/documents/collections"
+    for invalid in (
+        {"name": "Leer", "kind": "smart", "query": " "},
+        {"name": "Manuell", "kind": "manual", "tag": "KfW"},
+    ):
+        assert client.post(url, headers=owner, json=invalid).status_code == 422
+    matching_doc = _upload(
+        owner, _pdf(INVOICE_LINES), filename="Scan1.pdf", doc_type="invoice"
+    ).json()["document"]["id"]
+    wrong_text = _upload(
+        owner, _pdf(CONTRACT_LINES), filename="Scan2.pdf", doc_type="invoice"
+    ).json()["document"]["id"]
+    wrong_type = _upload(
+        owner, _pdf(INVOICE_LINES), filename="Scan3.pdf", doc_type="contract"
+    ).json()["document"]["id"]
+    for document_id in (matching_doc, wrong_text, wrong_type):
+        assert (
+            client.patch(
+                f"/v1/documents/{document_id}", headers=owner, json={"tags": ["KfW"]}
+            ).status_code
+            == 200
+        )
+    _process()
+    created = client.post(
+        url,
+        headers=owner,
+        json={
+            "name": "Sanierung",
+            "kind": "smart",
+            "tag": "kfw",
+            "doc_type": "invoice",
+            "query": "Treppenhaus",
+        },
+    )
+    assert created.status_code == 201, created.text
+    data = created.json()
+    key = data["id"]
+    collection_url = f"{url}/{key}"
+    assert data["document_count"] == 1
+    results = client.get("/v1/documents", params={"collection_id": key}, headers=owner).json()
+    assert [item["id"] for item in results["items"]] == [matching_doc]
+    assert client.get(url, params={"document_id": wrong_text}, headers=owner).json() == []
+    assert client.put(f"{collection_url}/documents/{wrong_text}", headers=owner).status_code == 422
+    assert (
+        client.delete(f"{collection_url}/documents/{matching_doc}", headers=owner).status_code
+        == 422
+    )
+    assert (
+        client.patch(f"/v1/documents/{matching_doc}", headers=owner, json={"tags": []}).status_code
+        == 200
+    )
+    assert client.get(url, headers=owner).json()[0]["document_count"] == 0
+    broadened = client.patch(collection_url, json={"tag": None, "query": None}, headers=owner)
+    assert broadened.status_code == 200, broadened.text
+    assert broadened.json()["document_count"] == 2
+    assert client.patch(collection_url, json={"doc_type": None}, headers=owner).status_code == 422
+    assert client.get(url, headers=owner).json()[0]["document_count"] == 2
+
+
+def test_ablagevorschlaege_sind_nur_lesend_und_werden_mit_ablage_uebernommen() -> None:
+    owner = _household()
+    contract = _contract(owner, "Stadtwerke Musterstadt GmbH")
+    document = _upload(owner, _pdf(CONTRACT_LINES), filename="Scan.pdf").json()["document"]
+    document_id = document["id"]
+    _process()
+    confirmed = client.post(
+        f"/v1/documents/{document_id}/extraction/confirm",
+        headers=owner,
+        json={"fields": {"provider": "Stadtwerke Musterstadt GmbH"}},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    before = client.get(f"/v1/documents/{document_id}", headers=owner).json()
+    proposal = client.get(f"/v1/documents/{document_id}/filing-suggestions", headers=owner)
+    assert proposal.status_code == 200, proposal.text
+    suggestion = proposal.json()
+    assert suggestion["title"].startswith("Stadtwerke Musterstadt GmbH – Vertrag")
+    assert suggestion["tags"] == ["Verträge"]
+    assert suggestion["link"]["entity_id"] == contract
+    assert client.get(f"/v1/documents/{document_id}", headers=owner).json() == before
+    # Konflikt mit einer manuellen Aenderung: keine Vorschlaege oder Links speichern.
+    changed = client.patch(
+        f"/v1/documents/{document_id}", headers=owner, json={"notes": "Manuell geprüft"}
+    )
+    assert changed.status_code == 200
+    payload = {
+        "document_ids": [document_id],
+        "state": "filed",
+        "changes": {
+            "expected_updated_at": before["updated_at"],
+            "title": suggestion["title"],
+            "add_tags": suggestion["tags"],
+            "link": {"entity_type": "contract", "entity_id": contract},
+        },
+    }
+    stale = client.post("/v1/documents/review", headers=owner, json=payload)
+    assert (
+        stale.status_code == 409 and stale.json()["detail"] == "household_document_review_conflict"
+    )
+    untouched = client.get(f"/v1/documents/{document_id}", headers=owner).json()
+    assert (
+        untouched["filed_at"] is None and untouched["links"] == [] and untouched["title"] == "Scan"
+    )
+    payload["changes"]["expected_updated_at"] = changed.json()["updated_at"]
+    saved = client.post("/v1/documents/review", headers=owner, json=payload)
+    assert saved.status_code == 200, saved.text
+    detail = client.get(f"/v1/documents/{document_id}", headers=owner).json()
+    assert (
+        detail["filed_at"]
+        and detail["title"] == suggestion["title"]
+        and detail["tags"] == ["Verträge"]
+    )
+    assert detail["links"][0]["entity_id"] == contract
+    assert detail["notes"] == "Manuell geprüft"
+
+
+def test_rechnung_schlaegt_eindeutige_buchung_und_akten_vor() -> None:
+    headers = _household()
+    account = client.post(
+        "/v1/accounts", json={"name": "Testkonto", "account_type": "checking"}, headers=headers
+    )
+    assert account.status_code == 201, account.text
+    tx = client.post(
+        "/v1/transactions",
+        headers=headers,
+        json={
+            "account_id": account.json()["id"],
+            "booked_date": "2026-05-20",
+            "amount_minor": -124000,
+            "payee_label": "Malerbetrieb Pinsel & Rolle",
+        },
+    )
+    assert tx.status_code == 201, tx.text
+    folder_ids = []
+    for name in ("Belege", "Treppenhaus"):
+        response = client.post(
+            "/v1/documents/collections", headers=headers, json={"name": name, "kind": "manual"}
+        )
+        assert response.status_code == 201, response.text
+        folder_ids.append(response.json()["id"])
+    smart = client.post(
+        "/v1/documents/collections",
+        headers=headers,
+        json={"name": "Malerbetrieb", "kind": "smart", "query": "Malerbetrieb"},
+    )
+    assert smart.status_code == 201, smart.text
+    uploaded = _upload(headers, _pdf(INVOICE_LINES), filename="Scan.pdf", doc_type="invoice")
+    assert uploaded.status_code == 201, uploaded.text
+    doc_id = uploaded.json()["document"]["id"]
+    _process()
+    doc_url = f"/v1/documents/{doc_id}"
+    edit = client.patch(doc_url, headers=headers, json={"document_date": "2026-05-12"})
+    assert edit.status_code == 200, edit.text
+    before = client.get(doc_url, headers=headers).json()
+    found = client.get(f"{doc_url}/filing-suggestions", headers=headers)
+    assert found.status_code == 200, found.text
+    suggestion = found.json()
+    assert suggestion["link"]["reason"] == "invoice_match"
+    assert suggestion["link"]["entity_id"] == tx.json()["id"]
+    assert {item["collection_id"] for item in suggestion["collections"]} == set(folder_ids)
+    assert client.get(doc_url, headers=headers).json() == before
+    changes = {
+        "expected_updated_at": before["updated_at"],
+        "collection_ids": folder_ids,
+        "link": {"entity_type": "transaction", "entity_id": tx.json()["id"]},
+    }
+    saved = client.post(
+        "/v1/documents/review",
+        headers=headers,
+        json={"document_ids": [doc_id], "state": "filed", "changes": changes},
+    )
+    assert saved.status_code == 200, saved.text
+    assert client.get(doc_url, headers=headers).json()["links"][0]["entity_id"] == tx.json()["id"]
+    memberships = client.get(
+        "/v1/documents/collections", headers=headers, params={"document_id": doc_id}
+    ).json()
+    assert {item["id"] for item in memberships if item["kind"] == "manual"} == set(folder_ids)
+
+
+def test_email_attachment_preview_import_and_repeat_without_copy() -> None:
+    owner = _household()
+    viewer = _invite_member(client, owner, owner["X-Household-Id"], "viewer", "mail-import")
+    folder = client.post(
+        "/v1/documents/collections", headers=owner, json={"name": "Belege", "kind": "manual"}
+    ).json()["id"]
+    content = _pdf(INVOICE_LINES)
+    message = EmailMessage()
+    message["From"] = "test@example.invalid"
+    message["Subject"] = "Rechnung per E-Mail"
+    message.set_content("Nur Anhang übernehmen.")
+    message.add_attachment(content, maintype="application", subtype="pdf", filename="Rechnung.pdf")
+    message.add_attachment(content, maintype="application", subtype="pdf", filename="Kopie.pdf")
+    file = {"file": ("beleg.eml", message.as_bytes(), "message/rfc822")}
+    preview_url = "/v1/documents/email-import/preview"
+    import_url = "/v1/documents/email-import/import"
+    assert client.post(preview_url, headers=viewer, files=file).status_code == 403
+    prepared = client.post(preview_url, headers=owner, files=file)
+    assert prepared.status_code == 200, prepared.text
+    preview = prepared.json()
+    assert len(preview["attachments"]) == 2 and all(a["supported"] for a in preview["attachments"])
+    assert client.get("/v1/documents", headers=owner).json()["total"] == 0
+    payload = {
+        "message_sha256": preview["message_sha256"],
+        "attachment_indices": "0,1",
+        "collection_id": folder,
+    }
+    saved = client.post(import_url, headers=owner, files=file, data=payload)
+    assert saved.status_code == 200, saved.text
+    rows = saved.json()["attachments"]
+    assert [item["status"] for item in rows] == ["imported", "duplicate"]
+    key = rows[0]["document_id"]
+    assert rows[1]["document_id"] == key
+    repeated = client.post(import_url, headers=owner, files=file, data=payload)
+    assert repeated.status_code == 200 and all(
+        row["status"] == "duplicate" for row in repeated.json()["attachments"]
+    )
+    assert client.get("/v1/documents", headers=owner).json()["total"] == 1
+    matching = client.get("/v1/documents", headers=owner, params={"collection_id": folder}).json()
+    assert [item["id"] for item in matching["items"]] == [key]
+    assert client.get(f"/v1/documents/{key}/download", headers=owner).content == content

@@ -19,7 +19,7 @@ import { usePeople } from "../../hooks/usePeople";
 // *.test.tsx).
 import VertraegeScreen from "../../../app/(tabs)/vertraege";
 
-// Vertragsuebersicht als SectionList (Redesign-Plan Abschnitt 7). Die reine
+// Vertragsuebersicht als SectionList. Die reine
 // Gruppier-/Sortierlogik ist bereits in hooks/useContracts.test.ts
 // abgedeckt - hier geht es um das Zusammenspiel: Segmented Control zuerst,
 // dann der kompakte Zusammenfassungsblock, dann die nach Kategorien

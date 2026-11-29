@@ -19,7 +19,7 @@ import type {
 import type { ReimbursementPerson } from "../lib/reimbursementsApi";
 
 /**
- * Die Objektseite von P4 (Plan 4.4, 4.5): Register "Objekte", "Kennzeichen"
+ * Die Objektseite: Register "Objekte", "Kennzeichen"
  * und "Personen".
  *
  * Sie stehen hier zusammen, weil sie denselben Bestand lesen - die
@@ -460,8 +460,11 @@ describe("ObjectsPanel – das Erwerbsdatum als Fristanker", () => {
 
     expect(screen.getByLabelText("Erwerb am")).toBeInTheDocument();
     const begruendung = screen.getByText(/Anker der Erwerberfrist/);
+    expect(begruendung).not.toBeVisible();
+    await userEvent.click(screen.getByText("Erwerbsdatum und Erwerberfrist"));
+    expect(begruendung).toBeVisible();
     expect(begruendung).toHaveTextContent("§ 96 Abs. 2 S. 2 VVG");
-    expect(begruendung).toHaveTextContent("ein Monat ab Erwerb");
+    expect(begruendung).toHaveTextContent("einen Monat ab Erwerb");
     expect(begruendung).toHaveTextContent("Fristbeginn am Folgetag");
     // Kein stiller Rueckfall auf Vertragsbeginn oder Anlage der Police.
     expect(begruendung).toHaveTextContent(/nie aus einem anderen Feld abgeleitet/);
@@ -472,10 +475,12 @@ describe("ObjectsPanel – das Erwerbsdatum als Fristanker", () => {
     mitAbfragen(<ObjectsPanel policy={police()} canEdit lines={KFZ_LINIE} />);
 
     await userEvent.click(screen.getByRole("radio", { name: "neues Objekt anlegen" }));
-    expect(screen.getByText(/Kennzeichen und Halter tragen Sie danach/)).toBeInTheDocument();
+    expect(screen.getByText(/Kennzeichen und Halter anschließend im Register/)).toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByLabelText("Art"), "pet");
-    expect(screen.queryByText(/Kennzeichen und Halter tragen Sie danach/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Kennzeichen und Halter anschließend im Register/),
+    ).not.toBeInTheDocument();
   });
 
   it("legt Objekt und Verknüpfung in EINEM Aufruf an, mit dem Erwerbsdatum darin", async () => {
@@ -505,8 +510,12 @@ describe("ObjectsPanel – das Erwerbsdatum als Fristanker", () => {
     mitAbfragen(<ObjectsPanel policy={police()} canEdit lines={KFZ_LINIE} />);
 
     expect(await screen.findByText("Erwerbsdatum fehlt")).toBeInTheDocument();
-    const hinweis = screen.getByText(/Erwerberfrist nach § 96 Abs. 2 S. 2 VVG nicht berechenbar/);
-    expect(hinweis).toHaveTextContent(/nicht geschätzt, sondern gar nicht angezeigt/);
+    const frist = screen.getByText("Erwerberfrist nicht berechenbar", { selector: "summary" });
+    expect(frist).toBeVisible();
+    await userEvent.click(frist);
+    expect(
+      screen.getByText(/Erwerberfrist nach § 96 Abs. 2 S. 2 VVG nicht berechenbar/),
+    ).toBeVisible();
     // Der Weg zum Nachtragen steht an der Luecke, nicht in einem Menue.
     expect(screen.getByRole("button", { name: "Erwerbsdatum nachtragen" })).toBeInTheDocument();
   });
@@ -556,7 +565,7 @@ describe("ObjectsPanel – die Veräußerung", () => {
 
     expect(await screen.findByText("abgegeben")).toBeInTheDocument();
     expect(screen.getByText("abgegeben am 30.06.2026")).toBeInTheDocument();
-    const hinweis = screen.getByText(/begründet kein Kündigungsrecht/);
+    const hinweis = screen.getByText(/Ein Kündigungsrecht entsteht dadurch nicht/);
     expect(hinweis).toHaveTextContent("§ 97 Abs. 1 VVG");
     expect(hinweis).toHaveTextContent(/bleibt deshalb erfasst/);
   });
@@ -627,10 +636,10 @@ describe("RegistrationHistoryPanel – der Wechsel schließt den laufenden Eintr
 
     expect(await screen.findByText("laufend")).toBeInTheDocument();
     const vorschau = screen.getByRole("note");
-    expect(within(vorschau).getByText("Was beim Speichern passiert")).toBeInTheDocument();
+    expect(within(vorschau).getByText("Beim Speichern")).toBeInTheDocument();
     expect(vorschau).toHaveTextContent("M-AB 1234");
     expect(vorschau).toHaveTextContent(/wird geschlossen/);
-    expect(vorschau).toHaveTextContent(/bleibt in der Historie stehen/);
+    expect(vorschau).toHaveTextContent(/bleibt in der Historie/);
     expect(vorschau).toHaveTextContent(/für „VW Golf“/);
     expect(screen.getByRole("button", { name: "Wechsel speichern" })).toBeInTheDocument();
   });
@@ -685,7 +694,7 @@ describe("RegistrationHistoryPanel – der Wechsel schließt den laufenden Eintr
     mitAbfragen(<RegistrationHistoryPanel policy={police()} canEdit />);
 
     expect(await screen.findByText(/noch keine Zulassung erfasst/)).toBeInTheDocument();
-    expect(screen.getByRole("note")).toHaveTextContent(/Es wird nichts geschlossen/);
+    expect(screen.getByRole("note")).toHaveTextContent(/Erster Eintrag für „VW Golf“/);
     expect(screen.getByRole("button", { name: "Zulassung erfassen" })).toBeInTheDocument();
   });
 
@@ -747,18 +756,12 @@ describe("PersonsEditor – die Sichtbarkeit hängt an der Person", () => {
     mitAbfragen(<PersonsEditor policy={pkv} canEdit />);
 
     const hinweis = await screen.findByRole("note");
-    expect(hinweis).toHaveTextContent("Diese Police ist gesundheitsnah.");
-    expect(hinweis).toHaveTextContent(/entscheidet die Gesundheitsfreigabe für diese Person/);
-    expect(hinweis).toHaveTextContent(/Eigentümer sehen sie immer/);
-    expect(hinweis).toHaveTextContent(/dieses Register vergibt keine/);
-
-    // Und dasselbe noch einmal am Formular, unmittelbar vor dem Knopf.
-    expect(
-      screen.getByText(/verengt sich die Sichtbarkeit dieser Police auf Eigentümer/),
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByText(/für alle Mitglieder des Haushalts sichtbar/),
-    ).toBeInTheDocument();
+    expect(hinweis).toBeVisible();
+    expect(hinweis).toHaveTextContent(/Ohne Personenbezug sieht der ganze Haushalt diese Police/);
+    expect(hinweis).toHaveTextContent(
+      /Eigentümer und Mitglieder mit Gesundheitsfreigabe für diese Person/,
+    );
+    expect(hinweis).toHaveTextContent(/Freigaben unter „Erstattungen“/);
   });
 
   it("schweigt an einer Police, die nicht gesundheitsnah ist", async () => {
@@ -768,7 +771,7 @@ describe("PersonsEditor – die Sichtbarkeit hängt an der Person", () => {
     expect(await screen.findByText(/Noch keine Person erfasst/)).toBeInTheDocument();
     expect(screen.queryByText(/gesundheitsnah/)).toBeNull();
     expect(screen.queryByRole("note")).toBeNull();
-    expect(screen.getByText(/welche Policen betreffen dieses Kind/)).toBeInTheDocument();
+    expect(screen.queryByText("Gesundheitsdaten.")).not.toBeInTheDocument();
   });
 
   it("nennt beim Entfernen der letzten Person die Folge für die Sichtbarkeit", async () => {

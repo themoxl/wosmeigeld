@@ -1,4 +1,4 @@
-"""Schaden- und Leistungsfaelle (docs/VERSICHERUNGEN-PLAN.md, P5).
+"""Schaden- und Leistungsfaelle.
 
 Vier Regeln erklaeren fast jede Entscheidung in dieser Datei:
 
@@ -6,8 +6,8 @@ Vier Regeln erklaeren fast jede Entscheidung in dieser Datei:
    `is_health_scoped = true` wird abgewiesen - mit Verweis auf
    `/v1/reimbursements/cases`. Der Dienst prueft es freundlich, der Trigger
    `insurance_claims_validate` erzwingt es auch gegen direktes SQL. Zwei
-   Vorgangsmodelle fuer dieselbe Sache waeren die Zweitwahrheit, die dieser Plan
-   ueberall vermeidet.
+   Vorgangsmodelle fuer dieselbe Sache waeren die Zweitwahrheit, die das
+   Versicherungsmodul ueberall vermeidet.
 2. **Auch hier entsteht kein Geld.** `claimed_minor` und `approved_minor` sind
    der Inhalt einer Abrechnung. `settled_minor` dagegen wird ausschliesslich aus
    den zugeordneten Zahlungen gerechnet - es gibt keinen zweiten Schreiber und
@@ -80,7 +80,7 @@ from app.services.insurance_deadline_service import (
 # ---------------------------------------------------------------------------
 
 INSURANCE_CLAIM_NOT_FOUND: Final = "insurance_claim_not_found"
-# Die harte Abgrenzung aus Leitsatz 1. Der Code traegt einen `hint` auf den
+# Die harte Abgrenzung aus Regel 1 im Modulkopf. Der Code traegt einen `hint` auf den
 # richtigen Endpunkt: eine Abweisung ohne Weg ist eine Sackgasse.
 INSURANCE_CLAIM_HEALTH_SCOPED: Final = "insurance_claim_health_scoped"
 INSURANCE_CLAIM_PAYMENT_NOT_FOUND: Final = "insurance_claim_payment_not_found"
@@ -264,7 +264,7 @@ def _rowcount(result: object) -> int:
 def claim_etag(version: int) -> str:
     """ETag aus der Version des Vorgangs.
 
-    Bewusst NICHT das zusammengesetzte ETag der Police (Plan 4.11): ein Vorgang
+    Bewusst NICHT das zusammengesetzte ETag der Police: ein Vorgang
     haengt an keinem Vertrag, und eine parallele Betragsaenderung am Beitrag
     aendert nichts an dem, was in der Schadenakte steht.
     """
@@ -520,8 +520,7 @@ def suggest_anchor(
 ) -> ClaimAnchorSuggestion | None:
     """Vorschlag fuer den Fristanker - oder ausdruecklich keiner.
 
-    Die drei Faelle stehen so im Plan (4.8) und sind in ihrer Reihenfolge
-    wichtig:
+    Die drei Faelle sind in ihrer Reihenfolge wichtig:
 
     * **Teilregulierung: kein Vorschlag.** Dort ist die Entscheidung der Anfang
       der Verhandlung. Wer hier ein Datum vorschlaegt, schlaegt das falsche vor.
@@ -1049,7 +1048,7 @@ async def change_status(
     Beim Uebergang nach `reported` entsteht `open_undetermined`: das Recht
     besteht ab Eintritt des Versicherungsfalles, sein Ende steht noch nicht
     fest. Die alte Regel `special_termination_until = decided_on + 1 Monat` ist
-    ersatzlos entfallen (Plan 3.12, Pruefung 3).
+    ersatzlos entfallen.
     """
     vorher = await _require_claim(session, household_id, claim_id)
     _assert_version(vorher, expected)
@@ -1420,7 +1419,7 @@ async def transaction_candidates(
 
 
 # ---------------------------------------------------------------------------
-# Erstattungsbruecke (Plan 9.1)
+# Erstattungsbruecke
 # ---------------------------------------------------------------------------
 
 

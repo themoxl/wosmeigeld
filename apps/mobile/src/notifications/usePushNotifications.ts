@@ -36,7 +36,7 @@ export async function registerForPushNotifications(accessToken: string): Promise
 }
 
 /**
- * Registriert das Geraet fuer Push-Benachrichtigungen (Phase 9), sobald der
+ * Registriert das Geraet fuer Push-Benachrichtigungen, sobald der
  * Nutzer angemeldet ist UND die OS-Permission bereits erteilt ist. Das
  * Anfordern der Permission selbst passiert lazy in NotificationsToggleCard
  * (Einstellungen), nicht eager hier beim Login.

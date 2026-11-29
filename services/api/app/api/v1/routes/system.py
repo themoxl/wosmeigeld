@@ -1,9 +1,14 @@
 import asyncio
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from app.auth.dependencies import get_current_user
+from app.auth.jwt import AuthenticatedUser
 from app.core.config import Settings, get_settings
+from app.core.version import app_version
 from app.services import health_checks
+from app.services.update_status import update_status
 
 router = APIRouter(prefix="/system", tags=["system"])
 
@@ -16,8 +21,7 @@ async def instance_config(settings: Settings = Depends(get_settings)) -> dict[st
     DIESER Installation, damit der Nutzer nur die API-Adresse eintippen muss
     und nicht auch noch Supabase-URL/Anon-Key von Hand. Unauthentifiziert wie
     /system/health - vor dem Login gibt es noch keine Session, und Anon-Key
-    plus Supabase-URL sind ohnehin oeffentlich (siehe Secrets-Management in
-    docs/BETRIEB.md)."""
+    plus Supabase-URL sind ohnehin oeffentlich."""
     public_url = settings.supabase_public_url or settings.supabase_url
     if not public_url or not settings.supabase_anon_key:
         raise HTTPException(status_code=503, detail="instance_not_configured")
@@ -61,3 +65,20 @@ async def system_health(settings: Settings = Depends(get_settings)) -> dict[str,
             overall = "degraded"
 
     return {"status": overall, "services": services}
+
+
+@router.get("/version")
+async def version() -> dict[str, str]:
+    """Versionsnummer dieser Installation (Datei VERSION bzw. die im Image
+    eingebrannte Nummer). Unauthentifiziert wie /system/health: der
+    Update-Dienst prueft damit nach einem Update, ob die neue Version laeuft."""
+    return {"version": app_version()}
+
+
+@router.get("/update")
+async def update(
+    _user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+) -> dict[str, Any]:
+    """Version und Stand des Update-Dienstes (infra/update/) fuer die
+    Einstellungen. Nur lesend - eingespielt wird ueber den Dienst selbst."""
+    return update_status()

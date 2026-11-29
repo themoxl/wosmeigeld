@@ -9,8 +9,8 @@ type Props = PropsWithChildren<{
   onClose: () => void;
   /**
    * "sheet" = klassisches Bottom-Sheet (max. 85% Hoehe) fuer kurze Listen.
-   * "full" = nahezu vollflaechig, fuer Inhalte mit feststehender Suche - der
-   * Plan verlangt das ausdruecklich fuer die Kategorieauswahl.
+   * "full" = nahezu vollflaechig, fuer Inhalte mit feststehender Suche - die
+   * Kategorieauswahl braucht das ausdruecklich.
    */
   size?: "sheet" | "full";
   /** Direkt unter dem Kopf, ausserhalb des scrollenden Bereichs (z. B. Suchfeld). */
@@ -22,7 +22,7 @@ type Props = PropsWithChildren<{
 /**
  * Gemeinsame Huelle aller Sheets der App.
  *
- * Gestaltung nach docs/mobile_redesign_showcase.html: 28px Radius oben, ein
+ * Gestaltung im Handy-Designsystem: 28px Radius oben, ein
  * Ziehgriff als Aufforderung zum Wegwischen, kraeftig abgedunkelter Grund.
  * Der Griff ist bewusst nur Signal - gezogen wird nicht, weil das Projekt
  * ohne react-native-gesture-handler auskommt (siehe SwipeableRow, das

@@ -7,346 +7,253 @@ import { AuthProvider } from "../auth/AuthProvider";
 import { HouseholdProvider } from "../household/HouseholdProvider";
 import { FoerderungenPage } from "../pages/FoerderungenPage";
 
-const authState = vi.hoisted(() => ({
-  session: {
-    access_token: "test-access-token",
-    user: { id: "user-1", email: "test@example.com" },
-  },
-}));
-
 vi.mock("../lib/supabase", () => ({
   supabase: {
     auth: {
-      getSession: vi.fn(() => Promise.resolve({ data: { session: authState.session } })),
-      onAuthStateChange: vi.fn(() => ({
-        data: { subscription: { unsubscribe: vi.fn() } },
+      getSession: vi.fn(async () => ({
+        data: { session: { access_token: "test", user: { id: "user-1" } } },
       })),
-      signInWithPassword: vi.fn(),
-      signUp: vi.fn(),
-      signOut: vi.fn(),
+      onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
     },
   },
 }));
 
-const meResponse = {
-  user_id: "user-1",
-  display_name: null,
-  language: "de",
-  timezone: "Europe/Vienna",
-  currency: "EUR",
-  households: [{ household_id: "household-1", name: "Testhaushalt", role: "owner" }],
-};
-
-const curatedProgram = {
-  id: "prog-curated",
-  semantic_key: "kfw_124_wohneigentumsprogramm",
-  provider_key: "kfw",
-  provider_name: "KfW",
-  program_code: "124",
-  title: "KfW-Wohneigentumsprogramm (124)",
+const date = "2026-11-25T10:00:00Z";
+const baseProgram = {
+  id: "program-1",
+  semantic_key: "demo",
+  provider_key: "demo",
+  provider_name: "Testbank",
+  program_code: "01",
+  title: "Sanierungsdarlehen",
   country_code: "DE",
   scope: "national",
   region_codes: [],
-  official_url: "https://www.kfw.de/",
-  current_version_id: "ver-curated",
+  official_url: "https://example.test/official",
+  source_url: "https://example.test/conditions",
+  current_version_id: "version-1",
   benefit_type: "loan",
   normalization_status: "rules_complete",
-  review_due_at: "2099-11-01T00:00:00Z",
-  is_stale: false,
+  review_due_at: "2026-11-01T10:00:00Z",
+  retrieved_at: date,
+  is_stale: true,
   is_own: false,
   is_active: true,
-  source_version: "curated-2026-08-04",
-  retrieved_at: "2026-08-04T00:00:00Z",
-  source_url: "https://www.kfw.de/",
+  source_version: "stand-1",
 };
-
-const ownProgram = {
-  ...curatedProgram,
-  id: "prog-own",
-  semantic_key: "bayern_extra",
-  provider_name: "BayernLabo",
-  title: "Eigenes Landesprogramm",
+const secondProgram = {
+  ...baseProgram,
+  id: "program-2",
+  semantic_key: "demo2",
+  title: "Regionaler Zuschuss",
+  current_version_id: "version-2",
+  benefit_type: "grant",
+  is_stale: false,
+  is_own: true,
   scope: "regional",
   region_codes: ["DE-BY"],
-  is_own: true,
-  // Frischeablauf ueberschritten: die Engine stuft solche Treffer auf "unklar".
-  review_due_at: "2020-01-01T00:00:00Z",
-  is_stale: true,
-  normalization_status: "rules_partial",
+  review_due_at: "2027-01-01T10:00:00Z",
 };
-
-const ownProgramDetail = {
-  ...ownProgram,
+const detailProgram = {
+  ...baseProgram,
   current_version: {
-    id: "ver-own",
-    source_version: "paket-2026-08-08",
+    id: "version-1",
+    source_version: "stand-1",
+    source_url: baseProgram.source_url,
+    retrieved_at: date,
+    review_due_at: baseProgram.review_due_at,
+    benefit_type: "loan",
+    project_types: ["renovation"],
+    manual_checks_json: ["Nachweis erforderlich"],
+    benefit_json: { type: "loan_fixed", amount_minor: 100_000_00 },
+    loan_terms_json: {},
     valid_from: "2026-01-01",
     valid_to: null,
-    published_at: null,
-    retrieved_at: "2026-08-08T00:00:00Z",
-    review_due_at: "2099-01-01T00:00:00Z",
-    currency: "EUR",
-    benefit_type: "loan",
-    applicant_types: ["private_individual"],
-    project_types: ["property_purchase"],
-    criteria_json: {
-      compare: { field: "self_occupied", op: "eq", value: true },
-    },
-    benefit_json: { type: "loan_fixed", amount_minor: 10_000_000 },
-    loan_terms_json: {
-      max_term_months: 420,
-      max_repayment_free_months: 60,
-      nominal_rate_bps_annual: 150,
-    },
-    combination_rules_json: {},
-    manual_checks_json: [],
-    source_url: "https://example.test/foerderung",
-    license_name: null,
-    license_url: null,
-    attribution: null,
-    normalization_status: "rules_partial",
   },
 };
-
-const variantProgram = {
-  ...ownProgram,
-  id: "prog-variants",
-  semantic_key: "kfw_308_jung_kauft_alt",
-  provider_name: "KfW",
-  title: "Jung kauft Alt – Wohneigentum für Familien (308)",
+const oldVersion = {
+  ...detailProgram.current_version,
+  id: "version-old",
+  source_version: "stand-alt",
+  source_url: "https://example.test/old-conditions",
+  retrieved_at: "2025-12-10T10:00:00Z",
+  review_due_at: "2026-01-01T10:00:00Z",
+  valid_from: "2025-01-01",
+  valid_to: "2025-12-31",
+  benefit_json: { type: "loan_fixed", amount_minor: 50_000_00 },
+};
+const listProject = (id: string) => ({
+  id,
+  name: id === "project-1" ? "Haus" : "Sanierung",
+  project_type: "renovation",
+  status: "planning",
+  selected_scenario_id: id === "project-1" ? "scenario-1" : "scenario-2",
+  selected_scenario_name: "Basis",
+  project_cash_cost_minor: 8500000,
+  planned_completion_on: null,
+  updated_at: date,
+});
+const project = {
+  ...listProject("project-2"),
+  currency: "EUR",
+  country_code: "DE",
+  region_code: "DE-BY",
+  postal_code: null,
+  municipality: null,
+  planned_start_on: null,
+  actual_start_on: null,
+  actual_completion_on: null,
+  result_asset_id: null,
+  note: null,
+  version: 1,
+  created_at: date,
+};
+const scenario = {
+  id: "scenario-2",
+  project_id: "project-2",
+  name: "Basis Sanierung",
+  status: "selected",
+  scenario_kind: "baseline",
+  as_of_date: "2026-11-29",
+  version: 1,
+};
+const criterion = { key: "proof", label: "Nachweis vorhanden", field: null, input_value: null };
+const match = {
+  id: "match-1",
+  program_version_id: "version-1",
+  program_id: "program-1",
+  program_title: "Sanierungsdarlehen",
+  provider_name: "Testbank",
+  status: "unknown",
+  unknown_reason: "funding_data_stale",
+  estimated_grant_max_minor: null,
+  estimated_loan_max_minor: null,
+  criteria_met: [],
+  criteria_violated: [],
+  criteria_missing: [],
+  criteria_manual: [],
+  checked_at: "2026-11-29T10:00:00Z",
+};
+const match2 = {
+  ...match,
+  id: "match-2",
+  program_version_id: "version-2",
+  program_id: "program-2",
+  program_title: "Regionaler Zuschuss",
+  status: "potentially_eligible",
+  unknown_reason: null,
+  estimated_grant_max_minor: 200000,
+  criteria_manual: [criterion],
+};
+const checkRun = {
+  id: "run-1",
+  scenario_id: "scenario-2",
+  scenario_version: 1,
+  matches: [match, match2],
+  created_at: "2026-11-29T10:00:00Z",
+  warnings: [],
 };
 
-const variantProgramDetail = {
-  ...ownProgramDetail,
-  ...variantProgram,
-  current_version: {
-    ...ownProgramDetail.current_version,
-    id: "ver-variants",
-    loan_terms_json: {
-      rate_as_of: "2026-08-09",
-      note: "Vier gekoppelte Varianten",
-      variants: [
-        {
-          id: "annuity_7_10",
-          label: "Annuität 7–10 Jahre",
-          repayment_type: "annuity",
-          min_term_months: 84,
-          max_term_months: 120,
-          fixed_rate_months: 120,
-          min_repayment_free_months: 12,
-          max_repayment_free_months: 24,
-          nominal_rate_bps_annual: 1,
-          effective_rate_bps_annual: 1,
+function renderFunding({
+  path = "/foerderungen",
+  withRun = false,
+  profileError = false,
+}: { path?: string; withRun?: boolean; profileError?: boolean } = {}) {
+  let run = withRun ? checkRun : null;
+  let profile: Record<string, unknown> | null = null;
+  let sources: unknown[] = [];
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), "http://localhost:8000");
+    const method = init?.method ?? "GET";
+    const reply = (data: unknown, status = 200) => ({
+      ok: status < 400,
+      status,
+      json: async () => data,
+    });
+    if (url.pathname === "/v1/me")
+      return reply({
+        user_id: "user-1",
+        language: "de",
+        timezone: "Europe/Berlin",
+        currency: "EUR",
+        households: [{ household_id: "hh1", name: "Test", role: "owner" }],
+      });
+    if (url.pathname === "/v1/funding/programs") return reply([baseProgram, secondProgram]);
+    if (url.pathname === "/v1/funding/programs/program-1") return reply(detailProgram);
+    if (url.pathname === "/v1/funding/programs/program-1/versions")
+      return reply([detailProgram.current_version, oldVersion]);
+    if (url.pathname === "/v1/funding/programs/program-1/versions/version-old")
+      return reply(oldVersion);
+    if (url.pathname === "/v1/funding/programs/program-1/versions/version-not-found")
+      return reply({ detail: "funding_program_version_not_found" }, 404);
+    if (url.pathname === "/v1/documents") {
+      const entityId = url.searchParams.get("entity_id");
+      const item =
+        entityId === "version-old"
+          ? { id: "old-doc", title: "Alte Richtlinie", status: "ready" }
+          : entityId === "version-1"
+            ? { id: "current-doc", title: "Aktuelle Richtlinie", status: "ready" }
+            : null;
+      return reply({ items: item ? [item] : [], total: item ? 1 : 0, limit: 50, offset: 0 });
+    }
+    if (url.pathname === "/v1/funding/programs/program-2")
+      return reply({
+        ...secondProgram,
+        current_version: {
+          ...detailProgram.current_version,
+          id: "version-2",
+          benefit_json: { type: "fixed_grant", amount_minor: 200000 },
         },
-        {
-          id: "bullet_7_10",
-          label: "Endfälliges Darlehen 7–10 Jahre",
-          repayment_type: "bullet",
-          min_term_months: 84,
-          max_term_months: 120,
-          fixed_rate_months: 120,
-          min_repayment_free_months: 0,
-          max_repayment_free_months: 0,
-          nominal_rate_bps_annual: 69,
-          effective_rate_bps_annual: 69,
-        },
-      ],
-    },
-  },
-};
-
-const bayernProgram = {
-  ...ownProgram,
-  id: "prog-bayern",
-  semantic_key: "bayernlabo_eigenwohnraumfoerderung",
-  title: "Eigenwohnraumförderung Bayern",
-  benefit_type: "loan_with_grant",
-};
-
-const bayernProgramDetail = {
-  ...ownProgramDetail,
-  ...bayernProgram,
-  current_version: {
-    ...ownProgramDetail.current_version,
-    id: "ver-bayern",
-    benefit_type: "loan_with_grant",
-    benefit_json: {
-      type: "combined",
-      components: [
-        { type: "loan_percent_of_costs", rate_bps: 3333 },
-        { type: "per_unit", unit_field: "children_count", amount_per_unit_minor: 500_000 },
-      ],
-    },
-    loan_terms_json: {
-      rate_as_of: "2026-05-01",
-      initial_repayment_rate_bps: 200,
-      max_repayment_free_months: 12,
-      rate_options: [
-        {
-          id: "fixed_10_years",
-          label: "10 Jahre Zinsbindung",
-          fixed_rate_months: 120,
-          nominal_rate_bps_annual: 265,
-          effective_rate_bps_annual: 272,
-        },
-        {
-          id: "fixed_15_years",
-          label: "15 Jahre Zinsbindung",
-          fixed_rate_months: 180,
-          nominal_rate_bps_annual: 295,
-          effective_rate_bps_annual: 303,
-        },
-      ],
-    },
-  },
-};
-
-const packageMeta = {
-  id: "kfw_sanierung",
-  name: "KfW Sanierung & Effizienz",
-  description: "Förderkredite für die Sanierung.",
-  icon: "🏚️",
-  publisher: "KfW",
-  package_version: "2026-08-08",
-  researched_on: "2026-08-08",
-  program_count: 2,
-  installed_count: 0,
-  outdated_count: 0,
-};
-
-const packagePayload = {
-  format_version: "1.0",
-  id: "kfw_sanierung",
-  name: "KfW Sanierung & Effizienz",
-  description: "Förderkredite für die Sanierung.",
-  icon: "🏚️",
-  publisher: "KfW",
-  package_version: "2026-08-08",
-  researched_on: "2026-08-08",
-  programs: [],
-};
-
-const previewResponse = {
-  package_id: "kfw_sanierung",
-  package_name: "KfW Sanierung & Effizienz",
-  new_count: 1,
-  updated_count: 0,
-  unchanged_count: 0,
-  conflict_count: 0,
-  invalid_count: 1,
-  items: [
-    {
-      index: 0,
-      semantic_key: "kfw_261_beg_wohngebaeude",
-      title: "BEG Wohngebäude Kredit (261)",
-      provider_name: "KfW",
-      benefit_type: "loan_with_grant",
-      status: "new",
-      recommended: true,
-      changed_fields: [],
-      existing_source_version: null,
-      existing_retrieved_at: null,
-      adopted_by_projects: 0,
-      problems: [],
-    },
-    {
-      index: 1,
-      semantic_key: "kaputtes_programm",
-      title: "Kaputtes Programm",
-      provider_name: "KfW",
-      benefit_type: "grant",
-      status: "invalid",
-      recommended: false,
-      changed_fields: [],
-      existing_source_version: null,
-      existing_retrieved_at: null,
-      adopted_by_projects: 0,
-      problems: ["benefit_json bei leeren Angaben: Unbekannter Foerderbetrag-Typ: quatsch"],
-    },
-  ],
-};
-
-function renderPage(options?: {
-  programs?: Array<Record<string, unknown>>;
-  requests?: Array<{ url: string; init?: RequestInit }>;
-}) {
-  const programs = options?.programs ?? [curatedProgram, ownProgram];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input.toString();
-      options?.requests?.push({ url, init });
-      const ok = (body: unknown) =>
-        Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
-
-      // Reihenfolge: die spezifischeren Pfade zuerst, "/v1/funding/programs" ist
-      // ein Praefix von nichts, aber "/packages/" von "/packages".
-      if (url.includes("/v1/funding/import/preview")) return ok(previewResponse);
-      if (url.includes("/v1/funding/import")) {
-        return ok({
-          programs_created: 1,
-          versions_created: 1,
-          unchanged: 0,
-          skipped_deselected: 0,
-          invalid: 1,
-          errors: [],
-          run_id: "run-1",
-        });
+      });
+    if (url.pathname === "/v1/funding/catalog-status")
+      return reply({ providers: [{ last_success_at: date }] });
+    if (url.pathname === "/v1/projects")
+      return reply([listProject("project-1"), listProject("project-2")]);
+    if (url.pathname === "/v1/projects/project-2") return reply(project);
+    if (url.pathname === "/v1/projects/project-2/scenarios") return reply([scenario]);
+    if (url.pathname.endsWith("/eligibility-profile")) {
+      if (profileError) return reply({ detail: "error" }, 500);
+      if (method === "PUT") {
+        const body = JSON.parse(String(init?.body));
+        profile = {
+          project_id: "project-2",
+          ...body,
+          version: 1,
+          schema_version: 1,
+          updated_at: date,
+        };
       }
-      if (url.includes("/v1/funding/packages/")) return ok(packagePayload);
-      if (url.includes("/v1/funding/packages")) return ok([packageMeta]);
-      if (url.includes("/v1/funding/catalog-status")) {
-        return ok({
-          providers: [
-            {
-              provider_key: "kfw",
-              last_run_status: "succeeded",
-              last_success_at: "2026-08-04T00:00:00Z",
-              last_failure_at: null,
-              last_error_message: null,
-              age_days: 4,
-              programs_new: 0,
-              programs_changed: 0,
-              programs_retired: 0,
-            },
-          ],
-        });
-      }
-      if (url.includes("/v1/funding/programs/prog-own/terms")) return ok(ownProgramDetail);
-      if (url.includes("/v1/funding/programs/prog-own")) return ok(ownProgramDetail);
-      if (url.includes("/v1/funding/programs/prog-variants/terms")) {
-        return ok(variantProgramDetail);
-      }
-      if (url.includes("/v1/funding/programs/prog-variants")) return ok(variantProgramDetail);
-      if (url.includes("/v1/funding/programs/prog-bayern/terms")) {
-        return ok(bayernProgramDetail);
-      }
-      if (url.includes("/v1/funding/programs/prog-bayern")) return ok(bayernProgramDetail);
-      if (url.includes("/v1/funding/programs")) return ok(programs);
-      // Register "Pruefung": Vorhabenliste, Szenarien und Foerderprofil.
-      // Reihenfolge beachten: /funding-matches und /funding-check liegen UNTER
-      // /scenarios/{id}/ - der allgemeinere Zweig darf nicht zuerst greifen,
-      // sonst kommt die Szenarioliste als Treffermenge zurueck.
-      if (url.includes("/funding-matches")) return ok(null);
-      if (url.includes("/funding-check")) return ok(null);
-      if (url.includes("/eligibility-profile")) return ok(null);
-      if (url.includes("/scenarios")) {
-        return ok([
-          { id: "scenario-1", project_id: "project-1", name: "Basis", status: "selected" },
-        ]);
-      }
-      if (url.includes("/v1/projects")) {
-        return ok([{ id: "project-1", name: "Hausbau Musterstrasse", project_type: "home_build" }]);
-      }
-      if (url.includes("/v1/me")) return ok(meResponse);
-      return ok([]);
-    }),
-  );
-
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
+      return reply(profile);
+    }
+    if (url.pathname.endsWith("/funding-matches")) return reply(run);
+    if (url.pathname.endsWith("/funding-check") && method === "POST") {
+      run = checkRun;
+      return reply(run);
+    }
+    if (url.pathname.endsWith("/funding-combinations/evaluate"))
+      return reply({
+        combinations: [
+          {
+            match_ids: ["match-1", "match-2"],
+            program_titles: [match.program_title, match2.program_title],
+            status: "manual_check",
+          },
+        ],
+      });
+    if (url.pathname.endsWith("/funding-matches/match-2/adopt") && method === "POST") {
+      sources = [{ id: "source-1", status: "idea", funding_program_version_id: "version-2" }];
+      return reply({ financing_source_id: "source-1", already_applied: false, warnings: [] });
+    }
+    if (url.pathname.endsWith("/financing-sources")) return reply(sources);
+    return reply([]);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
         <AuthProvider>
           <HouseholdProvider>
             <FoerderungenPage />
@@ -355,211 +262,173 @@ function renderPage(options?: {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return fetchMock;
 }
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
+afterEach(() => vi.unstubAllGlobals());
 
-describe("FoerderungenPage", () => {
-  it("trennt mitgelieferte von eigenen Programmen und markiert veraltete", async () => {
-    renderPage();
-
-    expect(await screen.findByText("KfW-Wohneigentumsprogramm (124)")).toBeInTheDocument();
-    const ownRow = screen.getByText("Eigenes Landesprogramm").closest("tr");
-    expect(ownRow).not.toBeNull();
-    expect(within(ownRow as HTMLElement).getByText("Eigener Eintrag")).toBeInTheDocument();
-    // Abgelaufener Frischeablauf muss sichtbar sein, nicht nur intern wirken.
-    expect(within(ownRow as HTMLElement).getByText("Veraltet")).toBeInTheDocument();
-
-    const curatedRow = screen.getByText("KfW-Wohneigentumsprogramm (124)").closest("tr");
-    expect(within(curatedRow as HTMLElement).getByText("Mitgeliefert")).toBeInTheDocument();
-    // Mitgelieferte Programme lassen sich nicht deaktivieren.
+describe("Förder-Arbeitsbereich", () => {
+  it("filtert den Katalog und öffnet zuerst lesbare Programmdetails statt einer Bearbeitungsmaske", async () => {
+    const fetchMock = renderFunding();
+    const catalog = await screen.findByRole("list", { name: "Förderkatalog" });
+    expect(within(catalog).getAllByRole("listitem")).toHaveLength(2);
+    await userEvent.click(screen.getByRole("button", { name: "Prüfbedarf anzeigen" }));
+    expect(within(catalog).getAllByRole("listitem")).toHaveLength(1);
+    await userEvent.click(within(catalog).getByRole("button", { name: /Sanierungsdarlehen/ }));
+    const detail = await screen.findByRole("dialog", { name: "Sanierungsdarlehen" });
+    expect(within(detail).getByRole("link", { name: /Offizielle Quelle/ })).toHaveAttribute(
+      "href",
+      baseProgram.source_url,
+    );
+    expect(within(detail).getByRole("link", { name: "Wissensakte anlegen" })).toHaveAttribute(
+      "href",
+      "/dokumente?new_collection=1&collection_name=Sanierungsdarlehen",
+    );
+    expect(within(detail).getByText("Konditionsstand überprüfen")).toBeInTheDocument();
     expect(
-      within(curatedRow as HTMLElement).queryByRole("button", { name: "Deaktivieren" }),
-    ).toBeNull();
-    expect(
-      within(ownRow as HTMLElement).getByRole("button", { name: "Deaktivieren" }),
-    ).toBeInTheDocument();
-  });
-
-  it("zeigt den Recherchestand im Klartext statt als Rohwert", async () => {
-    renderPage();
-    expect(await screen.findByText("Regeln vollständig")).toBeInTheDocument();
-    expect(screen.getByText("Regeln teilweise recherchiert")).toBeInTheDocument();
-  });
-
-  it("zeigt die Paketvorschau, ohne etwas zu speichern", async () => {
-    const requests: Array<{ url: string; init?: RequestInit }> = [];
-    const user = userEvent.setup();
-    renderPage({ requests });
-
-    await screen.findByText("KfW-Wohneigentumsprogramm (124)");
-    await user.click(screen.getByRole("button", { name: "Importieren / Exportieren" }));
-    await user.click(await screen.findByRole("button", { name: "Installieren" }));
-
-    expect(await screen.findByText("Vorschau — noch nichts gespeichert")).toBeInTheDocument();
-    expect(screen.getByText("BEG Wohngebäude Kredit (261)")).toBeInTheDocument();
-
-    // Bis hierher darf nur die Vorschau gerufen worden sein, nie der Import.
-    expect(requests.some((r) => r.url.includes("/v1/funding/import/preview"))).toBe(true);
-    expect(
-      requests.some(
-        (r) => r.url.includes("/v1/funding/import") && !r.url.includes("/import/preview"),
+      fetchMock.mock.calls.filter(([, init]) =>
+        ["PUT", "POST", "DELETE"].includes(init?.method ?? "GET"),
       ),
-    ).toBe(false);
+    ).toHaveLength(0);
   });
 
-  it("laesst ungueltige Programme nicht anhaken und schlaegt sie nicht vor", async () => {
-    const user = userEvent.setup();
-    renderPage();
-
-    await screen.findByText("KfW-Wohneigentumsprogramm (124)");
-    await user.click(screen.getByRole("button", { name: "Importieren / Exportieren" }));
-    await user.click(await screen.findByRole("button", { name: "Installieren" }));
-    await screen.findByText("Vorschau — noch nichts gespeichert");
-
-    const invalidRow = screen.getByText("Kaputtes Programm").closest("label");
-    const invalidBox = within(invalidRow as HTMLElement).getByRole("checkbox");
-    expect(invalidBox).toBeDisabled();
-    expect(invalidBox).not.toBeChecked();
-    // Der Grund steht an der Zeile, nicht in einer Sammelmeldung.
-    expect(screen.getByText(/Unbekannter Foerderbetrag-Typ/)).toBeInTheDocument();
-
-    const validRow = screen.getByText("BEG Wohngebäude Kredit (261)").closest("label");
-    expect(within(validRow as HTMLElement).getByRole("checkbox")).toBeChecked();
-
-    // Nur das gueltige Programm ist vorausgewaehlt.
-    expect(screen.getByRole("button", { name: "1 Programm(e) einspielen" })).toBeInTheDocument();
-  });
-
-  it("schickt beim Import die abgewaehlten Positionen mit", async () => {
-    const requests: Array<{ url: string; init?: RequestInit }> = [];
-    const user = userEvent.setup();
-    renderPage({ requests });
-
-    await screen.findByText("KfW-Wohneigentumsprogramm (124)");
-    await user.click(screen.getByRole("button", { name: "Importieren / Exportieren" }));
-    await user.click(await screen.findByRole("button", { name: "Installieren" }));
-    await screen.findByText("Vorschau — noch nichts gespeichert");
-    await user.click(screen.getByRole("button", { name: "1 Programm(e) einspielen" }));
-
-    await waitFor(() => {
-      const importCall = requests.find(
-        (r) => r.url.includes("/v1/funding/import") && !r.url.includes("/import/preview"),
-      );
-      expect(importCall).toBeDefined();
-      const body = JSON.parse(String(importCall?.init?.body ?? "{}"));
-      // Index 1 ist das ungueltige Programm - es wird ausdruecklich uebersprungen.
-      expect(body.skip_indices).toEqual([1]);
+  it("öffnet über einen DMS-Verweis exakt den alten Konditionsstand und seine Dokumente", async () => {
+    const fetchMock = renderFunding({
+      path: "/foerderungen?program_id=program-1&version_id=version-old",
     });
-  });
+    const detail = await screen.findByRole("dialog", { name: "Sanierungsdarlehen" });
+    expect(await within(detail).findByRole("link", { name: "Alte Richtlinie" })).toHaveAttribute(
+      "href",
+      "/dokumente?document_id=old-doc",
+    );
+    expect(within(detail).getByRole("link", { name: /Offizielle Quelle/ })).toHaveAttribute(
+      "href",
+      oldVersion.source_url,
+    );
+    expect(within(detail).queryByRole("link", { name: "Aktuelle Richtlinie" })).toBeNull();
+    expect(within(detail).queryByRole("button", { name: "Konditionen bearbeiten" })).toBeNull();
 
-  it("pflegt Förderkonditionen als neue Programmversion", async () => {
-    const requests: Array<{ url: string; init?: RequestInit }> = [];
-    const user = userEvent.setup();
-    renderPage({ requests });
-
-    const ownRow = (await screen.findByText("Eigenes Landesprogramm")).closest("tr");
-    await user.click(within(ownRow as HTMLElement).getByRole("button", { name: "Konditionen" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "Fördervorlage bearbeiten" });
-    const interest = within(dialog).getByLabelText("Nominalzins p.a. (%)");
-    await user.clear(interest);
-    await user.type(interest, "2,75");
-    const amount = within(dialog).getByLabelText("Maximaler Betrag (€)");
-    await user.clear(amount);
-    await user.type(amount, "120000");
-    await user.click(within(dialog).getByRole("button", { name: "Als neue Version speichern" }));
-
-    await waitFor(() => {
-      const update = requests.find((request) =>
-        request.url.includes("/v1/funding/programs/prog-own/terms"),
-      );
-      expect(update?.init?.method).toBe("PUT");
-      const body = JSON.parse(String(update?.init?.body ?? "{}"));
-      expect(body.benefit_json.amount_minor).toBe(12_000_000);
-      expect(body.loan_terms_json.nominal_rate_bps_annual).toBe(275);
-      expect(body.loan_terms_json.max_term_months).toBe(420);
-      expect(body.loan_terms_json.max_repayment_free_months).toBe(60);
-    });
-  });
-
-  it("ändert Variantenzinsen ohne Laufzeitdaten zu verlieren", async () => {
-    const requests: Array<{ url: string; init?: RequestInit }> = [];
-    const user = userEvent.setup();
-    renderPage({ programs: [variantProgram], requests });
-
-    const row = (await screen.findByText(variantProgram.title)).closest("tr");
-    await user.click(within(row as HTMLElement).getByRole("button", { name: "Konditionen" }));
-
-    const dialog = await screen.findByRole("dialog", { name: "Fördervorlage bearbeiten" });
-    const shortRate = within(dialog).getByLabelText("Sollzins (%)", {
-      selector: "#funding-variant-nominal-annuity_7_10",
-    });
-    await user.clear(shortRate);
-    await user.type(shortRate, "0,02");
-    await user.click(within(dialog).getByRole("button", { name: "Als neue Version speichern" }));
-
-    await waitFor(() => {
-      const update = requests.find((request) =>
-        request.url.includes("/v1/funding/programs/prog-variants/terms"),
-      );
-      const body = JSON.parse(String(update?.init?.body ?? "{}"));
-      expect(body.loan_terms_json.variants[0]).toMatchObject({
-        id: "annuity_7_10",
-        min_term_months: 84,
-        max_term_months: 120,
-        nominal_rate_bps_annual: 2,
-        effective_rate_bps_annual: 1,
-      });
-      expect(body.loan_terms_json.variants[1]).toMatchObject({
-        id: "bullet_7_10",
-        nominal_rate_bps_annual: 69,
-      });
-    });
-  });
-
-  it("zeigt BayernLabo als kombiniertes Paket mit zwei pflegbaren Zinsbindungen", async () => {
-    const requests: Array<{ url: string; init?: RequestInit }> = [];
-    const user = userEvent.setup();
-    renderPage({ programs: [bayernProgram], requests });
-
-    const row = (await screen.findByText(bayernProgram.title)).closest("tr");
-    await user.click(within(row as HTMLElement).getByRole("button", { name: "Konditionen" }));
-    const dialog = await screen.findByRole("dialog", { name: "Fördervorlage bearbeiten" });
-
-    expect(within(dialog).getByText("Darlehensanteil an förderfähigen Kosten")).toBeVisible();
-    expect(within(dialog).getByLabelText("Anteil (%)")).toHaveValue("33,33");
-    expect(within(dialog).getByText("Kinderzuschuss je Kind")).toBeVisible();
-    expect(within(dialog).getByLabelText("Betrag je Kind (€)")).toHaveValue("5000");
-    expect(within(dialog).getByText("Zinsbindungsoptionen")).toBeVisible();
+    await userEvent.selectOptions(within(detail).getByLabelText("Konditionsstand"), "");
     expect(
-      within(dialog).getByLabelText("Nominal (%)", {
-        selector: "#funding-rate-option-nominal-fixed_10_years",
-      }),
-    ).toHaveValue("2,65");
+      await within(detail).findByRole("link", { name: "Aktuelle Richtlinie" }),
+    ).toBeInTheDocument();
+    expect(within(detail).queryByRole("link", { name: "Alte Richtlinie" })).toBeNull();
+    const documentRequests = fetchMock.mock.calls
+      .map(([url]) => new URL(String(url), "http://localhost:8000"))
+      .filter((url) => url.pathname === "/v1/documents");
+    expect(documentRequests.map((url) => url.searchParams.get("entity_id"))).toEqual([
+      "version-old",
+      "version-1",
+    ]);
     expect(
-      within(dialog).getByLabelText("Effektiv (%)", {
-        selector: "#funding-rate-option-effective-fixed_15_years",
-      }),
-    ).toHaveValue("3,03");
-    expect(within(dialog).queryByLabelText("Maximale Laufzeit (Jahre)")).not.toBeInTheDocument();
+      documentRequests.every(
+        (url) => url.searchParams.get("entity_type") === "funding_program_version",
+      ),
+    ).toBe(true);
   });
 
-  it("prueft die Foerderfaehigkeit im eigenen Register statt im Vorhaben", async () => {
-    // Die Pruefung ist aus dem Vorhaben hierher gewandert: "steht mir das zu"
-    // gehoert zum Foerderkatalog, "was kostet es mich" zur Finanzierung. Geld
-    // kommt seither ausschliesslich ueber "+ Foerderung" ins Vorhaben.
-    renderPage();
-    await screen.findByText("Förderprogramme");
+  it("fällt bei einer nicht verfügbaren historischen Version nicht auf aktuelle Dokumente zurück", async () => {
+    const fetchMock = renderFunding({
+      path: "/foerderungen?program_id=program-1&version_id=version-not-found",
+    });
+    const detail = await screen.findByRole("dialog", { name: "Sanierungsdarlehen" });
+    expect(
+      await within(detail).findByText(/Der verlinkte Konditionsstand ist nicht verfügbar/),
+    ).toBeInTheDocument();
+    expect(within(detail).queryByRole("link", { name: "Aktuelle Richtlinie" })).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/v1/documents?"))).toBe(
+      false,
+    );
+  });
 
-    await userEvent.click(screen.getByRole("tab", { name: "Prüfung" }));
+  it("öffnet das verlinkte Szenario, speichert nur bekannte Profilfakten und startet danach den Check", async () => {
+    const fetchMock = renderFunding({
+      path: "/foerderungen?tab=pruefung&project_id=project-2&scenario_id=scenario-2",
+    });
+    const edit = await screen.findByRole("button", { name: "Profil ergänzen" });
+    await waitFor(() => expect(edit).toBeEnabled());
+    expect(screen.getByLabelText("Vorhaben")).toHaveValue("project-2");
+    expect(screen.getByLabelText("Szenario")).toHaveValue("scenario-2");
+    await userEvent.click(edit);
+    const dialog = screen.getByRole("dialog", { name: "Förderprofil" });
+    expect(within(dialog).getByLabelText("Anzahl Kinder im Haushalt")).toHaveValue("");
+    expect(
+      within(dialog).getByLabelText("Immobilie wird nach Erwerb/Bau selbst genutzt"),
+    ).toHaveValue("");
+    await userEvent.type(within(dialog).getByLabelText("Anzahl Kinder im Haushalt"), "0");
+    await userEvent.selectOptions(
+      within(dialog).getByLabelText("Es besteht bereits Wohneigentum"),
+      "no",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Speichern & prüfen" }));
+    await screen.findByRole("list", { name: "Fördercheck Ergebnisse" });
+    const put = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url).endsWith("/project-2/eligibility-profile") && init?.method === "PUT",
+    );
+    expect(JSON.parse(String(put?.[1]?.body)).facts).toEqual({
+      children_count: 0,
+      existing_homeowner: false,
+    });
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith("/project-2/scenarios/scenario-2/funding-check") &&
+          init?.method === "POST",
+      ),
+    ).toBe(true);
+  });
 
-    expect(await screen.findByLabelText("Prüfen für Vorhaben")).toBeInTheDocument();
-    expect(await screen.findByText("Förderprofil")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Förderung prüfen" })).toBeInTheDocument();
-    // Uebernehmen gibt es hier bewusst nicht mehr.
-    expect(screen.queryByRole("button", { name: "Als Quelle übernehmen" })).toBeNull();
+  it("zeigt Gründe für veraltete Treffer und schreibt manuelle Bestätigungen erst nach Speichern", async () => {
+    const fetchMock = renderFunding({
+      path: "/foerderungen?tab=pruefung&project_id=project-2&scenario_id=scenario-2",
+      withRun: true,
+    });
+    const list = await screen.findByRole("list", { name: "Fördercheck Ergebnisse" });
+    const outdatedRow = within(list).getByText("Sanierungsdarlehen").closest("li")!;
+    expect(within(outdatedRow).queryByRole("button", { name: "Planen" })).not.toBeInTheDocument();
+    await userEvent.click(within(list).getByRole("button", { name: /Regionaler Zuschuss/ }));
+    const dialog = screen.getByRole("dialog", { name: "Regionaler Zuschuss" });
+    await userEvent.click(within(dialog).getByLabelText("Nachweis vorhanden"));
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Bestätigungen speichern & neu prüfen" }),
+    );
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true),
+    );
+  });
+
+  it("verhindert eine Prüfung, wenn das gespeicherte Profil nicht geladen werden kann", async () => {
+    renderFunding({
+      path: "/foerderungen?tab=pruefung&project_id=project-2&scenario_id=scenario-2",
+      profileError: true,
+    });
+    await screen.findByText("Förderprofil konnte nicht geladen werden.");
+    expect(screen.getByRole("button", { name: "Förderung prüfen" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Profil ergänzen" })).toBeDisabled();
+  });
+
+  it("übernimmt einen Treffer erst nach Bestätigung und verlinkt die neue geplante Quelle", async () => {
+    const fetchMock = renderFunding({
+      path: "/foerderungen?tab=pruefung&project_id=project-2&scenario_id=scenario-2",
+      withRun: true,
+    });
+    const plan = await screen.findByRole("button", { name: "Planen" });
+    await userEvent.click(plan);
+    const dialog = await screen.findByRole("dialog", {
+      name: "Förderung übernehmen: Regionaler Zuschuss",
+    });
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/adopt"))).toBe(false);
+    const adopt = await within(dialog).findByRole("button", {
+      name: "Als Finanzierung übernehmen",
+    });
+    await userEvent.click(adopt);
+    const link = await screen.findByRole("link", { name: "In Finanzierung ansehen" });
+    expect(link).toHaveAttribute(
+      "href",
+      "/vorhaben/project-2?tab=finanzierung&scenario_id=scenario-2&source=source-1",
+    );
+    await screen.findByText("Eingeplant");
   });
 });

@@ -8,8 +8,7 @@ import { formatDueDate, formatMonthLabel, formatShortDate } from "./dates";
 import { formatMinorUnits } from "./money";
 
 // Reine, ohne Renderer testbare Aufbereitung der Liquiditaetsvorschau
-// (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Stufe 5; Vorbild
-// budgetPresentation.ts). Karte auf "Heute" und Screen "Vorschau" teilen sich
+// (Vorbild budgetPresentation.ts). Karte auf "Heute" und Screen "Vorschau" teilen sich
 // dieselbe Aussage - stuende die Rangfolge in beiden Komponenten, koennten
 // Karte und Screen fuer denselben Haushalt Verschiedenes behaupten.
 
@@ -38,9 +37,8 @@ export interface ForecastVerdict {
    */
   accessibilityLabel: string;
   /**
-   * true, wenn aus dieser Vorschau keine Zahlen gezeigt werden duerfen (Plan
-   * Abschnitt 8.3: "Vorschau kennt nur Ausgaben -> Sperrhinweis statt
-   * Zahlen"). Veraltete Kontodaten sperren dagegen NICHT: dort ist die
+   * true, wenn aus dieser Vorschau keine Zahlen gezeigt werden duerfen
+   * (Vorschau kennt nur Ausgaben -> Sperrhinweis statt Zahlen). Veraltete Kontodaten sperren dagegen NICHT: dort ist die
    * Rechnung vollstaendig, nur ihre Grundlage alt - das sagt die
    * Datenqualitaetszeile.
    */
@@ -64,12 +62,12 @@ function horizonPhrase(forecast: ForecastResponse): string {
  * Genau eine Aussage, in fester Rangfolge. Reihenfolge und Begruendung:
  *
  * 1. Datenqualitaet `insufficient` - eine Prognose auf ungenuegender
- *    Grundlage ist eine Luege (Leitsatz 6). Der Text richtet sich nach der
+ *    Grundlage ist eine Luege. Der Text richtet sich nach der
  *    Ursache: `no_income_sources` und `stale_account_data` fuehren beide zu
  *    `insufficient` (household_forecast_service._quality_level), verlangen
  *    aber gegensaetzliche Handlungen. "Kontodaten aktualisieren" waere bei
  *    fehlender Einnahmequelle eine falsche Anweisung.
- * 2. Bereits heute unter null - Ist-Befund statt Prognosealarm (Plan 8.3).
+ * 2. Bereits heute unter null - Ist-Befund statt Prognosealarm.
  *    `first_negative_on` waere hier der heutige Tag; "Am 14.08. fehlen ..."
  *    kuendigte etwas an, das schon eingetreten ist.
  * 3. `first_negative_on`, 4. `first_below_buffer_on`, 5. der gesunde Fall.
@@ -202,10 +200,9 @@ function formatMonths(value: number): string {
 }
 
 /**
- * Die vier Zahlen, die "wie viel fehlt" ohne Kopfrechnen beantworten
- * (Plan 8.2). "Reserve ohne Einnahmen" heisst bewusst nicht mehr "Fixkosten
- * gedeckt fuer X Monate" - das wurde als Kennzahl MIT Einkommen missverstanden
- * (Plan 15.1).
+ * Die vier Zahlen, die "wie viel fehlt" ohne Kopfrechnen beantworten.
+ * "Reserve ohne Einnahmen" heisst bewusst nicht mehr "Fixkosten gedeckt fuer
+ * X Monate" - das wurde als Kennzahl MIT Einkommen missverstanden.
  */
 export function describeForecastFigures(forecast: ForecastResponse): ForecastFigure[] {
   const metrics = forecast.metrics;
@@ -266,7 +263,7 @@ function describeCauseFlows(labels: string[]): string {
 /**
  * Ausloesetag -> unter null -> Tiefpunkt -> wieder im Plus. Ohne die Kette
  * wirken Ausloeser und Wirkung willkuerlich: im Referenzhaushalt liegen sie
- * drei Wochen auseinander (Plan 15.1).
+ * drei Wochen auseinander.
  *
  * Leer, wenn kein Ausloesetag bekannt ist - eine Kette, die mit "Konto unter
  * null" beginnt, erklaert nichts.
@@ -360,7 +357,7 @@ const MIN_SEGMENT_HEIGHT_PERCENT = 2;
 /**
  * Verbindet die Tagesstaende zu einem Streckenzug aus rechteckigen Views: je
  * zwei benachbarte Tage ergeben ein Segment. Bewusst kein Diagrammpaket - die
- * App hat keine Charts, und eine Sparkline ist keiner (Plan Abschnitt 9).
+ * App hat keine Charts, und eine Sparkline ist keiner.
  */
 export function buildForecastSparkline(
   days: Pick<ForecastDay, "on" | "balance_minor">[],
@@ -429,7 +426,7 @@ export function buildForecastSparkline(
 /**
  * Die naechsten Zahlungen, nach Tagen gruppiert. Gezaehlt werden Posten, nicht
  * Tage - aber ein Tag wird nie halb gezeigt: an einem kritischen Tag ist
- * gerade die vollstaendige Gruppe die Antwort auf "wodurch" (Plan 8.2).
+ * gerade die vollstaendige Gruppe die Antwort auf "wodurch".
  */
 export function selectNextPayments(
   groups: ForecastDayGroup[],
@@ -498,7 +495,7 @@ export interface ForecastMonthCard {
 }
 
 /**
- * Sechs Spalten laufen auf dem Telefon aus dem Bild (Plan 15.1) - jede
+ * Sechs Spalten laufen auf dem Telefon aus dem Bild - jede
  * Monatszeile wird deshalb zu einer Karte mit Beschriftung je Wert.
  */
 export function describeForecastMonths(forecast: ForecastResponse, limit = 6): ForecastMonthCard[] {
@@ -583,7 +580,7 @@ export function describeForecastQuality(forecast: ForecastResponse): ForecastQua
   };
 }
 
-/** Verstaendliche Texte fuer die stabilen Warncodes (Plan Abschnitt 10). */
+/** Verstaendliche Texte fuer die stabilen Warncodes. */
 const WARNING_LABELS: Record<string, string> = {
   below_zero: "Konto rutscht ins Minus",
   below_buffer: "Unter Sicherheitspuffer",
@@ -606,7 +603,7 @@ export interface ForecastHint {
  * Aussage selbst traegt sie bereits, ein zweites Mal waere nur Laerm.
  *
  * Ein Code ohne Text erscheint GAR NICHT, statt roh durchgereicht zu werden -
- * interne Codes sind fuer den Nutzer unsichtbar (Plan 8.2). Der Preis ist ein
+ * interne Codes sind fuer den Nutzer unsichtbar. Der Preis ist ein
  * stiller neuer Servercode; der ist beim naechsten Blick in diese Tabelle
  * behoben, ein "horizon_beyond_contracts" auf dem Bildschirm nie.
  */
@@ -680,7 +677,7 @@ export function describeForecastBasis(forecast: ForecastResponse): ForecastBasis
       label: "Gebunden in Rücklagen",
       value: formatMinorUnits(forecast.bound_reserve_minor),
       // Solange Ruecklagentoepfe keinem Konto zugeordnet sind, wird der
-      // gebundene Betrag ausgewiesen und NICHT abgezogen (Plan 4.4).
+      // gebundene Betrag ausgewiesen und NICHT abgezogen.
       hint: "ausgewiesen, nicht abgezogen",
       isAmount: true,
     },

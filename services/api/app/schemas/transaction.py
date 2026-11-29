@@ -10,7 +10,7 @@ TransactionStatus = Literal["pending", "booked", "reconciled"]
 class TransactionCreate(BaseModel):
     account_id: UUID
     booked_date: date
-    # Minor Units (z. B. Cent), niemals Float - Architekturplan Abschnitt 2.
+    # Minor Units (z. B. Cent), niemals Float.
     # Positiv = Einnahme, negativ = Ausgabe.
     amount_minor: int
     currency: str | None = None
@@ -20,7 +20,7 @@ class TransactionCreate(BaseModel):
     note: str | None = None
 
 
-# Phase 9 (Konflikterkennung): Wird ein erwarteter Versionsstand mitgeschickt,
+# Konflikterkennung: Wird ein erwarteter Versionsstand mitgeschickt,
 # fuehrt die Route einen Optimistic-Concurrency-Check aus. Der Wert stammt aus
 # dem version-Feld der zuletzt gelesenen Buchung (oder aus deren ETag-Header).
 # null bedeutet "ungeprueft schreiben" - so bleiben Bestandsclients, die noch
@@ -60,14 +60,14 @@ class Transaction(BaseModel):
     note: str | None
     status: str
     is_transfer: bool
-    # Bei genau einem Split gesetzt (Regelfall aus Phase 1); bei mehreren
+    # Bei genau einem Split gesetzt (Regelfall); bei mehreren
     # Splits oder keiner Kategorie null - siehe splits in TransactionDetail.
     category_id: UUID | None
     is_split: bool
     # Soft-Delete-Kennzeichen: nur in Detail-/Konfliktantworten relevant, die
     # Liste blendet archivierte Buchungen ohnehin aus. Der Client erkennt so,
     # dass eine Buchung anderswo geloescht wurde, waehrend er sie bearbeitet
-    # hat (Phase 9).
+    # hat.
     is_archived: bool
     # Optimistic-Concurrency-Token, vom DB-Trigger transactions_bump_version
     # gepflegt (Migration 0004). Bei jedem Schreibvorgang mitzuschicken, um
@@ -110,7 +110,7 @@ class TransactionSplitsUpdate(BaseModel):
 
 
 class TransactionConflict(BaseModel):
-    """Antwortkoerper bei 409 (Phase 9: Konflikterkennung). Der Client
+    """Antwortkoerper bei 409 (Konflikterkennung). Der Client
     vergleicht seinen lokalen Stand mit 'current' und laesst die Nutzerin
     entscheiden - es wird bewusst nicht automatisch zusammengefuehrt.
 
@@ -144,8 +144,7 @@ class BulkCategorizeResult(BaseModel):
 
 class UnassignedGoalSplitCandidate(BaseModel):
     """Split ohne Sparziel-Zuordnung - Kandidat fuer die rueckwirkende
-    Zuordnungsliste (Architekturplan 6.7, Option (c) neben der direkten
-    Zuordnung am Split)."""
+    Zuordnungsliste (neben der direkten Zuordnung am Split)."""
 
     split_id: UUID
     transaction_id: UUID
@@ -179,8 +178,7 @@ class TransferLink(BaseModel):
     match_status: str
 
 
-# --- Mobile-Redesign: cursorbasiertes Paging (docs/MOBILE-APP-REDESIGN-PLAN.md,
-# Abschnitt 5 "Daten/API") -----------------------------------------------------
+# --- Mobile-Redesign: cursorbasiertes Paging ----------------------------------
 # GET /v1/transactions bleibt fuer Bestandsclients unveraendert (limit=100,
 # keine Cursor); GET /v1/transactions/page ist additiv und fuer die neue
 # Buchungsliste der Mobile-App gedacht, die per useInfiniteQuery nachlaedt.

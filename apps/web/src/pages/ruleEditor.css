@@ -1,0 +1,88 @@
+.rules-page {
+  container-type: inline-size;
+}
+
+.rules-page .rules-page-header {
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.rules-page-header .page-heading {
+  margin: 0;
+}
+
+.rules-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.rules-register {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.rules-register:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.rules-register .txn-table {
+  width: max-content;
+  min-width: 100%;
+  table-layout: auto;
+}
+
+.rules-register :is(.txn-th, .txn-td):not(:last-child) {
+  max-width: 15rem;
+  overflow-wrap: anywhere;
+}
+
+.rules-register .rules-row-actions {
+  width: max-content;
+  margin-inline-start: auto;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+
+.rules-row-actions > button {
+  flex: 0 0 auto;
+}
+
+.rule-editor-panel .rule-editor-options {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+@container (max-width: 37rem) {
+  .rules-page .rules-page-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
+.rule-editor-panel .detail-panel__body {
+  container-type: inline-size;
+}
+
+.rule-editor-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.rule-editor-fields--name {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
+
+.rule-editor-fields .form-input {
+  min-width: 0;
+}
+
+@container (max-width: 360px) {
+  .rule-editor-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

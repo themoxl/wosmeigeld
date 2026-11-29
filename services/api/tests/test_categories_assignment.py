@@ -1,6 +1,5 @@
-"""Kategoriezuordnung an Buchungen (docs/KATEGORISIERUNGSPLAN.md, Abschnitte
-"Kategorie an Buchungen aendern" und "Manuelle Mehrfachzuordnung",
-Lieferabschnitt 3).
+"""Kategoriezuordnung an Buchungen: Kategorie an Buchungen aendern und
+manuelle Mehrfachzuordnung.
 
 Laeuft wie die uebrigen Tests gegen ein echtes lokales Supabase - inklusive
 des Triggers reject_archived_category_reference() und der zusammengesetzten

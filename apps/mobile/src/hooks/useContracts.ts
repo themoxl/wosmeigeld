@@ -26,7 +26,7 @@ import { useHousehold } from "../household/HouseholdProvider";
 import { flattenCategories } from "../utils/categorySearch";
 
 /**
- * Vertragsverwaltung auf Mobile (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Phase 1).
+ * Vertragsverwaltung auf Mobile.
  *
  * Loest useRecurring ab. `/v1/recurring` und `/v1/subscriptions` bleiben nur
  * serverseitig als Kompatibilitaetsschicht bestehen.
@@ -60,7 +60,7 @@ export function useInvalidateContracts() {
     void queryClient.invalidateQueries({ queryKey: ["contract-forecast", householdId] });
     void queryClient.invalidateQueries({ queryKey: ["contract-history", householdId] });
     void queryClient.invalidateQueries({ queryKey: ["budget", householdId] });
-    // Der Uebersichtsbericht traegt seit Phase 4 die Fixkostenquote und
+    // Der Uebersichtsbericht traegt die Fixkostenquote und
     // "verfuegbar nach Fixkosten". Ohne diese Zeile zeigte er nach dem Beenden
     // eines Vertrags weiter die alte Quote (Schluessel wie in useBudget.ts).
     void queryClient.invalidateQueries({ queryKey: ["overviewReport", householdId] });
@@ -74,7 +74,7 @@ export interface FixedCostsRating {
   label: string;
 }
 
-/** Schwellen der Fixkostenampel (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, I7). */
+/** Schwellen der Fixkostenampel. */
 export const FIXED_COSTS_TENSE_PERCENT = 50;
 export const FIXED_COSTS_CRITICAL_PERCENT = 70;
 
@@ -100,8 +100,8 @@ export function rateFixedCostsRatio(
 }
 
 // -----------------------------------------------------------------------
-// Kategoriegliederung fuer die Vertragsliste (Redesign-Plan Abschnitt 7:
-// "FlatList wird zu SectionList ... Sections pro konkreter Kategorie").
+// Kategoriegliederung fuer die Vertragsliste: SectionList mit einer Section
+// pro konkreter Kategorie.
 // -----------------------------------------------------------------------
 
 export interface ContractSection {
@@ -116,7 +116,7 @@ export interface ContractSection {
 export const UNCATEGORIZED_SECTION_KEY = "uncategorized";
 export const UNCATEGORIZED_SECTION_LABEL = "Ohne Kategorie";
 
-/** Naechste Faelligkeit zuerst, dann Name (Redesign-Plan Abschnitt 7). */
+/** Naechste Faelligkeit zuerst, dann Name. */
 function compareContractsWithinSection(a: Contract, b: Contract): number {
   if (a.next_due_date !== b.next_due_date) {
     return a.next_due_date < b.next_due_date ? -1 : 1;
@@ -191,7 +191,7 @@ export const UNASSIGNED_PERSON_SECTION_LABEL = "Ohne Person";
 
 /**
  * Gliedert Einnahmen nach Person fuer die SectionList in
- * app/(tabs)/vertraege.tsx (Liquiditaetsplan Stufe 6).
+ * app/(tabs)/vertraege.tsx.
  *
  * Die Reihenfolge kommt aus der Personenliste des Servers (`sort_order`, dann
  * Name) und nicht aus den Vertragsdaten: sonst haette dieselbe Person je nach

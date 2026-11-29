@@ -6,7 +6,7 @@ import { RunCard } from "../components/assistant/RunCard";
 import type { RunLog } from "../lib/assistantTypes";
 
 // Laufkarte mit den Thea-Feldern: Werkzeugmodus (docs/THEA.md 4.8),
-// Verweise je Werkzeugergebnis (4.2) und Vorschlagskarten (4.3).
+// Verweise je Werkzeugergebnis und Vorschlagskarten (docs/THEA.md 4.2, 4.3).
 
 const api = vi.hoisted(() => ({ getAssistantRun: vi.fn() }));
 vi.mock("../lib/assistantApi", () => api);

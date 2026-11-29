@@ -26,8 +26,8 @@ export interface InsuranceTasksProps {
   tasks: InsuranceTask[];
   canEdit: boolean;
   busy: boolean;
-  onOpenPolicy: (policyId: string) => void;
-  /** Ein-Klick-Fall aus Plan 5.2: bestaetigt das vorgeschlagene Katalogdatum
+  onOpenTask: (task: InsuranceTask) => void;
+  /** Ein-Klick-Fall: bestaetigt das vorgeschlagene Katalogdatum
    *  unveraendert. */
   onConfirmSuggestedMainDue: (policyId: string) => void;
 }
@@ -36,13 +36,13 @@ export function InsuranceTasks({
   tasks,
   canEdit,
   busy,
-  onOpenPolicy,
+  onOpenTask,
   onConfirmSuggestedMainDue,
 }: InsuranceTasksProps) {
   const { formatDate } = useFormatDate();
 
   // Leer heisst: der Block verschwindet ganz. Ein "alles in Ordnung"-Kasten
-  // wuerde eine Prueftiefe behaupten, die es nicht gibt (Plan 2.2).
+  // wuerde eine Prueftiefe behaupten, die es nicht gibt.
   if (tasks.length === 0) {
     return null;
   }
@@ -51,11 +51,9 @@ export function InsuranceTasks({
     <section className="insurance-block" aria-labelledby="insurance-tasks-title">
       <div className="insurance-block-head">
         <h2 className="insurance-block-title" id="insurance-tasks-title">
-          Jetzt wichtig
+          Aufgaben
         </h2>
-        <span className="insurance-block-hint">
-          {tasks.length} {tasks.length === 1 ? "Sache geht" : "Sachen gehen"} ohne dich nicht weiter
-        </span>
+        <span className="insurance-block-hint">{tasks.length} offen</span>
       </div>
 
       <ol className="card insurance-task-list">
@@ -70,12 +68,18 @@ export function InsuranceTasks({
                 <strong className="insurance-task-what">{task.what}</strong>
                 <span className="insurance-task-policy">{task.policy_label}</span>
               </div>
-              <p className="insurance-task-why">{task.why}</p>
+              <details className="insurance-task-context">
+                <summary>Grund</summary>
+                <p className="insurance-task-why">{task.why}</p>
+              </details>
             </div>
             <div className="insurance-task-side">
               {task.due_on && (
                 <div className="insurance-task-when">
-                  <span className="insurance-task-date">{formatDate(task.due_on)}</span>
+                  <span className="insurance-task-date">
+                    {task.kind === "deadline_approaching" && "Empfohlen bis "}
+                    {formatDate(task.due_on)}
+                  </span>
                   {/* Drei Faelle, nicht zwei. Ein Countdown steht nur an einer
                       bestaetigten Frist; "angenommen" nur dort, wo die
                       Annahme belegt ist. Bei jeder anderen Aufgabenart ist
@@ -99,19 +103,17 @@ export function InsuranceTasks({
                 {canEdit && task.kind === "unconfirmed_main_due" && (
                   <button
                     type="button"
-                    className="btn-primary insurance-inline-button"
+                    className="btn-secondary insurance-inline-button"
                     disabled={busy}
                     onClick={() => onConfirmSuggestedMainDue(task.policy_id)}
                   >
                     Datum stimmt
                   </button>
                 )}
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => onOpenPolicy(task.policy_id)}
-                >
-                  {canEdit ? KIND_ACTION[task.kind] : "Police öffnen"}
+                <button type="button" className="btn-secondary" onClick={() => onOpenTask(task)}>
+                  {canEdit || task.kind === "deadline_approaching"
+                    ? KIND_ACTION[task.kind]
+                    : "Police öffnen"}
                 </button>
               </div>
             </div>

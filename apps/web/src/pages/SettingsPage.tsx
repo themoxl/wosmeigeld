@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Tabs, TabPanel, type TabDefinition } from "../components/Tabs";
 import { BackupPanel } from "../components/BackupPanel";
 import { SystemStatusPanel } from "../components/SystemStatusPanel";
+import { UpdatePanel } from "../components/UpdatePanel";
 import { useAuth } from "../auth/AuthProvider";
 import {
   useAIHealth,
@@ -41,6 +42,7 @@ import type {
   ProviderId,
 } from "../lib/types";
 import { DesignCard } from "../components/DesignCard";
+import "./settingsPage.css";
 
 type ReasoningLevel = NonNullable<AISettings["reasoning"]>;
 type SamplingMode = AISettings["sampling_mode"];
@@ -127,7 +129,7 @@ function samplingProfileFor(
 }
 
 // ---------------------------------------------------------------------------
-// Kontext und Budget (docs/KI-BUDGET-UND-KI-FELD-PLAN.md, Etappe 1)
+// Kontext und Budget
 // ---------------------------------------------------------------------------
 // Ein festes Ausgabebudget gibt es nicht mehr: jeder Aufruf rechnet aus dem
 // geladenen Kontextfenster W (hoechstens "Kontext hoechstens") und laesst die
@@ -2353,7 +2355,7 @@ export function SettingsPage() {
   };
 
   return (
-    <section className="page">
+    <section className="page settings-page">
       <div className="page-header">
         <h1 className="page-heading">Einstellungen</h1>
       </div>
@@ -2416,6 +2418,10 @@ export function SettingsPage() {
       </TabPanel>
 
       <TabPanel idPrefix="settings" tabKey="system" active={activeTab}>
+        <div className="card" style={{ marginTop: "var(--space-4)" }}>
+          <h2 className="card-heading">Version und Updates</h2>
+          <UpdatePanel />
+        </div>
         <div className="card" style={{ marginTop: "var(--space-4)" }}>
           <h2 className="card-heading">Systemstatus</h2>
           <SystemStatusPanel />

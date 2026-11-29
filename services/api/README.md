@@ -1,7 +1,6 @@
 # services/api
 
-FastAPI-BFF. Python 3.12+, Pydantic v2. Siehe Architekturplan Abschnitt 2
-(Architekturentscheidungen) und Abschnitt 12 (API-Oberflaeche).
+FastAPI-BFF fuer Web und Mobile. Python 3.12+, Pydantic v2.
 
 ## Lokale Entwicklung ohne Docker
 
@@ -62,12 +61,21 @@ python run_dev.py
 Desktop `host.docker.internal` auch auf dem Host aufloest. Ohne Docker Desktop
 stattdessen `127.0.0.1:55322` bzw. `127.0.0.1:55321` setzen.
 
-Der Dramatiq-Worker laeuft nativ mit
-`dramatiq worker.actors --processes 1 --threads 4` (siehe
-`services/worker/README.md`) und braucht dieselben Overrides. Der
+Der Dramatiq-Worker laeuft nativ mit `python scripts/dev.py --services worker`
+(im Repo-Root, siehe `services/worker/README.md`) und nutzt reservierte
+Worker-Pools gemaess `WORKER_PROFILE`. Der
 periodiq-Scheduler dagegen laeuft nativ unter Windows nicht - er ist
 SIGALRM-basiert (Unix-only, siehe Kommentar am `periodiq`-Service in
 `docker-compose.yml`) und existiert nur im Container.
+
+Im Produktions-/Home-Server-Container kann `API_WORKERS` in `.env` gesetzt
+werden, um mehrere Uvicorn-Prozesse zu starten (Standard 1). Jeder hat eine
+eigene asynchrone Ereignisschleife und einen eigenen DB-Pool: beim Hochsetzen
+RAM und Verbindungsbudget der Datenbank beruecksichtigen. Der native
+Entwicklungs- und Docker-Hot-Reload-Modus bleibt bei einem API-Prozess.
+`DATABASE_POOL_SIZE` (Standard 5) und `DATABASE_MAX_OVERFLOW` (Standard 10)
+gelten je Prozess. Bei zwei API-Prozessen ergeben sich also bis zu 30
+API-Verbindungen; die Worker und Supabase kommen noch hinzu.
 
 ## Tests, Lint, Typpruefung
 
@@ -77,7 +85,7 @@ ruff check .
 mypy app
 ```
 
-`tests/test_household_isolation.py` ist der kritische Phase-1-Abnahmetest
+`tests/test_household_isolation.py` ist der kritische Isolationstest
 ("zwei Testhaushalte koennen gegenseitig keinerlei Daten lesen") - er
 signup-t zwei echte Nutzer gegen ein lokales Supabase und prueft die
 Isolation sowohl auf API-Ebene (403 bei fremdem Haushaltskontext) als auch
@@ -127,10 +135,10 @@ wuerde) - so greifen die RLS-Policies aus `supabase/migrations/0001_schema.sql`
 korrekt, obwohl die API direkt per SQLAlchemy/psycopg verbindet statt ueber
 PostgREST. Haushaltsgebundene Endpunkte verlangen zusaetzlich den Header
 `X-Household-Id`; die Mitgliedschaft wird zuerst explizit in Python geprueft
-(Abschnitt 5, Punkt 5) und danach als Session-GUC gesetzt, die RLS als zweite
+und danach als Session-GUC gesetzt, die RLS als zweite
 Schutzschicht erneut prueft.
 
-## Endpunkte (Stand Phase 2)
+## Endpunkte (Auszug: Kern und Buchungsregister)
 
 | Methode  | Pfad                                                  | Auth                    | Zweck                                                                  |
 | -------- | ----------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------- |
@@ -157,7 +165,6 @@ Schutzschicht erneut prueft.
 
 ### Kategorienverwaltung
 
-Verbindliche Detailplanung: [`docs/KATEGORISIERUNGSPLAN.md`](../../docs/KATEGORISIERUNGSPLAN.md).
 Lesen setzt Haushaltsmitgliedschaft voraus, Schreiben `owner`/`editor`; der
 irreversible Merge und das Anwenden eines Paket-Upgrades sind `owner`-only.
 Aendern und Archivieren verlangen `If-Match` (fehlt er: `428`, veraltet: `409`).
@@ -186,8 +193,8 @@ Es gibt bewusst **kein** `DELETE` auf Kategorien oder Gruppen - auch nicht auf
 Datenbankebene (das Recht ist der Anwendungsrolle entzogen, siehe
 `supabase/migrations/0001_schema.sql`).
 
-Vollstaendige Sollstruktur der API in Abschnitt 12 des Architekturplans.
-`tests/test_transactions_phase2.py` deckt die Phase-2-Invarianten ab
+Die vollstaendige API beschreibt die OpenAPI-Spezifikation (`/docs`).
+`tests/test_transactions.py` deckt die Invarianten des Buchungsregisters ab
 (Split-Summe, Transfer-Neutralitaet/Exklusivitaet, Abstimmung),
 `tests/test_categories_*.py` die Kategorieninvarianten (Haushaltsisolierung,
 Versionskonflikte, Archivierung ohne Summenaenderung, summenneutraler Merge,

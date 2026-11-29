@@ -49,7 +49,7 @@ import {
   parseAmountToMinorUnits,
 } from "../../src/utils/money";
 
-// Umschlag-Ansicht des Showcase (Abschnitt "3. SCREEN: BUDGET & ENVELOPES"):
+// Umschlag-Ansicht:
 // eine Karte je Kategorie mit Kachel, Statuspille, Fortschritt samt Soll-Nadel
 // und darunter "Ausgegeben"/"Plan". Die fachliche Gliederung des Bestands
 // bleibt vollstaendig erhalten - Einnahmen und Ausgaben getrennt, Gruppen mit

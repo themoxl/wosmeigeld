@@ -122,10 +122,9 @@ function FieldLabel({ children }: { children: string }) {
   return <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>{children}</Text>;
 }
 
-// Buchungsdetailseite (Auftrag Phase 2, Punkt 2): allgemeine Felder ueber
-// PATCH, Betrag/Kategorien atomar als Splits ueber PUT .../splits (zentrale
-// Buchungsinvariante: sum(splits) === amount_minor, siehe Architekturplan
-// Abschnitt 9), Transferverknuepfung und Loeschen.
+// Buchungsdetailseite: allgemeine Felder ueber PATCH, Betrag/Kategorien
+// atomar als Splits ueber PUT .../splits (zentrale Buchungsinvariante:
+// sum(splits) === amount_minor), Transferverknuepfung und Loeschen.
 export default function BuchungDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
@@ -139,9 +138,8 @@ export default function BuchungDetailScreen() {
   const { data: detail, isLoading, isError, error, refetch } = useTransactionDetail(id);
   // Kandidaten fuer eine neue Transferverknuepfung: die letzten Buchungen
   // des Haushalts (kontouebergreifend), client-seitig auf andere Konten und
-  // noch nicht verknuepfte Buchungen gefiltert (siehe Auftrag Punkt 2: "muss
-  // nicht elegant sein, aber funktional"). Transferverknuepfung ist bewusst
-  // online-only (Phase 9): sie beruehrt zwei Buchungen gleichzeitig, dafuer
+  // noch nicht verknuepfte Buchungen gefiltert - funktional statt elegant.
+  // Transferverknuepfung ist bewusst online-only: sie beruehrt zwei Buchungen gleichzeitig, dafuer
   // gibt es keinen konfliktfreien Offline-Weg.
   const { data: recentTransactions } = useTransactions({ limit: 50 });
   const updateTransaction = useUpdateTransaction();
@@ -351,7 +349,7 @@ export default function BuchungDetailScreen() {
     setGeneralError(null);
     setQueuedHint(null);
     try {
-      // Phase 9: expectedVersion ist die zuletzt vom Server gelesene Version.
+      // expectedVersion ist die zuletzt vom Server gelesene Version.
       // Wurde die Buchung inzwischen anderswo geaendert oder geloescht,
       // antwortet die API mit 409 und der Eintrag landet sichtbar unter
       // "Mehr - Sync-Konflikte", statt die fremde Aenderung zu ueberschreiben.
@@ -405,7 +403,7 @@ export default function BuchungDetailScreen() {
     const sum = parsedSplits.reduce((acc, s) => acc + s.amount_minor, 0);
     if (sum !== totalMinor) {
       // Clientseitige Pruefung der zentralen Buchungsinvariante VOR dem
-      // Request (Auftrag Punkt 2), zusaetzlich zur serverseitigen
+      // Request, zusaetzlich zur serverseitigen
       // 422-Pruefung.
       Alert.alert(
         "Splits stimmen nicht überein",
@@ -563,8 +561,7 @@ export default function BuchungDetailScreen() {
                 </View>
               </Card>
 
-              {/* Kategorie als eigener, sofort sichtbarer Abschnitt
-                  (docs/KATEGORISIERUNGSPLAN.md, "Einzelbuchung Mobile"). Bis
+              {/* Kategorie als eigener, sofort sichtbarer Abschnitt. Bis
                   hierher lag die Zuordnung nur im Splitbereich weiter unten
                   und wurde deshalb regelmaessig gar nicht gefunden. */}
               <FormSection title="Kategorie">

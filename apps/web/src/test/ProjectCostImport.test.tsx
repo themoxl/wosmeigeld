@@ -6,7 +6,7 @@ import { AuthProvider } from "../auth/AuthProvider";
 import { HouseholdProvider } from "../household/HouseholdProvider";
 import { CostImportExportPanel } from "../components/projects/CostImportExportPanel";
 
-// Excel-/CSV-Kostenplanimport (Plan 10, P4): Preview/Apply-Assistent im Tab
+// Excel-/CSV-Kostenplanimport: Preview/Apply-Assistent im Tab
 // "Import/Export" der Projektdetailseite.
 
 const authState = vi.hoisted(() => ({

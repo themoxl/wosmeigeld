@@ -127,6 +127,19 @@ function Harness() {
 }
 
 describe("KI-Warteschlange", () => {
+  it("zeigt Thea und einen Hintergrundauftrag als zwei laufende Aufgaben", () => {
+    queueState.tasks = [
+      task({ id: "background-running", status: "running", task_type: "category_suggestions" }),
+      task({ id: "thea-running", status: "running", task_type: "assistant_chat" }),
+    ];
+    render(<Harness />);
+    const chip = screen.getByTestId("ai-queue-chip");
+    expect(chip).toHaveTextContent("2 laufen");
+    fireEvent.click(chip);
+    expect(screen.getByRole("heading", { name: "Kategorien vorschlagen" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "KI-Frage beantworten" })).toBeInTheDocument();
+  });
+
   it("merkt gesehene Ergebnisse, lässt sie wieder anzeigen und zählt neue Versuche", () => {
     window.localStorage.removeItem("wosmeigeld.ai-activity.seen");
     const result = task({ id: "seen-result", status: "awaiting_confirmation" });

@@ -61,7 +61,7 @@ function retryLabel(conflict: QueueConflict): string {
 }
 
 /**
- * Phase 9 (Offline-Kern): Eintraege der Write Queue, die auf eine
+ * Offline-Kern: Eintraege der Write Queue, die auf eine
  * Entscheidung warten - weil der Server einen Versionskonflikt gemeldet hat
  * (409), weil eine Neuanlage beim App-Ende in der Schwebe war oder weil ein
  * Eintrag dauerhaft nicht uebertragbar ist.

@@ -1,0 +1,67 @@
+.document-knowledge {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.document-knowledge--open {
+  flex-basis: 100%;
+  width: 100%;
+}
+
+.document-knowledge-form {
+  flex-basis: 100%;
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.document-knowledge-form label {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.document-knowledge-fields {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+
+.document-knowledge-form .form-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.document-knowledge-form textarea {
+  resize: vertical;
+}
+
+.document-knowledge-form small,
+.document-knowledge-hint {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--color-text-secondary);
+  margin: 0;
+}
+
+.document-knowledge-form small.document-knowledge-limit,
+.document-knowledge-form p[role="alert"] {
+  color: var(--color-warning-strong);
+}
+
+.document-knowledge-form .document-knowledge-checkbox,
+.document-knowledge-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

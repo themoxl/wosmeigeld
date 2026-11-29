@@ -1,7 +1,5 @@
 """Steht jede Zahl einer Antwort in dem, was das Modell gesehen hat?
 
-Port von sia_public/src/core/ki_zahlenpruefung.js.
-
 Quellen sind die Werkzeugergebnisse des Laufs (im Original, auch wenn sie fuer
 das Modell verdichtet wurden) und seine Eingaben (Auftrag, Frage, Verlauf).
 Eine belegte Zahl nennt ihre Quellen (etwa "W3"), eine unbelegte wird markiert

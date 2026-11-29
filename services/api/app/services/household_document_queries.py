@@ -21,6 +21,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.household_document import (
+    DocumentLinkState,
+    DocumentReviewState,
+    DocumentSort,
     HouseholdDocument,
     HouseholdDocumentDetail,
     HouseholdDocumentExtraction,
@@ -31,16 +34,18 @@ from app.schemas.household_document import (
     HouseholdDocumentPageText,
     HouseholdDocumentRef,
     HouseholdDocumentSearchHit,
+    HouseholdDocumentSummary,
 )
+from app.services import household_document_collection_service as collections
 
 DOCUMENT_COLUMNS = (
     "d.id, d.title, d.doc_type, d.doc_type_source, d.original_filename, d.mime_type, "
-    "d.size_bytes, d.sha256, d.page_count, d.status, d.error, d.document_date, d.notes, "
-    "d.supersedes_id, d.uploaded_by, d.processed_at, d.created_at, d.updated_at, "
+    "d.size_bytes, d.sha256, d.page_count, d.status, d.error, d.document_date, d.notes, d.tags, "
+    "d.supersedes_id, d.uploaded_by, d.processed_at, d.filed_at, d.created_at, d.updated_at, "
     "exists (select 1 from household_documents n where n.supersedes_id = d.id "
     "  and n.household_id = d.household_id) as is_superseded, "
-    "(select count(*) from household_document_links l where l.document_id = d.id)::int "
-    "  as link_count"
+    "(select count(*) from household_document_links l where l.document_id = d.id "
+    "  and l.household_id = d.household_id)::int as link_count"
 )
 _EXTRACTION_COLUMNS = (
     "id, document_id, extractor_version, status, reason, doc_type_guess, doc_type_source, "
@@ -49,6 +54,15 @@ _EXTRACTION_COLUMNS = (
 )
 # Anzeigename des Ziels je Verknuepfungsart. Gelesen unter RLS: ist das Ziel
 # fuer den Nutzer unsichtbar, bleibt der Name leer.
+_FUNDING_LINK_LOOKUP = (
+    " from funding_program_versions v join funding_programs p "
+    "on p.id = v.program_id and p.household_id is not distinct from v.household_id "
+    "where v.id = l.entity_id and (v.household_id = l.household_id or v.household_id is null)"
+)
+_LINK_PARENT = (
+    "case when l.entity_type = 'funding_program_version' then "
+    f"(select p.id{_FUNDING_LINK_LOOKUP}) end"
+)
 _LINK_LABEL = (
     "case l.entity_type "
     "when 'contract' then (select c.name from contracts c "
@@ -66,6 +80,10 @@ _LINK_LABEL = (
     "  where m.id = l.entity_id and m.household_id = l.household_id) "
     "when 'debt' then (select p.name from debt_plans p "
     "  where p.id = l.entity_id and p.household_id = l.household_id) "
+    "when 'dish' then (select d.name from dishes d "
+    "  where d.id = l.entity_id and d.household_id = l.household_id) "
+    "when 'funding_program_version' then "
+    f"(select p.title || ' · ' || v.source_version{_FUNDING_LINK_LOOKUP}) "
     "end"
 )
 # Markierung der Suchtreffer im Ausschnitt. Typografische Zeichen statt HTML:
@@ -74,6 +92,18 @@ _HEADLINE_OPTIONS = (
     "StartSel=«, StopSel=», MaxFragments=2, MaxWords=24, MinWords=8, FragmentDelimiter= … "
 )
 _QUERY = "websearch_to_tsquery('german', :q)"
+_SORT_ORDER: dict[DocumentSort, str] = {
+    "uploaded_desc": "d.created_at desc",
+    "uploaded_asc": "d.created_at asc",
+    "document_date_desc": "d.document_date desc nulls last, d.created_at desc",
+    "document_date_asc": "d.document_date asc nulls last, d.created_at desc",
+    "title_asc": "lower(d.title) asc",
+    "title_desc": "lower(d.title) desc",
+}
+_LINK_EXISTS = (
+    "exists (select 1 from household_document_links l where l.document_id = d.id "
+    "and l.household_id = d.household_id)"
+)
 
 
 def not_found() -> HTTPException:
@@ -95,13 +125,18 @@ def _filters(
     doc_type: str | None,
     status_filter: str | None,
     q: str | None,
+    tag: str | None,
+    link_state: DocumentLinkState | None,
+    review_state: DocumentReviewState | None = None,
+    collection_id: UUID | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
     conditions = ["d.household_id = :household_id"]
     params: dict[str, Any] = {"household_id": str(household_id)}
     if entity_type is not None and entity_id is not None:
         conditions.append(
             "exists (select 1 from household_document_links l where l.document_id = d.id "
-            "and l.entity_type = :entity_type and l.entity_id = :entity_id)"
+            "and l.household_id = d.household_id and l.entity_type = :entity_type "
+            "and l.entity_id = :entity_id)"
         )
         params.update(entity_type=entity_type, entity_id=str(entity_id))
     if doc_type is not None:
@@ -110,9 +145,27 @@ def _filters(
     if status_filter is not None:
         conditions.append("d.status = :status")
         params["status"] = status_filter
+    if tag is not None:
+        conditions.append(
+            "exists (select 1 from unnest(d.tags) as t(value) where lower(t.value) = lower(:tag))"
+        )
+        params["tag"] = tag
+    if link_state is not None:
+        conditions.append(_LINK_EXISTS if link_state == "linked" else f"not {_LINK_EXISTS}")
+    if review_state is not None:
+        conditions.append(
+            "d.filed_at is null" if review_state == "inbox" else "d.filed_at is not null"
+        )
+    if collection_id is not None:
+        conditions.append(
+            "exists (select 1 from household_document_collections c "
+            "where c.household_id = d.household_id and c.id = :collection_id "
+            f"and {collections.membership_sql()})"
+        )
+        params["collection_id"] = str(collection_id)
     if q:
-        # Volltext ueber Titel, Dateiname, Notiz und gelesenen Text; dazu ein
-        # Teilwort im Titel/Dateinamen ("Stadtwerk" findet "Stadtwerke Muster").
+        # Volltext ueber Titel, Dateiname, Notiz, Tags und gelesenen Text,
+        # dazu Teilworte in Titel und Dateiname.
         conditions.append(
             f"(d.search_vector @@ {_QUERY} or d.title ilike :like or "
             "d.original_filename ilike :like)"
@@ -164,9 +217,16 @@ async def list_documents(
     doc_type: str | None = None,
     status_filter: str | None = None,
     q: str | None = None,
+    tag: str | None = None,
+    sort: DocumentSort | None = None,
+    link_state: DocumentLinkState | None = None,
+    review_state: DocumentReviewState | None = None,
+    collection_id: UUID | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> HouseholdDocumentList:
+    if collection_id is not None:
+        await collections.require_collection(session, household_id, collection_id)
     query = q.strip() if q else None
     conditions, params = _filters(
         household_id,
@@ -175,6 +235,10 @@ async def list_documents(
         doc_type=doc_type,
         status_filter=status_filter,
         q=query,
+        tag=tag,
+        link_state=link_state,
+        review_state=review_state,
+        collection_id=collection_id,
     )
     where = " and ".join(conditions)
     total = int(
@@ -185,12 +249,15 @@ async def list_documents(
         ).scalar_one()
     )
     rank = f"ts_rank_cd(d.search_vector, {_QUERY})" if query else "null::real"
-    order = "search_rank desc nulls last, d.created_at desc" if query else "d.created_at desc"
+    default_order = (
+        "search_rank desc nulls last, d.created_at desc" if query else "d.created_at desc"
+    )
+    order = _SORT_ORDER[sort] if sort is not None else default_order
     rows = (
         await session.execute(
             text(
                 f"select {DOCUMENT_COLUMNS}, {rank} as search_rank "
-                f"from household_documents d where {where} order by {order} "
+                f"from household_documents d where {where} order by {order}, d.id "
                 "limit :limit offset :offset"
             ),
             {**params, "limit": limit, "offset": offset},
@@ -214,6 +281,39 @@ async def list_documents(
     return HouseholdDocumentList(items=items, total=total, limit=limit, offset=offset)
 
 
+async def document_summary(session: AsyncSession, household_id: UUID) -> HouseholdDocumentSummary:
+    """Alle Eingangs-Zaehler in einer Abfrage, unabhaengig von Paging und Suche."""
+    row = (
+        await session.execute(
+            text(
+                "select count(*) as total, "
+                "count(*) filter (where filed_at is null) as inbox, "
+                "count(*) filter (where filed_at is null and status = 'ready') as inbox_ready, "
+                "count(*) filter (where filed_at is null and status in ('pending','processing')) "
+                "as inbox_waiting, "
+                "count(*) filter (where filed_at is null and status = 'failed') as inbox_failed, "
+                "count(*) filter (where status = 'failed') as failed "
+                "from household_documents where household_id = :household_id"
+            ),
+            {"household_id": str(household_id)},
+        )
+    ).one()
+    return HouseholdDocumentSummary(**row._mapping)
+
+
+async def list_document_tags(session: AsyncSession, household_id: UUID) -> list[str]:
+    rows = await session.scalars(
+        text(
+            "select min(t.value) from household_documents d "
+            "cross join lateral unnest(d.tags) as t(value) "
+            "where d.household_id = :household_id "
+            "group by lower(t.value) order by lower(t.value)"
+        ),
+        {"household_id": str(household_id)},
+    )
+    return [str(tag) for tag in rows]
+
+
 async def search_documents(
     session: AsyncSession,
     household_id: UUID,
@@ -222,6 +322,7 @@ async def search_documents(
     doc_type: str | None = None,
     entity_type: str | None = None,
     entity_id: UUID | None = None,
+    collection_id: UUID | None = None,
     limit: int = 10,
     offset: int = 0,
 ) -> list[HouseholdDocumentSearchHit]:
@@ -234,6 +335,7 @@ async def search_documents(
         entity_id=entity_id,
         doc_type=doc_type,
         q=q,
+        collection_id=collection_id,
         limit=limit,
         offset=offset,
     )
@@ -272,7 +374,8 @@ async def list_links(
         await session.execute(
             text(
                 "select l.id, l.document_id, l.entity_type, l.entity_id, l.role, "
-                f"l.created_by, l.created_at, {_LINK_LABEL} as entity_label "
+                f"l.created_by, l.created_at, {_LINK_LABEL} as entity_label, "
+                f"{_LINK_PARENT} as entity_parent_id "
                 "from household_document_links l "
                 "where l.household_id = :household_id and l.document_id = :document_id "
                 "order by l.created_at"
@@ -281,6 +384,30 @@ async def list_links(
         )
     ).all()
     return [HouseholdDocumentLink(**row._mapping) for row in rows]
+
+
+async def funding_version_link_target(
+    session: AsyncSession, household_id: UUID, version_id: UUID
+) -> tuple[str, UUID] | None:
+    """Lesende Zielpruefung fuer globale und eigene Foerderversionen.
+
+    Weil die Haushaltsspalte auf der Version denormalisiert ist, muessen
+    Version und Programm konsistent und unter RLS sichtbar sein.
+    """
+    row = (
+        await session.execute(
+            text(
+                "select p.title || ' · ' || v.source_version as name, p.id as program_id "
+                "from funding_program_versions v join funding_programs p "
+                "on p.id = v.program_id and p.household_id is not distinct from v.household_id "
+                "where v.id = :id and (v.household_id = :household_id or v.household_id is null)"
+            ),
+            {"id": str(version_id), "household_id": str(household_id)},
+        )
+    ).first()
+    if row is None:
+        return None
+    return str(row.name), UUID(str(row.program_id))
 
 
 async def duplicates_of(

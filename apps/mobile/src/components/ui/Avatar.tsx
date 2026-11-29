@@ -22,7 +22,7 @@ type Props = {
 
 /**
  * Quadratische Kachel mit Initialen oder Symbol - der visuelle Anker jeder
- * Listenzeile im Showcase.
+ * Listenzeile.
  *
  * Die Farbe kommt aus dem Namen (toneForLabel), nicht aus dem Zufall: derselbe
  * Haendler hat dadurch auf jedem Bildschirm dieselbe Kachel, und die Liste

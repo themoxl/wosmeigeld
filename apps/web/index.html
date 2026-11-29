@@ -5,23 +5,40 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#ffffff" />
     <title>Finanzplaner</title>
-    <!-- Designwahl (Designkasten aus sia_public, Kopien in public/designkasten/
-         nie von Hand aendern, sondern dort aendern und verteilen). Laeuft VOR
-         allem anderen, damit schon der erste Bildaufbau im gewaehlten Design
-         erscheint. Gemerkt in localStorage "finanzplaner:web:design". -->
+    <!-- Designwahl (Designkasten in public/designkasten/; die Dateien tragen
+         eine Pruefsumme, die nach einer bewussten Aenderung neu gesetzt wird,
+         siehe src/test/designs.test.ts). Laeuft VOR allem anderen, damit schon
+         der erste Bildaufbau im gewaehlten Design erscheint. Gemerkt in localStorage "finanzplaner:web:design". -->
     <link rel="stylesheet" href="/designkasten/designs.css" />
+    <!-- Einstellungen der Installation (Supabase-Adresse, Anon-Key), vom
+         Web-Container beim Start geschrieben - siehe src/lib/runtimeConfig.ts. -->
+    <script src="/runtime-config.js"></script>
     <script src="/designkasten/designs.js"></script>
     <script>
-      // Eigene Designs: Klassisch (Standard, Abschnitt 10.1 des Architekturplans:
-      // helle Arbeitsflaeche) und Klassisch Dunkel. Ihre Farben stehen in
+      // Eigene Designs: Haushaltsbuch (Standard), Klassisch und
+      // Klassisch Dunkel. Ihre Farben stehen in
       // src/styles/global.css und sind die Werte aus @finanzplaner/design-tokens;
       // die Probe hier nennt dieselben Werte (src/test/designs.test.ts prueft das).
       // spiegeln haelt data-theme="light|dark" passend, fuer die Regeln, die nur
       // hell und dunkel unterscheiden.
       Designkasten.start({
         schluessel: "finanzplaner:web:design",
-        standard: "klassisch",
+        standard: "haushaltsbuch",
         eigene: [
+          {
+            id: "haushaltsbuch",
+            name: "Haushaltsbuch",
+            text: "Warmes Papier und Waldgrün",
+            art: "Hell",
+            probe: {
+              kopf: "#fffefa",
+              flaeche: "#f6f5ef",
+              feld: "#dce2d8",
+              a: "#176049",
+              b: "#79501a",
+            },
+            kopfFarbe: "#fffefa",
+          },
           {
             id: "klassisch",
             name: "Klassisch",
@@ -52,14 +69,28 @@
           },
         ],
         auswahl: [
+          "haushaltsbuch",
           "klassisch",
           "light",
+          "morgenlicht",
+          "gletscher",
           "klassisch-dunkel",
           "daemmerung",
+          "nachglut",
+          "graphit",
           "oled",
           "warm",
           "ember",
           "dark",
+          "sternenlicht",
+          "polarlicht",
+          "milchstrasse",
+          "singularitaet",
+          "urknall",
+          "astralnebel",
+          "herbarium",
+          "kronendach",
+          "nachtdschungel",
         ],
         spiegeln: function (id, design) {
           document.documentElement.setAttribute(

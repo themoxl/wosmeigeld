@@ -26,6 +26,8 @@ interface AssistantChatProps {
   /** null = neuer Chat; er entsteht mit der ersten Frage. */
   chatId: string | null;
   onChatCreated: (chatId: string) => void;
+  suggestedQuestion?: string | null;
+  onConsumeSuggestion?: () => void;
 }
 
 /**
@@ -35,7 +37,12 @@ interface AssistantChatProps {
  * eingerichtet (GET /v1/ai/availability), steht statt der Eingabe eine kurze
  * Erklaerung mit Weg in die KI-Einstellungen; der Verlauf bleibt lesbar.
  */
-export function AssistantChat({ chatId, onChatCreated }: AssistantChatProps) {
+export function AssistantChat({
+  chatId,
+  onChatCreated,
+  suggestedQuestion,
+  onConsumeSuggestion,
+}: AssistantChatProps) {
   const chatQuery = useAssistantChat(chatId);
   const chat = chatId ? (chatQuery.data ?? null) : null;
   const messages = chat?.messages ?? [];
@@ -148,14 +155,7 @@ export function AssistantChat({ chatId, onChatCreated }: AssistantChatProps) {
           {chatId ? (
             <p className="assistant-empty">Chat wird geladen …</p>
           ) : (
-            <>
-              <TheaWelcome mood={thea.mood} />
-              {askable && (
-                <p className="assistant-empty">
-                  Gib eine Frage ein oder wähle einen Vorschlag für den Einstieg.
-                </p>
-              )}
-            </>
+            <TheaWelcome mood={thea.mood} />
           )}
         </div>
       )}
@@ -220,6 +220,8 @@ export function AssistantChat({ chatId, onChatCreated }: AssistantChatProps) {
           onCancel={busy ? handleCancel : undefined}
           cancelPending={cancelRun.isPending}
           disabled={Boolean(chatId) && !chat}
+          suggestedQuestion={suggestedQuestion}
+          onConsumeSuggestion={onConsumeSuggestion}
         />
       ) : (
         // Ohne Eingabefeld bleibt ein laufender Auftrag trotzdem abbrechbar.

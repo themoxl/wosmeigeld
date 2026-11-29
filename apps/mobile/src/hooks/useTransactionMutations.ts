@@ -5,7 +5,7 @@ import { flush } from "../offline/queueProcessor";
 import { enqueueEntry, generateId } from "../offline/queueStore";
 import type { QueueEntry, QueueSplitsPayload, QueueUpdatePayload } from "../offline/queueTypes";
 
-// Phase 9 (Offline-Write-Queue): ALLE Buchungs-Schreibvorgaenge laufen ueber
+// Offline-Write-Queue: ALLE Buchungs-Schreibvorgaenge laufen ueber
 // dieselbe Queue - es gibt bewusst keinen zweiten, direkten Online-Codepfad.
 // Ein solcher waere die haeufigste Fehlerquelle: er wuerde nur unter guten
 // Bedingungen getestet und im schlechten Fall die Reihenfolge gegenueber der

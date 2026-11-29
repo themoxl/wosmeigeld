@@ -12,8 +12,7 @@ import { getMe } from "../api/client";
 import type { MeHousehold, MeResponse } from "../api/types";
 import { useAuth } from "../auth/AuthProvider";
 
-// Eigener AsyncStorage-Key fuer die zuletzt gewaehlte Haushalts-ID (siehe
-// Auftrag Punkt 4). Bewusst nicht user-spezifisch benannt: die Auswahl wird
+// Eigener AsyncStorage-Key fuer die zuletzt gewaehlte Haushalts-ID. Bewusst nicht user-spezifisch benannt: die Auswahl wird
 // bei jedem GET /v1/me gegen die tatsaechlich verfuegbaren Haushalte des
 // gerade angemeldeten Nutzers validiert (siehe Effekt unten) und bei
 // Ungueltigkeit automatisch auf den ersten verfuegbaren Haushalt korrigiert -

@@ -18,7 +18,7 @@ import type {
   ReviewItemBookedDuplicate,
 } from "../lib/types";
 
-type Props = { items: ReviewItemBookedDuplicate[]; total: number };
+type Props = { items: ReviewItemBookedDuplicate[]; total: number; compact?: boolean };
 type Action = ResolveBookedDuplicateInput["action"];
 type ActionMode = Action | "ai";
 type MatchFilter = "all" | ReviewItemBookedDuplicate["match"];
@@ -196,7 +196,7 @@ function BookingCell({ booking, outcome }: { booking: Booking; outcome?: "remove
   );
 }
 
-export function BookedDuplicatesPanel({ items, total }: Props) {
+export function BookedDuplicatesPanel({ items, total, compact = false }: Props) {
   const { accessToken } = useAuth();
   const { selectedHouseholdId, selectedHousehold } = useHousehold();
   const queryClient = useQueryClient();
@@ -460,11 +460,13 @@ export function BookedDuplicatesPanel({ items, total }: Props) {
           <h2 id="duplicates-heading" className="card-heading">
             Duplikate im Buchungsbestand <span className="duplicates-total">{total}</span>
           </h2>
-          <p className="duplicates-hint">
-            {canEdit
-              ? "Paare vergleichen, Häkchen setzen und gemeinsam bearbeiten."
-              : "Mögliche Duplikate vergleichen und erneut prüfen."}
-          </p>
+          {(!compact || items.length > 0) && (
+            <p className="duplicates-hint">
+              {canEdit
+                ? "Paare vergleichen, Häkchen setzen und gemeinsam bearbeiten."
+                : "Mögliche Duplikate vergleichen und erneut prüfen."}
+            </p>
+          )}
         </div>
         <button
           className="btn-secondary"
@@ -788,7 +790,8 @@ export function BookedDuplicatesPanel({ items, total }: Props) {
         </>
       ) : (
         <p className="duplicates-empty">
-          Keine offenen Duplikatpaare. Du kannst den Buchungsbestand jederzeit erneut prüfen.
+          Keine offenen Duplikatpaare.
+          {!compact && " Du kannst den Buchungsbestand jederzeit erneut prüfen."}
         </p>
       )}
     </section>

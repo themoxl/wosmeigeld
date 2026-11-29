@@ -1,6 +1,6 @@
 /**
- * Die naechsten zwoelf Monate als Achse (Plan 2.2, "Grafik: eine
- * 12-Monats-Zeitleiste, kein Score"; P2).
+ * Die naechsten zwoelf Monate als Achse - eine 12-Monats-Zeitleiste, kein
+ * Score.
  *
  * Sie beantwortet die eine Frage, die keine Kennzahl beantwortet: *wann wird
  * es eng, und haeuft sich etwas?* Vier Termine im November sind eine
@@ -11,7 +11,7 @@
  * 1. **Bestaetigt und angenommen sehen verschieden aus, und zwar in der Form,
  *    nicht nur in der Farbe.** Bestaetigt ist eine gefuellte Perle mit
  *    Countdown, angenommen eine offene Perle, blass, mit Fragezeichen am Namen
- *    und ausdruecklich ohne Countdown (Plan 2.4, Regel 1 und 3).
+ *    und ausdruecklich ohne Countdown.
  * 2. **Was nicht berechenbar ist, steht nicht auf der Achse.** Eine Police
  *    ohne Hauptfaelligkeit haette dort nur einen erfundenen Platz. Sie
  *    erscheint als Zeile darunter - sichtbar, aber ohne Termin.
@@ -205,9 +205,7 @@ export function DeadlineTimeline({
         <h2 className="insurance-block-title" id="insurance-timeline-title">
           Die nächsten zwölf Monate
         </h2>
-        <span className="insurance-block-hint">
-          Angenommene Termine stehen blass und ohne Countdown
-        </span>
+        <span className="insurance-block-hint">Countdown bis zum empfohlenen Handlungsdatum</span>
       </div>
 
       <div className="card insurance-timeline">
@@ -243,7 +241,14 @@ export function DeadlineTimeline({
               const daysLeft = mark.policy.deadline.days_left;
               const tone = mark.confirmed ? "confirmed" : "assumed";
               const selected = mark.policy.id === selectedPolicyId;
-              const title = `${formatDate(mark.on)} · ${deadlineOriginLabel(mark.policy)}`;
+              const actionOn = mark.policy.deadline.recommended_action_on;
+              const actionHint =
+                mark.confirmed && actionOn && actionOn !== mark.on
+                  ? `Empfohlen bis ${formatDate(actionOn)}`
+                  : null;
+              const title = [formatDate(mark.on), deadlineOriginLabel(mark.policy), actionHint]
+                .filter(Boolean)
+                .join(" · ");
               const inner = (
                 <>
                   {/* Der Countdown haengt am bestaetigten Termin - und nur an
@@ -277,6 +282,11 @@ export function DeadlineTimeline({
                   style={style}
                   title={title}
                   aria-pressed={selected}
+                  aria-description={
+                    actionHint && daysLeft !== null
+                      ? `${actionHint} · ${countdownLabel(daysLeft)}`
+                      : (actionHint ?? undefined)
+                  }
                   aria-label={`${mark.policy.label ?? mark.policy.line_label}, ${formatDate(mark.on)}, ${
                     mark.confirmed ? "bestätigt" : "angenommen – kein Countdown"
                   }`}
@@ -296,17 +306,17 @@ export function DeadlineTimeline({
         <div className="insurance-tl-legend">
           <span>
             <span className="insurance-tl-key insurance-tl-key--confirmed" aria-hidden="true" />
-            bestätigte Frist, mit Countdown
+            Bestätigt
           </span>
           <span>
             <span className="insurance-tl-key insurance-tl-key--assumed" aria-hidden="true" />
-            angenommen – Fragezeichen statt Countdown
+            Angenommen
           </span>
         </div>
 
         {marks.length === 0 && (
           <p className="insurance-tl-note">
-            In den nächsten zwölf Monaten liegt kein berechenbarer Termin.
+            Keine berechenbare Frist in den nächsten zwölf Monaten.
           </p>
         )}
 
@@ -316,9 +326,7 @@ export function DeadlineTimeline({
               {withoutDeadline.length}{" "}
               {withoutDeadline.length === 1 ? "Police ohne" : "Policen ohne"} berechenbare Frist
             </strong>{" "}
-            – {policyNames(withoutDeadline)}.{" "}
-            {withoutDeadline.length === 1 ? "Sie steht" : "Sie stehen"} nicht auf der Achse, weil
-            eine Angabe fehlt; ein geschätzter Platz wäre ein erfundener Termin.
+            · {policyNames(withoutDeadline)}
           </p>
         )}
 
@@ -329,9 +337,7 @@ export function DeadlineTimeline({
                 ? "Ein Termin ist bereits verstrichen"
                 : `${alreadyPassed.length} Termine sind bereits verstrichen`}
             </strong>{" "}
-            – {policyNames(alreadyPassed)}. {alreadyPassed.length === 1 ? "Er liegt" : "Sie liegen"}{" "}
-            vor diesem Fenster und steht
-            {alreadyPassed.length === 1 ? "" : "en"} deshalb nicht auf der Achse.
+            · {policyNames(alreadyPassed)}
           </p>
         )}
 

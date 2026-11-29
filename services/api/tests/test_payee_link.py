@@ -1,4 +1,4 @@
-"""Empfaengerverknuepfung von Buchungen (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, 19.2).
+"""Empfaengerverknuepfung von Buchungen.
 
 Ausgangsbefund: `transactions.payee_id` blieb nach Import und Handanlage
 durchgehend leer, weil keiner der beiden Pfade den Bankempfaenger je gegen
@@ -445,7 +445,7 @@ async def test_apply_links_the_backlog_and_a_second_run_changes_nothing(
 async def test_an_existing_payee_id_is_never_overwritten(
     household_headers: Headers, account_id: str
 ) -> None:
-    """Eine Zuordnung des Nutzers gewinnt immer (Plan 19.6, Leitsatz 5) - auch
+    """Eine Zuordnung des Nutzers gewinnt immer - auch
     dann, wenn der Empfaengertext eindeutig auf einen anderen zeigt."""
     household_id = household_headers["X-Household-Id"]
     await _create_payee(household_id, PAYEE_NAME)

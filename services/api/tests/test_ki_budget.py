@@ -1,6 +1,6 @@
 """Budgetrechnung vor jedem Modellaufruf (app/llm/budget.py) - reine Funktionen.
 
-Port von sia_public/build/ki_budget_selftest.js. Geprueft wird: max_tokens ist
+Geprueft wird: max_tokens ist
 der ganze freie Platz (W - E - A); "passt" erst, wenn die Eingabe nicht in die
 Antwortreserve reicht; exakte Zaehlung ueber den Vorgaenger nur fuer dasselbe
 Anfangsstueck und dieselben Werkzeuge; gleichzeitige Aufrufe verkleinern das
@@ -164,7 +164,7 @@ def test_parts_break_the_input_down() -> None:
 
 
 def test_run_budget_has_the_contract_shape() -> None:
-    """Form wie RunBudget in docs/KI-FELD-SCHNITTSTELLE.md."""
+    """Form wie RunBudget im Vertrag des KI-Felds."""
     shape = _budget(25000, [SYSTEM, QUESTION]).as_run_budget()
 
     assert set(shape) == {

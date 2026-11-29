@@ -1,7 +1,7 @@
 import { forwardRef, type SelectHTMLAttributes } from "react";
 import type { SavingsGoal } from "../../lib/types";
 
-// Sparziel-Dropdown fuer den Split-Editor (Abschnitt 6.7: goal_id sitzt am
+// Sparziel-Dropdown fuer den Split-Editor (goal_id sitzt am
 // Split, analog zu category_id). value === "" bedeutet "kein Sparziel"
 // (goal_id: null).
 interface GoalSelectProps extends Omit<

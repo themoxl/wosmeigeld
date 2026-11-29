@@ -11,21 +11,17 @@ test.describe("Buchung anlegen", () => {
 
     await page.goto("/buchungen");
 
-    // Ausdruecklich auf das Anlegeformular gescopet: "Konto" und "Betrag"
-    // kommen auf der Seite mehrfach vor (Konto-Filter der Werkzeugleiste,
-    // Spaltenkopf "Betrag" mit Sortier- und Filterschaltflaechen). Ein
-    // ungescopeter getByLabel trifft mehrere Elemente und laeuft in einen
-    // Strict-Mode-Fehler.
-    const form = page.locator("form.inline-form");
+    await page.getByRole("button", { name: "Neue Buchung" }).click();
+    const form = page.getByRole("dialog", { name: "Neue Buchung" });
 
     await form.getByLabel("Konto").selectOption({ label: "Girokonto" });
-    await form.getByLabel("Betrag").fill("25,00");
+    const amount = form.getByRole("textbox", { name: "Betrag", exact: true });
+    await expect(amount).toHaveAccessibleDescription("EUR");
+    await amount.fill("25,00");
     await form.getByLabel("Notiz (optional)").fill(marker);
     await page.getByRole("button", { name: "Buchung anlegen" }).click();
 
-    // Formular leert sich nach erfolgreichem Anlegen (Notiz/Betrag zurueckgesetzt).
-    await expect(form.getByLabel("Notiz (optional)")).toHaveValue("");
-    await expect(form.getByLabel("Betrag")).toHaveValue("");
+    await expect(form).toBeHidden();
 
     const row = page.locator("table.txn-table tbody tr").filter({ hasText: marker });
     await expect(row).toBeVisible();

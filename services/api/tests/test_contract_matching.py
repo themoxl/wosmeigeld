@@ -176,6 +176,38 @@ def test_a_short_contract_key_alone_is_no_proof_of_identity() -> None:
     assert cms.identity_score(long_key, via_collector) == 1.00
 
 
+def test_merged_source_identity_can_match_a_new_payment_for_the_target() -> None:
+    alias = cms.ContractMergeAlias(
+        _CONTRACT_B,
+        "OLD-MANDATE-4711",
+        _OTHER_PAYEE,
+        frozenset({cms.payee_key("MaxEnergy Alt GmbH")}),
+    )
+    spec = _spec(contract_key="NEW-MANDATE-4711", payee_id=_PAYEE, merge_aliases=(alias,))
+    payment = _tx(
+        6,
+        _DUE,
+        -16_000,
+        payee_id=_OTHER_PAYEE,
+        payee_label="MaxEnergy Alt GmbH",
+        purpose="LASTSCHRIFT OLD-MANDATE-4711",
+    )
+    assert cms.identity_score(spec, payment) == 1.0
+    assert cms.classify_hit(spec, _scored(spec, payment)) == "price_change"
+    # Nach einem Undo gehoert der alte Schluessel nicht mehr zum Ziel.
+    assert cms.identity_score(_spec(contract_key=spec.contract_key, payee_id=_PAYEE), payment) == 0
+
+
+def test_a_merged_name_alone_does_not_allow_an_unproven_price_change() -> None:
+    alias = cms.ContractMergeAlias(
+        _CONTRACT_B, None, None, frozenset({cms.payee_key("MaxEnergy Alt GmbH")})
+    )
+    spec = _spec(merge_aliases=(alias,))
+    payment = _tx(6, _DUE, -16_000, payee_label="MaxEnergy Alt GmbH")
+    assert cms.identity_score(spec, payment) == 0.60
+    assert cms.classify_hit(spec, _scored(spec, payment)) is None
+
+
 def test_a_stranger_is_not_a_candidate_at_all() -> None:
     """Identitaet 0 heisst: die Buchung liegt nur zufaellig im Fenster."""
     assert (
@@ -318,7 +350,7 @@ def test_pick_best_match_prefers_the_plausible_amount_over_the_higher_score() ->
 
 
 def test_pick_best_is_an_alias_of_pick_best_candidate() -> None:
-    """Der Plan nennt die Funktion an einer Stelle so; der Alias haelt beide
+    """Die Funktion ist auch unter diesem Namen bekannt; der Alias haelt beide
     Namen gueltig, damit spaetere Aufrufer nicht ins Leere greifen."""
     assert cms.pick_best is cms.pick_best_candidate
 

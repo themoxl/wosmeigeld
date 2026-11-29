@@ -1,4 +1,4 @@
-"""API-Endpunkte fuer Essensplan, Einkaufsliste und Wochenbudget (Phase 8)."""
+"""API-Endpunkte fuer Essensplan, Einkaufsliste und Wochenbudget."""
 
 from collections import defaultdict
 from typing import Annotated, Any
@@ -10,7 +10,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import get_household_session, require_household_editor
+from app.auth.dependencies import get_current_user, get_household_session, require_household_editor
+from app.auth.jwt import AuthenticatedUser
 from app.schemas.grocery import (
     DishCreate,
     DishIngredientBulkCreate,
@@ -52,7 +53,20 @@ from app.schemas.grocery import (
     WeekPlanSuggestionInput,
     WeekPlanSuggestionResult,
 )
-from app.services import grocery_ai_service, grocery_pricing_service
+from app.schemas.household_document import HouseholdDocumentLinkCreate
+from app.schemas.recipe_document import (
+    RecipeDocumentImport,
+    RecipeDocumentInput,
+    RecipeDocumentSuggestion,
+)
+from app.services import (
+    grocery_ai_service,
+    grocery_pricing_service,
+    grocery_read_service,
+    household_document_queries,
+    household_document_service,
+    recipe_document_service,
+)
 from app.services.ai_answers import AIStepError
 from app.services.grocery_service import (
     collect_week_ingredients,
@@ -65,9 +79,8 @@ router = APIRouter(tags=["grocery"])
 HouseholdSession = Annotated[tuple[AsyncSession, UUID], Depends(get_household_session)]
 # Schreibende Endpunkte: 403 statt stillem Nichtstun, wenn die Rolle nicht
 # schreiben darf (siehe app/auth/dependencies.py).
-HouseholdEditorSession = Annotated[
-    tuple[AsyncSession, UUID], Depends(require_household_editor)
-]
+HouseholdEditorSession = Annotated[tuple[AsyncSession, UUID], Depends(require_household_editor)]
+CurrentUser = Annotated[AuthenticatedUser, Depends(get_current_user)]
 
 _MEAL_WEEK_COLUMNS = "id, week_start, budget_minor, note, created_at"
 _DISH_COLUMNS = (
@@ -168,14 +181,7 @@ async def _to_shopping_list_response(
 @router.get("/meal-weeks", response_model=list[MealWeekResponse])
 async def list_meal_weeks(session_ctx: HouseholdSession) -> list[MealWeekResponse]:
     db, household_id = session_ctx
-    res = await db.execute(
-        text(
-            f"select {_MEAL_WEEK_COLUMNS} from meal_weeks "
-            "where household_id = :household_id order by week_start desc"
-        ),
-        {"household_id": str(household_id)},
-    )
-    return [_to_meal_week_response(row) for row in res]
+    return await grocery_read_service.list_meal_weeks(db, household_id)
 
 
 @router.post("/meal-weeks", response_model=MealWeekResponse, status_code=status.HTTP_201_CREATED)
@@ -265,79 +271,21 @@ async def get_meal_week_summary(
 
 
 # --- Gerichte-Katalog ---
-# usage_count zaehlt die geplanten Mahlzeiten, die aus diesem Katalogeintrag
-# entstanden sind. Als Unterabfrage statt als Join+group by, damit die
-# Spaltenliste unveraendert bleibt und Gerichte ohne Verwendung sauber mit 0
-# herauskommen.
-_DISH_SELECT_COLUMNS = (
-    "d.id, d.name, d.default_meal_type, d.default_servings, d.estimated_cost_minor, "
-    "d.category, d.note, d.created_at, d.updated_at, "
-    "(select count(*) from meals m where m.dish_id = d.id)::int as usage_count, "
-    "(select count(*) from dish_ingredients i where i.dish_id = d.id)::int as ingredient_count"
-)
-
 _DISH_INGREDIENT_COLUMNS = (
     "id, dish_id, name, quantity, unit, category, note, sort_order, created_at, updated_at"
 )
 
 
-def _to_dish_response(
-    row: Any, costs: dict[UUID, grocery_pricing_service.DishCost]
-) -> DishResponse:
-    """Baut die Antwort samt Kostenbild.
-
-    effective_cost_minor haelt die Vorrangregel an EINER Stelle fest: eine von
-    Hand eingetragene Schaetzung uebersteuert die Berechnung, solange sie
-    dasteht. Das Frontend liest den Wert, statt die Regel nachzubauen."""
-    cost = costs.get(row.id)
-    computed = cost.computed_cost_minor if cost and cost.priced_ingredients > 0 else None
-    effective = row.estimated_cost_minor if row.estimated_cost_minor is not None else computed
-    return DishResponse(
-        **row._mapping,
-        computed_cost_minor=computed,
-        unpriced_ingredients=cost.unpriced_ingredients if cost else 0,
-        priced_ingredients=cost.priced_ingredients if cost else 0,
-        unquantified_ingredients=cost.unquantified_ingredients if cost else 0,
-        effective_cost_minor=effective,
-        # Ganze Cent: eine Portion mit halben Cent zu beziffern taeuscht eine
-        # Genauigkeit vor, die eine Schaetzung nicht hat.
-        cost_per_serving_minor=(
-            None if effective is None else round(effective / row.default_servings)
-        ),
-    )
-
-
 async def _fetch_dish(
     session: AsyncSession, household_id: UUID, dish_id: UUID
 ) -> DishResponse | None:
-    row = (
-        await session.execute(
-            text(
-                f"select {_DISH_SELECT_COLUMNS} from dishes d "
-                "where d.id = :id and d.household_id = :household_id"
-            ),
-            {"id": str(dish_id), "household_id": str(household_id)},
-        )
-    ).first()
-    if row is None:
-        return None
-    costs = await grocery_pricing_service.load_dish_costs(session, household_id)
-    return _to_dish_response(row, costs)
+    return await grocery_read_service.fetch_dish(session, household_id, dish_id)
 
 
 @router.get("/dishes", response_model=list[DishResponse])
 async def list_dishes(session_ctx: HouseholdSession) -> list[DishResponse]:
     db, household_id = session_ctx
-    res = await db.execute(
-        text(
-            f"select {_DISH_SELECT_COLUMNS} from dishes d "
-            "where d.household_id = :household_id order by lower(d.name) asc"
-        ),
-        {"household_id": str(household_id)},
-    )
-    rows = res.all()
-    costs = await grocery_pricing_service.load_dish_costs(db, household_id)
-    return [_to_dish_response(row, costs) for row in rows]
+    return await grocery_read_service.list_dishes(db, household_id)
 
 
 @router.get("/dishes/price-gaps", response_model=list[PriceGapResponse])
@@ -395,72 +343,85 @@ async def seed_default_dishes(session_ctx: HouseholdEditorSession) -> dict[str, 
     session, household_id = session_ctx
     defaults: list[dict[str, Any]] = [
         {
-            "name": "Nudeln mit Hackfleischsoße", "category": "meat", "default_meal_type": "dinner",
+            "name": "Nudeln mit Hackfleischsoße",
+            "category": "meat",
+            "default_meal_type": "dinner",
             "ingredients": [
                 {"name": "Spaghetti", "amount": 500, "unit": "g"},
                 {"name": "Hackfleisch gemischt", "amount": 500, "unit": "g"},
                 {"name": "Stückige Tomaten (Dose)", "amount": 800, "unit": "g"},
-                {"name": "Zwiebeln", "amount": 2, "unit": "Stück"}
-            ]
+                {"name": "Zwiebeln", "amount": 2, "unit": "Stück"},
+            ],
         },
         {
-            "name": "Chili con Carne", "category": "meat", "default_meal_type": "dinner",
+            "name": "Chili con Carne",
+            "category": "meat",
+            "default_meal_type": "dinner",
             "ingredients": [
                 {"name": "Hackfleisch gemischt", "amount": 500, "unit": "g"},
                 {"name": "Kidneybohnen (Dose)", "amount": 400, "unit": "g"},
                 {"name": "Mais (Dose)", "amount": 285, "unit": "g"},
-                {"name": "Passierte Tomaten", "amount": 500, "unit": "g"}
-            ]
+                {"name": "Passierte Tomaten", "amount": 500, "unit": "g"},
+            ],
         },
         {
-            "name": "Schnitzel mit Kartoffelsalat", "category": "meat",
+            "name": "Schnitzel mit Kartoffelsalat",
+            "category": "meat",
             "default_meal_type": "dinner",
             "ingredients": [
                 {"name": "Schweineschnitzel", "amount": 4, "unit": "Stück"},
                 {"name": "Kartoffeln", "amount": 1000, "unit": "g"},
-                {"name": "Zwiebeln", "amount": 1, "unit": "Stück"}
-            ]
+                {"name": "Zwiebeln", "amount": 1, "unit": "Stück"},
+            ],
         },
         {
-            "name": "Pommes frites", "category": "vegetarian", "default_meal_type": "snack",
-            "ingredients": [
-                {"name": "Pommes frites (TK)", "amount": 1000, "unit": "g"}
-            ]
+            "name": "Pommes frites",
+            "category": "vegetarian",
+            "default_meal_type": "snack",
+            "ingredients": [{"name": "Pommes frites (TK)", "amount": 1000, "unit": "g"}],
         },
         {
-            "name": "Pfannkuchen", "category": "vegetarian", "default_meal_type": "lunch",
+            "name": "Pfannkuchen",
+            "category": "vegetarian",
+            "default_meal_type": "lunch",
             "ingredients": [
                 {"name": "Mehl", "amount": 400, "unit": "g"},
                 {"name": "Eier", "amount": 4, "unit": "Stück"},
-                {"name": "Milch", "amount": 500, "unit": "ml"}
-            ]
+                {"name": "Milch", "amount": 500, "unit": "ml"},
+            ],
         },
         {
-            "name": "Pizza Margherita", "category": "vegetarian", "default_meal_type": "dinner",
+            "name": "Pizza Margherita",
+            "category": "vegetarian",
+            "default_meal_type": "dinner",
             "ingredients": [
                 {"name": "Pizzateig (Rolle)", "amount": 1, "unit": "Stück"},
                 {"name": "Passierte Tomaten", "amount": 300, "unit": "g"},
-                {"name": "Mozzarella", "amount": 250, "unit": "g"}
-            ]
+                {"name": "Mozzarella", "amount": 250, "unit": "g"},
+            ],
         },
         {
-            "name": "Linsensuppe", "category": "meat", "default_meal_type": "lunch",
+            "name": "Linsensuppe",
+            "category": "meat",
+            "default_meal_type": "lunch",
             "ingredients": [
                 {"name": "Linsen", "amount": 500, "unit": "g"},
                 {"name": "Suppengrün", "amount": 1, "unit": "Bund"},
-                {"name": "Wiener Würstchen", "amount": 4, "unit": "Stück"}
-            ]
+                {"name": "Wiener Würstchen", "amount": 4, "unit": "Stück"},
+            ],
         },
         {
-            "name": "Käsespätzle", "category": "vegetarian", "default_meal_type": "dinner",
+            "name": "Käsespätzle",
+            "category": "vegetarian",
+            "default_meal_type": "dinner",
             "ingredients": [
                 {"name": "Spätzle", "amount": 500, "unit": "g"},
                 {"name": "Emmentaler gerieben", "amount": 200, "unit": "g"},
-                {"name": "Röstzwiebeln", "amount": 100, "unit": "g"}
-            ]
+                {"name": "Röstzwiebeln", "amount": 100, "unit": "g"},
+            ],
         },
     ]
-    
+
     count = 0
     for d in defaults:
         check_query = text(
@@ -470,7 +431,7 @@ async def seed_default_dishes(session_ctx: HouseholdEditorSession) -> dict[str, 
         res = await session.execute(check_query, {"household_id": household_id, "name": d["name"]})
         row = res.fetchone()
         dish_id = row[0] if row else None
-        
+
         if not dish_id:
             # BEWUSST ohne estimated_cost_minor: die Spalte ist eine
             # Uebersteuerung der Berechnung, keine Startzahl. Ein Seeder, der
@@ -485,38 +446,41 @@ async def seed_default_dishes(session_ctx: HouseholdEditorSession) -> dict[str, 
                 VALUES (:household_id, :name, :default_meal_type, :category, 2)
                 RETURNING id
             """)
-            res = await session.execute(insert_query, {
-                "household_id": household_id,
-                "name": d["name"],
-                "default_meal_type": d["default_meal_type"],
-                "category": d["category"]
-            })
+            res = await session.execute(
+                insert_query,
+                {
+                    "household_id": household_id,
+                    "name": d["name"],
+                    "default_meal_type": d["default_meal_type"],
+                    "category": d["category"],
+                },
+            )
             inserted = res.fetchone()
             assert inserted is not None  # gerade eingefuegt
             dish_id = inserted[0]
             count += 1
-            
+
             # Insert ingredients
             for ing in d["ingredients"]:
                 ing_query = text("""
                     INSERT INTO dish_ingredients (household_id, dish_id, name, quantity, unit)
                     VALUES (:household_id, :dish_id, :name, :quantity, :unit)
                 """)
-                await session.execute(ing_query, {
-                    "household_id": household_id,
-                    "dish_id": dish_id,
-                    "name": ing["name"],
-                    "quantity": ing["amount"],
-                    "unit": ing["unit"]
-                })
-            
+                await session.execute(
+                    ing_query,
+                    {
+                        "household_id": household_id,
+                        "dish_id": dish_id,
+                        "name": ing["name"],
+                        "quantity": ing["amount"],
+                        "unit": ing["unit"],
+                    },
+                )
+
     return {"seeded": count}
 
 
-
-@router.post("/dishes", response_model=DishResponse, status_code=status.HTTP_201_CREATED)
-async def create_dish(payload: DishCreate, session_ctx: HouseholdEditorSession) -> DishResponse:
-    db, household_id = session_ctx
+async def _insert_dish(db: AsyncSession, household_id: UUID, payload: DishCreate) -> UUID:
     try:
         res = await db.execute(
             text(
@@ -543,8 +507,88 @@ async def create_dish(payload: DishCreate, session_ctx: HouseholdEditorSession) 
             status_code=status.HTTP_409_CONFLICT, detail="dish_name_already_exists"
         ) from exc
 
-    dish = await _fetch_dish(db, household_id, res.one().id)
+    return UUID(str(res.one().id))
+
+
+@router.post("/dishes", response_model=DishResponse, status_code=status.HTTP_201_CREATED)
+async def create_dish(payload: DishCreate, session_ctx: HouseholdEditorSession) -> DishResponse:
+    db, household_id = session_ctx
+    dish_id = await _insert_dish(db, household_id, payload)
+    dish = await _fetch_dish(db, household_id, dish_id)
     assert dish is not None  # gerade eingefuegt
+    return dish
+
+
+@router.post("/dishes/recipe-suggestion", response_model=RecipeDocumentSuggestion)
+async def suggest_document_recipe(
+    payload: RecipeDocumentInput, session_ctx: HouseholdEditorSession
+) -> RecipeDocumentSuggestion | JSONResponse:
+    """Extract an editable suggestion. No dish or ingredient has been created yet."""
+    db, household_id = session_ctx
+    try:
+        return await recipe_document_service.suggest_recipe(db, household_id, payload.document_id)
+    except AIStepError as exc:
+        return exc.response()
+
+
+@router.post(
+    "/dishes/from-document", response_model=DishResponse, status_code=status.HTTP_201_CREATED
+)
+async def create_document_recipe(
+    payload: RecipeDocumentImport, session_ctx: HouseholdEditorSession, user: CurrentUser
+) -> DishResponse:
+    """Save the reviewed recipe, ingredients and DMS source link atomically."""
+    db, household_id = session_ctx
+    source = (
+        await db.execute(
+            text(
+                "select status from household_documents "
+                "where id = :id and household_id = :household_id for update"
+            ),
+            {"id": str(payload.document_id), "household_id": str(household_id)},
+        )
+    ).first()
+    if source is None:
+        raise household_document_queries.not_found()
+    if source.status != "ready":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="household_document_not_ready"
+        )
+
+    # Keep the actual recipe text separate from its canonical DMS relationship.
+    # Historical imports with plain-text source lines remain readable in the UI.
+    dish_id = await _insert_dish(
+        db,
+        household_id,
+        DishCreate(name=payload.name, default_servings=payload.servings, note=payload.preparation),
+    )
+    await household_document_service.create_link(
+        db,
+        household_id,
+        user.id,
+        payload.document_id,
+        HouseholdDocumentLinkCreate(entity_type="dish", entity_id=dish_id, role="source"),
+    )
+    await db.execute(
+        text(
+            "insert into dish_ingredients "
+            "(household_id, dish_id, name, quantity, unit, sort_order) "
+            "values (:household_id, :dish_id, :name, :quantity, :unit, :sort_order)"
+        ),
+        [
+            {
+                "household_id": str(household_id),
+                "dish_id": str(dish_id),
+                "name": item.name,
+                "quantity": item.quantity,
+                "unit": item.unit,
+                "sort_order": index,
+            }
+            for index, item in enumerate(payload.ingredients, 1)
+        ],
+    )
+    dish = await _fetch_dish(db, household_id, dish_id)
+    assert dish is not None
     return dish
 
 
@@ -605,22 +649,7 @@ def _to_ingredient_response(
     prices: dict[str, grocery_pricing_service.PriceEntry],
     conversions: dict[str, grocery_pricing_service.Conversion] | None = None,
 ) -> DishIngredientResponse:
-    key = row.name.strip().lower()
-    price = prices.get(key)
-    result = grocery_pricing_service.cost_detail(
-        row.quantity, row.unit, price, (conversions or {}).get(key)
-    )
-    cost = None if result is None else result.minor
-    # Einheitenkonflikt heisst: Preis vorhanden, Menge vorhanden, trotzdem
-    # keine Kosten. Nur dann - eine fehlende Menge ("Salz") ist kein Konflikt.
-    unit_mismatch = price is not None and row.quantity is not None and cost is None
-    return DishIngredientResponse(
-        **row._mapping,
-        cost_minor=cost,
-        has_price=price is not None,
-        unit_mismatch=unit_mismatch,
-        cost_is_estimated=result is not None and result.used_conversion,
-    )
+    return grocery_read_service.to_ingredient_response(row, prices, conversions)
 
 
 @router.get("/dishes/{dish_id}/ingredients", response_model=list[DishIngredientResponse])
@@ -629,18 +658,7 @@ async def list_dish_ingredients(
 ) -> list[DishIngredientResponse]:
     db, household_id = session_ctx
     await _assert_dish_in_household(db, dish_id, household_id)
-    res = await db.execute(
-        text(
-            f"select {_DISH_INGREDIENT_COLUMNS} from dish_ingredients "
-            "where household_id = :household_id and dish_id = :dish_id "
-            "order by sort_order asc, created_at asc"
-        ),
-        {"household_id": str(household_id), "dish_id": str(dish_id)},
-    )
-    rows = res.all()
-    prices = await grocery_pricing_service.load_price_lookup(db, household_id)
-    conversions = await grocery_pricing_service.load_conversions(db, household_id)
-    return [_to_ingredient_response(row, prices, conversions) for row in rows]
+    return await grocery_read_service.list_dish_ingredients(db, household_id, dish_id)
 
 
 # --- Zutaten-Preisliste ---
@@ -763,9 +781,7 @@ async def update_ingredient_price(
 
 
 @router.delete("/ingredient-prices/{price_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_ingredient_price(
-    price_id: UUID, session_ctx: HouseholdEditorSession
-) -> None:
+async def delete_ingredient_price(price_id: UUID, session_ctx: HouseholdEditorSession) -> None:
     """Entfernt nur den Preis. Die Zutat bleibt in jedem Rezept stehen, das
     Gericht ist danach lediglich wieder unbewertet."""
     db, household_id = session_ctx
@@ -864,9 +880,7 @@ async def create_ingredient_alias(
 
 
 @router.delete("/ingredient-aliases/{alias_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_ingredient_alias(
-    alias_id: UUID, session_ctx: HouseholdEditorSession
-) -> None:
+async def delete_ingredient_alias(alias_id: UUID, session_ctx: HouseholdEditorSession) -> None:
     """Nimmt nur die Zuordnung zurueck. Rezept und Preis bleiben, die Zutat
     steht danach wieder als Luecke da."""
     db, household_id = session_ctx
@@ -994,9 +1008,7 @@ async def create_unit_conversion(
 @router.delete(
     "/ingredient-unit-conversions/{conversion_id}", status_code=status.HTTP_204_NO_CONTENT
 )
-async def delete_unit_conversion(
-    conversion_id: UUID, session_ctx: HouseholdEditorSession
-) -> None:
+async def delete_unit_conversion(conversion_id: UUID, session_ctx: HouseholdEditorSession) -> None:
     """Nimmt die Umrechnung zurueck. Die Zutat steht danach wieder als Luecke
     da - besser als eine Zahl, hinter der niemand mehr steht."""
     db, household_id = session_ctx
@@ -1117,8 +1129,7 @@ async def create_dish_ingredients_bulk(
     next_sort = (
         await db.execute(
             text(
-                "select coalesce(max(sort_order), 0) from dish_ingredients "
-                "where dish_id = :dish_id"
+                "select coalesce(max(sort_order), 0) from dish_ingredients where dish_id = :dish_id"
             ),
             {"dish_id": str(payload.dish_id)},
         )
@@ -1156,9 +1167,7 @@ async def create_dish_ingredients_bulk(
     return created
 
 
-@router.post(
-    "/dishes/{dish_id}/ingredient-suggestions", response_model=IngredientSuggestionResult
-)
+@router.post("/dishes/{dish_id}/ingredient-suggestions", response_model=IngredientSuggestionResult)
 async def suggest_dish_ingredients(
     dish_id: UUID, session_ctx: HouseholdEditorSession
 ) -> IngredientSuggestionResult | JSONResponse:
@@ -1174,9 +1183,7 @@ async def suggest_dish_ingredients(
 
 
 @router.delete("/dish-ingredients/{ingredient_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_dish_ingredient(
-    ingredient_id: UUID, session_ctx: HouseholdEditorSession
-) -> None:
+async def delete_dish_ingredient(ingredient_id: UUID, session_ctx: HouseholdEditorSession) -> None:
     db, household_id = session_ctx
     deleted = (
         await db.execute(
@@ -1198,15 +1205,7 @@ async def delete_dish_ingredient(
 async def list_meals(meal_week_id: UUID, session_ctx: HouseholdSession) -> list[MealResponse]:
     db, household_id = session_ctx
     await _assert_meal_week_in_household(db, meal_week_id, household_id)
-    res = await db.execute(
-        text(
-            f"select {_MEAL_COLUMNS} from meals "
-            "where household_id = :household_id and meal_week_id = :meal_week_id "
-            "order by meal_date asc, created_at asc"
-        ),
-        {"household_id": str(household_id), "meal_week_id": str(meal_week_id)},
-    )
-    return [_to_meal_response(row) for row in res]
+    return await grocery_read_service.list_week_meals(db, household_id, meal_week_id)
 
 
 @router.post("/meals", response_model=MealResponse, status_code=status.HTTP_201_CREATED)
@@ -1294,9 +1293,7 @@ async def create_meals_bulk(
     return created
 
 
-@router.post(
-    "/meal-weeks/{meal_week_id}/plan-suggestions", response_model=WeekPlanSuggestionResult
-)
+@router.post("/meal-weeks/{meal_week_id}/plan-suggestions", response_model=WeekPlanSuggestionResult)
 async def suggest_week_plan(
     meal_week_id: UUID, payload: WeekPlanSuggestionInput, session_ctx: HouseholdEditorSession
 ) -> WeekPlanSuggestionResult | JSONResponse:
@@ -1361,9 +1358,7 @@ async def delete_meal(meal_id: UUID, session_ctx: HouseholdEditorSession) -> Non
     db, household_id = session_ctx
     deleted = (
         await db.execute(
-            text(
-                "delete from meals where id = :id and household_id = :household_id returning id"
-            ),
+            text("delete from meals where id = :id and household_id = :household_id returning id"),
             {"id": str(meal_id), "household_id": str(household_id)},
         )
     ).first()
@@ -1450,9 +1445,7 @@ async def update_shopping_list(
 
 
 @router.delete("/shopping-lists/{shopping_list_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_shopping_list(
-    shopping_list_id: UUID, session_ctx: HouseholdEditorSession
-) -> None:
+async def delete_shopping_list(shopping_list_id: UUID, session_ctx: HouseholdEditorSession) -> None:
     db, household_id = session_ctx
     deleted = (
         await db.execute(
@@ -1464,9 +1457,7 @@ async def delete_shopping_list(
         )
     ).first()
     if deleted is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="shopping_list_not_found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="shopping_list_not_found")
 
 
 # --- Einkaufsliste: Artikel ---
@@ -1575,9 +1566,7 @@ async def delete_shopping_item(item_id: UUID, session_ctx: HouseholdEditorSessio
         )
     ).first()
     if deleted is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="shopping_item_not_found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="shopping_item_not_found")
 
 
 @router.post(
@@ -1616,9 +1605,7 @@ async def fill_shopping_list_from_meals(
     ).one()
 
     conversions = await grocery_pricing_service.load_conversions(db, household_id)
-    collected = await collect_week_ingredients(
-        db, household_id, week_row.meal_week_id, conversions
-    )
+    collected = await collect_week_ingredients(db, household_id, week_row.meal_week_id, conversions)
     prices = await grocery_pricing_service.load_price_lookup(db, household_id)
 
     existing_rows = (
@@ -1761,7 +1748,7 @@ async def link_purchase(
     shopping_list_id: UUID, payload: PurchaseLinkCreate, session_ctx: HouseholdEditorSession
 ) -> PurchaseLinkResponse:
     """Verknuepft eine Einkaufsliste mit einer ganzen, echten Banktransaktion.
-    Keine Artikelaufteilung aus dem Kontoauszug (Abschnitt 6.8) - die
+    Keine Artikelaufteilung aus dem Kontoauszug - die
     Transaktion wird als Ganzes verknuepft, nie ein Teilbetrag."""
     db, household_id = session_ctx
     await _assert_shopping_list_in_household(db, shopping_list_id, household_id)

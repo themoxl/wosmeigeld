@@ -4,8 +4,8 @@ import { AppState, Platform } from "react-native";
 import { secureSessionStorage } from "./tokenStore";
 
 // Auth laeuft NICHT ueber die eigene API, sondern client-seitig direkt gegen
-// Supabase Auth (siehe FINANZ_APP_ARCHITEKTURPLAN.md Abschnitt 2: "JWT wird
-// durch die BFF-API validiert", nicht dort ausgestellt). Die Werte unten sind
+// Supabase Auth: der JWT wird durch die BFF-API validiert, nicht dort
+// ausgestellt. Die Werte unten sind
 // dieselben Demo-Zugangsdaten, die `supabase start` fuer JEDES lokale Projekt
 // gleich erzeugt und die in .env.example ausdruecklich als "kein echtes
 // Secret" dokumentiert sind - deshalb hier als Fallback vertretbar, exakt
@@ -45,8 +45,7 @@ const noopStorage = {
 
 // expo-secure-store nutzt auf iOS/Android den geraeteeigenen sicheren
 // Schluesselspeicher (Keychain/Keystore) und ist dort dem bisherigen
-// unverschluesselten AsyncStorage vorzuziehen (Architekturplan Abschnitt 5
-// "Mobile Sicherheit"). Im Web-Build existiert kein Keychain-Aequivalent,
+// unverschluesselten AsyncStorage vorzuziehen. Im Web-Build existiert kein Keychain-Aequivalent,
 // das aus JavaScript erreichbar waere - expo-secure-store unterstuetzt Web
 // nicht, daher bleibt dort AsyncStorage (dessen Web-Implementierung
 // `window.localStorage` nutzt) die einzig sinnvolle Wahl.

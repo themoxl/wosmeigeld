@@ -17,6 +17,9 @@ export const THEA_LINK_ROUTES = [
   "/buchungen",
   "/dokumente",
   "/review",
+  "/vorhaben",
+  "/foerderungen",
+  "/lebensmittel",
 ] as const;
 
 const ROUTES = new Set<string>(THEA_LINK_ROUTES);
@@ -33,12 +36,14 @@ export interface TheaLink {
 }
 
 function kindOf(pathname: string, params: URLSearchParams): string | null {
+  if (PROJECT_ROUTE.test(pathname)) return "Vorhaben";
   switch (pathname) {
     case "/fixkosten":
       return params.has("contract_id") ? "Vertrag" : null;
     case "/erstattungen":
       if (params.has("case_id")) return "Fall";
       if (params.has("document_id")) return "Beleg";
+      if (params.has("folder_id")) return "Privater Ordner";
       return null;
     case "/versicherungen":
       if (params.has("policy_id")) return "Police";
@@ -47,11 +52,25 @@ function kindOf(pathname: string, params: URLSearchParams): string | null {
     case "/buchungen":
       return params.has("transaction_id") ? "Buchung" : null;
     case "/dokumente":
-      return params.has("document_id") ? "Dokument" : null;
+      if (params.has("document_id")) return "Dokument";
+      if (params.has("collection_id")) return "Sammlung";
+      return null;
+    case "/foerderungen":
+      return params.has("program_id")
+        ? "Förderung"
+        : params.get("tab") === "pruefung"
+          ? "Fördercheck"
+          : null;
+    case "/lebensmittel":
+      if (params.has("dish_id")) return "Gericht";
+      if (params.get("tab") === "essensplan") return "Essensplan";
+      return null;
     default:
       return null;
   }
 }
+
+const PROJECT_ROUTE = /^\/vorhaben\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Rueckstrich, Leer- und Steuerzeichen: in einem Router-Pfad nie gewollt. */
 function hasUnsafeChar(text: string): boolean {
@@ -76,7 +95,11 @@ export function safeTheaLink(link: unknown): TheaLink | null {
   } catch {
     return null;
   }
-  if (url.origin !== SAFE_ORIGIN || !ROUTES.has(url.pathname)) return null;
+  if (
+    url.origin !== SAFE_ORIGIN ||
+    (!ROUTES.has(url.pathname) && !PROJECT_ROUTE.test(url.pathname))
+  )
+    return null;
   const text = label.trim();
   if (!text) return null;
   return {

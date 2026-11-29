@@ -15,7 +15,7 @@ const MODE_OPTIONS = [
   { value: "signUp" as const, label: "Registrieren" },
 ];
 
-// Login/Signup-Screen ausserhalb der (tabs)-Gruppe (Auftrag Punkt 3). Auth
+// Login/Signup-Screen ausserhalb der (tabs)-Gruppe. Auth
 // laeuft direkt gegen Supabase (siehe src/auth/AuthProvider.tsx); bei Erfolg
 // uebernimmt app/_layout.tsx den Redirect zurueck in die App.
 export default function LoginScreen() {

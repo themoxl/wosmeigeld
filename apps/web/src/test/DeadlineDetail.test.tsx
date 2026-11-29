@@ -140,6 +140,23 @@ function herkunft(index: number): string {
 }
 
 describe("DeadlineDetail – die fünf Glieder", () => {
+  it("zeigt das Absendedatum sofort und öffnet die unveränderte Herleitung bei Bedarf", async () => {
+    renderHerleitung();
+
+    const ergebnis = screen.getByRole("region", { name: "Empfohlen absenden bis" });
+    const daten = ergebnis.querySelector(".insurance-deadline-result");
+    expect(daten).toHaveTextContent("20.09.2026");
+    const rechtlichesFristende = daten?.querySelector(".insurance-deadline-legal");
+    expect(rechtlichesFristende).toHaveTextContent("Rechtliches Fristende");
+    expect(rechtlichesFristende).toHaveTextContent("30.09.2026");
+    const summary = screen.getByText("Herleitung");
+    const details = summary.closest("details");
+    expect(details).not.toHaveAttribute("open");
+    await userEvent.click(summary);
+    expect(details).toHaveAttribute("open");
+    expect(within(kette).getAllByRole("listitem")).toHaveLength(5);
+  });
+
   it("legt die ganze Kette offen, statt ein Datum zu behaupten", () => {
     renderHerleitung();
 

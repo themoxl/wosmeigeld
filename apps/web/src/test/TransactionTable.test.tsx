@@ -1,11 +1,19 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TransactionDrilldown } from "../components/analytics/TransactionDrilldown";
 import { TransactionTable } from "../components/analytics/TransactionTable";
 import type { AnalyticsResult } from "../lib/types";
 
-vi.mock("../hooks/useAnalytics", () => ({
-  useAnalyticsQuery: () => ({ data: undefined, isLoading: false, isError: false }),
+const mockAnalyticsQuery = vi.hoisted(() => vi.fn());
+const mockHousehold = vi.hoisted(() => vi.fn(() => ({ selectedHouseholdId: "weber" })));
+vi.mock("../hooks/useAnalytics", () => ({ useAnalyticsQuery: mockAnalyticsQuery }));
+vi.mock("../household/HouseholdProvider", () => ({ useHousehold: mockHousehold }));
+vi.mock("../components/ProvenancePanel", () => ({
+  ProvenancePanel: ({ transactionId }: { transactionId: string }) => (
+    <p>Herkunft: {transactionId}</p>
+  ),
 }));
 
 const result: AnalyticsResult = {
@@ -75,17 +83,112 @@ describe("TransactionTable", () => {
 });
 
 describe("TransactionDrilldown", () => {
-  it("verwendet die tabellenorientierte Modalgroesse", () => {
-    render(
-      <TransactionDrilldown
-        title="Allianz Lebensservice"
-        query={{ grain: "rows" }}
-        onClose={vi.fn()}
-      />,
-    );
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    mockHousehold.mockReturnValue({ selectedHouseholdId: "weber" });
+  });
 
-    expect(screen.getByRole("dialog", { name: "Allianz Lebensservice" })).toHaveClass(
-      "modal-panel--table",
+  function Workspace() {
+    const [selection, setSelection] = useState<string | null>(null);
+    return (
+      <>
+        <button type="button" onClick={() => setSelection("Juli")}>
+          Juli auswählen
+        </button>
+        <button type="button" onClick={() => setSelection("August")}>
+          August auswählen
+        </button>
+        <div id="workspace-detail-panel" />
+        {selection && (
+          <TransactionDrilldown
+            title={`Buchungen im ${selection}`}
+            query={{ grain: "rows" }}
+            onClose={() => setSelection(null)}
+          />
+        )}
+      </>
     );
+  }
+
+  it("öffnet eine bedienbare Seitenleiste, behält alle Spalten und stellt den Fokus wieder her", async () => {
+    mockAnalyticsQuery.mockReturnValue({ data: result, isLoading: false, isError: false });
+    const user = userEvent.setup();
+    render(<Workspace />);
+
+    const month = screen.getByRole("button", { name: "Juli auswählen" });
+    await user.click(month);
+    const panel = screen.getByRole("dialog", { name: "Buchungen im Juli" });
+    expect(panel.parentElement).toHaveAttribute("id", "workspace-detail-panel");
+    expect(panel).toHaveFocus();
+    expect(panel).not.toHaveAttribute("aria-modal");
+    expect(within(panel).getByRole("columnheader", { name: "Betrag" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("columnheader", { name: "Konto" })).not.toBeInTheDocument();
+
+    await user.click(within(panel).getByRole("button", { name: "Alle Spalten" }));
+    expect(within(panel).getByRole("columnheader", { name: "Konto" })).toBeInTheDocument();
+    const row = within(panel).getByRole("button", { name: "Allianz Lebensservice" });
+    row.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", { name: "Buchung" })).toBe(panel);
+    expect(within(panel).getByText("Herkunft: transaction-1")).toBeInTheDocument();
+
+    await user.click(within(panel).getByRole("button", { name: "Zurück zu den Buchungen" }));
+    expect(row).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(month).toHaveFocus();
+  });
+
+  it("wechselt die Berichtsauswahl ohne die alte Herkunft stehen zu lassen", async () => {
+    mockAnalyticsQuery.mockReturnValue({ data: result, isLoading: false, isError: false });
+    const user = userEvent.setup();
+    render(<Workspace />);
+
+    await user.click(screen.getByRole("button", { name: "Juli auswählen" }));
+    await user.click(screen.getByRole("button", { name: "Allianz Lebensservice" }));
+    const nextMonth = screen.getByRole("button", { name: "August auswählen" });
+    await user.click(nextMonth);
+
+    const panel = screen.getByRole("dialog", { name: "Buchungen im August" });
+    expect(within(panel).queryByText("Herkunft: transaction-1")).not.toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Schließen" }));
+    expect(nextMonth).toHaveFocus();
+  });
+
+  it("führt den Fokus auf schmalen Geräten in der Schublade", async () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    mockAnalyticsQuery.mockReturnValue({ data: undefined, isLoading: true, isError: false });
+    const user = userEvent.setup();
+    render(<Workspace />);
+
+    const month = screen.getByRole("button", { name: "Juli auswählen" });
+    await user.click(month);
+    const panel = screen.getByRole("dialog", { name: "Buchungen im Juli" });
+    expect(panel).toHaveAttribute("aria-modal", "true");
+    expect(within(panel).getByRole("status")).toHaveTextContent("Buchungen werden geladen");
+    await user.keyboard("{Tab}");
+    expect(within(panel).getByRole("button", { name: "Schließen" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(month).toHaveFocus();
+  });
+
+  it("schließt beim Haushaltswechsel vor der nächsten Buchungsabfrage", async () => {
+    const initial = { data: result, isLoading: false, isError: false };
+    mockAnalyticsQuery.mockReturnValue(initial);
+    const user = userEvent.setup();
+    const workspace = render(<Workspace />);
+    await user.click(screen.getByRole("button", { name: "Juli auswählen" }));
+    expect(screen.getByRole("dialog", { name: "Buchungen im Juli" })).toBeInTheDocument();
+
+    mockAnalyticsQuery.mockClear();
+    mockHousehold.mockReturnValue({ selectedHouseholdId: "anderer-haushalt" });
+    workspace.rerender(<Workspace />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mockAnalyticsQuery).not.toHaveBeenCalled();
   });
 });

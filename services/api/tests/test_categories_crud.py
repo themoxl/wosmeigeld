@@ -1,6 +1,6 @@
-"""Kategorienverwaltung (docs/KATEGORISIERUNGSPLAN.md, Lieferabschnitt 1).
+"""Kategorienverwaltung: Standardpaket, CRUD und Suche.
 
-Abnahmekriterium des Abschnitts: "Ein Nutzer findet ÖPNV ... und kann eigene
+Abnahmekriterium: "Ein Nutzer findet ÖPNV ... und kann eigene
 Kategorien/Gruppen verwalten. Wiederholtes Paket-Anwenden erzeugt keine
 Duplikate." Getestet wird gegen das echte lokale Supabase - Namensnormalisierung,
 partielle Unique-Indizes, Versionstrigger und die Baum-Revision entstehen
@@ -71,7 +71,7 @@ def test_fresh_household_gets_the_full_standard_package(
     categories = [category for group in groups for category in group["categories"]]
     assert len(categories) == STANDARD_CATEGORY_COUNT
 
-    # Kernabnahme: die konkrete Kategorie aus dem Plan ist auffindbar - inklusive
+    # Kernabnahme: die konkrete Kategorie (OePNV) ist auffindbar - inklusive
     # Umlaut und Synonymen fuer den Suchpicker.
     mobility = next(group for group in groups if group["name"] == "Mobilität")
     public_transport = next(

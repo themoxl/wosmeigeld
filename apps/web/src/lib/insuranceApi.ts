@@ -1,17 +1,18 @@
 /**
- * Datenschicht des Versicherungsmoduls (docs/VERSICHERUNGEN-PLAN.md, P1).
+ * Datenschicht des Versicherungsmoduls.
  *
  * Die Formen spiegeln services/api/app/schemas/insurance.py. Zwei Angaben
  * tragen die gesamte Fachlogik der Oberflaeche und sind deshalb bewusst nicht
  * optional getippt: `main_due_source` an der Police und `certainty` an der
  * Frist. Ein Client, der sie beim Rendern uebergeht, zeigt eine Annahme wie
- * eine Tatsache - genau das verhindert der Plan in Abschnitt 2.4.
+ * eine Tatsache - genau das soll nicht passieren.
  *
  * Die Beschriftungen der geschlossenen Vokabulare stehen hier neben den Typen
  * und nicht in den Komponenten: kommt im Schema ein Wert dazu, faellt an genau
  * einer Stelle auf, dass die Uebersetzung fehlt.
  */
 
+import type { components } from "@finanzplaner/contracts";
 import type { QueryClient } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "./api";
 import { parseAmountToMinorUnits } from "./money";
@@ -52,7 +53,7 @@ export type NoticeTermsSource = "user_confirmed" | "catalog_suggested" | "derive
 export type Certainty = "confirmed" | "assumed" | "not_computable";
 
 /**
- * Bundesland des EMPFAENGERS (Plan 4.7a, Regel 2).
+ * Bundesland des EMPFAENGERS.
  *
  * Es steht an der Police und nicht in den Einstellungen: Paragraph 193 BGB
  * stellt auf den am Erklaerungsort anerkannten Feiertag ab, und der Sitz des
@@ -86,7 +87,7 @@ export type InsuranceTaskKind =
 
 /**
  * Zahlweise EINES ANPASSUNGSSCHREIBENS - bewusst eine Teilmenge von
- * `Frequency` (Plan 4.7).
+ * `Frequency`.
  *
  * `weekly` und `single` fehlen, und das ist keine Auslassung: ein
  * Anpassungsschreiben setzt eine WIEDERKEHRENDE Praemie neu fest. Ein
@@ -108,7 +109,7 @@ export type PremiumNoticeReason =
   | "other";
 
 export interface PolicyPremium {
-  /** Die drei Geldfaelle des Plans (2.1) als Wert, nicht als Feldpraesenz. */
+  /** Die drei Geldfaelle als Wert, nicht als Feldpraesenz. */
   kind: "contract" | "external" | "none";
   contract_id: string | null;
   contract_name: string | null;
@@ -135,12 +136,12 @@ export interface PolicyDeadline {
   days_left: number | null;
   reason: string;
 
-  /* ---- Nachweis der Frist (Plan 4.7a, `ResolvedDeadline`) ----------------
+  /* ---- Nachweis der Frist (`ResolvedDeadline`) ---------------------------
    *
-   * Diese vier Angaben sind bewusst OPTIONAL getippt, obwohl der Plan sie am
-   * Rechenergebnis fuehrt: sie entstehen mit dem Fristenregister, und bis der
+   * Diese vier Angaben sind bewusst OPTIONAL getippt, obwohl sie fachlich zum
+   * Rechenergebnis gehoeren: sie entstehen mit dem Fristenregister, und bis der
    * Server sie mitliefert, sagt die Oberflaeche lieber nichts, als sie sich
-   * auszudenken (Leitsatz 2). Insbesondere `safe_service_holiday` darf der
+   * auszudenken. Insbesondere `safe_service_holiday` darf der
    * Client nicht selbst ermitteln - dazu braeuchte er einen zweiten
    * Feiertagskalender im Browser, und zwei Kalender heisst frueher oder
    * spaeter zwei Termine fuer dieselbe Police.
@@ -196,11 +197,11 @@ export interface InsurancePolicy {
   paid_up_benefit_minor: number | null;
   dynamic_agreed: boolean;
   /**
-   * Gesundheitsnahe Police (P4). Der Server setzt sie aus
+   * Gesundheitsnahe Police. Der Server setzt sie aus
    * `insurance_lines.risk_field = 'health'`; an ihr haengt die verschaerfte
-   * Lesepolicy (Plan 4.3, P4-Nachtrag).
+   * Lesepolicy.
    *
-   * Optional getippt, weil sie mit P4 dazukommt - `isHealthScoped()` faellt
+   * Optional getippt, weil das Feld spaeter dazukam - `isHealthScoped()` faellt
    * dann auf das Risikofeld zurueck, aus dem sie ohnehin abgeleitet ist.
    */
   is_health_scoped?: boolean;
@@ -325,7 +326,7 @@ export interface ConfirmLineInput {
 }
 
 /**
- * Haushaltseinstellungen des Moduls (`insurance_settings`, Plan 4.10).
+ * Haushaltseinstellungen des Moduls (`insurance_settings`).
  *
  * Hier stehen ausschliesslich Vorlaufstaffeln und Schalter. Was an eine
  * einzelne Police gehoert - allen voran das Bundesland des Empfaengers -,
@@ -349,11 +350,11 @@ export interface InsuranceSettings {
 }
 
 // ---------------------------------------------------------------------------
-// Beitragsanpassung und Beitragsverlauf (P3)
+// Beitragsanpassung und Beitragsverlauf
 // ---------------------------------------------------------------------------
 
 /**
- * Ein erfasstes Anpassungsschreiben (`insurance_premium_notices`, Plan 4.7).
+ * Ein erfasstes Anpassungsschreiben (`insurance_premium_notices`).
  *
  * Die beiden Daten am Kopf sind der Grund, warum es diese Tabelle ueberhaupt
  * gibt, und sie duerfen in keiner Oberflaeche verschmelzen:
@@ -492,7 +493,7 @@ export interface PremiumHistory {
 }
 
 /**
- * Gesellschaftswechsel (Plan 4.15 Punkt 1).
+ * Gesellschaftswechsel.
  *
  * Entweder eine bereits erfasste Nachfolgepolice oder die Angaben, aus denen
  * der Server sie anlegt - nie beides. Der Server setzt die alte Police auf
@@ -616,7 +617,7 @@ export const SERVICE_CHANNEL_LABEL: Record<ServiceChannel, string> = {
 };
 
 /**
- * Die Grundlage als Satzteil (Plan 4.7a, Regel 6).
+ * Die Grundlage als Satzteil.
  *
  * Sie steht neben `ANCHOR_BASIS_KIND_LABEL`, weil eine Zeile das Wort braucht
  * ("Grundlage: Gesetz") und ein Satz die Wendung ("gesetzlich"). Beide kommen
@@ -681,7 +682,7 @@ export const PREMIUM_STEP_SOURCE_LABEL: Record<PremiumStepSource, string> = {
   external: "Fremdbetrag, an der Police erfasst",
 };
 
-/** Die Herkunft eines Datums, wortgleich zu Plan 2.4. */
+/** Die Herkunft eines Datums, ueberall mit demselben Wortlaut. */
 export const DATE_SOURCE_LABEL: Record<DateSource, string> = {
   user_confirmed: "bestätigt (manuell)",
   catalog_suggested: "angenommen (Katalog)",
@@ -775,7 +776,7 @@ export function deadlineOriginLabel(policy: InsurancePolicy): string {
 }
 
 /**
- * "Einsatzbereit" im Sinn von Plan 2.2, definiert statt gefuehlt: die Sparte
+ * "Einsatzbereit", definiert statt gefuehlt: die Sparte
  * ist geklaert - zugeordnet oder ausdruecklich zurueckgestellt - und ein
  * Kuendigungstermin ist ueberhaupt berechenbar. Ob er bestaetigt ist, ist eine
  * zweite Frage; sie steht als eigene Aufgabe in "Jetzt wichtig".
@@ -786,7 +787,7 @@ export function isPolicyReady(policy: InsurancePolicy): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Ableitungen ueber der Beitragszeitreihe (P3)
+// Ableitungen ueber der Beitragszeitreihe
 // ---------------------------------------------------------------------------
 
 /**
@@ -900,17 +901,16 @@ export function formatBasisPointsAsPercent(basisPoints: number): string {
  * Zwei Ausschluesse kommen hier dazu, jeder mit einem eigenen Grund:
  *
  * 1. **`policy.dynamic_agreed`.** Eine vereinbarte Dynamik in BU, Ruerup oder
- *    Risikoleben ist keine Erhoehung im Sinne des Paragraphen 40 VVG
- *    (Plan 8.5, Filter 2). Ein Band waere hier keine Warnung, sondern ein
+ *    Risikoleben ist keine Erhoehung im Sinne des Paragraphen 40 VVG.
+ *    Ein Band waere hier keine Warnung, sondern ein
  *    Fehlalarm auf einer planmaessigen Stufe. Die erfasste Mitteilung bleibt
  *    im Register sichtbar - unterdrueckt wird der Alarm, nicht die Angabe.
  * 2. **`acknowledged_at`.** Zur Kenntnis genommen heisst: der Nutzer weiss es.
- *    Ab da unterdrueckt derselbe Zeitstempel auch den Push (Plan 8.3).
+ *    Ab da unterdrueckt derselbe Zeitstempel auch den Push.
  *
  * Ein verfallenes Fenster taucht ausdruecklich NICHT als Band auf, bleibt aber
  * in der Liste stehen - der Nutzer soll sehen, dass ein Recht verfallen ist,
- * aber nicht zu einer Handlung gedraengt werden, die nichts mehr bewirkt
- * (Plan 8.2 Schritt 2a).
+ * aber nicht zu einer Handlung gedraengt werden, die nichts mehr bewirkt.
  */
 export function openSpecialTermination(
   policy: InsurancePolicy,
@@ -971,7 +971,7 @@ export const insurancePremiumHistoryQueryKey = (householdId: string, policyId: s
  * Sie steht hier und nicht in der Route, weil inzwischen zwei Stellen
  * schreiben: die Seite (Bestaetigungen, Uebernahme) und das Beitragsregister
  * im Detail (Anpassung erfassen, uebernehmen, Wechsel). Zwei Listen von
- * Schluesseln laufen genau so lange gleich, bis eine Phase einen Schluessel
+ * Schluesseln laufen genau so lange gleich, bis jemand einen Schluessel
  * dazulegt - danach steht an einer Stelle ein alter Stand. Die Vertraege
  * bleiben bewusst draussen: sie haengen an einem eigenen Invalidierer
  * (`useInvalidateContracts`), der weit mehr Schluessel kennt als dieses Modul.
@@ -990,12 +990,11 @@ export function invalidateInsuranceQueries(
     // gerade offene neu zu laden liesse die andere auf altem Stand stehen.
     queryClient.invalidateQueries({ queryKey: ["insurance-premium-notices", householdId] }),
     queryClient.invalidateQueries({ queryKey: ["insurance-premium-history", householdId] }),
-    /* ---- P4 ---------------------------------------------------------------
+    /* ---- Personen, Objekte, Kennzeichen, Deckung --------------------------
      *
      * Der Zwecktext steht hier, seit es Deckungsbausteine gibt: erfasste
      * Bausteine kippen `coverage_source` von `catalog` auf `policy`, und dann
-     * sagt dieselbe Karte etwas anderes ueber dieselbe Police (Plan 2.3
-     * Punkt 2). Ohne diese Zeile bliebe im Register "Zweck" die
+     * sagt dieselbe Karte etwas anderes ueber dieselbe Police. Ohne diese Zeile bliebe im Register "Zweck" die
      * Katalogaussage stehen, waehrend nebenan die Bausteine schon erfasst
      * sind - genau die zwei Wahrheiten, die dieses Modul vermeidet.
      *
@@ -1009,7 +1008,7 @@ export function invalidateInsuranceQueries(
     queryClient.invalidateQueries({ queryKey: ["insurance-policy-coverages", householdId] }),
     queryClient.invalidateQueries({ queryKey: ["insurance-objects", householdId] }),
     queryClient.invalidateQueries({ queryKey: ["insurance-object-registrations", householdId] }),
-    /* ---- P5 ---------------------------------------------------------------
+    /* ---- Schaeden ----------------------------------------------------------
      *
      * Die Vorgaenge haengen mit dran, weil ein Statuswechsel oder eine
      * Zahlungszuordnung mehr aendert als den Vorgang selbst: der Fristanker
@@ -1022,7 +1021,7 @@ export function invalidateInsuranceQueries(
     queryClient.invalidateQueries({ queryKey: ["insurance-claims", householdId] }),
     queryClient.invalidateQueries({ queryKey: ["insurance-claim", householdId] }),
     queryClient.invalidateQueries({ queryKey: ["insurance-claim-candidates", householdId] }),
-    /* ---- P6 ---------------------------------------------------------------
+    /* ---- Bedarfsabgleich ---------------------------------------------------
      *
      * Die Befunde des Bedarfsabgleichs haengen nicht nur am Bedarfsprofil,
      * sondern am BESTAND: eine bestaetigte Sparte, eine neue Police oder ein
@@ -1045,10 +1044,25 @@ export function listInsurancePolicies(
 ): Promise<InsurancePolicy[]> {
   // `include_ended` und `sort=deadline` bewusst gesetzt: die Seite filtert den
   // Status im Browser und braucht dafuer den vollen Bestand, und der Server
-  // stellt bei `deadline` bestaetigte Termine vor angenommene (Plan 5.1).
+  // stellt bei `deadline` bestaetigte Termine vor angenommene.
   return apiFetch<InsurancePolicy[]>("/v1/insurance/policies?include_ended=true&sort=deadline", {
     token,
     householdId,
+  });
+}
+
+export type InsurancePolicyCreateInput = components["schemas"]["InsurancePolicyCreate"];
+
+export function createInsurancePolicy(
+  token: string,
+  householdId: string,
+  input: InsurancePolicyCreateInput,
+): Promise<InsurancePolicy> {
+  return apiFetch<InsurancePolicy>("/v1/insurance/policies", {
+    token,
+    householdId,
+    method: "POST",
+    body: JSON.stringify(input),
   });
 }
 
@@ -1078,7 +1092,7 @@ export function getPolicyPurpose(
 /**
  * Vorschau der Bestandsuebernahme.
  *
- * Der Plan fuehrt Vorschau und Uebernahme in einer POST-Zeile (5.5), die
+ * Vorschau und Uebernahme teilen sich eine POST-Zeile, die
  * Vorschau selbst ist aber ein reiner Lesevorgang. Deshalb wird zuerst GET
  * versucht und nur bei 405 auf POST gewechselt: an der Methodenwahl soll die
  * Seite nicht scheitern, und ein zweiter Aufruf kostet hier nichts, weil die
@@ -1207,7 +1221,7 @@ export function updateInsuranceSettings(
 }
 
 // ---------------------------------------------------------------------------
-// Beitragsanpassung und Beitragsverlauf (P3)
+// Beitragsanpassung und Beitragsverlauf
 // ---------------------------------------------------------------------------
 
 export function listPremiumNotices(
@@ -1270,7 +1284,7 @@ export function confirmPremiumNotice(
   });
 }
 
-/** Frist zur Kenntnis genommen - unterdrueckt weiteren Push (Plan 8.3). */
+/** Frist zur Kenntnis genommen - unterdrueckt weiteren Push. */
 export function ackPremiumNotice(
   token: string,
   householdId: string,
@@ -1284,8 +1298,8 @@ export function ackPremiumNotice(
   });
 }
 
-/** Fenster der Beitragszeitreihe in Jahren. Fuenf, weil der Plan den Endpunkt
- *  mit genau diesem Vorgabewert fuehrt und eine Treppe erst ueber mehrere
+/** Fenster der Beitragszeitreihe in Jahren. Fuenf, weil das der Vorgabewert
+ *  des Endpunkts ist und eine Treppe erst ueber mehrere
  *  Jahre eine Aussage ist. */
 export const PREMIUM_HISTORY_YEARS = 5;
 
@@ -1331,12 +1345,11 @@ export function replaceInsurer(
 }
 
 // ---------------------------------------------------------------------------
-// Personen, Objekte, Kennzeichen und Deckungsbausteine (P4)
+// Personen, Objekte, Kennzeichen und Deckungsbausteine
 // ---------------------------------------------------------------------------
 
 /**
- * Rollen aus GDV Anlage 7, reduziert auf das, was privat vorkommt
- * (Plan 4.4).
+ * Rollen aus GDV Anlage 7, reduziert auf das, was privat vorkommt.
  *
  * `policyholder` ist je Police hoechstens einmal vergeben - das steht als
  * Unique-Index am Schema, nicht als Meinung der Oberflaeche.
@@ -1350,7 +1363,7 @@ export interface PolicyPerson {
   policy_id: string;
   insured_person_id: string;
   /**
-   * Aufgeloest ueber `insured_person_label()` (Plan 4.4).
+   * Aufgeloest ueber `insured_person_label()`.
    *
    * `null` heisst ausdruecklich "fuer Sie nicht sichtbar" und nicht "keiner
    * hinterlegt": bei einer gesundheitsnahen Police haengt der Name an der
@@ -1413,7 +1426,7 @@ export interface InsuredObject {
   /**
    * Erwerb - der primaere Anker der Erwerberfrist (§ 96 Abs. 2 S. 2 VVG).
    * Immer Nutzereingabe, nie abgeleitet; deshalb traegt das Feld auch keine
-   * Herkunftsspalte (Plan 4.5).
+   * Herkunftsspalte.
    */
   acquired_on: string | null;
   /** Veraeusserung. Erzeugt KEINE Kuendigungsfrist, sondern eine
@@ -1486,7 +1499,7 @@ export interface PolicyObjectLink {
 }
 
 /**
- * Eine Zeile der Halter- und Kennzeichenhistorie (Plan 4.5).
+ * Eine Zeile der Halter- und Kennzeichenhistorie.
  *
  * Ein Kennzeichenwechsel ist eine neue Zeile und kein Ueberschreiben - sonst
  * verlieren alte Buchungen und Schaeden ihren Bezug.
@@ -1534,7 +1547,7 @@ export interface InsuranceCoverageKey {
  *
  * Die Vierergruppe *enthalten / Selbstbeteiligung / Versicherungssumme /
  * Wartezeit* traegt Hausrat mit ueber 25 Bausteinen genauso wie Haftpflicht
- * mit 15 (Plan 4.6) - deshalb gibt es keine Tabelle je Sparte.
+ * mit 15 - deshalb gibt es keine Tabelle je Sparte.
  *
  * `is_included = false` ist eine erfasste Aussage und nicht das Fehlen einer:
  * "Elementar ist ausdruecklich nicht mitversichert" ist etwas anderes als
@@ -1595,7 +1608,7 @@ export const POLICY_PERSON_ROLE_HINT: Record<PolicyPersonRole, string> = {
  * Wofuer `share_bp` bei dieser Rolle steht - oder `null`, wenn die Zahl bei
  * ihr gar keine Bedeutung hat.
  *
- * Dieselbe Spalte traegt zwei Groessen (Plan 4.4). Ein Feld mit der
+ * Dieselbe Spalte traegt zwei Groessen. Ein Feld mit der
  * Beschriftung "Anteil" waere an einer beihilfeberechtigten Person schlicht
  * falsch beschriftet.
  */
@@ -1635,7 +1648,7 @@ export function hasRegistrationHistory(kind: InsuredObjectKind): boolean {
   return kind === "vehicle";
 }
 
-/** Gesundheitsnah im Sinn des P4-Nachtrags. Der Rueckfall auf das Risikofeld
+/** Gesundheitsnah im Sinn der verschaerften Lesepolicy. Der Rueckfall auf das Risikofeld
  *  ist keine zweite Regel, sondern dieselbe: der Server leitet die Spalte
  *  genau daraus ab. */
 export function isHealthScoped(policy: InsurancePolicy): boolean {
@@ -1681,7 +1694,7 @@ export const insuranceObjectRegistrationsQueryKey = (householdId: string, object
   ["insurance-object-registrations", householdId, objectId] as const;
 
 /** Ohne Haushalt im Schluessel: der Bausteinkatalog ist global wie der
- *  Spartenkatalog (Plan 4.6). */
+ *  Spartenkatalog. */
 export const insuranceCoverageKeysQueryKey = (lineKey: string) =>
   ["insurance-coverage-keys", lineKey] as const;
 
@@ -1703,7 +1716,7 @@ export function listPolicyPersons(
  *
  * Bei einer gesundheitsnahen Police ist das kein reines Erfassen: ab der
  * ersten benannten Person entscheidet die Freigabe fuer diese Person darueber,
- * wer die Police ueberhaupt noch sieht (Plan 4.3, P4-Nachtrag). Deshalb sagt
+ * wer die Police ueberhaupt noch sieht. Deshalb sagt
  * die Oberflaeche das vor dem Speichern - hier steht nur der Aufruf.
  */
 export function addPolicyPerson(
@@ -1923,10 +1936,10 @@ export function replacePolicyCoverages(
 }
 
 // ---------------------------------------------------------------------------
-// Schaden- und Leistungsfaelle (P5)
+// Schaden- und Leistungsfaelle
 //
 // Die Formen spiegeln `insurance_claims`, `insurance_claim_payments` und
-// `insurance_claim_events` aus Plan 4.8 - Spalte fuer Spalte, damit die
+// `insurance_claim_events` - Spalte fuer Spalte, damit die
 // Oberflaeche keinen zweiten Begriffssatz einfuehrt.
 //
 // **Was hier NICHT gerechnet wird.** Das Ende des Sonderkuendigungsfensters
@@ -1934,13 +1947,13 @@ export function replacePolicyCoverages(
 // leitet aus `negotiations_closed_on` niemals selbst "plus ein Monat" ab: aus
 // demselben Wert baut der Nachtlauf seinen Push, und zwei Rechnungen ergaeben
 // frueher oder spaeter zwei Enden derselben Frist - dieselbe Regel wie bei den
-// Beitragsfristen in P3.
+// Beitragsfristen.
 //
 // **Zwei Ergebnisse sind vollwertig und kein fehlender Wert.**
 // `special_termination_state = 'open_undetermined'` heisst: das Recht besteht
 // seit dem Schadentag, sein Ende steht noch nicht fest. `expired` heisst: es
 // bestand und ist verfallen - die Oberflaeche leert es NICHT, der Nutzer soll
-// sehen, dass es bestand (Plan 4.8, 8.2 Punkt 2b).
+// sehen, dass es bestand.
 // ---------------------------------------------------------------------------
 
 export type ClaimStatus =
@@ -2014,7 +2027,7 @@ export interface ClaimSpecialTermination {
 /**
  * Vorschlag fuer den Fristanker - nie ein gesetzter Wert.
  *
- * Der Dienst schlaegt vor, der Nutzer bestaetigt (Plan 4.8): bei `rejected`
+ * Der Dienst schlaegt vor, der Nutzer bestaetigt: bei `rejected`
  * abgeleitet aus `decided_on`, bei `accepted_full` und `paid` belegt aus der
  * letzten Zahlungszuordnung. Bei `accepted_partial` kommt ausdruecklich KEIN
  * Vorschlag - dort ist die Entscheidung der Anfang der Verhandlung.
@@ -2044,7 +2057,7 @@ export interface InsuranceClaim {
   status: ClaimStatus;
   decision: ClaimDecision | null;
   /** Fachliches Datum der Versichererentscheidung. Es hat KEINE Fristfunktion
-   *  mehr (Plan 3.12, Pruefung 3). */
+   *  mehr. */
   decided_on: string | null;
   reduction_reason: string | null;
   claimed_minor: number;
@@ -2232,7 +2245,7 @@ export const CLAIM_PAYMENT_DIRECTION_LABEL: Record<ClaimPaymentDirection, string
   outbound: "Ausgang",
 };
 
-/** Wirkung der Kuendigung ist eine WAHL, kein Datum (Plan 4.8). Als
+/** Wirkung der Kuendigung ist eine WAHL, kein Datum. Als
  *  Nachschlagewerk ueber `string`, damit ein neuer Wert des Servers nicht als
  *  leere Zelle erscheint. */
 export const TERMINATION_EFFECT_LABEL: Record<string, string> = {
@@ -2413,7 +2426,7 @@ export function claimStages(
   );
 }
 
-/** Trigger aus Leitsatz 2: ein Vorgang auf einer gesundheitsnahen Police wird
+/** Server-Trigger: ein Vorgang auf einer gesundheitsnahen Police wird
  *  abgewiesen. Die Kennung ist maschinenlesbar, damit die Oberflaeche auf die
  *  Erstattungsseite verweisen kann statt den Rohtext zu zeigen. */
 export function isHealthScopedClaimError(error: unknown): boolean {
@@ -2490,7 +2503,7 @@ export function updateInsuranceClaim(
  *
  * Er schreibt das Journal und setzt AUSDRUECKLICH KEIN Fristdatum: beim
  * Uebergang nach `reported` entsteht `open_undetermined`, nicht ein gerechnetes
- * Ende (Plan 5.4). Die alte Regel "decided_on plus ein Monat" ist ersatzlos
+ * Ende. Die alte Regel "decided_on plus ein Monat" ist ersatzlos
  * entfallen.
  */
 export function setInsuranceClaimStatus(
@@ -2562,9 +2575,9 @@ export function removeClaimPayment(
 }
 
 // ---------------------------------------------------------------------------
-// Bedarfsabgleich und Deckungsluecken (P6, Plan 4.9, 5.5, 10.1 bis 10.4)
+// Bedarfsabgleich und Deckungsluecken
 //
-// **Drei Leitsaetze dieses Abschnitts stehen hier und nicht nur in den
+// **Drei Grundsaetze dieses Abschnitts stehen hier und nicht nur in den
 // Komponenten**, weil sie die Typen formen:
 //
 // 1. **Jeder Befund traegt seine Regel bei sich.** `rule_key`, `rationale`,
@@ -2580,8 +2593,7 @@ export function removeClaimPayment(
 //    `side_business`, `volunteering`) und `pets`. Die Oberflaeche muss
 //    "nicht beantwortet" von "nein" unterscheiden koennen - sonst behauptet
 //    sie fuer jeden unausgefuellten Haushalt "kein Oeltank, kein Nebenerwerb,
-//    keine Tiere" und erzeugt daraus Befunde, die niemand bestaetigt hat
-//    (Plan 10.2 und Leitsatz 4 der Phase).
+//    keine Tiere" und erzeugt daraus Befunde, die niemand bestaetigt hat.
 // ---------------------------------------------------------------------------
 
 export type HousingForm = "rent" | "owner_occupied" | "owner_rented_out" | "none";
@@ -2602,11 +2614,11 @@ export type EmploymentStatus =
 
 export type HealthCoverage = "gkv" | "pkv" | "pkv_beihilfe" | "other";
 
-/** Bedarfsstufe des Katalogs bzw. der Regel (Plan 3, 10.3). Eine Einordnung,
+/** Bedarfsstufe des Katalogs bzw. der Regel. Eine Einordnung,
  *  keine Bewertung - und ausdruecklich keine Ampel. */
 export type NeedTier = "S0" | "S1" | "S2" | "S3" | "S4";
 
-/** Die sieben Ergebniszustaende aus Plan 10.2 - vollstaendig, weil jeder von
+/** Die sieben Ergebniszustaende - vollstaendig, weil jeder von
  *  ihnen in der Oberflaeche eine eigene Gruppe hat. */
 export type NeedsOutcome =
   "gap" | "underinsured" | "unclear" | "fulfilled" | "dismissed" | "overinsured" | "not_applicable";
@@ -2634,7 +2646,7 @@ export interface NeedsPersonProfile {
   moved_out_on: string | null;
   /** Der Server entscheidet ueber `health_can_manage_person`, wer schreiben
    *  darf. Die Oberflaeche baut daraus KEIN zweites Rechtesystem, sie liest
-   *  nur ab (Plan 4.9). Fehlt die Angabe, gilt der Datensatz als lesend. */
+   *  nur ab. Fehlt die Angabe, gilt der Datensatz als lesend. */
   can_manage?: boolean;
   version?: number;
 }
@@ -2672,7 +2684,7 @@ export type NeedsPersonProfileInput = Omit<
 >;
 
 /** Eine Angabe, die fehlt, und die Regeln, die deshalb nicht ausgewertet
- *  werden koennen (Plan 5.5, `GET /needs/completeness`). */
+ *  werden koennen (`GET /needs/completeness`). */
 export interface NeedsCompletenessItem {
   field: string;
   label?: string | null;
@@ -2716,7 +2728,7 @@ export interface NeedsFinding {
   line_key: string | null;
   line_label?: string | null;
   outcome: NeedsOutcome;
-  /** Stufe der REGEL. Sie schlaegt die Katalogvorgabe (Plan 10.3, Schluss). */
+  /** Stufe der REGEL. Sie schlaegt die Katalogvorgabe. */
   priority: NeedTier | null;
   /** Allgemeine Katalogvorgabe der Sparte, nur zur Einordnung. */
   need_tier?: NeedTier | null;
@@ -2742,8 +2754,8 @@ export interface NeedsFinding {
 
 export interface NeedsCheckResult {
   findings: NeedsFinding[];
-  /** Plan P6-Abnahme: "Der Disclaimer steht im API-Body, nicht nur in der
-   *  Fusszeile." Die Oberflaeche zeigt ihn deshalb aus der Antwort. */
+  /** Der Disclaimer steht im API-Body, nicht nur in der Fusszeile. Die
+   *  Oberflaeche zeigt ihn deshalb aus der Antwort. */
   disclaimer: string;
   checked_on?: string | null;
 }
@@ -2757,9 +2769,9 @@ export interface RuleDecisionInput {
 }
 
 /**
- * Mutmassliche Doppelung (Plan 10.4).
+ * Mutmassliche Doppelung.
  *
- * `certainty` traegt die Entscheidung aus 10.4: ein `contained_in`-Befund wird
+ * `certainty` traegt die entscheidende Unterscheidung: ein `contained_in`-Befund wird
  * erst als solcher ausgespielt, wenn die Bausteine BEIDER Policen erfasst
  * sind. Vorher lautet er ehrlich "koennte doppelt sein, ich weiss es aber
  * nicht" - und die Oberflaeche zeigt statt des Befundes die Aufgabe, die
@@ -2840,7 +2852,7 @@ export const PET_KIND_LABEL: Record<PetKind, string> = {
  *
  * Bewusst ohne "dringend", ohne Rangwort und ohne Aufforderung: die Stufe
  * ordnet ein, welche Art Schaden eine Sparte abdeckt. Sie bewertet nicht, wie
- * gut jemand abgesichert ist - das waere der Score, den der Plan ausschliesst.
+ * gut jemand abgesichert ist - das waere der Score, der bewusst ausgeschlossen ist.
  */
 export const NEED_TIER_LABEL: Record<NeedTier, string> = {
   S0: "S0 – gesetzlich vorgeschrieben",
@@ -2924,7 +2936,7 @@ export function policyDisplayName(policy: InsurancePolicy): string {
 }
 
 /**
- * Reihenfolge der Ergebnisgruppen (Plan 10.2).
+ * Reihenfolge der Ergebnisgruppen.
  *
  * Sie ist fachlich und keine Geschmacksfrage: erst was fehlt, dann was
  * ungeklaert ist, dann was steht. Erfuelltes, Weggelegtes, Entbehrliches und
@@ -3034,7 +3046,7 @@ export function getNeedsCheck(token: string, householdId: string): Promise<Needs
  * Ein Endpunkt fuer beide Antworten, weil beide dieselbe Zeile schreiben
  * (`insurance_rule_decisions.decision`): "kuemmere ich mich" ist `accepted`,
  * "trifft nicht zu" ist `dismissed`. `policy_id` bleibt im Regelfall leer -
- * die meisten Regeln zeigen auf eine FEHLENDE Police (Plan 4.9).
+ * die meisten Regeln zeigen auf eine FEHLENDE Police.
  */
 export function saveRuleDecision(
   token: string,

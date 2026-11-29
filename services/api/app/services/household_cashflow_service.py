@@ -1,11 +1,11 @@
-"""Reiner Haushalts-Cashflow- und Leistbarkeitsrechner ohne DB-Zugriff
-(Plan 5.7/5.8). Kombiniert Kostenplan-Abschlaege, Finanzierungszuflues,
+"""Reiner Haushalts-Cashflow- und Leistbarkeitsrechner ohne DB-Zugriff.
+Kombiniert Kostenplan-Abschlaege, Finanzierungszuflues,
 Darlehens-Cashflows (aus `debt_calculation_service`) und Folgekosten zu einer
 Monatsreihe ab `scenario.as_of_date`.
 
 Vereinfachung (dokumentiert statt versteckt): der noch nicht verbrauchte
-Kostenpuffer wird hier nicht monatsgenau als schrumpfende Reserve modelliert
-(Plan 5.8, Absatz "gebundene Projektreserve") -- er fliesst nur als einmaliger
+Kostenpuffer wird hier nicht monatsgenau als schrumpfende Reserve ("gebundene
+Projektreserve") modelliert -- er fliesst nur als einmaliger
 Abzug am Horizontende in `contingency_reserved_minor` der Zusammenfassung ein.
 Diese Vereinfachung ist explizit vermerkt, damit sie spaeter gezielt
 nachgezogen werden kann, statt sie durch stillschweigend falsche Praezision

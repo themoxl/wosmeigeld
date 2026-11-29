@@ -1,4 +1,4 @@
-"""Mitgelieferte Foerderpakete (Import-Plan S1).
+"""Mitgelieferte Foerderpakete.
 
 Aufbau wie `rule_packages/`: explizite Importe, literales Registry-Dict, kein
 `pkgutil`-Scan. Ein Paket bleibt ein einfaches `dict` -- validiert wird erst an

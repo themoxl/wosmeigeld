@@ -1,7 +1,6 @@
-"""Request-/Response-Schemas fuer das Vorhaben-Modul (Plan Abschnitt 7.1-7.4).
+"""Request-/Response-Schemas fuer das Vorhaben-Modul.
 
-Foerderung (7.5) und Import/Export (7.6) folgen in P3/P4. Tilgungsplaene
-selbst leben in `schemas/debt_plans.py` (gemeinsames Modell mit
+Tilgungsplaene selbst leben in `schemas/debt_plans.py` (gemeinsames Modell mit
 Bestandsschulden); hier nur die Finanzierungsquelle, die auf einen Plan
 verweist."""
 
@@ -339,8 +338,8 @@ class CostItem(BaseModel):
     expected_end_on: date | None
     sort_order: int
     note: str | None
-    # Provenienz des aktuellen Schaetzwerts (Plan 13.8 "kein unbelegter
-    # KI-Text"): 'ai' nur, solange estimate_manual_minor unveraendert seit der
+    # Provenienz des aktuellen Schaetzwerts (kein unbelegter KI-Text):
+    # 'ai' nur, solange estimate_manual_minor unveraendert seit der
     # KI-Uebernahme ist - eine spaetere manuelle Bearbeitung setzt beides
     # wieder auf 'manual' zurueck (siehe update_cost_item).
     estimate_source: Literal["manual", "ai"]
@@ -419,7 +418,7 @@ class WishlistConvertResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Finanzierungsquellen (Plan 4.7/7.3)
+# Finanzierungsquellen
 # ---------------------------------------------------------------------------
 
 FinancingSourceType = Literal[
@@ -570,7 +569,7 @@ class EquityAvailability(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Haushalts-, Ziel- und Folgekostenannahmen (Plan 4.9/7.4)
+# Haushalts-, Ziel- und Folgekostenannahmen
 # ---------------------------------------------------------------------------
 
 CashflowSource = Literal["manual", "history", "mixed"]
@@ -679,7 +678,7 @@ class GoalAssumptionImpact(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Finanzierungsluecke, Leistbarkeit, Zeitreihe (Plan 5.7/5.8/7.4)
+# Finanzierungsluecke, Leistbarkeit, Zeitreihe
 # ---------------------------------------------------------------------------
 
 
@@ -732,7 +731,7 @@ class ScenarioTimeline(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Projektabschluss (Plan 7.4)
+# Projektabschluss
 # ---------------------------------------------------------------------------
 
 
@@ -752,7 +751,7 @@ class CompletionApplyResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Ist-Kosten-Zuordnung (Plan 4.6/7.2/P4)
+# Ist-Kosten-Zuordnung
 # ---------------------------------------------------------------------------
 
 ActualSource = Literal["transaction", "manual"]
@@ -821,7 +820,7 @@ class BulkAssignActualsResult(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Uebersicht und Berichte (Plan 11.7/P5)
+# Uebersicht und Berichte
 #
 # Beide Modelle sind reine Aggregationen ueber bereits vorhandene
 # Rechenfunktionen (calculate_scenario/calculate_financial_summary/
@@ -866,8 +865,7 @@ class ProjectReportRow(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# KI-Kostenschaetzung (Nachtrag zum Plan nach Abschluss von P0-P5, siehe
-# VORHABEN-GROSSINVESTITIONEN-PLAN.md, Abschnitt "Nachtrag")
+# KI-Kostenschaetzung
 #
 # Freitext-Projektbeschreibung -> Schaetzwertvorschlaege fuer die
 # VORHANDENEN Kostenpositionen eines Szenarios (aus Vorlage oder manuell
@@ -909,8 +907,8 @@ class CostAiSuggestionPreview(BaseModel):
     search_requested: bool
     search_performed: bool
     # Erklaert eine Luecke zwischen search_requested und search_performed
-    # (z. B. keine SearXNG-URL hinterlegt) - Plan 13.8 "kein unbelegter
-    # KI-Text" gilt auch fuer stillschweigend uebergangene Anfragen.
+    # (z. B. keine SearXNG-URL hinterlegt) - "kein unbelegter KI-Text"
+    # gilt auch fuer stillschweigend uebergangene Anfragen.
     search_unavailable_reason: str | None = None
     search_snippets: list[CostAiSearchSnippet] = Field(default_factory=list)
     # Technischer Ausgang des Modell-Pipelines. `no_suggestions` ist eine

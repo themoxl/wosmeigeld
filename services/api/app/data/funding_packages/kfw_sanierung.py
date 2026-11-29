@@ -5,7 +5,7 @@ Katalog in `0001_schema.sql` gilt: was nicht sicher recherchiert ist, wird zu
 einem `manual_check` und NICHT zu einer erfundenen Zahl.
 
 Bewusst nicht abgebildet: der Tilgungszuschuss. Die Betrags-DSL kennt dafuer
-noch keinen Typ (siehe Import-Plan Abschnitt 6). Er steht deshalb als
+noch keinen Typ. Er steht deshalb als
 `manual_check` und in `manual_checks_json`, damit im Foerdercheck sichtbar
 bleibt, dass ein Teil der Foerderung hier noch nicht mitgerechnet wird -- statt
 ihn stillschweigend wegzulassen.

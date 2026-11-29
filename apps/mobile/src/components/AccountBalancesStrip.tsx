@@ -13,7 +13,7 @@ import { Card, CardLabel, Money } from "./ui";
 const LINK_HIT_SLOP = { top: 12, bottom: 12, left: 12, right: 12 };
 
 /**
- * Waagerecht scrollender Konten-Strip (Showcase, Abschnitt 1). Er ersetzt die
+ * Waagerecht scrollender Konten-Strip auf "Heute". Er ersetzt die
  * frueher senkrechte Kontenliste: auf "Heute" zaehlt der Ueberblick, nicht die
  * Vollstaendigkeit - die liegt einen Tipp entfernt unter "Alle Salden".
  */

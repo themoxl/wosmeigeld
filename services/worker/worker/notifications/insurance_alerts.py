@@ -1,4 +1,4 @@
-"""Push-Benachrichtigungen zu Versicherungen (docs/VERSICHERUNGEN-PLAN.md 8.3).
+"""Push-Benachrichtigungen zu Versicherungen.
 
 Vier Typen, ein Actor - dieselbe Aufteilung wie in `contract_alerts.py` und aus
 demselben Grund: sie teilen den Empfaengerweg, den Versandbatch und die Regel,
@@ -8,10 +8,10 @@ dass erst nach dem Versand markiert wird.
 | ------------------------------ | ----------------------------------------------- |
 | insurance_deadline_ordinary    | bestaetigte ordentliche Frist, Police OHNE Vertrag |
 | insurance_main_due_question    | angenommenes Ankerdatum - Rueckfrage, kein Countdown |
-| insurance_special_termination  | offenes Sonderkuendigungsfenster nach Beitragsanpassung (P3) |
-| insurance_claim_followup       | Vorgang ohne Rueckmeldung (P5, Nachtlauf Schritt 5) |
+| insurance_special_termination  | offenes Sonderkuendigungsfenster nach Beitragsanpassung |
+| insurance_claim_followup       | Vorgang ohne Rueckmeldung (Nachtlauf Schritt 5) |
 
-**Zwei Vorlaufstaffeln und drei Dedup-Anker** (Plan 8.3). Die ordentliche Frist
+**Zwei Vorlaufstaffeln und drei Dedup-Anker.** Die ordentliche Frist
 zaehlt 60/14/3 Tage und markiert `insurance_policies.notified_at`; das
 Sonderkuendigungsfenster zaehlt sofort/7/2 Tage und markiert
 `insurance_premium_notices.notified_at`; der Vorgang zaehlt dieselbe kurze
@@ -34,16 +34,18 @@ Policen MIT Vertrag laufen weiter ueber `scan_term_deadlines` ->
 `contract_events(kind='term_ending')` -> `contract_term_ending`
 (contract_alerts.py). Fiele diese Bedingung weg, bekaeme der Nutzer zu einer
 einzigen Frist zwei Nachrichten aus zwei Laeufen. Der Typ hier schliesst
-ausschliesslich die Luecke, die der Vertragsweg offen laesst: die Police in
-Geldfall (b) oder (c) hat keinen Vertrag, kommt in `scan_term_deadlines` nicht
-vor und bekaeme sonst nie eine Erinnerung (Plan 8.1, letzter Absatz).
+ausschliesslich die Luecke, die der Vertragsweg offen laesst: eine Police, deren
+Beitrag der Arbeitgeber zahlt oder die beitragsfrei ist, hat keinen Vertrag,
+kommt in `scan_term_deadlines` nicht vor und bekaeme sonst nie eine
+Erinnerung.
 
 **Warum der zweite Typ eine Frage ist und keine Frist.** Ein Ankerdatum mit
 `main_due_source = 'catalog_suggested'` ist geraten - der uebliche Termin der
 Sparte, nicht der Termin dieser Police. Ein Countdown darauf saehe von einem
 belegten nicht zu unterscheiden aus, und ein Push darauf schickte den Nutzer an
-einem erfundenen Datum zur Kuendigung. Genau das ist der Fehler, den Leitsatz 1
-des Plans verbietet. Die Nachricht traegt deshalb keine Tageszahl, sondern eine
+einem erfundenen Datum zur Kuendigung. Genau das ist der Fehler, der
+grundsaetzlich ausgeschlossen ist: ein angenommenes Datum darf nie wie ein
+bestaetigtes aussehen. Die Nachricht traegt deshalb keine Tageszahl, sondern eine
 Bitte um eine Angabe.
 
 **Dedup ueber `insurance_policies.notified_at`,** wie `contract_alerts` es ueber
@@ -53,7 +55,7 @@ ohne diese Ausnahme entwertete jeder Push das ETag des Nutzers und sein
 naechstes `PATCH /v1/insurance/policies/{id}` liefe ohne inhaltliche Aenderung
 in ein 409.
 
-**Verbotener Inhalt, strenger als bei Vertraegen** (Plan 7.1): auf dem
+**Verbotener Inhalt, strenger als bei Vertraegen:** auf dem
 gesperrten Geraet erscheinen WEDER Betrag NOCH Person NOCH Versicherungsart.
 `contract_alerts.py:29-31` verbietet nur Betraege; hier kommt die Sparte dazu,
 weil "Berufsunfaehigkeit" oder "Pflegezusatz" auf einem Sperrbildschirm eine
@@ -99,7 +101,7 @@ _LIVE_STATUSES: Final[list[str]] = ["active", "suspended", "paid_up", "dormant"]
 # Voreinstellung aus 0001_schema.sql, falls der Haushalt noch keine Zeile in
 # insurance_settings hat. 60 statt 45 Tage in der obersten Stufe, weil zwischen
 # Entschluss und sicherem Zugang bei Postversand mehrere Werktage liegen und wer
-# wechseln will, Zeit fuer ein Angebot braucht (Plan 8.3).
+# wechseln will, Zeit fuer ein Angebot braucht.
 _DEFAULT_LEAD_DAYS: Final[list[int]] = [60, 14, 3]
 
 # Voreinstellung fuer das Sonderfenster aus 0001_schema.sql
@@ -110,8 +112,8 @@ _DEFAULT_LEAD_DAYS: Final[list[int]] = [60, 14, 3]
 _DEFAULT_LEAD_DAYS_SPECIAL: Final[list[int]] = [0, 7, 2]
 
 # Schweigefrist eines gemeldeten Vorgangs. Deckungsgleich mit
-# `worker/insurance/scan.py:_CLAIM_SILENCE_DAYS` und aus Plan 8.2 Schritt 5
-# ("reported_on < today - 30"): der Push soll genau die Vorgaenge melden, die
+# `worker/insurance/scan.py:_CLAIM_SILENCE_DAYS` (Nachtlauf Schritt 5,
+# "reported_on < today - 30"): der Push soll genau die Vorgaenge melden, die
 # der Nachtlauf als Befund fuehrt. Eine eigene Zahl hier hiesse, Protokoll und
 # Sperrbildschirm meldeten an verschiedenen Tagen denselben Vorgang.
 _CLAIM_SILENCE_DAYS: Final = 30
@@ -126,7 +128,7 @@ _TYPE_CLAIM: Final = "insurance_claim_followup"
 
 _DEADLINE_TITLE: Final = "Frist laeuft ab"
 _QUESTION_TITLE: Final = "Angabe fehlt"
-# Erlaubt trotz Plan 7.1: "Sonderkuendigungsrecht" ist weder Betrag noch Person
+# Erlaubt trotz der strengen Inhaltsregel: "Sonderkuendigungsrecht" ist weder Betrag noch Person
 # noch Versicherungsart, sondern die Benennung eines Rechts. Es sagt, worum es
 # geht, ohne zu sagen, wen oder wieviel es betrifft.
 _SPECIAL_TITLE: Final = "Sonderkuendigungsrecht"
@@ -179,10 +181,10 @@ class SpecialTerminationAlert:
 
 @dataclass(frozen=True)
 class ClaimFollowupAlert:
-    """Ein Vorgang, zu dem seit Tagen nichts passiert ist (Plan 8.2 Schritt 5).
+    """Ein Vorgang, zu dem seit Tagen nichts passiert ist (Nachtlauf Schritt 5).
 
     `policy_id` ist optional, weil ein Vorgang sich gegen eine FREMDE
-    Versicherung richten kann (Plan 4.8). Genau der wird am ehesten vergessen -
+    Versicherung richten kann. Genau der wird am ehesten vergessen -
     ihn hier auszulassen, weil der Datenteil sonst kein Ziel haette, hiesse den
     haeufigsten Fall zu verschweigen. Die Nachricht fuehrt dann auf die
     Uebersicht statt auf eine Police; der Router faengt das bereits ab.
@@ -209,8 +211,8 @@ class ClaimFollowupAlert:
 # Zweig (1) ist bewusst nur eine VORAUSWAHL: ob die Frist tatsaechlich
 # `certainty = 'confirmed'` erreicht, entscheidet allein der Rechenkern in
 # services/api. Die Bedingungen hier halten nur die Zeilen fern, die er
-# garantiert verwirft - eine zweite Fassung der Regel in SQL waere der zweite
-# Rechner, den Plan 8.1 ausschliesst.
+# garantiert verwirft - eine zweite Fassung der Regel in SQL waere ein zweiter
+# Fristenrechner, und den gibt es grundsaetzlich nicht.
 #
 # `exists (...)` auf die Geraete filtert Haushalte ohne Push-Token schon hier
 # heraus: sonst markierte der Lauf ihre Policen als benachrichtigt, ohne dass je
@@ -251,7 +253,7 @@ _PENDING_QUERY = text(
     "order by p.household_id, p.id"
 )
 
-# Der dritte Typ, aus `insurance_premium_notices` (Plan 4.7, 8.3 Zeile 2).
+# Der dritte Typ, aus `insurance_premium_notices`.
 #
 # Eine eigene Abfrage und kein dritter Zweig in `_PENDING_QUERY`: sie liest eine
 # andere Tabelle, mit einem anderen Dedup-Anker und einer anderen Staffel. Ein
@@ -266,7 +268,7 @@ _PENDING_QUERY = text(
 # - `special_termination_until >= today` haelt verstrichene Fenster fern. Der
 #   Nachtlauf meldet sie noch (Schritt 2a), damit der Nutzer den Verfall sieht;
 #   eine PUSH-Erinnerung an ein verfallenes Recht waere nur noch Stoerung.
-# - `acknowledged_at is null` ist zugleich die Zusage aus Plan 8.3: wer die
+# - `acknowledged_at is null` ist zugleich die Zusage: wer die
 #   Frist zur Kenntnis genommen hat, hoert nichts mehr - auch wenn die naechste
 #   Stufe noch kaeme. Die Stufen sind eine Eskalation fuer den Fall des
 #   Nichthandelns, keine Terminserie. `confirmed_at` schweigt hier ausdruecklich
@@ -274,7 +276,7 @@ _PENDING_QUERY = text(
 #   den hoeheren Beitrag fortschreibt, hat damit noch nicht entschieden, auf sein
 #   Sonderkuendigungsrecht zu verzichten - beides zu verwechseln naehme ihm das
 #   Recht durch eine Buchhaltungsgeste.
-# - `not p.dynamic_agreed` ist Leitsatz 3 des Plans: eine vereinbarte Dynamik
+# - `not p.dynamic_agreed`: eine vereinbarte Dynamik
 #   ist keine Erhoehung im Sinne des Paragraphen 40 VVG.
 # - `notify_premium_notice` ist der eigene Schalter dieses Typs; `notify_deadline`
 #   im Zweig oben gilt fuer die ordentliche Frist und darf ihn nicht mitschalten.
@@ -304,23 +306,22 @@ _SPECIAL_PENDING_QUERY = text(
     "order by n.household_id, n.special_termination_until, n.id"
 )
 
-# Der vierte Typ, aus `insurance_claims` (Plan 4.8, 8.3 Zeile 3). Die Auswahl
-# ist zeilengleich mit Schritt 5 des Nachtlaufs
-# (`worker/insurance/scan.py:_CLAIM_FOLLOWUP_QUERY`) - dieselben drei Status,
-# dieselben zwei Bedingungen. Das ist die Zusage aus Plan 8.3 ("Vorgaenge aus
-# 8.2 Punkt 5"): was der Lauf um 03:30 als Befund protokolliert, ist genau das,
-# wovon der Push um 08:45 spricht. Eine engere oder weitere Auswahl hier waere
+# Der vierte Typ, aus `insurance_claims`. Die Auswahl ist zeilengleich mit
+# Schritt 5 des Nachtlaufs (`worker/insurance/scan.py:_CLAIM_FOLLOWUP_QUERY`) -
+# dieselben drei Status, dieselben zwei Bedingungen. Das ist die Zusage: was
+# der Lauf um 03:30 als Befund protokolliert, ist genau das, wovon der Push um
+# 08:45 spricht. Eine engere oder weitere Auswahl hier waere
 # eine zweite Definition von "liegengeblieben".
 #
 # `left join` auf die Police: ein Vorgang gegen eine fremde Versicherung hat
-# keine (Plan 4.8), und gerade der wird vergessen.
+# keine, und gerade der wird vergessen.
 #
-# `not coalesce(p.is_health_scoped, false)` ist Leitsatz 2 des Moduls. Der
-# Trigger aus Plan 4.8 verhindert den Vorgang auf einer Gesundheitspolice beim
-# SCHREIBEN; wandert eine Police spaeter auf eine gesundheitsnahe Sparte, bleibt
-# ein alter Vorgang stehen. Auf dem Sperrbildschirm waere er dann eine
-# Gesundheitsangabe, auch ohne ein Wort darueber - er gehoert ab da zu
-# /v1/reimbursements.
+# `not coalesce(p.is_health_scoped, false)`: Gesundheitsnahes gehoert nicht in
+# dieses Modul. Der Trigger auf `insurance_claims` verhindert den Vorgang auf
+# einer Gesundheitspolice beim SCHREIBEN; wandert eine Police spaeter auf eine
+# gesundheitsnahe Sparte, bleibt ein alter Vorgang stehen. Auf dem
+# Sperrbildschirm waere er dann eine Gesundheitsangabe, auch ohne ein Wort
+# darueber - er gehoert ab da zu /v1/reimbursements.
 #
 # **Kein Filter auf den Policenstatus**, anders als bei den drei uebrigen
 # Typen: ein Vorgang wird noch abgewickelt, wenn die Police laengst gekuendigt
@@ -391,7 +392,7 @@ _MARK_NOTICES_NOTIFIED_QUERY = text(
 # Police kann mehrere Vorgaenge tragen, und ein Vorgang ueberlebt seine Police.
 # `insurance_claims.notified_at` ist wie die beiden anderen ein
 # maschinengeschriebenes Feld und deshalb aus dem Versionstrigger auszunehmen
-# (Plan 8.3, letzter Absatz) - sonst entwertet jeder Push das ETag des Nutzers
+# - sonst entwertet jeder Push das ETag des Nutzers
 # und sein naechstes `PATCH /v1/insurance/claims/{id}` liefe ohne inhaltliche
 # Aenderung in ein 409.
 _MARK_CLAIMS_NOTIFIED_QUERY = text(
@@ -477,7 +478,7 @@ async def select_pending_alerts(
             continue
         if deadline.days_left < 0:
             # Das empfohlene Handlungsdatum ist vorbei. Rechtlich kann die
-            # Kuendigung noch rechtzeitig sein (Plan 4.7a Regel 4), aber eine
+            # Kuendigung noch rechtzeitig sein, aber eine
             # Erinnerung, die zum Postversand raet, waere ab hier falsch - und
             # "verstrichen" darf sie erst ab deadline_legal_on sagen. Der Lauf
             # schweigt also und ueberlaesst der Detailseite den Unterschied.
@@ -525,8 +526,8 @@ async def select_special_termination_alerts(
     Tageszahl zu nennen, die nicht mehr stimmt.
 
     Gerechnet wird auch hier nichts: die drei Daten stehen fertig in der Zeile,
-    weil der Fachdienst sie beim Erfassen der Mitteilung gespeichert hat (Plan
-    4.7: "gespeichert nur fuer den Push-Dedup"). Die Zuordnung `special_law` ->
+    weil der Fachdienst sie beim Erfassen der Mitteilung gespeichert hat
+    ("gespeichert nur fuer den Push-Dedup"). Die Zuordnung `special_law` ->
     Fristlaenge bleibt damit an ihrer einzigen Stelle im Fristendienst.
     """
     try:
@@ -544,7 +545,8 @@ async def select_special_termination_alerts(
         if getattr(exc.orig, "sqlstate", None) != _UNDEFINED_TABLE:
             raise
         # Worker-Image und Schema werden getrennt ausgerollt. Ohne die
-        # Sicherungsmarke risse ein Rollout vor der P3-Migration die ganze
+        # Sicherungsmarke risse ein Rollout vor der Migration mit
+        # `insurance_premium_notices` die ganze
         # Transaktion mit - und mit ihr die Markierung der bereits versendeten
         # ordentlichen Fristen, die der Nutzer morgen ein zweites Mal bekaeme.
         logger.info(
@@ -616,8 +618,8 @@ async def select_claim_followup_alerts(
     except DBAPIError as exc:
         if getattr(exc.orig, "sqlstate", None) != _UNDEFINED_TABLE:
             raise
-        # Sicherungsmarke aus demselben Grund wie beim Sonderfenster, nur eine
-        # Phase spaeter: ein Worker-Rollout vor der P5-Migration darf nicht die
+        # Sicherungsmarke aus demselben Grund wie beim Sonderfenster: ein
+        # Worker-Rollout vor der Migration mit `insurance_claims` darf nicht die
         # Markierung der bereits versendeten Fristen mitreissen.
         logger.info(
             "Vorgangs-Push uebersprungen: insurance_claims existiert im Schema "
@@ -707,7 +709,7 @@ def question_body(policy_count: int) -> str:
 def special_termination_body(days_left: int) -> str:
     """Der Rumpf des Sonderkuendigungs-Pushes - ein Recht und eine Tageszahl.
 
-    **Diese Funktion ist die Zusage aus Plan 7.1 in ihrer schaerfsten Form und
+    **Diese Funktion ist die Inhaltsregel in ihrer schaerfsten Form und
     gehoert deshalb durch einen Test gesichert** (services/worker/tests):
     egal welche Tageszahl hineingeht, es darf WEDER ein Betrag NOCH eine Person
     NOCH eine Versicherungsart herauskommen. Der Anlass ist eine
@@ -734,7 +736,7 @@ def claim_followup_body(days_waiting: int, *, action_overdue: bool) -> str:
     """Der Rumpf des Vorgangs-Pushes - eine Wartezeit, sonst nichts.
 
     **Dieselbe Zusage wie bei `special_termination_body`, an einer neuen
-    Bruchstelle** (Plan 7.1, gehoert durch einen Test gesichert): der Anlass ist
+    Bruchstelle** (gehoert durch einen Test gesichert): der Anlass ist
     ein Schadenfall, und der naheliegende Satz waere "Wasserschaden 1.240 EUR
     wartet auf Rueckmeldung". Der traegt Betrag UND Hergang - und ueber den
     Hergang mitunter mehr ueber die Wohnung, als der Nutzer im Wartezimmer
@@ -767,8 +769,8 @@ def build_push_messages(
     der Bestandsuebernahme tragen leicht ein Dutzend Policen ein angenommenes
     Ankerdatum; ein Dutzend gleichlautender Nachrichten an einem Morgen waere
     keine Rueckfrage mehr, sondern der Grund, Benachrichtigungen abzuschalten.
-    Plan 7.1 nennt die zusammengefasste Form ausdruecklich als erlaubtes
-    Beispiel ("Zwei Versicherungen brauchen eine Angabe."). Fristen bleiben
+    Die zusammengefasste Form ist ausdruecklich erlaubt ("Zwei Versicherungen
+    brauchen eine Angabe."). Fristen bleiben
     einzeln: jede ist ein eigener Termin mit eigener Tageszahl, und es sind
     wenige - der Typ gilt nur fuer Policen ohne Vertrag.
 

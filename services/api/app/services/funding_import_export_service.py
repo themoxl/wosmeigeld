@@ -1,4 +1,4 @@
-"""Paket-/Dateiimport und Export fuer den Foerderkatalog (Import-Plan S3).
+"""Paket-/Dateiimport und Export fuer den Foerderkatalog.
 
 Abgrenzung zu `funding_import_service.py`: das dort liegende Geruest bedient den
 automatischen Feed-Weg (Adapter, ETag, alles-oder-nichts). Dieser Dienst bedient

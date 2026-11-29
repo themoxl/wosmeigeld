@@ -1,0 +1,127 @@
+.documents-advanced-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  min-width: 0;
+}
+
+.documents-advanced-toolbar > .btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 34px;
+  font-size: 13px;
+}
+
+.documents-advanced-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  margin-bottom: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.documents-advanced-tools > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.documents-advanced-tools > details[open],
+.documents-advanced-tools > section:has(> [aria-expanded="true"]) {
+  flex: 1 1 100%;
+}
+
+.documents-advanced-tool,
+.documents-advanced-panel {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.documents-advanced-tool > button {
+  justify-self: start;
+}
+
+.documents-advanced-panel {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  background: var(--color-surface);
+}
+
+.documents-advanced-panel p,
+.documents-email-attachments {
+  margin: 0;
+}
+
+.documents-email-attachments {
+  display: grid;
+  gap: var(--space-2);
+  max-height: 20rem;
+  overflow: auto;
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.documents-email-attachment {
+  display: flex;
+  gap: var(--space-2);
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+
+.documents-email-attachment small {
+  display: block;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.documents-email-results {
+  display: grid;
+  gap: var(--space-1);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.documents-email-results li {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  padding-block: var(--space-1);
+  border-bottom: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.documents-detail-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.documents-detail-tools > * {
+  max-width: 100%;
+  min-width: 0;
+  margin-block: 0;
+}
+
+.documents-detail-tools > details[open],
+.documents-detail-tools > section:has([aria-expanded="true"]),
+.documents-detail-tools > section:has(form) {
+  flex: 1 1 100%;
+}
+
+.documents-detail-tools .document-version-compare:not(:has([aria-expanded="true"])) {
+  padding: var(--space-1);
+}

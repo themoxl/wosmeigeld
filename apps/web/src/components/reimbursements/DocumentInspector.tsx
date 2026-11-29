@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type FormEvent } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { EvidencePageViewer, type FieldLocation } from "./EvidencePageViewer";
 import { StatementItemsEditor } from "./StatementItemsEditor";
 import { DocumentCaseComparison } from "./DocumentCaseComparison";
@@ -36,7 +36,6 @@ export interface DocumentInspectorProps {
   onConfirm: (data: ExtractedDocumentData) => void;
   onReprocess: () => void;
   onDelete: () => void;
-  onClose: () => void;
   /** Vorschläge, zu welchem Vorgang das Dokument gehört. */
   caseCandidates: ReimbursementCaseCandidate[];
   caseCandidatesLoading: boolean;
@@ -743,8 +742,7 @@ function ExtractionForm({
  * Rechte Arbeitsspalte der Dokumentablage: erst was die Auswertung gelesen
  * hat, darunter das Original zum Gegenlesen.
  *
- * Bewusst kein Dialog: Liste und Prüfung bleiben gleichzeitig sichtbar, und
- * die Auswahl in der Liste ist die einzige Navigation.
+ * Belegprüfung innerhalb der Erstattungs-Detailleiste.
  */
 export function DocumentInspector({
   document,
@@ -762,7 +760,6 @@ export function DocumentInspector({
   onConfirm,
   onReprocess,
   onDelete,
-  onClose,
   caseCandidates,
   caseCandidatesLoading,
   linkedCaseLabel,
@@ -781,6 +778,7 @@ export function DocumentInspector({
   const [deleteArmed, setDeleteArmed] = useState(false);
   const [location, setLocation] = useState<FieldLocation | null>(null);
   const [locationMessage, setLocationMessage] = useState<string | null>(null);
+  const previewRef = useRef<HTMLElement>(null);
   // Die Auswertung kommt erst nach dem Oeffnen; die Fundstelle des verlangten
   // Felds wird deshalb gesetzt, sobald sie da ist - einmal je Auswertung und
   // Feld, danach blaettert der Nutzer frei.
@@ -789,8 +787,7 @@ export function DocumentInspector({
   if (focusKey && focusField && extraction && focusKey !== appliedFocusKey) {
     setAppliedFocusKey(focusKey);
     const entry = extraction.field_evidence[focusField] as
-      | { locations?: FieldLocation[] }
-      | undefined;
+      { locations?: FieldLocation[] } | undefined;
     const found = entry?.locations?.[0];
     if (found) {
       setLocation(found);
@@ -800,6 +797,14 @@ export function DocumentInspector({
         "Für dieses Feld ist keine eindeutige Fundstelle vorhanden. Bitte im Original prüfen.",
       );
     }
+  }
+  useEffect(() => {
+    if (appliedFocusKey) previewRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [appliedFocusKey]);
+
+  function showOriginal() {
+    previewRef.current?.focus({ preventScroll: true });
+    previewRef.current?.scrollIntoView?.({ block: "nearest" });
   }
   const data =
     extraction?.confirmed_data ??
@@ -821,6 +826,7 @@ export function DocumentInspector({
       setLocationMessage(
         "Für dieses Feld ist keine eindeutige Fundstelle vorhanden. Bitte im Original prüfen.",
       );
+    showOriginal();
   };
   const pages = extraction?.field_evidence._pages as
     { page_number: number; rotation: number }[] | undefined;
@@ -828,26 +834,14 @@ export function DocumentInspector({
 
   return (
     <LocateContext.Provider value={locate}>
-      <aside
+      <article
         className="reimbursement-inspector"
         aria-label={`Dokument ${document.original_filename}`}
       >
-        <header className="reimbursement-inspector-header">
-          <div className="reimbursement-inspector-title">
-            <span className="reimbursement-inspector-eyebrow">{personName}</span>
-            <h3 title={document.original_filename}>{document.original_filename}</h3>
-          </div>
-          <button
-            type="button"
-            className="reimbursement-inspector-close"
-            onClick={onClose}
-            aria-label="Dokumentansicht schließen"
-          >
-            ×
-          </button>
-        </header>
-
         <div className="reimbursement-inspector-actions">
+          <button type="button" className="btn-secondary" onClick={showOriginal}>
+            Zum Original
+          </button>
           <button
             type="button"
             className="btn-secondary"
@@ -919,7 +913,7 @@ export function DocumentInspector({
         </section>
 
         <section className="reimbursement-inspector-cases" aria-label="Zugehöriger Vorgang">
-          <h4>Gehört zu Vorgang</h4>
+          <h3>Vorgang zuordnen</h3>
           {data?.items?.length && onSelectItem ? (
             <label>
               Rechnung im Bescheid
@@ -957,7 +951,12 @@ export function DocumentInspector({
           )}
         </section>
 
-        <section className="reimbursement-inspector-preview" aria-label="Originaldokument">
+        <section
+          ref={previewRef}
+          tabIndex={-1}
+          className="reimbursement-inspector-preview"
+          aria-label="Originaldokument"
+        >
           {location && (
             <button type="button" className="btn-secondary" onClick={() => setLocation(null)}>
               Gesamtes PDF anzeigen
@@ -1000,7 +999,7 @@ export function DocumentInspector({
             <p className="reimbursement-inspector-note">Kein Original zur Anzeige verfügbar.</p>
           )}
         </section>
-      </aside>
+      </article>
     </LocateContext.Provider>
   );
 }

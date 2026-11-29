@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider } from "../auth/AuthProvider";
 import { HouseholdProvider } from "../household/HouseholdProvider";
 import { CategoryPicker } from "../components/CategoryPicker";
-import { EditTransactionModal } from "../pages/transactions/EditTransactionModal";
+import { EditTransactionForm } from "../pages/transactions/EditTransactionForm";
 import type { Category, CategoryGroup } from "../lib/categoryTypes";
 import type { Account, Transaction } from "../lib/types";
 import "../styles/global.css";
@@ -436,7 +436,7 @@ const provenanceResponse = {
   splits: [],
 };
 
-describe("EditTransactionModal – sichtbares Kategoriefeld", () => {
+describe("EditTransactionForm – sichtbares Kategoriefeld", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -458,7 +458,7 @@ describe("EditTransactionModal – sichtbares Kategoriefeld", () => {
 
     render(
       <Providers>
-        <EditTransactionModal
+        <EditTransactionForm
           transaction={makeTransaction()}
           accounts={accounts}
           categoryGroups={categoryGroups}
@@ -504,7 +504,7 @@ describe("EditTransactionModal – sichtbares Kategoriefeld", () => {
 
     render(
       <Providers>
-        <EditTransactionModal
+        <EditTransactionForm
           transaction={makeTransaction({ is_split: true })}
           accounts={accounts}
           categoryGroups={categoryGroups}

@@ -24,7 +24,7 @@ import type {
 } from "../../lib/types";
 
 /**
- * "Fehlende Buchungen nachtragen" (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, 19.7).
+ * "Fehlende Buchungen nachtragen".
  *
  * Der Fall, an dem sich das misst: ein Vertrag hat nur die juengeren Buchungen
  * zugeordnet, waehrend mehrere aeltere Buchungen derselben Mandatsreferenz
@@ -44,7 +44,7 @@ import type {
  * Blick zu sich - sonst steht der eigentliche Knopf unsichtbar unterhalb des
  * Fensterrands und die Auswahl wirkt folgenlos.
  *
- * Das Sprachmodell (19.11) haengt daneben und nicht darin: es markiert eine
+ * Das Sprachmodell haengt daneben und nicht darin: es markiert eine
  * Auswahl und begruendet sie, ordnet aber nichts zu. Bestaetigt wird ueber
  * genau denselben Vorschau-Knopf wie eine von Hand getroffene Auswahl.
  */

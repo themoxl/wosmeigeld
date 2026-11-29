@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -10,7 +9,11 @@ import {
 } from "react";
 import { TabPanel, Tabs, type TabDefinition } from "../components/Tabs";
 import { BankReconciliationPanel } from "../components/reimbursements/BankReconciliationPanel";
-import { ReimbursementModal } from "../components/reimbursements/ReimbursementModal";
+import {
+  ReimbursementFolders,
+  type ReimbursementFolderState,
+} from "../components/reimbursements/ReimbursementFolders";
+import { DetailPanel } from "../components/DetailPanel";
 import { useFormatDate } from "../hooks/useProfile";
 import { formatMinorUnitsAsEuro } from "../lib/money";
 import type {
@@ -94,10 +97,15 @@ export interface ReimbursementsPageProps {
   error?: string | null;
   people?: ReimbursementPersonOption[];
   documents?: ReimbursementDocumentView[];
+  /** Virtuelle, weiterhin personenbezogen geschützte Dokumentordner. */
+  documentFolders?: ReimbursementFolderState;
+  selectedFolderId?: string | null;
+  onSelectFolder?: (folderId: string | null) => void;
   onReload?: () => void;
   onUpload?: (files: File[], personId: string) => Promise<void>;
   /** Ausgewaehltes Dokument der Arbeitsspalte; `null` blendet sie aus. */
   selectedDocumentId?: string | null;
+  onBackToCase?: () => void;
   onSelectDocument?: (documentId: string | null) => void;
   /** Rechte Arbeitsspalte. Die Route liefert sie fertig verdrahtet. */
   documentInspector?: ReactNode;
@@ -344,9 +352,6 @@ function Verdict({ summary }: { summary: ReimbursementSummary }) {
         {settled ? "✓" : "!"}
       </span>
       <div className="reimbursement-verdict-copy">
-        <span className="reimbursement-verdict-kicker">
-          {settled ? "ABGLEICH VOLLSTÄNDIG" : "ABGLEICH OFFEN"}
-        </span>
         <h2 id="reimbursement-verdict-title">
           {settled
             ? "Alles abgeglichen"
@@ -356,8 +361,8 @@ function Verdict({ summary }: { summary: ReimbursementSummary }) {
         </h2>
         <p>
           {settled
-            ? "Alle erfassten Rechnungen, Entscheidungen und Kontobewegungen passen zusammen."
-            : "Rechnung, Einreichung und Bank werden getrennt geprüft – damit kein offener Schritt hinter einem grünen Gesamtstatus verschwindet."}
+            ? "Rechnungen, Bescheide und Zahlungen stimmen überein."
+            : "Rechnung, Einreichung und Bankeingang einzeln prüfen."}
         </p>
       </div>
       <div className="reimbursement-verdict-amount">
@@ -684,47 +689,46 @@ const DOCUMENT_STATUS: Record<
 
 function DocumentsPanel({
   documents,
+  documentFolders,
+  selectedFolderId: controlledFolderId,
+  onSelectFolder,
   personNames,
   showPersonAttribution,
+  personId,
   selectedDocumentId,
   onSelect,
   onUpload,
   uploading,
-  inspector,
   onReprocessAll,
   reprocessAllPending,
-  revealKey = null,
 }: {
   documents: ReimbursementDocumentView[];
+  documentFolders?: ReimbursementFolderState;
+  selectedFolderId?: string | null;
+  onSelectFolder?: (folderId: string | null) => void;
   personNames: ReadonlyMap<string, string>;
   showPersonAttribution: boolean;
+  personId: string;
   selectedDocumentId: string | null;
   onSelect?: (documentId: string | null) => void;
   onUpload: () => void;
   uploading: boolean;
-  inspector?: ReactNode;
   onReprocessAll?: () => void;
   reprocessAllPending?: boolean;
-  /** Deep-Link: einmal je Wert die Arbeitsspalte in den Blick holen. */
-  revealKey?: string | null;
 }) {
   const [reprocessArmed, setReprocessArmed] = useState(false);
+  const [ownSelectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const selectedFolderId = onSelectFolder ? controlledFolderId : ownSelectedFolderId;
   const { formatDate } = useFormatDate();
-  const workspaceRef = useRef<HTMLDivElement>(null);
-  const revealedRef = useRef<string | null>(null);
-  const showInspector = Boolean(selectedDocumentId && inspector);
+  const folders = (documentFolders?.data?.folders ?? []).filter(
+    (folder) => personId === "all" || folder.insured_person_id === personId,
+  );
+  const selectedFolder = folders.find((folder) => folder.id === selectedFolderId) ?? null;
+  const visibleDocuments = selectedFolder
+    ? documents.filter((document) => selectedFolder.document_ids.includes(document.id))
+    : documents;
 
-  // Ein verlinkter Beleg steht auf schmalen Bildschirmen unter der Liste. Ohne
-  // Hinscrollen saehe man nach dem Klick auf den Verweis nur die Liste.
-  useEffect(() => {
-    if (!revealKey || !showInspector || revealedRef.current === revealKey) return;
-    revealedRef.current = revealKey;
-    workspaceRef.current
-      ?.querySelector<HTMLElement>(".reimbursement-inspector")
-      ?.scrollIntoView?.({ block: "start" });
-  }, [revealKey, showInspector]);
-
-  if (documents.length === 0) {
+  if (documents.length === 0 && !documentFolders) {
     return (
       <div className="reimbursement-foundation-panel">
         <EmptyState title="Noch keine Dokumente">
@@ -739,25 +743,18 @@ function DocumentsPanel({
   }
 
   return (
-    <div
-      ref={workspaceRef}
-      className={
-        showInspector
-          ? "reimbursement-documents-workspace reimbursement-documents-workspace--split"
-          : "reimbursement-documents-workspace"
-      }
-    >
+    <div className="reimbursement-documents-workspace">
       <div className="reimbursement-documents-panel">
         <div className="reimbursement-documents-heading">
           <div>
             <h2>Private Dokumentablage</h2>
-            <p>Ein Klick öffnet rechts die gelesenen Felder und das Original.</p>
           </div>
           <div className="reimbursement-documents-tools">
             <button type="button" className="btn-secondary" onClick={onUpload} disabled={uploading}>
               Dokument auswählen
             </button>
             {onReprocessAll &&
+              documents.length > 0 &&
               (reprocessArmed ? (
                 <span className="reimbursement-bulk-confirm" role="group">
                   <strong>{documents.length} neu auswerten?</strong>
@@ -792,8 +789,28 @@ function DocumentsPanel({
               ))}
           </div>
         </div>
+        {documentFolders && (
+          <ReimbursementFolders
+            state={documentFolders}
+            folders={folders}
+            selectedFolder={selectedFolder}
+            selectFolder={onSelectFolder ?? setSelectedFolderId}
+            documents={documents}
+            personNames={personNames}
+            personId={personId}
+          />
+        )}
+        {visibleDocuments.length === 0 && (
+          <EmptyState title={selectedFolder ? "Dieser Ordner ist leer" : "Noch keine Dokumente"}>
+            {selectedFolder
+              ? selectedFolder.kind === "smart"
+                ? "Sobald ein Beleg die Kostenträger-Regel erfüllt, erscheint er automatisch hier."
+                : "Ordne vorhandene Dokumente über die Ordneraktionen zu."
+              : "Lade eine Rechnung oder Leistungsabrechnung hoch."}
+          </EmptyState>
+        )}
         <ul className="reimbursement-document-list">
-          {documents.map((document) => {
+          {visibleDocuments.map((document) => {
             const status = DOCUMENT_STATUS[document.processing_status];
             const pageLabel = document.page_count ? document.page_count + " Seite(n) · " : "";
             const personName =
@@ -849,7 +866,6 @@ function DocumentsPanel({
           })}
         </ul>
       </div>
-      {showInspector && inspector}
     </div>
   );
 }
@@ -861,17 +877,7 @@ const CASE_VIEWS: TabDefinition<CaseView>[] = [
   { key: "overview", label: "Überblick" },
 ];
 
-function CaseDetailDialog({
-  item,
-  onClose,
-  chain,
-}: {
-  item: ReimbursementCase;
-  onClose: () => void;
-  /** Ansicht "Kette". Fehlt sie, bleibt der Dialog beim Ueberblick ohne
-   *  Register - so wie bisher. */
-  chain?: ReactNode;
-}) {
+function CaseDetail({ item, chain }: { item: ReimbursementCase; chain?: ReactNode }) {
   const { formatDate } = useFormatDate();
   // Die Kette zuerst: sie zeigt die belegten Zahlen, der Ueberblick die
   // Status der sechs Pruefpunkte.
@@ -970,7 +976,6 @@ function CaseDetailDialog({
               <strong>
                 {item.document_count} Dokument{item.document_count === 1 ? "" : "e"} verknüpft
               </strong>
-              <p>Rechnung, Entscheidung und Nachweise bleiben am Vorgang nachvollziehbar.</p>
             </div>
           </div>
           <p className="reimbursement-privacy-note">
@@ -979,12 +984,12 @@ function CaseDetailDialog({
         </section>
 
         <aside className="reimbursement-next-panel" aria-labelledby="next-action-title">
-          <span>NÄCHSTE AKTION</span>
+          <span>Nächste Aktion</span>
           <h3 id="next-action-title">{item.next_action ?? "Kein Schritt offen"}</h3>
           <p>
             {item.next_action
-              ? `${urgencyLabel(item, formatDate)}. Öffne die zugehörigen Dokumente, bevor du den Status bestätigst.`
-              : "Der Vorgang benötigt derzeit keine weitere Bearbeitung."}
+              ? `${urgencyLabel(item, formatDate)}. Belege vor der Bestätigung prüfen.`
+              : null}
           </p>
         </aside>
       </div>
@@ -992,31 +997,7 @@ function CaseDetailDialog({
   );
 
   return (
-    <ReimbursementModal
-      titleId="reimbursement-dialog-title"
-      descriptionId="reimbursement-dialog-description"
-      onClose={onClose}
-    >
-      <header className="reimbursement-dialog-header">
-        <div>
-          <span className="reimbursement-dialog-eyebrow">{item.person_name}</span>
-          <h2 id="reimbursement-dialog-title">{item.provider_name}</h2>
-          <p id="reimbursement-dialog-description">
-            {item.invoice_number ? `Rechnung ${item.invoice_number} · ` : ""}
-            {formatDate(item.invoice_date)}
-          </p>
-        </div>
-        <button
-          type="button"
-          className="reimbursement-dialog-close"
-          onClick={onClose}
-          aria-label="Vorgang schließen"
-          data-reimbursement-modal-initial-focus
-        >
-          ×
-        </button>
-      </header>
-
+    <>
       <div className="reimbursement-dialog-statusline">
         <StatusChip status={item.overall_status} />
         <span>Zuletzt aktualisiert: {formatDate(item.updated_at)}</span>
@@ -1048,7 +1029,7 @@ function CaseDetailDialog({
       ) : (
         overview
       )}
-    </ReimbursementModal>
+    </>
   );
 }
 
@@ -1059,9 +1040,13 @@ export function ReimbursementsPage({
   error = null,
   people: providedPeople = [],
   documents = [],
+  documentFolders,
+  selectedFolderId,
+  onSelectFolder,
   onReload,
   onUpload,
   selectedDocumentId = null,
+  onBackToCase,
   onSelectDocument,
   documentInspector,
   onCreatePerson,
@@ -1084,11 +1069,17 @@ export function ReimbursementsPage({
   linkNotice = null,
   onDismissLinkNotice,
 }: ReimbursementsPageProps = {}) {
+  const { formatDate } = useFormatDate();
   const caseYears = cases.map(caseYear);
   const initialYear =
     summary?.year ?? (caseYears.length > 0 ? Math.max(...caseYears) : new Date().getFullYear());
   const [selectedYear, setSelectedYear] = useState(initialYear);
   const [personId, setPersonId] = useState("all");
+  const linkedFolder = documentFolders?.data?.folders?.find(
+    (folder) => folder.id === selectedFolderId,
+  );
+  if (linkedFolder && personId !== "all" && personId !== linkedFolder.insured_person_id)
+    setPersonId(linkedFolder.insured_person_id);
   const [activeTab, setActiveTab] = useState<MainTab>(tabRequest?.tab ?? "cases");
   // Ein Deep-Link schaltet das Register genau einmal je Anforderung um -
   // waehrend des Renderns statt in einem Effekt, damit kein Zwischenstand
@@ -1108,6 +1099,18 @@ export function ReimbursementsPage({
   const [ownOpenCaseId, setOwnOpenCaseId] = useState<string | null>(null);
   const openCaseId = onOpenCaseChange ? controlledOpenCaseId : ownOpenCaseId;
   const openCase = openCaseId ? (cases.find((item) => item.id === openCaseId) ?? null) : null;
+  const caseDescription = openCase
+    ? [
+        openCase.person_name,
+        openCase.invoice_number ? `Rechnung ${openCase.invoice_number}` : null,
+        formatDate(openCase.invoice_date),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : undefined;
+  const openDocument = documentInspector
+    ? documents.find((item) => item.id === selectedDocumentId)
+    : undefined;
   const setOpenCase = (item: ReimbursementCase | null) => {
     if (onOpenCaseChange) onOpenCaseChange(item?.id ?? null);
     else setOwnOpenCaseId(item?.id ?? null);
@@ -1324,11 +1327,8 @@ export function ReimbursementsPage({
     <section className="page reimbursement-page">
       <header className="page-header reimbursement-page-header">
         <div className="reimbursement-heading-copy">
-          <span className="reimbursement-eyebrow">GESUNDHEIT &amp; ERSTATTUNG</span>
           <h1 className="page-heading">Wurde alles abgerechnet?</h1>
-          <p>
-            Rechnungen, Versicherungsentscheidungen und Kontobewegungen in einer belastbaren Kette.
-          </p>
+          <p>Gesundheitsrechnungen, Bescheide und Kontoeingänge.</p>
         </div>
         <div className="reimbursement-header-actions">
           <input
@@ -1372,7 +1372,10 @@ export function ReimbursementsPage({
               <select
                 className="form-input"
                 value={activePersonId}
-                onChange={(event) => setPersonId(event.target.value)}
+                onChange={(event) => {
+                  onSelectFolder?.(null);
+                  setPersonId(event.target.value);
+                }}
               >
                 <option value="all">Alle Personen</option>
                 {people.map(([id, name]) => (
@@ -1518,31 +1521,31 @@ export function ReimbursementsPage({
             <Metric
               label="Handlungsbedarf"
               value={String(effectiveSummary.actionable_count)}
-              hint="Vorgänge mit deinem nächsten Schritt"
+              hint="Vorgänge mit offener Aktion"
               tone="action"
             />
             <Metric
               label="Bei Versicherern"
               value={String(effectiveSummary.processing_count)}
-              hint="Eingereicht und noch nicht entschieden"
+              hint="Eingereicht, Bescheid offen"
               tone="waiting"
             />
             <Metric
               label="Erstattung erwartet"
               value={formatMoney(effectiveSummary.expected_minor, effectiveSummary.currency)}
-              hint="Entschieden oder plausibel noch ausstehend"
+              hint="Offene, plausible Erstattungen"
               tone="expected"
             />
             <Metric
               label="Auf Konto bestätigt"
               value={formatMoney(effectiveSummary.received_minor, effectiveSummary.currency)}
-              hint="Mit echten Bankbuchungen abgeglichen"
+              hint="Mit Bankbuchung abgeglichen"
               tone="settled"
             />
             <Metric
               label="Endgültiger Eigenanteil"
               value={formatMoney(effectiveSummary.final_own_share_minor, effectiveSummary.currency)}
-              hint="Nach abgeschlossenen Erstattungsentscheidungen"
+              hint="Nach abgeschlossenen Entscheidungen"
               tone="own"
             />
           </section>
@@ -1606,17 +1609,20 @@ export function ReimbursementsPage({
               aria-labelledby="reimbursement-tab-documents"
             >
               <DocumentsPanel
+                key={activePersonId}
                 documents={scopedDocuments}
+                documentFolders={documentFolders}
+                selectedFolderId={selectedFolderId}
+                onSelectFolder={onSelectFolder}
                 personNames={personNames}
                 showPersonAttribution={activePersonId === "all"}
+                personId={activePersonId}
                 selectedDocumentId={selectedDocumentId}
                 onSelect={onSelectDocument}
                 onUpload={() => fileInputRef.current?.click()}
                 uploading={uploadState === "uploading"}
-                inspector={documentInspector}
                 onReprocessAll={onReprocessAllDocuments}
                 reprocessAllPending={reprocessAllPending}
-                revealKey={tabRequest?.tab === "documents" ? tabRequest.key : null}
               />
             </div>
           )}
@@ -1630,8 +1636,9 @@ export function ReimbursementsPage({
             >
               <BankReconciliationPanel
                 cases={bankReconcileCases}
-                selectedCaseId={selectedBankCaseId ?? null}
+                selectedCaseId={openCase || openDocument ? null : selectedBankCaseId}
                 selectedCase={(() => {
+                  if (openCase || openDocument) return null;
                   const item = scopeCases.find((entry) => entry.id === selectedBankCaseId);
                   return item
                     ? {
@@ -1675,13 +1682,28 @@ export function ReimbursementsPage({
         </>
       )}
 
-      {openCase && (
-        <CaseDetailDialog
-          key={openCase.id}
-          item={openCase}
-          onClose={() => setOpenCase(null)}
-          chain={renderCaseChain?.(openCase)}
-        />
+      {(openDocument || openCase) && (
+        <DetailPanel
+          size="wide"
+          className={openDocument ? "reimbursement-document-panel" : "reimbursement-case-panel"}
+          title={openDocument?.original_filename ?? openCase?.provider_name ?? "Erstattung"}
+          subtitle={
+            openDocument
+              ? (openDocument.insured_person_name ??
+                personNames.get(openDocument.insured_person_id))
+              : caseDescription
+          }
+          onClose={openDocument ? () => onSelectDocument?.(null) : () => setOpenCase(null)}
+          onBack={openDocument ? onBackToCase : undefined}
+          backLabel="Zurück zum Vorgang"
+        >
+          {openCase && (
+            <div className="reimbursement-case-detail" hidden={Boolean(openDocument)}>
+              <CaseDetail key={openCase.id} item={openCase} chain={renderCaseChain?.(openCase)} />
+            </div>
+          )}
+          {openDocument && documentInspector}
+        </DetailPanel>
       )}
     </section>
   );

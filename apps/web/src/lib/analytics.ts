@@ -8,8 +8,7 @@ import type {
   PeriodSpec,
 } from "./types";
 
-// Abfragebau, Drilldown-Ableitung und URL-Serialisierung an einer Stelle
-// (docs/ANALYSE-EXPLORER-PLAN.md, Baustein B/D).
+// Abfragebau, Drilldown-Ableitung und URL-Serialisierung an einer Stelle.
 //
 // Der Drilldown wird bewusst EINMAL auf Abfrageebene geloest und nicht je
 // Diagramm verdrahtet: dadurch gilt fuer jedes Diagramm, jede Tabellenzelle

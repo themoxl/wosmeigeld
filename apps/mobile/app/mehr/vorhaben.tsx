@@ -12,9 +12,8 @@ import { space, typeScale, useTheme, type AccentTone } from "../../src/theme";
 import { formatDueDate } from "../../src/utils/dates";
 
 /**
- * Vorhabenliste (docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md, Abschnitt 9, P5):
- * "Mehr -> Vorhaben". Zeigt dieselben Serverkennzahlen wie
- * apps/web/src/pages/ProjectsPage.tsx (P5-Abnahme), nur als dichte Liste
+ * Vorhabenliste: "Mehr -> Vorhaben". Zeigt dieselben Serverkennzahlen wie
+ * apps/web/src/pages/ProjectsPage.tsx, nur als dichte Liste
  * statt Tabelle.
  */
 

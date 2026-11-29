@@ -1,15 +1,14 @@
-"""API-Vertraege der gespeicherten Haushaltsszenarien
-(docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Stufe 7).
+"""API-Vertraege der gespeicherten Haushaltsszenarien.
 
 Ein Szenario ist nichts anderes als eine GESPEICHERTE AENDERUNGSLISTE. Deshalb
 erbt `HouseholdScenarioChange` von `ForecastChange` und definiert die sieben
 Aenderungstypen, die drei Betragsmodi und ihre XOR-Regeln nicht ein zweites
-Mal - zwei Definitionen derselben Regel waeren zwei Regeln (Leitsatz 7).
+Mal - zwei Definitionen derselben Regel waeren zwei Regeln.
 Hinzu kommen nur Ablageangaben: `id`, `include_in_forecast`, `sort_order`,
 `note`.
 
 Aus demselben Grund liefert `GET /scenarios/{id}/forecast` genau die Form von
-`POST /forecast/simulate`: es gibt einen Rechenkern (Leitsatz 2), und ein
+`POST /forecast/simulate`: es gibt einen Rechenkern, und ein
 gespeichertes Szenario unterscheidet sich von einer ungespeicherten Simulation
 allein darin, woher die Aenderungsliste kommt.
 """

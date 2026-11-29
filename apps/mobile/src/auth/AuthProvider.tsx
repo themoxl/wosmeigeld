@@ -15,7 +15,7 @@ import { createSupabaseClient } from "./supabase";
 export type AuthStatus = "loading" | "signedOut" | "signedIn";
 
 type SignUpResult = {
-  // Lokal ist die E-Mail-Bestaetigung deaktiviert (siehe Auftragskontext):
+  // Lokal ist die E-Mail-Bestaetigung deaktiviert:
   // supabase.auth.signUp() liefert dann sofort eine gueltige Session zurueck.
   // In einer Umgebung mit aktiver Bestaetigung ist data.session null, bis die
   // E-Mail bestaetigt wurde - das zeigt der Login-Screen dann als Hinweis an.

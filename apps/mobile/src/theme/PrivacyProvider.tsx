@@ -9,7 +9,7 @@ import {
   type PropsWithChildren,
 } from "react";
 
-// Privat-Modus aus dem Showcase (Auge-Schalter in der Kopfzeile): alle
+// Privat-Modus (Auge-Schalter in der Kopfzeile): alle
 // Geldbetraege werden durch Punkte ersetzt, damit man die App im Zug oder im
 // Grossraumbuero oeffnen kann, ohne sein Vermoegen offenzulegen.
 //

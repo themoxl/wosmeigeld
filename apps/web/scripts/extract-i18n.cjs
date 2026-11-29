@@ -180,11 +180,25 @@ function getTemplateString(node) {
     let placeholder = "param" + idx;
     if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(exprText)) {
       placeholder = exprText;
-    } else if (exprText.includes("count") || exprText.includes("length") || exprText.includes("total") || exprText.includes("Anzahl")) {
+    } else if (
+      exprText.includes("count") ||
+      exprText.includes("length") ||
+      exprText.includes("total") ||
+      exprText.includes("Anzahl")
+    ) {
       placeholder = "count";
-    } else if (exprText.includes("date") || exprText.includes("Datum") || exprText.includes("formatDate")) {
+    } else if (
+      exprText.includes("date") ||
+      exprText.includes("Datum") ||
+      exprText.includes("formatDate")
+    ) {
       placeholder = "date";
-    } else if (exprText.includes("amount") || exprText.includes("Betrag") || exprText.includes("Currency") || exprText.includes("euro")) {
+    } else if (
+      exprText.includes("amount") ||
+      exprText.includes("Betrag") ||
+      exprText.includes("Currency") ||
+      exprText.includes("euro")
+    ) {
       placeholder = "amount";
     } else if (exprText.includes("name") || exprText.includes("Name")) {
       placeholder = "name";

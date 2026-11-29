@@ -1,12 +1,12 @@
 """Von Hand gerechnete Referenzfaelle der Liquiditaetsvorschau - centgenau,
 ohne DB und ohne API (Muster: `test_debt_calculation_reference_cases.py`).
 
-Der Hauptfall ist der Haushalt aus `docs/mockups/vorschau-prototyp.html`. Der
-Prototyp rechnet denselben Kern im Browser nach; seine Zahlen sind die
-Sollwerte dieser Datei. Weicht der Python-Kern hier ab, ist eine der beiden
+Der Hauptfall ist der Beispielhaushalt eines Browser-Prototyps der Vorschau,
+der denselben Kern nachgerechnet hat; seine Zahlen sind die Sollwerte dieser
+Datei. Weicht der Python-Kern hier ab, ist eine der beiden
 Seiten falsch - und zwar sichtbar, nicht schleichend.
 
-Dazu die vier im Plan (Abschnitt 14) genannten Muster: nur Fixkosten, eine
+Dazu vier typische Muster: nur Fixkosten, eine
 Quartalsrate im Horizont, ein Jahr mit Weihnachtsgeld, und ein Verlauf, der
 unter null geht und wieder heraus.
 """
@@ -68,7 +68,7 @@ def _reference_input() -> ForecastInput:
 
     for index, (label, direction, amount, frequency, due_day, next_due) in enumerate(_CONTRACTS):
         contract_id = _contract_id(index)
-        # Erst je Vertrag normieren, dann summieren (Plan 5.2).
+        # Erst je Vertrag normieren, dann summieren.
         monthly = contract_service.monthly_minor(amount, frequency)
         if direction == "income":
             income_monthly += monthly
@@ -173,7 +173,7 @@ def test_prototype_household_shortfall_matches_the_prototype() -> None:
 
 def test_prototype_household_cause_is_rent_plus_car_insurance() -> None:
     """Ausloeser (01.10.) und Wirkung (22.10.) liegen drei Wochen auseinander -
-    genau deshalb gibt es die Ursachenzuordnung (Abschnitt 15.1)."""
+    genau deshalb gibt es die Ursachenzuordnung."""
     result = calculate_forecast(_reference_input())
 
     assert result.cause is not None
@@ -222,7 +222,7 @@ def test_prototype_household_ratio_metrics() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Muster aus Plan Abschnitt 14
+# Typische Muster
 # ---------------------------------------------------------------------------
 
 

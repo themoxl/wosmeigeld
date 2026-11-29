@@ -5,8 +5,8 @@ import { defineConfig, devices } from "@playwright/test";
 const LOCAL_SUPABASE_ANON_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0";
 
-// Abschnitt 15 (Tests und Qualitaetsstrategie > Web) fordert Playwright fuer
-// Import/Review/Budget/Buchungsregister sowie Screenshots bei 1440x900,
+// Playwright deckt Import/Review/Budget/Buchungsregister ab, dazu Screenshots
+// bei 1440x900,
 // 1920x1080 und einem schmalen Laptop - siehe responsive-smoke.spec.ts fuer
 // die beiden zusaetzlichen Groessen.
 export default defineConfig({

@@ -1,0 +1,312 @@
+.goal-compact-workspace {
+  min-width: 0;
+  container: savings-goals-workspace / inline-size;
+}
+
+.goal-compact-workspace .goal-metrics-strip {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.goal-compact-workspace .goal-metrics-strip .metric-card {
+  min-width: 0;
+  padding: 12px 14px;
+  gap: 3px;
+}
+
+.goal-compact-workspace .goal-metrics-strip .metric-value {
+  font-size: clamp(15px, 2.1cqi, 21px);
+  overflow-wrap: anywhere;
+}
+
+.goal-workspace-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.goal-workspace-title {
+  margin: 0 0 4px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.goal-workspace-hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.goal-workspace-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.goal-compact-workspace .goal-create-compact {
+  border-top: 1px solid var(--color-border);
+  padding: 14px;
+  margin-bottom: 12px;
+}
+
+.goal-compact-workspace .goal-create-compact .goal-section-title {
+  font-size: 15px;
+}
+
+.goal-compact-workspace .savings-create-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.goal-compact-workspace .savings-create-footer {
+  margin-top: 12px;
+  padding-top: 10px;
+  flex-wrap: wrap;
+}
+
+.goal-compact-workspace .goal-filter-bar {
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.goal-compact-workspace .savings-goal-list {
+  gap: 7px;
+}
+
+.goal-compact-workspace .goal-compact-row {
+  padding: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.goal-compact-row__summary {
+  display: grid;
+  grid-template-columns:
+    minmax(130px, 1.08fr) minmax(180px, 1.45fr) minmax(112px, 0.82fr) minmax(112px, 0.8fr)
+    minmax(190px, auto);
+  grid-template-areas: "identity progress monthly projection actions";
+  gap: 14px;
+  align-items: center;
+  padding: 12px 14px;
+}
+
+.goal-compact-row__identity,
+.goal-compact-row__monthly,
+.goal-compact-row__projection,
+.goal-compact-row__progress {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+}
+
+.goal-compact-row__identity {
+  grid-area: identity;
+}
+
+.goal-compact-row__identity h3 {
+  margin: 0;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.goal-compact-row__badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.goal-compact-row__progress {
+  grid-area: progress;
+}
+
+.goal-compact-row__amounts {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.goal-compact-row__amounts strong,
+.goal-compact-row__monthly strong,
+.goal-compact-row__projection strong {
+  color: var(--color-text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.goal-compact-row__amounts span,
+.goal-row-meta {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+}
+
+.goal-row-meta--planned {
+  color: var(--color-positive);
+}
+
+.goal-row-meta--warning {
+  color: var(--color-warning);
+}
+
+.goal-compact-row__progress-track {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.goal-compact-row__progress-track strong {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.goal-compact-row__monthly {
+  grid-area: monthly;
+}
+
+.goal-compact-row__projection {
+  grid-area: projection;
+}
+
+.goal-compact-row__actions {
+  grid-area: actions;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.goal-compact-row__actions button {
+  min-height: 30px;
+  padding: 5px 8px;
+}
+
+.goal-compact-row__actions .goal-row-button--edit {
+  color: var(--color-text-primary);
+  background: var(--color-surface);
+}
+
+.goal-compact-row--expanded {
+  border-color: var(--color-highlight);
+}
+
+.goal-compact-row--expanded .goal-row-button--edit {
+  color: var(--color-accent);
+  border-color: var(--color-highlight);
+  background: var(--color-highlight-muted);
+}
+
+.goal-compact-row--archived .goal-compact-row__identity h3,
+.goal-compact-row--archived .goal-compact-row__amounts strong {
+  color: var(--color-text-secondary);
+}
+
+.goal-compact-editor {
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+}
+
+.goal-compact-editor__heading,
+.goal-compact-editor__foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.goal-compact-editor__heading h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.goal-compact-editor__heading span {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+}
+
+.goal-compact-editor__grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.goal-compact-editor__grid .field-input {
+  background: var(--color-surface-raised);
+}
+
+.goal-compact-row__save {
+  display: flex;
+  padding: 0 14px 8px;
+  justify-content: flex-end;
+}
+
+.goal-compact-row__save .goal-save-state {
+  max-width: none;
+}
+
+@container savings-goals-workspace (max-width: 950px) {
+  .goal-compact-row__summary {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas:
+      "identity progress progress"
+      "monthly projection actions";
+    align-items: start;
+    row-gap: 10px;
+  }
+  .goal-compact-workspace .savings-create-grid,
+  .goal-compact-editor__grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container savings-goals-workspace (max-width: 560px) {
+  .goal-compact-workspace .goal-metrics-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .goal-workspace-actions {
+    width: 100%;
+  }
+  .goal-workspace-actions > * {
+    flex: 1 1 132px;
+    text-align: center;
+  }
+  .goal-compact-row__summary {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "identity identity" "progress progress" "monthly projection" "actions actions";
+  }
+  .goal-compact-row__actions {
+    justify-content: flex-start;
+  }
+  .goal-compact-workspace .savings-create-grid,
+  .goal-compact-editor__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (pointer: coarse) {
+  .goal-compact-row__actions button {
+    min-height: 40px;
+  }
+}

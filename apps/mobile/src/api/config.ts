@@ -1,4 +1,4 @@
-// Konvention laut Architekturplan: Expo-Variablen mit dem Praefix
+// Konvention: Expo-Variablen mit dem Praefix
 // EXPO_PUBLIC_ sind zur Laufzeit im Client verfuegbar. Der Wert wird zentral
 // in der Repo-Root-.env gepflegt (siehe apps/mobile/README.md und
 // metro.config.js, das diese Datei zusaetzlich laedt). Fallback fuer die

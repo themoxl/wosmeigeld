@@ -1,4 +1,4 @@
-"""Der Analyse-Abfragevertrag (docs/ANALYSE-EXPLORER-PLAN.md, Baustein B).
+"""Der Analyse-Abfragevertrag.
 
 Eine `AnalyticsQuery` beschreibt eine Auswertung vollstaendig und
 serialisierbar. Der Server kompiliert sie zu parametrisiertem SQL; die
@@ -228,8 +228,7 @@ class AnalyticsQuery(BaseModel):
     # heraus. Der Zustand wird an jeder Auswertung angezeigt, nicht versteckt.
     include_transfers: bool = False
     # Historische Zuordnungen auf inzwischen archivierte Kategorien sind der
-    # Normalfall und duerfen in Auswertungen nicht verschwinden
-    # (KATEGORISIERUNGSPLAN.md, "Historie, Budgets und Berichte").
+    # Normalfall und duerfen in Auswertungen nicht verschwinden.
     include_archived_categories: bool = True
     # Off-Budget-Konten (Broker, Immobilie) gehoeren nicht in eine
     # Ausgabenauswertung.

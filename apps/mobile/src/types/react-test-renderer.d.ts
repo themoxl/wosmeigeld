@@ -1,6 +1,6 @@
 // Kein @types/react-test-renderer im Workspace-Dependency-Graph von
-// apps/mobile verlinkt und keine neue Abhaengigkeit erlaubt (Betriebshinweise
-// dieses Auftrags: package.json/pnpm-lock.yaml bleiben unveraendert) - ein
+// apps/mobile verlinkt, und dafuer soll keine neue Abhaengigkeit in
+// package.json/pnpm-lock.yaml hinzukommen - ein
 // reiner `declare module "react-test-renderer";`-Platzhalter reicht aber
 // nicht: Component-Tests im Projekt nutzen sowohl den benannten Typ-Import
 // (`import { act, create, type ReactTestRenderer } from "react-test-renderer"`)

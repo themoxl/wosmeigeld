@@ -19,8 +19,7 @@ import { useTransactionsPage } from "../../hooks/useTransactions";
 import { formatMonthLabel } from "../../utils/dates";
 import BuchungenScreen from "../../../app/(tabs)/buchungen";
 
-// Component-Tests fuer Loading/Error/Empty/Filter-Empty/Populated
-// (docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt 5 und 12). Alle Daten-Hooks
+// Component-Tests fuer Loading/Error/Empty/Filter-Empty/Populated. Alle Daten-Hooks
 // werden gemockt (wie in ../../components/__tests__/FixedCostsRatioCard.test.tsx),
 // damit der Screen ohne echte Auth-/Haushalts-Provider gerendert werden kann.
 //
@@ -274,7 +273,7 @@ describe("BuchungenScreen", () => {
     expect(tree.root.findAllByProps({ accessibilityRole: "header" }).length).toBeGreaterThan(0);
 
     // Kein sichtbarer ODER im Accessibility-Tree verstecker Hinweis auf
-    // manuelle Buchungsanlage (Abnahme: "kein Weg mehr ... manuell anzulegen").
+    // manuelle Buchungsanlage: es gibt bewusst keinen Weg mehr, manuell anzulegen.
     const mentionsManualEntry = tree.root
       .findAll(() => true)
       .some((node) => {

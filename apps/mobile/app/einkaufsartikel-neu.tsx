@@ -12,9 +12,8 @@ import { useHousehold } from "../src/household/HouseholdProvider";
 import { space, typeScale, useTheme } from "../src/theme";
 import { parseAmountToMinorUnits } from "../src/utils/money";
 
-// Formular zum Anlegen eines Einkaufsliste-Artikels (Phase 8,
-// Architekturplan Abschnitt 6.8). Von app/mehr/einkaufsliste.tsx aus
-// erreichbar, listId als Query-Param.
+// Formular zum Anlegen eines Einkaufsliste-Artikels. Von
+// app/mehr/einkaufsliste.tsx aus erreichbar, listId als Query-Param.
 export default function NeuerEinkaufsartikelScreen() {
   const theme = useTheme();
   const router = useRouter();

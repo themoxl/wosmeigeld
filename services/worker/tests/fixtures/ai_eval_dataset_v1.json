@@ -1,6 +1,6 @@
 {
   "dataset_version": "v1",
-  "description": "Fester Evaluationsdatensatz fuer die KI-Kategorisierung (Architekturplan Abschnitt 15). Realistische deutsche Buchungstexte mit erwarteter Kategorie. Versioniert: Aenderungen an Faellen erfordern eine neue Version, damit Trefferquoten ueber die Zeit vergleichbar bleiben.",
+  "description": "Fester Evaluationsdatensatz fuer die KI-Kategorisierung. Realistische deutsche Buchungstexte mit erwarteter Kategorie. Versioniert: Aenderungen an Faellen erfordern eine neue Version, damit Trefferquoten ueber die Zeit vergleichbar bleiben.",
   "min_accuracy": 0.8,
   "categories": [
     {

@@ -5,7 +5,7 @@ import type { ForecastResponse } from "../../lib/types";
  *
  * Alles ohne Vertragsdeckung landet im variablen Topf - je groesser der ist,
  * desto weniger weiss die Vorschau ueber die Zukunft. Die Zahl steht in der
- * Datenqualitaetsleiste und als Abnahme am Ende der Einrichtung.
+ * Datenqualitaetsleiste und als Pruefwert am Ende der Einrichtung.
  *
  * Eigene Datei, weil `ForecastSetup.tsx` sonst Komponente UND Funktion
  * exportiert - das bricht Fast Refresh (react-refresh/only-export-components).

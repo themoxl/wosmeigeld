@@ -1,4 +1,4 @@
-"""API-Endpunkte fuer Klassifikationsregeln (Phase 4).
+"""API-Endpunkte fuer Klassifikationsregeln.
 
 Die frueheren Fixkosten- und Abo-Endpunkte `/recurring` und `/subscriptions`
 liegen weiterhin hier, sind aber seit 0014 nur noch eine veraltete Sicht auf
@@ -642,7 +642,7 @@ async def apply_rule_to_existing_transactions(
 
 # ---------- Kompatibilitaetsschicht fuer Fixkosten und Abos ------------------
 # Seit 0014 gibt es genau ein Vertragsobjekt (`contracts`, siehe
-# routes/contracts.py und docs/VERTRAEGE-FIXKOSTEN-PLAN.md). Diese vier
+# routes/contracts.py). Diese vier
 # Endpunkte bleiben nur bestehen, damit ausgelieferte Mobile-Versionen
 # weiterlaufen; sie lesen und schreiben ausschliesslich `contracts`. Die
 # Tabellen `recurring_rules` und `subscriptions` werden nicht mehr angefasst.

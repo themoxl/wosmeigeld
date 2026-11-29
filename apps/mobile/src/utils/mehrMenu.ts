@@ -17,7 +17,7 @@ export type MehrSection = {
   data: MehrEntry[];
 };
 
-// Mehr-Menue (docs/MOBILE-APP-REDESIGN-PLAN.md Abschnitt 8): genau vier
+// Mehr-Menue: genau vier
 // fachlich verstaendliche Gruppen statt der vorherigen fuenf technischen
 // Abschnitte. "Konto" wird bewusst nicht mehr als Abschnittsbegriff benutzt,
 // weil das Wort sonst gleichzeitig fuer Bankkonten (Konten) und das
@@ -41,24 +41,28 @@ export const MEHR_SECTIONS: MehrSection[] = [
       // Gleich danach, obwohl es die einzige rein lesende Zeile der Gruppe ist: die
       // Vorschau beantwortet "wann wird mein Geld knapp" und ist damit das
       // haeufigste Ziel dieser Gruppe - und das Ziel jeder
-      // Vorschau-Benachrichtigung
-      // (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Stufe 5).
+      // Vorschau-Benachrichtigung.
       { key: "vorschau", label: "Vorschau", href: "/mehr/vorschau", icon: "analytics-outline" },
       // "Berichte" steht seit dem Redesign in der Tableiste und deshalb nicht
-      // mehr hier (docs/MOBILE-DESIGNSYSTEM.md, Abschnitt 6): der Rueckblick
+      // mehr hier: der Rueckblick
       // auf die letzten Monate ist der haeufigste Grund, die App zu oeffnen,
       // und gehoert damit auf den kuerzesten Weg statt in ein Untermenue.
       { key: "konten", label: "Konten", href: "/mehr/konten", icon: "wallet-outline" },
       // Direkt hinter "Konten": beides sind Verzeichnisse dessen, was man hat,
       // und beide werden nachgeschlagen statt bearbeitet. Weiter unten, bei den
       // Buchungswerkzeugen (Kategorien, Import, Pruefen), stuende der Eintrag
-      // in einer Gruppe, deren Zeilen alle etwas veraendern
-      // (docs/VERSICHERUNGEN-PLAN.md, Abschnitt 7.1).
+      // in einer Gruppe, deren Zeilen alle etwas veraendern.
       {
         key: "versicherungen",
         label: "Versicherungen",
         href: "/mehr/versicherungen",
         icon: "shield-checkmark-outline",
+      },
+      {
+        key: "dokumente",
+        label: "Dokumente",
+        href: "/mehr/dokumente",
+        icon: "documents-outline",
       },
       {
         key: "kategorien",

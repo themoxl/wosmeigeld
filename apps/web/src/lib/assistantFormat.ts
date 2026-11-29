@@ -5,6 +5,7 @@
 import { aiLoadModelHint, aiReasonActions } from "./aiReasons";
 import type {
   ChatDetail,
+  ChatListItem,
   ChatMessage,
   ContextMeter,
   MessageStatus,
@@ -37,6 +38,72 @@ export function formatDateTimeShort(iso: string | null | undefined): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+// ---------------------------------------------------------------------------
+// Chatliste: Zeitpunkt und Gruppen nach Alter
+// ---------------------------------------------------------------------------
+
+/** Zeitpunkt, nach dem Chats sortiert und gruppiert werden: letzte Nachricht, sonst Aenderung. */
+export function chatActivity(chat: ChatListItem): string {
+  return chat.last_message_at ?? chat.updated_at;
+}
+
+function startOfDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+/** Tage zwischen dem Kalendertag von `iso` und heute (0 = heute), NaN bei kaputtem Datum. */
+function daysAgo(iso: string, now: Date): number {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return Number.NaN;
+  return Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
+}
+
+/** "Heute, 16:59", "Gestern, 09:10", sonst "28.11.2026, 16:59". */
+export function formatChatWhen(iso: string | null | undefined, now: Date = new Date()): string {
+  if (!iso) return "–";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const clock = date.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  const days = daysAgo(iso, now);
+  if (days === 0) return `Heute, ${clock}`;
+  if (days === 1) return `Gestern, ${clock}`;
+  return formatDateTimeShort(iso);
+}
+
+export interface ChatGroup {
+  key: "heute" | "gestern" | "woche" | "monat" | "aelter";
+  label: string;
+  chats: ChatListItem[];
+}
+
+const CHAT_GROUPS: { key: ChatGroup["key"]; label: string; until: number }[] = [
+  { key: "heute", label: "Heute", until: 0 },
+  { key: "gestern", label: "Gestern", until: 1 },
+  { key: "woche", label: "Letzte 7 Tage", until: 7 },
+  { key: "monat", label: "Letzte 30 Tage", until: 30 },
+  { key: "aelter", label: "Älter", until: Number.POSITIVE_INFINITY },
+];
+
+/**
+ * Chats nach Alter gruppiert (Heute, Gestern, Letzte 7 Tage, Letzte 30 Tage,
+ * Aelter), neueste zuerst; leere Gruppen fallen weg. Ein Datum in der Zukunft
+ * (falsch gehende Uhr) zaehlt als heute.
+ */
+export function groupChatsByTime(chats: ChatListItem[], now: Date = new Date()): ChatGroup[] {
+  const time = (chat: ChatListItem) => Date.parse(chatActivity(chat)) || 0;
+  const sorted = [...chats].sort((a, b) => time(b) - time(a));
+  const groups = CHAT_GROUPS.map((group) => ({ ...group, chats: [] as ChatListItem[] }));
+  for (const chat of sorted) {
+    const raw = daysAgo(chatActivity(chat), now);
+    // Kaputtes Datum: ganz nach unten statt unter "Heute".
+    const days = Number.isNaN(raw) ? Number.POSITIVE_INFINITY : Math.max(0, raw);
+    groups.find(({ until }) => days <= until)?.chats.push(chat);
+  }
+  return groups
+    .filter((group) => group.chats.length > 0)
+    .map(({ key, label, chats: grouped }) => ({ key, label, chats: grouped }));
 }
 
 // ---------------------------------------------------------------------------

@@ -23,13 +23,11 @@ import { useTransactions } from "../../hooks/useTransactions";
 import { AFTER_FIXED_COSTS_LABEL } from "../../utils/financeLabels";
 import HeuteScreen from "../../../app/(tabs)/index";
 
-// Component-Tests fuer die Reihenfolge/Kennzahl-Semantik auf Heute
-// (docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt 4 und 12). Alle Daten-Hooks
+// Component-Tests fuer die Reihenfolge/Kennzahl-Semantik auf Heute. Alle Daten-Hooks
 // werden gemockt (wie in FixedCostsRatioCard.test.tsx), damit der Screen ohne
 // echte Auth-/Haushalts-Provider gerendert werden kann.
 //
-// Seit der Liquiditaetsvorschau (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md,
-// Stufe 5) traegt ForecastCard die eine Finanzbotschaft. useForecast.ts wird
+// Seit der Liquiditaetsvorschau traegt ForecastCard die eine Finanzbotschaft. useForecast.ts wird
 // sowohl vom Screen selbst (nur fuer Refetch/Pull-to-refresh) als auch von
 // der eingebetteten Karte aufgerufen - ein Modul-Mock deckt beide
 // Aufrufstellen ab.
@@ -330,8 +328,7 @@ describe("HeuteScreen", () => {
     const texts = textsOf(tree);
 
     expect(texts).toContain("Niedrigster Stand in den nächsten 90 Tagen: 1.200,00 €");
-    // Die Fixkostenquote ist auf Heute ERSETZT worden, nicht ergaenzt (Plan
-    // Abschnitt 9). Sie bleibt auf der Vertragsseite.
+    // Die Fixkostenquote ist auf Heute ERSETZT worden, nicht ergaenzt. Sie bleibt auf der Vertragsseite.
     expect(texts).not.toContain(AFTER_FIXED_COSTS_LABEL);
     expect(texts.join(" ")).not.toContain("Fixkostenquote");
   });

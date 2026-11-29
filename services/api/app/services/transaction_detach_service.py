@@ -102,9 +102,8 @@ REFERENCE_DECISIONS: dict[tuple[str, str], str] = {
     # Empfaenger hinweg; die Vorschlagsliste filtert selbst
     # (ai_proposal_service._OPEN_PROPOSAL_SQL: "and not t.is_archived").
     ("classification_decisions", "transaction_id"): "herkunft",
-    # Ausdrueckliche Entscheidung des Vorhaben-Moduls, im Architekturplan als
-    # P4-Abnahmekriterium festgehalten: "Archivierung entfernt sie aus Ist ohne
-    # Linkverlust". Die Ist-Summe filtert deshalb selbst
+    # Ausdrueckliche Entscheidung des Vorhaben-Moduls: "Archivierung entfernt
+    # sie aus Ist ohne Linkverlust". Die Ist-Summe filtert deshalb selbst
     # (project_service._actuals_by_cost_item).
     ("project_cost_actuals", "transaction_id"): "herkunft",
     # Die Erstattungsmarke haengt an genau dieser Buchung; ihre Listen- und

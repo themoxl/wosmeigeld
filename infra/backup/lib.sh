@@ -149,7 +149,7 @@ age_decrypt() {
 
 # --- Manifest: Zeilenzahl + ordnungsunabhaengige Pruefsumme je Tabelle ------
 #
-# generate_manifest <psql_fn> <out_file> <source_label>
+# generate_manifest <psql_fn> <out_file> <source_label> [include_household_funding]
 #
 # <psql_fn> ist der Name einer Funktion, die psql-Argumente entgegennimmt und
 # durchreicht (z.B. "_source_psql" fuer eine echte Quelle ueber pg_tool, oder
@@ -158,7 +158,7 @@ age_decrypt() {
 # backup.sh/restore.sh und restore_test.sh dieselbe Definition von
 # "Manifest".
 generate_manifest() {
-  local psql_fn="$1" out_file="$2" source_label="$3"
+  local psql_fn="$1" out_file="$2" source_label="$3" include_household_funding="${4:-0}"
 
   local exclude_list="" t
   for t in "${GLOBALLY_SEEDED_TABLES[@]}"; do
@@ -177,6 +177,16 @@ generate_manifest() {
     query+="select '${t}'::text as table_name, count(*)::bigint as row_count, coalesce(sum(('x'||substr(md5(tt.*::text),1,15))::bit(60)::bigint),0)::text as checksum from \"public\".\"${t}\" as tt"
   done
 
+  # Die beiden Foerdertabellen enthalten inzwischen auch benutzereigene
+  # Datensaetze. Nur diese werden separat gesichert; globale Seeds bleiben
+  # ausgeschlossen. Aeltere Archive ohne diese Sektion behalten ihr Format.
+  if [ "$include_household_funding" -eq 1 ]; then
+    for t in funding_programs funding_program_versions; do
+      [ -z "$query" ] || query+=" union all "
+      query+="select '${t}__household'::text as table_name, count(*)::bigint as row_count, coalesce(sum(('x'||substr(md5(to_jsonb(tt)::text),1,15))::bit(60)::bigint),0)::text as checksum from \"public\".\"${t}\" as tt where tt.household_id is not null"
+    done
+  fi
+
   local tables_json="{}"
   if [ -n "$query" ]; then
     tables_json=$("$psql_fn" -Atqc "select coalesce(json_object_agg(table_name, json_build_object('row_count', row_count, 'checksum', checksum)), '{}'::json)::text from ($query) s;")
@@ -189,6 +199,56 @@ generate_manifest() {
 
   printf '{\n  "generated_at": "%s",\n  "source": "%s",\n  "schema_sha256": "%s",\n  "tables": %s\n}\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$source_label" "$schema_hash" "$tables_json" > "$out_file"
+}
+
+# User-eigene Foerderprogramme und ihre exakten Versionen. COPY-CSV mit JSONB
+# als Datenspalte bildet Spalten per Name statt per physischer Tabellenreihen-
+# folge ab (alter table und frische Schema-Installation koennen sich darin
+# unterscheiden). Keine globalen Seeds duplizieren oder aktualisieren.
+export_household_funding() {
+  local psql_fn="$1" path="$2"
+  "$psql_fn" -v ON_ERROR_STOP=1 -q -c "copy (
+    select 'program'::text, to_jsonb(p) from public.funding_programs p where household_id is not null
+    union all
+    select 'version'::text, to_jsonb(v) from public.funding_program_versions v where household_id is not null
+  ) to stdout with (format csv)" > "$path"
+}
+
+restore_household_funding() {
+  local psql_fn="$1" path="$2"
+  # Eine Transaktion fuer beide Tabellen, ohne DELETE/UPDATE, kein Umschreiben
+  # des globalen Katalogs. COPY liest nur Daten, niemals ausfuehrbares SQL.
+  "$psql_fn" -v ON_ERROR_STOP=1 --single-transaction \
+    -c "create temporary table backup_funding_data(kind text not null check(kind in ('program','version')), data jsonb not null check(jsonb_typeof(data) = 'object' and data->>'household_id' is not null))" \
+    -c "copy backup_funding_data from stdin with (format csv)" \
+    -c "insert into public.funding_programs select (jsonb_populate_record(null::public.funding_programs,data)).* from backup_funding_data where kind = 'program'" \
+    -c "do \$\$ begin if exists (select 1 from backup_funding_data b left join public.funding_programs p on p.id = (b.data->>'program_id')::uuid where b.kind = 'version' and (p.id is null or p.household_id is distinct from (b.data->>'household_id')::uuid)) then raise exception 'Foerderversion gehoert nicht zum gesicherten Haushaltsprogramm'; end if; end; \$\$" \
+    -c "insert into public.funding_program_versions select (jsonb_populate_record(null::public.funding_program_versions,data)).* from backup_funding_data where kind = 'version'" \
+    < "$path"
+}
+
+# Abgleich der Originale mit den exakten Datenbankreferenzen. Es werden nur
+# Haushaltsdokumente ausgewaehlt, niemals private Gesundheitsbelege.
+document_storage_rows() {
+  local psql_fn="$1" path="$2"
+  "$psql_fn" -v ON_ERROR_STOP=1 -Atqc "select coalesce(jsonb_agg(jsonb_build_object(
+    'id', id, 'household_id', household_id, 'mime_type', mime_type, 'size_bytes', size_bytes,
+    'sha256', sha256, 'storage_key', storage_key) order by id), '[]'::jsonb)::text
+    from public.household_documents" > "$path"
+}
+
+# Der bereits entschluesselte Tar ist nur ein Behaelter fuer bekannte
+# Dateinamen. Neue Sidecars als Bytefolge lesen statt Pfade zu extrahieren.
+extract_optional_entry() {
+  local archive="$1" name="$2" out_file="$3"
+  local matches
+  matches=$(tar -tf "$archive" | awk -v target="$name" '$0 == target { count++ } END { print count+0 }') || die "Backup kann nicht gelesen werden"
+  [ "$matches" -le 1 ] || die "Backup-Bestandteil $name ist mehrfach vorhanden"
+  if [ "$matches" -eq 1 ]; then
+    tar -xOf "$archive" "$name" > "$out_file" || die "Backup-Bestandteil $name nicht lesbar"
+    return 0
+  fi
+  return 1
 }
 
 # diff_manifests <expected_file> <actual_file> - vergleicht die "tables"-

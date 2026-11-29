@@ -7,7 +7,7 @@ import { assignGoalToSplits, listAccounts, listGoals, listUnassignedGoalSplits }
 import { formatMinorUnitsAsEuro } from "../lib/money";
 import { GoalSelect } from "./transactions/GoalSelect";
 
-// Architekturplan 6.7, Option (c) neben der direkten Zuordnung am Split
+// Ergaenzung zur direkten Zuordnung am Split
 // (SplitEditorModal): rueckwirkende Zuordnung bereits gebuchter Buchungen zu
 // einem Sparziel, mit Mehrfachauswahl - anders als die Review-Inbox (dort nur
 // Einzel-Aktionen), da hier haeufig viele alte Buchungen auf einmal

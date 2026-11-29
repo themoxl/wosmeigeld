@@ -1,0 +1,86 @@
+.reports-page .reports-page__registers {
+  flex-wrap: wrap;
+}
+
+.reports-page__registers .filter-tab {
+  min-height: 32px;
+}
+
+@media (pointer: coarse) {
+  .reports-page :is(.direction-toggle button, .reports-page__registers .filter-tab) {
+    min-height: 44px;
+  }
+}
+
+.report-month-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.report-month-toolbar__hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.report-month-toolbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.report-month-toolbar__actions button {
+  min-height: 32px;
+  padding: var(--space-1) var(--space-2);
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .report-month-toolbar__actions button {
+    min-height: 44px;
+  }
+}
+
+.report-table-shell--months > .report-table-scroll {
+  container: report-months / inline-size;
+}
+
+.report-table-shell--months .report-monthly-table thead .report-monthly-table__label {
+  text-align: left;
+}
+
+.report-table-shell--months .report-payee-disclosure {
+  position: sticky;
+  left: 0;
+  width: 100cqi;
+  max-width: 100cqi;
+}
+
+@container report-months (max-width: 760px) {
+  .report-table-shell--months .report-monthly-table {
+    --report-label-width: clamp(126px, 40cqi, 184px);
+  }
+
+  .report-monthly-table :is(tbody, tfoot) .report-monthly-table__summary {
+    position: static;
+  }
+
+  .report-monthly-table thead .report-monthly-table__summary {
+    right: auto;
+  }
+
+  .report-table-shell--months .report-payee-disclosure {
+    padding: var(--space-2);
+  }
+
+  .report-payee-disclosure__heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+}

@@ -1,4 +1,4 @@
-"""Fachlogik der Vertragsverwaltung (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Phase 1).
+"""Fachlogik der Vertragsverwaltung.
 
 Der Router baut die SET-Fragmente fuer PATCH selbst - gleiches Muster wie
 `routes/categories.py` und `routes/rules.py`. Alles, was mehr als ein
@@ -79,6 +79,21 @@ CONTRACT_PROVIDER_TEMPLATE_UNKNOWN: Final = "contract_provider_template_unknown"
 CONTRACT_MERGE_OPERATION_NOT_FOUND: Final = "contract_merge_operation_not_found"
 CONTRACT_MERGE_UNDO_CONFLICT: Final = "contract_merge_undo_conflict"
 
+# Auf das sichtbare Ziel aufloesen, auch wenn A in B und spaeter B in C
+# zusammengefuehrt wurde. Beim Undo aendert sich die Familie von selbst;
+# es gibt keine zweite, separat zu pflegende Zuordnungstabelle.
+CONTRACT_FAMILY_CTE: Final = """
+with recursive contract_family(contract_id, root_id) as (
+  select id, id from contracts
+  where household_id = :household_id and merged_into_id is null
+  union all
+  select c.id, family.root_id
+  from contracts c
+  join contract_family family on c.merged_into_id = family.contract_id
+  where c.household_id = :household_id
+)
+"""
+
 _CONTRACT_COLUMNS: Final = (
     "id, household_id, name, provider_label, contract_type, payee_id, account_id, "
     "category_id, contract_key, contract_key_source, direction, amount_minor, frequency, "
@@ -94,7 +109,7 @@ _CONTRACT_COLUMNS: Final = (
 # Vollstaendiger Satz fuer das Audit-Log und die Merge-Snapshots - dort sollen
 # auch die Felder stehen, die die API nicht ausliefert. merged_into_id/
 # merged_at gehoeren dazu, damit ein wiederhergestellter Quellvertrag beim
-# Undo automatisch wieder "un-merged" ist (Abschnitt 19.7).
+# Undo automatisch wieder "un-merged" ist.
 _SNAPSHOT_COLUMNS: Final = (
     _CONTRACT_COLUMNS + ", legacy_recurring_rule_id, legacy_subscription_id, "
     "merged_into_id, merged_at"
@@ -242,8 +257,7 @@ def compute_term_deadline(
     Reine Rechnung ohne Datenbankzugriff, damit dieselbe Antwort in der Liste,
     auf der Detailseite und im naechtlichen Lauf herauskommt. Genau deshalb
     wird `notice` HEREINGEREICHT und nicht hier nachgeladen: ein Nachladen
-    braeche die Reinheit, und ueber ganze Vertragslisten waere es ein N+1
-    (Plan 8.1, docs/VERSICHERUNGEN-PLAN.md).
+    braeche die Reinheit, und ueber ganze Vertragslisten waere es ein N+1.
 
     `notice` traegt die BESTAETIGTEN Fristangaben einer Police
     (`insurance_deadline_service.resolve_notice_terms` gibt nur solche heraus).
@@ -329,7 +343,7 @@ def _term_deadline_from_policy(
     # Kein Rueckfall mehr auf `first_seen_date` oder `created_at`: wann eine
     # Zeile in dieser Anwendung entstand, sagt nichts darueber, wann eine
     # gesetzliche Bindung zu laufen begann. Fehlt der Beginn, gibt es keine
-    # berechenbare Bindung (Leitsatz 2).
+    # berechenbare Bindung.
     min_term_ends_on = min_term_end_on(
         notice.starts_on or contract.starts_on, notice.min_term_months
     )
@@ -349,7 +363,7 @@ def _term_deadline_from_policy(
         min_term_ends_on=min_term_ends_on,
     )
 
-    # Leitsatz 1, hier als Sperre und nicht als Anzeigeregel: ein angenommenes
+    # Grundsatz, hier als Sperre und nicht als Anzeigeregel: ein angenommenes
     # Datum bekommt nie einen Countdown. `resolve_notice_terms` laesst schon
     # nichts Unbestaetigtes durch - diese Zeile faengt ein von Hand gebautes
     # NoticeTerms ab, das sonst ueber /fixkosten einen Push ausloesen koennte.
@@ -443,7 +457,7 @@ async def load_contract(
     ist damit ueber die normale API unsichtbar und insbesondere nicht mehr
     bearbeitbar oder erneut als Merge-Ziel/-Quelle waehlbar - genau das macht
     `find_merge_by_request_id` weiterhin idempotent, ohne dass die Zeile
-    physisch geloescht werden muss (Abschnitt 19.5/19.7)."""
+    physisch geloescht werden muss."""
     result = await session.execute(
         text(
             f"select {_CONTRACT_COLUMNS} from contracts "
@@ -623,8 +637,7 @@ async def build_summary(
         if contract.ends_on is not None and contract.ends_on < today:
             continue
         # Ein Vertrag mit starts_on in der Zukunft kostet diesen Monat noch
-        # nichts (docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt 7 "Verträge,
-        # Datenkorrektur"): er bleibt ueber list_contracts() in der vollen
+        # nichts: er bleibt ueber list_contracts() in der vollen
         # Liste sichtbar - dort steht starts_on und traegt "Beginnt am ..." -,
         # zaehlt aber nicht in Summen, Kategorien oder der Rangliste mit.
         # budget_service.fixed_costs_snapshot haelt sich fuer die periodengerechte
@@ -1052,13 +1065,13 @@ async def build_income_summary(
     months: int = _INCOME_TREND_MONTHS,
 ) -> ContractIncomeSummary:
     """Einnahmen je Person und je Art, dazu 24 Monate Entwicklung gegen die
-    Fixkosten (Liquiditaetsplan, Stufe 6).
+    Fixkosten.
 
     Normiert wird ausschliesslich ueber `monthly_minor`, und zwar je Vertrag
     vor jeder Summenbildung. Eine jaehrliche Einnahme mit 12 zu multiplizieren
     und danach zu teilen ergaebe je nach Reihenfolge andere Rundungscent als
     Budget, Berichte und Vorschau - dieselbe Zahl haette dann in der App zwei
-    Werte (Plan 5.2).
+    Werte.
 
     Die Entwicklung laeuft ab dem LAUFENDEN Kalendermonat vorwaerts, nicht ab
     heute: nur ein voller Kalendermonat ist mit der Fixkostensumme daneben
@@ -1390,6 +1403,7 @@ async def find_duplicate_candidates(
             "end as reason "
             "from contracts "
             "where household_id = :household_id "
+            "and merged_into_id is null "
             "and status in ('active', 'paused', 'cancelled') "
             "and (cast(:exclude_id as uuid) is null or id <> cast(:exclude_id as uuid)) "
             "and ("
@@ -1649,7 +1663,7 @@ async def _snapshot_rows(
     rows: Any,
 ) -> None:
     """Haelt den Vorher-Zustand jeder betroffenen Zeile im Aenderungsjournal
-    fest, BEVOR irgendetwas mutiert wird (Abschnitt 19.7). `rows` sind
+    fest, BEVOR irgendetwas mutiert wird. `rows` sind
     SQLAlchemy-Ergebniszeilen oder gleichwertige Mappings mit einer `id`."""
     materialized = list(rows)
     if not materialized:
@@ -1712,7 +1726,7 @@ async def _create_merge_operation(
 
 
 # ---------------------------------------------------------------------------
-# Vertragsschluessel aus den beteiligten Buchungen (Abschnitt 19.6, Leitsatz 1)
+# Vertragsschluessel aus den beteiligten Buchungen
 # ---------------------------------------------------------------------------
 
 # Deckelung wie in der Erkennung (`_MAX_PURPOSES_PER_PAYEE`): die generische
@@ -1755,7 +1769,8 @@ async def _payee_window_purposes(
       einziger Legacy-Vertrag ohne `first_seen_date` macht die Grenze
       unbrauchbar und sie entfaellt dann ganz,
     * nicht bereits einem unbeteiligten Vertrag zugeordnet und nicht durch
-      einen manuellen Override anderswohin gebunden (Leitsatz 5).
+      einen manuellen Override anderswohin gebunden (eine Zuordnung des
+      Nutzers schlaegt die Automatik).
     """
     if len({item.direction for item in contracts}) != 1:
         # Einnahme und Ausgabe haben keinen gemeinsamen Kandidatenkreis. Die
@@ -1897,7 +1912,7 @@ async def _derive_merge_contract_key(
     """Der gemeinsame Vertragsschluessel der beteiligten Buchungen - oder None.
 
     Rein deterministisch und ueber dieselbe Extraktion, mit der die Erkennung
-    einen neuen Vertrag anlegt; kein Sprachmodell (Abschnitt 18, Leitsatz 8).
+    einen neuen Vertrag anlegt; kein Sprachmodell.
 
     Geschrieben wird nur ein EINDEUTIGES Ergebnis. Liefern die Buchungen zwei
     verschiedene Referenzen - zwei Vertraege desselben Anbieters, Festnetz
@@ -1949,14 +1964,14 @@ async def _merge_contract_key_update(
     """
     if target.contract_key:
         # Ein vorhandener Schluessel bleibt stehen. Fuer
-        # `contract_key_source = 'manual'` verlangt das Leitsatz 5
-        # ausdruecklich; fuer einen abgeleiteten gilt es aus Vorsicht ebenso -
-        # er stammt aus Erkennung oder Reparaturlauf und kennt seinen Beleg
-        # besser als dieser Merge.
+        # `contract_key_source = 'manual'` ist das zwingend - eine
+        # Angabe des Nutzers schlaegt die Automatik; fuer einen abgeleiteten
+        # gilt es aus Vorsicht ebenso - er stammt aus Erkennung oder
+        # Reparaturlauf und kennt seinen Beleg besser als dieser Merge.
         return None
     if any(item.contract_key and item.contract_key_source == "manual" for item in sources):
         # Der Nutzer hat den Schluessel einer Quelle von Hand gesetzt. Eine
-        # automatische Ableitung darf dagegen nicht antreten (Leitsatz 5). Ihn
+        # automatische Ableitung darf dagegen nicht antreten. Ihn
         # zu uebernehmen ist eine eigene Nutzeraktion ("Vertragsschluessel
         # korrigieren") und kein Nebeneffekt des Zusammenfuehrens.
         return None
@@ -2003,10 +2018,9 @@ async def apply_merge(
     `contract_occurrences (contract_id, due_date)` und die eine offene Stufe je
     Vertrag in `contract_amount_history`.
 
-    Anders als vor Phase 5 werden die Quellvertraege nicht mehr geloescht,
+    Die Quellvertraege werden nicht geloescht,
     sondern nur ausgeblendet (`merged_into_id`), und jede beruehrte Zeile wird
-    vorher in `contract_merge_changes` gesichert - siehe `apply_undo` und
-    Abschnitt 19.5/19.7 des Plans.
+    vorher in `contract_merge_changes` gesichert - siehe `apply_undo`.
     """
     target, sources = await _load_merge_partners(session, household_id, target_id, source_ids)
     source_id_strings = [str(item.id) for item in sources]
@@ -2026,7 +2040,7 @@ async def apply_merge(
     #    Quellen gemeinsam neu aufgebaut (die Treppe kann jede Stufe des
     #    Ziels verschieben, nicht nur die der Quellen) - ein feldweises Delta
     #    muesste denselben Umfang mitfuehren, ein Vollsnapshot ist die
-    #    einfachere, robustere Variante (Plan Abschnitt 19.7).
+    #    einfachere, robustere Variante.
     contract_rows = (
         await session.execute(
             text(
@@ -2077,7 +2091,7 @@ async def apply_merge(
     # 0b. Vertragsschluessel aus den beteiligten Buchungen ableiten, SOLANGE die
     #     Zuordnung noch der Vorher-Stand ist: Schritt 1 loescht kollidierende
     #     Faelligkeiten und mit ihnen den Bezug auf einzelne Buchungen.
-    #     Rein deterministisch (Abschnitt 18); geschrieben wird erst in
+    #     Rein deterministisch; geschrieben wird erst in
     #     Schritt 4, und nur wenn das Ziel noch keinen Schluessel hat. Der
     #     Vorher-Wert beider Spalten steht bereits im Journal oben - sie sind
     #     Teil von _SNAPSHOT_COLUMNS und damit von
@@ -2291,7 +2305,7 @@ async def apply_merge(
         },
     )
 
-    # Weiche Zusammenfuehrung statt Loeschen (Abschnitt 19.5/19.7): die
+    # Weiche Zusammenfuehrung statt Loeschen: die
     # Quellen bleiben als Zeile bestehen, verschwinden aber aus jeder
     # normalen Liste und jedem Abgleichslauf (load_contract, list_contracts,
     # contract_matching_service) und sind ueber require_contract/PATCH nicht
@@ -2320,7 +2334,7 @@ async def apply_merge(
 
 
 # ---------------------------------------------------------------------------
-# Zusammenfuehren rueckgaengig machen (Abschnitt 19.7)
+# Zusammenfuehren rueckgaengig machen
 # ---------------------------------------------------------------------------
 
 
@@ -2350,7 +2364,7 @@ async def _merge_operation_conflicts(
 
     Eine Faelligkeit gilt als "neu", wenn ihre `id` nicht im Snapshot der
     Operation steht - ein spaeterer Abgleichslauf legt bestehende Zeilen per
-    `on conflict ... do update` an (Abschnitt 5.4), eine wirklich neue
+    `on conflict ... do update` an, eine wirklich neue
     Faelligkeit bekommt also zwangslaeufig eine neue `id`. Der Vergleich
     braucht deshalb keine Zeitstempel und ist robust gegen einen Uhrenversatz
     zwischen Merge und Abgleich.
@@ -2634,7 +2648,7 @@ async def apply_undo(
 
 
 # ---------------------------------------------------------------------------
-# Manuelle Buchungszuordnung ohne Merge (Abschnitt 19.7)
+# Manuelle Buchungszuordnung ohne Merge
 # ---------------------------------------------------------------------------
 
 CONTRACT_TRANSACTION_NOT_FOUND: Final = "contract_transaction_not_found"
@@ -2713,7 +2727,7 @@ async def apply_reassign(
     ausdruecklich von jedem Vertrag, oder haengt sie um.
 
     Schreibt zuerst den Override (bindend fuer Erkennung, Reparaturlauf und
-    Rescan - Abschnitt 19.6, Leitsatz 5), raeumt dann die alte Faelligkeit ab
+    Rescan - eine Zuordnung des Nutzers schlaegt die Automatik), raeumt dann die alte Faelligkeit ab
     und legt bei einer Zielzuordnung sofort die neue an, statt auf den
     naechsten Abgleichslauf zu warten: der Nutzer hat die Entscheidung gerade
     getroffen und soll sie sofort am Vertrag sehen.
@@ -2858,10 +2872,10 @@ async def put_settings(
 
 
 # ---------------------------------------------------------------------------
-# Belege je Preisstufe, freie Buchungen, Neuberechnung (Abschnitt 19.7)
+# Belege je Preisstufe, freie Buchungen, Neuberechnung
 # ---------------------------------------------------------------------------
 #
-# Der Fall, an dem sich dieser Abschnitt messen laesst, steht in 19.1: der
+# Der Fall, an dem sich dieser Abschnitt messen laesst: der
 # Festnetzvertrag hat vier zugeordnete Buchungen (15.04.-15.07.), drei aeltere
 # Buchungen derselben Mandatsreferenz (15.01., 15.02., 15.03., je 49,95 EUR)
 # liegen unzugeordnet daneben, und sein Betragsverlauf besteht aus zwei Zeilen,
@@ -2946,7 +2960,7 @@ order by t.booked_date asc, t.id asc
 # Bedingungen sind woertlich dieselben wie in
 # `contract_matching_service.fetch_candidates` - eine zweite, leicht andere
 # Formulierung waere der Weg, auf dem eine ausdruecklich geloeste Buchung hier
-# wieder als Vorschlag auftaucht (Leitsatz 5).
+# wieder als Vorschlag auftaucht.
 _FREE_TRANSACTIONS_WHERE: Final = """
 from transactions t
 left join payees p on p.id = t.payee_id and p.household_id = t.household_id
@@ -3248,7 +3262,8 @@ def plan_amount_stages(
     Anlassfall erreicht er 0,60 und lehnt die guenstigere Zahlung als
     fremd ab. Eine Neuberechnung, die erneut sucht, wuerde also ausgerechnet die
     Buchungen wieder verlieren, die der Nutzer gerade von Hand zugeordnet hat -
-    und damit Leitsatz 5 verletzen.
+    und damit die Regel verletzen, dass eine Zuordnung des Nutzers die
+    Automatik schlaegt.
 
     Die Stufen sind lueckenlos: `valid_to` ist der Vortag der naechsten Stufe,
     nicht der Tag der letzten Buchung. Welche Buchungen eine Stufe tragen,
@@ -3361,8 +3376,8 @@ async def recalculate_amount_history(
     eine Untergrenze - ab dem `valid_from` der aeltesten manuellen Zeile
     schreibt die Neuberechnung gar nichts mehr, die letzte hergeleitete Stufe
     endet am Vortag. Begruendung: eine manuelle Korrektur ist eine Aussage des
-    Nutzers ueber den Preis ab diesem Tag, und Leitsatz 5 stellt sie ueber jede
-    automatische Ableitung. Die Vergangenheit davor darf die Automatik dagegen
+    Nutzers ueber den Preis ab diesem Tag, und die steht ueber jeder
+    automatischen Ableitung. Die Vergangenheit davor darf die Automatik dagegen
     ergaenzen - dort hat der Nutzer nichts gesagt, und genau dort steht der
     unbrauchbare Migrationsbestand. Wer eine manuelle Zeile los werden will,
     loescht sie ausdruecklich; ein Rechenlauf tut das nicht fuer ihn.
@@ -3480,7 +3495,7 @@ async def recalculate_amount_history(
 
 
 # ---------------------------------------------------------------------------
-# Vorschau des Zuordnens (Abschnitt 19.7, "Fehlzuordnung ohne Merge")
+# Vorschau des Zuordnens (Fehlzuordnung ohne Merge)
 # ---------------------------------------------------------------------------
 
 _PREVIEW_TRANSACTIONS_SQL: Final = f"""

@@ -1,13 +1,12 @@
-"""Gespeicherte Haushaltsszenarien
-(docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Stufe 7).
+"""Gespeicherte Haushaltsszenarien.
 
 Hier wird NICHT gerechnet. Ein Szenario ist eine gespeicherte Aenderungsliste;
 die Zahlen dazu liefert derselbe Rechenkern, den auch `POST /forecast/simulate`
-benutzt (Leitsatz 2: genau ein Rechenkern). Dieses Modul laedt, schreibt und
+benutzt (Grundsatz: genau ein Rechenkern). Dieses Modul laedt, schreibt und
 reicht weiter - mehr nicht. Waere hier eine zweite Rechnung, gaebe es zwei
 Wahrheiten fuer dieselbe Frage.
 
-Ab hier sind Haushaltsszenarien das kanonische System (Plan Abschnitt 11).
+Ab hier sind Haushaltsszenarien das kanonische System.
 `contract_scenarios` ist der Spezialfall "Fixkosten senken" und in der Tabelle
 bereits uebernommen (`origin = 'contract_scenario'`); seine Endpunkte bleiben
 lesbar, sind aber als `deprecated` markiert.
@@ -19,7 +18,7 @@ Drei Regeln, die man beim Lesen leicht uebersieht:
    Ablageeigenschaft auswerten.
 2. Ein Zielvertrag, der nicht mehr mitzaehlt, ist ein Fehler und kein stilles
    Weglassen. Wuerde die Zeile uebergangen, zeigte die Oberflaeche Zahlen, die
-   zur gespeicherten Liste nicht passen (Leitsatz 6).
+   zur gespeicherten Liste nicht passen.
 3. Die Fremdschluessel der Tabelle sind `deferrable initially deferred` - ein
    unbekannter Zielvertrag schlaege also erst beim COMMIT zu, lange nach der
    Antwort. Deshalb prueft `_assert_targets_exist` ausdruecklich vorher, statt
@@ -59,8 +58,7 @@ from app.services import household_forecast_service
 
 SCENARIO_NOT_FOUND: Final = "household_scenario_not_found"
 
-# Mehr als vier Linien in einem Diagramm sind nicht mehr lesbar (Plan
-# Abschnitt 3: "Vergleich von bis zu vier"). Die Grenze steht hier und nicht
+# Mehr als vier Linien in einem Diagramm sind nicht mehr lesbar. Die Grenze steht hier und nicht
 # als Zahl in der Route.
 MAX_COMPARE_SCENARIOS: Final = 4
 
@@ -83,7 +81,7 @@ _SCENARIO_COLUMNS: Final = (
 )
 
 # `person_id` steht bewusst in dieser Liste: `ForecastChange` traegt es seit
-# der Personenzuordnung (Stufe 6). Wuerde es hier fehlen, ginge es beim
+# der Personenzuordnung. Wuerde es hier fehlen, ginge es beim
 # Speichern still verloren und der Steuerklassenhinweis fiele auf "andere
 # Person" zurueck - ein Fehler, den niemand bemerkt haette.
 _CHANGE_COLUMNS: Final = (

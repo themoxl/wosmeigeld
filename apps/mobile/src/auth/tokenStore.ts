@@ -14,9 +14,8 @@ export async function clearStoredAccessToken(): Promise<void> {
   await SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY);
 }
 
-// Generischer Storage-Adapter fuer Supabase's `auth.storage`-Option
-// (Architekturplan Abschnitt 2 "Mobile Cache: Expo SQLite plus sichere
-// Tokenablage in SecureStore" und Abschnitt 5 "Mobile Sicherheit"). Anders als
+// Generischer Storage-Adapter fuer Supabase's `auth.storage`-Option: Tokens
+// liegen im sicheren SecureStore statt im unverschluesselten Speicher. Anders als
 // obiger Einzel-Key-Wrapper braucht Supabase ein generisches
 // {getItem,setItem,removeItem}-Interface, da es darunter die komplette
 // Session (Access- + Refresh-Token, Ablaufzeit, Nutzerdaten) unter einem

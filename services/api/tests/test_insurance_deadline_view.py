@@ -1,4 +1,4 @@
-"""Was von der Fristenrechnung tatsaechlich bis zum Nutzer durchkommt (P2).
+"""Was von der Fristenrechnung tatsaechlich bis zum Nutzer durchkommt.
 
 Die Faelle in `test_insurance_holidays.py` pruefen den Rechenkern direkt. Das
 reicht nicht: der Kern kann richtig rechnen und die Ansicht trotzdem etwas
@@ -68,7 +68,8 @@ def _bestaetigte_police(kopf: dict[str, str], main_due_on: date, **felder: Any) 
     """Police mit bestaetigter Hauptfaelligkeit.
 
     Ohne die Bestaetigung bliebe die Frist eine Annahme; dann sagte der Test
-    nichts ueber den Kalender aus, sondern nur ueber Leitsatz 1.
+    nichts ueber den Kalender aus, sondern nur darueber, dass eine Annahme
+    keinen Countdown bekommt.
     """
     police = _police(kopf, main_due_on=main_due_on.isoformat(), **felder)
     antwort = client.post(
@@ -116,8 +117,8 @@ def test_ein_landesfeiertag_verschiebt_den_zustelltag_nur_im_richtigen_bundeslan
 
     Beide Policen sind bis auf das Empfaengerland gleich. Verschoebe der
     Feiertag beide oder keine, waere `recipient_state` eine Spalte, die
-    gespeichert und angezeigt, aber nie gerechnet wird - genau der Zustand vor
-    dieser Abnahme.
+    gespeichert und angezeigt, aber nie gerechnet wird - genau der fruehere
+    Zustand.
     """
     feiertag = _landesfeiertag_werktag(date.today() + timedelta(days=1))
     # Bei Anker 'period_end' endet die Periode am Tag vor ihrem naechsten

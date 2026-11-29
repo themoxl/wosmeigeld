@@ -1,4 +1,4 @@
-"""Serieller Executor fuer die persistente KI-Warteschlange."""
+"""Zwei voneinander unabhaengige FIFO-Spuren der persistenten KI-Warteschlange."""
 
 from __future__ import annotations
 
@@ -19,6 +19,12 @@ from worker.ai.processor import process_classification_run
 
 _VISIBILITY_ATTEMPTS = 10
 _VISIBILITY_DELAY_SECONDS = 1.0
+
+AILane = Literal["interactive", "background"]
+_LANE_PREDICATES: dict[AILane, str] = {
+    "interactive": "task_type = 'assistant_chat'",
+    "background": "task_type <> 'assistant_chat'",
+}
 
 logger = logging.getLogger(__name__)
 
@@ -48,11 +54,12 @@ async def _event(
 
 
 async def _claim_next(
-    session: AsyncSession, household_id: UUID
+    session: AsyncSession, household_id: UUID, *, lane: AILane = "background"
 ) -> tuple[Literal["claimed", "busy", "empty"], Row[Any] | None]:
     # Eine Transaktionssperre serialisiert nur den kurzen Claim. Modellaufrufe
-    # laufen ohne gehaltene DB-Sperre; der partielle Unique-Index bleibt die
-    # zweite Schutzschicht.
+    # laufen ohne diese DB-Sperre parallel in den beiden Spuren. Die partiellen
+    # Unique-Indizes sichern je Spur hoechstens einen laufenden Task.
+    predicate = _LANE_PREDICATES[lane]
     await session.execute(
         text("select pg_advisory_xact_lock(hashtextextended(:household_id, 0))"),
         {"household_id": str(household_id)},
@@ -61,7 +68,7 @@ async def _claim_next(
         await session.execute(
             text(
                 "select id from ai_tasks where household_id = :household_id "
-                "and status = 'running' limit 1"
+                f"and status = 'running' and {predicate} limit 1"
             ),
             {"household_id": str(household_id)},
         )
@@ -75,7 +82,7 @@ async def _claim_next(
             text(
                 "select id, task_type, input, classification_run_id from ai_tasks "
                 "where household_id = :household_id and status = 'queued' "
-                "and not cancel_requested order by queue_order asc "
+                f"and {predicate} and not cancel_requested order by queue_order asc "
                 "for update skip locked limit 1"
             ),
             {"household_id": str(household_id)},
@@ -748,18 +755,21 @@ async def _execute(session: AsyncSession, household_id: UUID, task: Row[Any]) ->
         )
 
 
-async def drain_household_queue(session: AsyncSession, household_id: UUID) -> None:
+async def drain_household_queue(
+    session: AsyncSession, household_id: UUID, *, lane: AILane = "background"
+) -> None:
     processed_any = False
     for attempt in range(_VISIBILITY_ATTEMPTS):
-        claim_state, task = await _claim_next(session, household_id)
+        claim_state, task = await _claim_next(session, household_id, lane=lane)
         if claim_state == "busy":
             return
         if task is not None:
             processed_any = True
-            await _announce_queue(session, household_id)
+            if lane == "interactive":
+                await _announce_queue(session, household_id)
             await _execute(session, household_id, task)
             # awaiting_confirmation ist kein Queue-Blocker: unmittelbar die
-            # naechste Aufgabe nehmen, bis fuer den Haushalt nichts mehr wartet.
+            # naechste Aufgabe nehmen, bis in dieser Spur nichts mehr wartet.
             continue
         if processed_any or attempt == _VISIBILITY_ATTEMPTS - 1:
             return
@@ -767,8 +777,8 @@ async def drain_household_queue(session: AsyncSession, household_id: UUID) -> No
         await asyncio.sleep(_VISIBILITY_DELAY_SECONDS)
 
 
-async def recover_stale_tasks(session: AsyncSession) -> list[UUID]:
-    """Gibt abgestuerzte Haushalte frei und liefert alle wartenden Haushalte."""
+async def recover_stale_tasks(session: AsyncSession) -> list[tuple[UUID, AILane]]:
+    """Gibt abgestuerzte Spuren frei und liefert alle Leerlauf-Spuren mit Arbeit."""
     stale = (
         await session.execute(
             text(
@@ -809,13 +819,18 @@ async def recover_stale_tasks(session: AsyncSession) -> list[UUID]:
     households = (
         await session.execute(
             text(
-                "select distinct q.household_id from ai_tasks q where q.status = 'queued' "
+                "select distinct q.household_id, (q.task_type = 'assistant_chat') as interactive "
+                "from ai_tasks q where q.status = 'queued' and not q.cancel_requested "
                 "and not exists (select 1 from ai_tasks r where r.household_id = q.household_id "
-                "and r.status = 'running')"
+                "and r.status = 'running' "
+                "and (r.task_type = 'assistant_chat') = (q.task_type = 'assistant_chat'))"
             )
         )
-    ).scalars()
-    result = [UUID(str(value)) for value in households]
+    ).all()
+    result: list[tuple[UUID, AILane]] = [
+        (UUID(str(row.household_id)), "interactive" if row.interactive else "background")
+        for row in households
+    ]
     await session.commit()
     await _tidy_assistant(session)
     return result

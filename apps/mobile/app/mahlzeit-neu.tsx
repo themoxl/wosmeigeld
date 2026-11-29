@@ -23,8 +23,8 @@ const MEAL_TYPE_OPTIONS: { value: MealType; label: string }[] = [
   { value: "snack", label: "Snack" },
 ];
 
-// Formular zum Anlegen einer Mahlzeit (Phase 8, Architekturplan Abschnitt
-// 6.8). Von app/mehr/essensplan.tsx aus erreichbar, weekId als Query-Param.
+// Formular zum Anlegen einer Mahlzeit. Von app/mehr/essensplan.tsx aus
+// erreichbar, weekId als Query-Param.
 export default function NeueMahlzeitScreen() {
   const theme = useTheme();
   const router = useRouter();

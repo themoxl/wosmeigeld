@@ -11,6 +11,7 @@ Vereinbarte Routen (apps/web muss sie bedienen):
   Vertrag              /fixkosten?contract_id=<id>
   Einnahme-Vertrag     /fixkosten?richtung=einnahmen&contract_id=<id>
   Erstattungsfall      /erstattungen?case_id=<id>
+  Privater Belegordner /erstattungen?folder_id=<id>
   Gesundheitsbeleg     /erstattungen?document_id=<id>
   Police               /versicherungen?policy_id=<id>
   Schadenfall          /versicherungen?claim_id=<id>
@@ -19,8 +20,19 @@ Vereinbarte Routen (apps/web muss sie bedienen):
   Review-Inbox         /review
   Erstattungen         /erstattungen      (Uebersicht, wenn eine Liste zu lang ist)
   Versicherungen       /versicherungen    (Uebersicht, wenn eine Liste zu lang ist)
+
+Seiten fuer Fragen zur Bedienung (Gruppe hilfe, tools/guide.py):
+
+  Importe              /importe
+  Dokumente            /dokumente
+  Vertraege            /fixkosten
+  Regeln               /regeln
+  Einstellungen        /einstellungen?tab=<haushalt|mitglieder|anzeige|ki|sicherung|system>
+  Thea                 /assistent
 """
 
+from datetime import date
+from typing import Final
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -48,6 +60,14 @@ def reimbursement_case(case_id: UUID | str, label: str | None) -> ToolLink:
     return ToolLink(
         label=_label(label, "Erstattungsfall"),
         path=_path("/erstattungen", case_id=str(case_id)),
+    )
+
+
+def reimbursement_folder(folder_id: UUID | str, label: str | None) -> ToolLink:
+    """Privater Ordner, dessen ID in einer RLS-Leseabfrage ermittelt wurde."""
+    return ToolLink(
+        label=_label(label, "Privater Belegordner"),
+        path=_path("/erstattungen", folder_id=str(folder_id)),
     )
 
 
@@ -79,10 +99,22 @@ def transaction(transaction_id: UUID | str, label: str | None) -> ToolLink:
     )
 
 
-def household_document(document_id: UUID | str, label: str | None) -> ToolLink:
+def household_document(
+    document_id: UUID | str, label: str | None, *, page: int | None = None
+) -> ToolLink:
+    params = {"document_id": str(document_id)}
+    if page is not None and 1 <= page <= 500:
+        params["page"] = str(page)
     return ToolLink(
         label=_label(label, "Dokument"),
-        path=_path("/dokumente", document_id=str(document_id)),
+        path=_path("/dokumente", **params),
+    )
+
+
+def document_collection(collection_id: UUID | str, label: str | None) -> ToolLink:
+    return ToolLink(
+        label=_label(label, "Sammlung"),
+        path=_path("/dokumente", collection_id=str(collection_id)),
     )
 
 
@@ -96,6 +128,107 @@ def insurance_home(label: str | None = None) -> ToolLink:
 
 def review_inbox(label: str | None = None) -> ToolLink:
     return ToolLink(label=_label(label, "Review-Inbox"), path="/review")
+
+
+def imports_home(label: str | None = None) -> ToolLink:
+    return ToolLink(label=_label(label, "Importe"), path="/importe")
+
+
+def documents_home(label: str | None = None) -> ToolLink:
+    return ToolLink(label=_label(label, "Dokumente"), path="/dokumente")
+
+
+def contracts_home(label: str | None = None) -> ToolLink:
+    return ToolLink(label=_label(label, "Verträge"), path="/fixkosten")
+
+
+def rules_home(label: str | None = None) -> ToolLink:
+    return ToolLink(label=_label(label, "Regeln"), path="/regeln")
+
+
+def assistant_home(label: str | None = None) -> ToolLink:
+    return ToolLink(label=_label(label, "Thea"), path="/assistent")
+
+
+# Reiter der Einstellungsseite (apps/web: SettingsPage, ?tab=).
+SETTINGS_TABS: Final = {
+    "haushalt": "Einstellungen › Haushalt",
+    "mitglieder": "Einstellungen › Mitglieder",
+    "anzeige": "Einstellungen › Anzeige",
+    "ki": "Einstellungen › KI",
+    "sicherung": "Einstellungen › Sicherung",
+    "system": "Einstellungen › System",
+}
+
+
+def settings(tab: str) -> ToolLink:
+    if tab not in SETTINGS_TABS:
+        raise ValueError(f"unbekannter Reiter der Einstellungen: {tab}")
+    return ToolLink(label=SETTINGS_TABS[tab], path=_path("/einstellungen", tab=tab))
+
+
+def project(
+    project_id: UUID, label: str | None, *, scenario_id: UUID | None = None,
+    tab: str | None = None,
+) -> ToolLink:
+    params: dict[str, str] = {}
+    if tab:
+        params["tab"] = tab
+    if scenario_id:
+        params["scenario_id"] = str(scenario_id)
+    return ToolLink(
+        label=_label(label, "Vorhaben"), path=_path(f"/vorhaben/{project_id}", **params)
+    )
+
+
+def projects_home() -> ToolLink:
+    return ToolLink(label="Vorhaben", path="/vorhaben")
+
+
+def funding_program(
+    program_id: UUID, label: str | None, *, version_id: UUID | None = None
+) -> ToolLink:
+    params = {"program_id": str(program_id)}
+    if version_id is not None:
+        params["version_id"] = str(version_id)
+    return ToolLink(
+        label=_label(label, "Förderprogramm"),
+        path=_path("/foerderungen", **params),
+    )
+
+
+def funding_check(project_id: UUID, scenario_id: UUID) -> ToolLink:
+    return ToolLink(
+        label="Fördercheck",
+        path=_path(
+            "/foerderungen", tab="pruefung", project_id=str(project_id),
+            scenario_id=str(scenario_id),
+        ),
+    )
+
+
+def funding_home() -> ToolLink:
+    return ToolLink(label="Förderkatalog", path="/foerderungen")
+
+
+def dish(dish_id: UUID | str, label: str | None) -> ToolLink:
+    return ToolLink(
+        label=_label(label, "Gericht"), path=_path("/lebensmittel", dish_id=str(dish_id))
+    )
+
+
+def grocery_catalog() -> ToolLink:
+    return ToolLink(label="Gerichte", path=_path("/lebensmittel", tab="gerichte"))
+
+
+def grocery_week(week_start: date | None = None) -> ToolLink:
+    params = {"tab": "essensplan"}
+    if week_start is not None:
+        params["week_start"] = week_start.isoformat()
+    return ToolLink(
+        label=f"Essensplan ab {week_start:%d.%m.%Y}" if week_start else "Essensplan",
+        path=_path("/lebensmittel", **params),
+    )
 
 
 def dedupe(links: list[ToolLink] | tuple[ToolLink, ...]) -> tuple[ToolLink, ...]:

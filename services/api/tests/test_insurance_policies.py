@@ -1,4 +1,4 @@
-"""Policenregister ueber die API (docs/VERSICHERUNGEN-PLAN.md, Phase P1).
+"""Policenregister ueber die API.
 
 Geprueft werden hier die vier Leitsaetze des Moduls, nicht die Felder:
 
@@ -248,8 +248,8 @@ def test_der_client_kann_die_herkunft_eines_datums_nicht_setzen(kopf: dict[str, 
     """Weder beim Anlegen noch beim Aendern.
 
     Ein Datum, das der Client mitbringt, ist eine Annahme - auch wenn er
-    'user_confirmed' danebenschreibt. Genau hier entstand in der zweiten Fassung
-    des Plans der 30.11. als vermeintliche Tatsache.
+    'user_confirmed' danebenschreibt. Genau so entstuende sonst der 30.11.
+    als vermeintliche Tatsache.
     """
     kuenftig = date(date.today().year + 1, 1, 1)
     police = _police(
@@ -416,12 +416,12 @@ async def test_der_kfz_termin_haengt_an_der_hauptfaelligkeit_und_steht_nirgends_
 
 
 def test_der_kfz_kuendigungstermin_ist_der_30_11_des_vorjahres(kopf: dict[str, str]) -> None:
-    """Plan 3.12, RF-KFZ-FRIST-1: `main_due_on` 01.01., ein Monat Frist.
+    """RF-KFZ-FRIST-1: `main_due_on` 01.01., ein Monat Frist.
 
     Die Versicherungsperiode laeuft dann vom 01.01. bis zum 31.12.; gekuendigt
     wird nach Paragraph 11 Abs. 2 VVG zum Schluss dieser Periode, und die
-    Monatsfrist des Paragraphen 11 Abs. 3 VVG endet damit am 30.11. Der Plan
-    fuehrt genau das als Erwartung: "2026-11-30, certainty = confirmed,
+    Monatsfrist des Paragraphen 11 Abs. 3 VVG endet damit am 30.11. Erwartet wird
+    genau das: "2026-11-30, certainty = confirmed,
     Vertragsende 2026-12-31".
 
     Der Fall steht getrennt vom Test darueber, weil er eine andere Zusage
@@ -760,8 +760,8 @@ def test_die_zweckfrage_beantwortet_die_sparte_und_nennt_ihren_vorbehalt(
     """"Wofuer ist die da" - beantwortet aus dem Katalog, mit Vorbehalt.
 
     Der Satz "Ihre konkrete Police kann abweichen" steht im Vertrag und nicht
-    nur in der Oberflaeche: solange keine Deckungsbausteine erfasst sind (ab
-    P4), beschreibt der Text die Sparte, nie die Police.
+    nur in der Oberflaeche: solange keine Deckungsbausteine erfasst sind,
+    beschreibt der Text die Sparte, nie die Police.
     """
     police = _police(kopf)
     antwort = client.get(f"{BASIS}/policies/{police['id']}/purpose", headers=kopf)

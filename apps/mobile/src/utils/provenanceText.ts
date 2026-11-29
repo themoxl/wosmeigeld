@@ -1,12 +1,11 @@
 import type { SplitProvenance } from "../api/types";
 
-// Klartext zur Herkunft einer Kategoriezuordnung
-// (docs/ANALYSE-EXPLORER-PLAN.md, Baustein A).
+// Klartext zur Herkunft einer Kategoriezuordnung.
 //
 // Bewusst als reine Funktionen ohne React: so ist die Formulierung ohne
 // Renderer testbar, und Web wie Mobile koennen dieselben Regeln nachziehen.
 // Rohe reason_code-Werte oder Modellprozente werden nie als Erklaerung
-// ausgegeben (docs/KI-FINANZASSISTENT-PLAN.md, "Zielbild der Oberflaeche").
+// ausgegeben.
 
 const FIELD_LABELS: Record<string, string> = {
   payee_raw: "der Zahlungsempfänger",

@@ -1,5 +1,14 @@
-import { Fragment, useMemo, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useSearchParams } from "react-router-dom";
+import { DetailPanel } from "../components/DetailPanel";
 import { Modal } from "../components/Modal";
 import { AiReasonNotice } from "../components/AiReasonNotice";
 import { CategoryDot } from "../components/CategoryDot";
@@ -18,6 +27,7 @@ import { useFormatDate } from "../hooks/useProfile";
 import { formatMinorUnitsAsEuro, parseAmountToMinorUnits } from "../lib/money";
 import { apiErrorDetail } from "../lib/api";
 import { aiReasonCodeIn } from "../lib/aiReasons";
+import "./contractsSidePanel.css";
 import type {
   CashflowGranularity,
   Contract,
@@ -72,7 +82,7 @@ import {
 import { isAiTaskWorking, useAiTask, useEnqueueAiTask } from "../hooks/useAiTaskQueue";
 
 /**
- * Vertragsverwaltung (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Phase 1).
+ * Vertragsverwaltung.
  *
  * Loest RecurringPage ab. Der wesentliche Unterschied ist nicht die Optik,
  * sondern dass jede Zeile bearbeitbar, beendbar, zusammenfuehrbar und loeschbar
@@ -127,7 +137,6 @@ function isReserveEligible(direction: ContractDirection, frequency: ContractFreq
 type PanelTab = "list" | "cashflow" | "deadlines" | "categories" | "target";
 
 const PANEL_TABS: { key: PanelTab; label: string }[] = [
-  { key: "list", label: "Verträge" },
   { key: "cashflow", label: "Cashflow-Prognose" },
   { key: "deadlines", label: "Kündigungsfristen" },
   { key: "categories", label: "Nach Kategorie" },
@@ -144,7 +153,7 @@ const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
 ];
 
 /**
- * Sortierung, wahlweise nach Jahreskosten (Plan I11).
+ * Sortierung, wahlweise nach Jahreskosten.
  *
  * Der Monatsbetrag ist als Rangfolge irrefuehrend: eine Jahrespraemie ueber
  * 600 EUR steht dort hinter einem Abo fuer 9,99 EUR, kostet aber das Fuenffache.
@@ -298,7 +307,7 @@ function deadlineTitle(deadline: ContractTermDeadline, formatDate: (v: string) =
 }
 
 /**
- * Laufzeit-Spalte: "läuft bis" schlägt die Kündigungsfrist (Plan I4 + Nutzerhinweis).
+ * Laufzeit-Spalte: "läuft bis" schlägt die Kündigungsfrist.
  *
  * `ends_on` ist eine feste Nutzerangabe - genau wie `compute_term_deadline`
  * auf dem Server (services/api/app/services/contract_service.py) sie ueber die
@@ -344,6 +353,7 @@ function TermDeadlineCell({
   }
   return (
     <>
+      <span className="txn-note">Kündigen bis</span>
       <span style={{ fontFamily: "var(--font-mono)", fontSize: "12px" }}>
         {formatDate(deadline.deadline_on)}
       </span>
@@ -432,7 +442,7 @@ interface ContractFormValues {
   reserveEnabled: boolean;
   reserveStartingEuro: string;
   reserveStartedOn: string;
-  /** Nur bei direction === "income" (Plan Stufe 6). */
+  /** Nur bei direction === "income". */
   incomeKind: string;
   personId: string;
 }
@@ -524,7 +534,7 @@ interface ContractFormProps {
  * deshalb ist der Rahmen aus dem Formular herausgezogen und nicht das Formular
  * verdoppelt.
  */
-/** Nutzersprache fuer `contracts.income_kind` (Plan Stufe 6). */
+/** Nutzersprache fuer `contracts.income_kind`. */
 const INCOME_KIND_OPTIONS: { value: string; label: string }[] = [
   { value: "", label: "— keine —" },
   { value: "salary", label: "Gehalt" },
@@ -1153,8 +1163,7 @@ function ContractForm({ contract, defaultDirection, onDone, onCancel }: Contract
 }
 
 /**
- * Anlegen-Dialog. Das Bearbeiten hat seit den Registern keinen eigenen Dialog
- * mehr, sondern steht als Register im Detaildialog.
+ * Leiste zum Anlegen oder Bearbeiten eines Vertrags.
  *
  * `onCreated` greift nur beim Neuanlegen: statt schlicht zu schliessen,
  * springt der Aufrufer direkt in den Betragsverlauf des frisch erzeugten
@@ -1162,7 +1171,7 @@ function ContractForm({ contract, defaultDirection, onDone, onCancel }: Contract
  * der Schritt, den man nach dem Anlegen erfahrungsgemaess als naechstes
  * braucht (die passende Buchung suchen, statt den Betrag zu raten).
  */
-function ContractFormModal({
+function ContractFormPanel({
   contract,
   defaultDirection,
   onClose,
@@ -1174,14 +1183,19 @@ function ContractFormModal({
   onCreated?: (created: Contract) => void;
 }) {
   return (
-    <Modal title={contract ? "Vertrag bearbeiten" : "Neuer Vertrag"} onClose={onClose} size="wide">
+    <DetailPanel
+      title={contract ? "Vertrag bearbeiten" : "Neuer Vertrag"}
+      onClose={onClose}
+      size="wide"
+      className="contract-side-panel"
+    >
       <ContractForm
         contract={contract}
         defaultDirection={defaultDirection}
         onDone={(created) => (created && onCreated ? onCreated(created) : onClose())}
         onCancel={onClose}
       />
-    </Modal>
+    </DetailPanel>
   );
 }
 
@@ -1190,21 +1204,14 @@ function ContractFormModal({
 // ---------------------------------------------------------------------------
 
 /**
- * Register des Detaildialogs (Plan 19.7).
+ * Register des Detaildialogs.
  *
  * Vorher stand alles untereinander in einem Dialog: Kennzahlen, Verlauf,
  * Faelligkeiten, Ereignisse - und das Bearbeiten und die Zeilenaktionen lagen
  * ganz ausserhalb, im Punktmenue der Liste. Mit den Belegen je Preisstufe und
  * dem Nachtragen waere diese Stapelung endgueltig unlesbar geworden.
  */
-type DetailTab =
-  | "overview"
-  | "amounts"
-  | "occurrences"
-  | "events"
-  | "documents"
-  | "check"
-  | "edit";
+type DetailTab = "overview" | "amounts" | "occurrences" | "events" | "documents" | "check" | "edit";
 
 const DETAIL_TABS: TabDefinition<DetailTab>[] = [
   { key: "overview", label: "Übersicht" },
@@ -1218,27 +1225,45 @@ const DETAIL_TABS: TabDefinition<DetailTab>[] = [
   { key: "edit", label: "Bearbeiten" },
 ];
 
-interface ContractDetailModalProps {
+interface ContractDetailPanelProps {
   contract: Contract;
   initialTab?: DetailTab;
   onClose: () => void;
-  /** Oeffnet den Betragsdialog. Bewusst ein Rueckruf statt eines zweiten
-   *  Dialogs im Dialog: gestapelte Modals sind mit der Tastatur kaum zu
-   *  verlassen. */
-  onCorrectAmount: () => void;
   onDelete: () => void;
+  onEdit: () => void;
 }
 
-function ContractDetailModal({
+function ContractDetailPanel({
   contract,
   initialTab = "overview",
   onClose,
-  onCorrectAmount,
   onDelete,
-}: ContractDetailModalProps) {
+  onEdit,
+}: ContractDetailPanelProps) {
   const { canEdit } = useContractContext();
   const { formatDate } = useFormatDate();
   const [tab, setTab] = useState<DetailTab>(initialTab);
+  const [correctingAmount, setCorrectingAmount] = useState(false);
+  const amountTrigger = useRef<HTMLButtonElement>(null);
+  const returnScrollTop = useRef<number | null>(null);
+
+  const openAmount = () => {
+    returnScrollTop.current = amountTrigger.current?.closest(".detail-panel__body")?.scrollTop ?? 0;
+    setCorrectingAmount(true);
+  };
+  const closeAmount = () => setCorrectingAmount(false);
+
+  useLayoutEffect(() => {
+    const scroll = amountTrigger.current?.closest(".detail-panel__body");
+    if (!scroll) return;
+    if (correctingAmount) {
+      scroll.scrollTop = 0;
+    } else if (returnScrollTop.current !== null) {
+      amountTrigger.current?.focus({ preventScroll: true });
+      scroll.scrollTop = returnScrollTop.current;
+      returnScrollTop.current = null;
+    }
+  }, [correctingAmount]);
   const occurrences = useContractOccurrences(contract.id);
   const paid = paidSoFar(occurrences.data);
   const events = useContractEvents(contract.id);
@@ -1257,8 +1282,16 @@ function ContractDetailModal({
   };
 
   return (
-    <Modal title={contract.name} onClose={onClose} size="wide">
-      <div className="contract-detail">
+    <DetailPanel
+      title={correctingAmount ? "Betrag korrigieren" : contract.name}
+      subtitle={correctingAmount ? contract.name : undefined}
+      onClose={onClose}
+      onBack={correctingAmount ? closeAmount : undefined}
+      backLabel="Zurück zum Vertrag"
+      size="wide"
+      className="contract-side-panel"
+    >
+      <div className="contract-detail" hidden={correctingAmount}>
         {/* Die Aktionen aus dem Punktmenue der Liste, jetzt am Vertrag selbst:
             wer den Vertrag offen hat, musste ihn bisher schliessen, um ihn zu
             pausieren oder zu beenden. */}
@@ -1274,7 +1307,15 @@ function ContractDetailModal({
               </span>
             </div>
             <div style={{ display: "flex", gap: "var(--space-2)", flexWrap: "wrap" }}>
-              <button type="button" className="btn-secondary" onClick={onCorrectAmount}>
+              <button type="button" className="btn-primary" onClick={onEdit}>
+                Bearbeiten
+              </button>
+              <button
+                ref={amountTrigger}
+                type="button"
+                className="btn-secondary"
+                onClick={openAmount}
+              >
                 Betrag korrigieren
               </button>
               {contract.status === "active" && (
@@ -1577,7 +1618,8 @@ function ContractDetailModal({
           )}
         </TabPanel>
       </div>
-    </Modal>
+      {correctingAmount && <ContractAmountForm contract={contract} onClose={closeAmount} />}
+    </DetailPanel>
   );
 }
 
@@ -1598,7 +1640,7 @@ const EVENT_KIND_LABEL: Record<string, string> = {
 
 /**
  * Bleibt am `merged`-Ereignis dauerhaft klickbar - "unmittelbar nach dem
- * Merge sowie später im Ereignisverlauf erreichbar" (Abschnitt 19.7).
+ * Merge sowie später im Ereignisverlauf erreichbar".
  *
  * Beide Stellen benutzen dieselbe Komponente und damit denselben Weg über
  * `undo-preview` + `undo`; nur die Beschriftung unterscheidet sich. Direkt
@@ -1665,8 +1707,8 @@ function UndoMergeButton({
  * Was nach dem Zusammenführen zum Vertragsschlüssel zu sagen ist.
  *
  * `null` heißt hier ausdrücklich "keine eindeutige Anbieterreferenz
- * ableitbar", nicht "nicht geprüft" - der Merge leitet den Schlüssel seit
- * Abschnitt 19.11 deterministisch aus den beteiligten Buchungen ab. Ohne
+ * ableitbar", nicht "nicht geprüft" - der Merge leitet den Schlüssel
+ * deterministisch aus den beteiligten Buchungen ab. Ohne
  * Schlüssel bleibt der Abgleich bei `identity_score` 0,60 stehen und lehnt
  * eine spätere Preisänderung ab; das ist genau der Fall, den der Nutzer hier
  * noch einmal ansehen soll.
@@ -1684,7 +1726,7 @@ function mergeKeyNote(contract: Contract): string {
   return `Vertragsschlüssel übernommen (${origin}): ${contract.contract_key}`;
 }
 
-function MergeModal({
+function MergePanel({
   targetId,
   sourceIds,
   onClose,
@@ -1700,8 +1742,8 @@ function MergeModal({
   /**
    * Das Ergebnis bleibt stehen, statt den Dialog sofort zu schließen.
    *
-   * Abschnitt 19.7 verlangt "Nach dem Merge erscheint unmittelbar
-   * 'Zusammenführung rückgängig machen'" - bis Phase 5 stand die Aktion nur
+   * Nach dem Merge soll "Zusammenführung rückgängig machen" unmittelbar
+   * erscheinen - früher stand die Aktion nur
    * tief im Ereignisverlauf des Zielvertrags, wo sie im Zweifelsfall niemand
    * sucht. Das Ergebnis kommt aus der Mutation und nicht aus einer erneuten
    * Abfrage, weil `merge_id` nur hier steht.
@@ -1713,10 +1755,11 @@ function MergeModal({
 
   if (result) {
     return (
-      <Modal
+      <DetailPanel
         title={undone ? "Zusammenführung rückgängig gemacht" : "Zusammengeführt"}
         onClose={onClose}
         size="wide"
+        className="contract-side-panel"
       >
         <div className="operation-preview" role="status">
           {undone ? (
@@ -1763,12 +1806,17 @@ function MergeModal({
             Später ist dieselbe Aktion im Ereignisverlauf des Vertrags erreichbar.
           </p>
         )}
-      </Modal>
+      </DetailPanel>
     );
   }
 
   return (
-    <Modal title="Verträge zusammenführen" onClose={onClose} size="wide">
+    <DetailPanel
+      title="Verträge zusammenführen"
+      onClose={onClose}
+      size="wide"
+      className="contract-side-panel"
+    >
       {preview.isFetching && <p role="status">Auswirkung wird berechnet…</p>}
       {preview.isError && (
         <p role="alert" className="status-error">
@@ -1835,7 +1883,7 @@ function MergeModal({
           {applyMutation.isPending ? "Wird zusammengeführt…" : "Zusammenführen"}
         </button>
       </div>
-    </Modal>
+    </DetailPanel>
   );
 }
 
@@ -1843,84 +1891,92 @@ function MergeModal({
 // Betragskorrektur
 // ---------------------------------------------------------------------------
 
-function AmountModal({ contract, onClose }: { contract: Contract; onClose: () => void }) {
+function AmountPanel({ contract, onClose }: { contract: Contract; onClose: () => void }) {
+  return (
+    <DetailPanel
+      title="Betrag korrigieren"
+      subtitle={contract.name}
+      onClose={onClose}
+      className="contract-side-panel"
+    >
+      <ContractAmountForm contract={contract} onClose={onClose} />
+    </DetailPanel>
+  );
+}
+
+function ContractAmountForm({ contract, onClose }: { contract: Contract; onClose: () => void }) {
   const [amountEuro, setAmountEuro] = useState("");
   const [validFrom, setValidFrom] = useState(today());
   const [formError, setFormError] = useState<string | null>(null);
   const mutation = useAddContractAmount();
 
   return (
-    <Modal title="Betrag korrigieren" onClose={onClose}>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          const amountMinor = parseAmountToMinorUnits(amountEuro);
-          if (amountMinor === null || amountMinor === 0) {
-            setFormError("Bitte einen Betrag ungleich null eintragen.");
-            return;
-          }
-          mutation.mutate(
-            {
-              contractId: contract.id,
-              amount_minor: Math.abs(amountMinor),
-              valid_from: validFrom,
-            },
-            {
-              onSuccess: onClose,
-              onError: (error) => setFormError(errorText(error, "Speichern ist fehlgeschlagen.")),
-            },
-          );
-        }}
-        className="contract-form"
-      >
-        <p className="text-sm">
-          Der bisherige Betrag bleibt als Preisstufe im Verlauf erhalten — so bleibt sichtbar, wann
-          und um wie viel sich der Vertrag verteuert hat.
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const amountMinor = parseAmountToMinorUnits(amountEuro);
+        if (amountMinor === null || amountMinor === 0) {
+          setFormError("Bitte einen Betrag ungleich null eintragen.");
+          return;
+        }
+        mutation.mutate(
+          {
+            contractId: contract.id,
+            amount_minor: Math.abs(amountMinor),
+            valid_from: validFrom,
+          },
+          {
+            onSuccess: onClose,
+            onError: (error) => setFormError(errorText(error, "Speichern ist fehlgeschlagen.")),
+          },
+        );
+      }}
+      className="contract-form"
+    >
+      <p className="text-sm">Der bisherige Betrag bleibt im Verlauf.</p>
+      <div className="form-grid-2">
+        <div className="form-field">
+          <label className="form-label" htmlFor="amount-new">
+            Neuer Betrag (€) *
+          </label>
+          <input
+            id="amount-new"
+            type="text"
+            className="form-input form-input--mono"
+            value={amountEuro}
+            onChange={(event) => setAmountEuro(event.target.value)}
+            placeholder="123,00"
+            required
+          />
+        </div>
+        <div className="form-field">
+          <label className="form-label" htmlFor="amount-valid-from">
+            Gültig ab *
+          </label>
+          <input
+            id="amount-valid-from"
+            type="date"
+            className="form-input form-input--mono"
+            value={validFrom}
+            onChange={(event) => setValidFrom(event.target.value)}
+            required
+          />
+        </div>
+      </div>
+      {formError && (
+        <p role="alert" className="status-error">
+          {formError}
         </p>
-        <div className="form-grid-2">
-          <div className="form-field">
-            <label className="form-label" htmlFor="amount-new">
-              Neuer Betrag (€) *
-            </label>
-            <input
-              id="amount-new"
-              type="text"
-              className="form-input form-input--mono"
-              value={amountEuro}
-              onChange={(event) => setAmountEuro(event.target.value)}
-              placeholder="123,00"
-              required
-            />
-          </div>
-          <div className="form-field">
-            <label className="form-label" htmlFor="amount-valid-from">
-              Gültig ab *
-            </label>
-            <input
-              id="amount-valid-from"
-              type="date"
-              className="form-input form-input--mono"
-              value={validFrom}
-              onChange={(event) => setValidFrom(event.target.value)}
-              required
-            />
-          </div>
-        </div>
-        {formError && (
-          <p role="alert" className="status-error">
-            {formError}
-          </p>
-        )}
-        <div className="modal-actions">
-          <button type="button" className="btn-secondary" onClick={onClose}>
-            Abbrechen
-          </button>
-          <button type="submit" className="btn-primary" disabled={mutation.isPending}>
-            Speichern
-          </button>
-        </div>
-      </form>
-    </Modal>
+      )}
+      <div className="modal-actions">
+        <button type="button" className="btn-secondary" onClick={onClose}>
+          Abbrechen
+        </button>
+        <button type="submit" className="btn-primary" disabled={mutation.isPending}>
+          Speichern
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -1934,7 +1990,7 @@ const CASHFLOW_VIEWS: { granularity: CashflowGranularity; label: string }[] = [
 ];
 
 /**
- * Cashflow-Prognose je Kalenderzeitraum (Plan I9).
+ * Cashflow-Prognose je Kalenderzeitraum.
  *
  * Vorgaenger dieser Karte waren rollierende 30- und 90-Tage-Fenster. Das war
  * kein Darstellungsproblem, sondern ein Rechenfehler: in "die naechsten 30
@@ -2113,7 +2169,7 @@ function CashflowCard() {
 }
 
 /**
- * Kuendigungsfristen, die in den naechsten Monaten ablaufen (Plan I4).
+ * Kuendigungsfristen, die in den naechsten Monaten ablaufen.
  *
  * Die Liste kommt fertig gefiltert aus der Zusammenfassung - sie enthaelt nur
  * Vertraege mit ablaufender Frist, nicht die jederzeit kuendbaren.
@@ -2152,7 +2208,7 @@ function TermDeadlinesCard({ deadlines }: { deadlines: ContractTermSoon[] }) {
 }
 
 // ---------------------------------------------------------------------------
-// Schluesselbewusste Duplikatvorschlaege (Abschnitt 19.10)
+// Schluesselbewusste Duplikatvorschlaege
 // ---------------------------------------------------------------------------
 
 const REASON_LABELS: Record<string, string> = {
@@ -2175,8 +2231,8 @@ function pairKey(item: ContractAICrosscheckItem): string {
  *
  * Bewusst über `mergeTarget` und damit über exakt dieselbe Regel wie die
  * Auswahl in der Liste: Ziel ist der Vertrag mit der spätesten Fälligkeit,
- * sein Betrag ist der aktuell gültige. Abschnitt 19.10 schließt einen zweiten
- * Zusammenführungsmechanismus ausdrücklich aus - das Modell liefert hier nur
+ * sein Betrag ist der aktuell gültige. Ein zweiter
+ * Zusammenführungsmechanismus ist ausdrücklich ausgeschlossen - das Modell liefert hier nur
  * das Paar, nicht die Zielwahl.
  *
  * `null`, solange einer der beiden Verträge nicht geladen ist. Dann bleibt der
@@ -2195,8 +2251,7 @@ function aiMergePair(
 }
 
 /**
- * Duplikatkarte (Abschnitt 19.10) samt Gegenprüfung durch das Sprachmodell
- * (Abschnitt 19.11).
+ * Duplikatkarte samt Gegenprüfung durch das Sprachmodell.
  *
  * Beide Quellen stehen bewusst in EINER Karte und führen über dieselben zwei
  * Aktionen weiter - "Zusammenführen" öffnet die vorhandene Merge-Vorschau,
@@ -2268,8 +2323,8 @@ function DuplicateSuggestionsCard({
   const truncatedHint = suggestionsQuery.data?.truncated ? " (weitere vorhanden)" : "";
 
   return (
-    <div className="card">
-      <div className="page-header" style={{ marginBottom: "var(--space-3)" }}>
+    <div className="card contracts-review-card">
+      <div className="page-header contracts-review-header">
         <h2 className="card-heading">
           {heading}
           {truncatedHint}
@@ -2796,19 +2851,60 @@ function CategoryInsightPanel({
 // Seite
 // ---------------------------------------------------------------------------
 
+type AmountPeriod = "month" | "year";
+
+function periodMinor(contract: Contract, period: AmountPeriod): number {
+  return period === "month" ? monthlyMinor(contract) : yearlyMinor(contract);
+}
+
+function contractListGroups(contracts: Contract[], categoryIndex: Map<string, ResolvedCategory>) {
+  const groups = new Map<
+    string,
+    { key: string; label: string; color: string | null; contracts: Contract[] }
+  >();
+  for (const contract of contracts) {
+    const category = contract.category_id ? categoryIndex.get(contract.category_id) : undefined;
+    const key = category?.groupId ?? "uncategorized";
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        key,
+        label: category?.groupName ?? UNCATEGORIZED_LABEL,
+        color: category?.groupColor ?? null,
+        contracts: [],
+      };
+      groups.set(key, group);
+    }
+    group.contracts.push(contract);
+  }
+  return [...groups.values()].sort(
+    (a, b) => Number(a.key === "uncategorized") - Number(b.key === "uncategorized"),
+  );
+}
+
 export function ContractsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { canEdit } = useContractContext();
+  const { canEdit, householdId } = useContractContext();
   const { formatDate } = useFormatDate();
   const [panel, setPanel] = useState<PanelTab>("list");
   // Richtung haengt an der URL, damit "/fixkosten?richtung=einnahmen" die
   // Einnahmenansicht direkt oeffnet - die Liquiditaetsvorschau und die
   // Uebersicht verlinken dorthin. Ein eigener Navigationseintrag "Einnahmen"
-  // waere eine zweite Verwaltung fuer dasselbe Objekt
-  // (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Abschnitt 3).
+  // waere eine zweite Verwaltung fuer dasselbe Objekt.
   const direction: ContractDirection =
     searchParams.get("richtung") === "einnahmen" ? "income" : "expense";
   const setDirection = (next: ContractDirection) => {
+    setPanel("list");
+    if (next !== direction) {
+      setCategoryFilter("all");
+      setStatusFilter("active");
+      setSearch("");
+      setMissedOnly(false);
+      setSelected([]);
+      setOpenMenu(null);
+      setCollapsedGroups(new Set());
+      setShowIncomeAnalysis(false);
+    }
     const params = new URLSearchParams(searchParams);
     if (next === "income") {
       params.set("richtung", "einnahmen");
@@ -2821,12 +2917,33 @@ export function ContractsPage() {
   const [categoryFilter, setCategoryFilter] = useState<"all" | "uncategorized" | string>("all");
   const [sortKey, setSortKey] = useState<SortKey>("due");
   const [search, setSearch] = useState("");
+  const [amountPeriod, setAmountPeriod] = useState<AmountPeriod>("month");
+  const [grouped, setGrouped] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+  const [missedOnly, setMissedOnly] = useState(false);
+  const [showIncomeAnalysis, setShowIncomeAnalysis] = useState(false);
   const [dialog, setDialog] = useState<DialogState | null>(null);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [pageError, setPageError] = useState<string | null>(null);
 
-  const linkedContractId = searchParams.get("contract_id");
+  const searchScope = searchParams.toString();
+  const [scope, setScope] = useState({ householdId, ignoredSearch: null as string | null });
+  const scopeChanged = scope.householdId !== householdId;
+  if (scopeChanged) {
+    setScope({ householdId, ignoredSearch: scope.householdId ? searchScope : scope.ignoredSearch });
+    setDialog(null);
+    setOpenMenu(null);
+    setSelected([]);
+    setPageError(null);
+    setCollapsedGroups(new Set());
+    setMissedOnly(false);
+  }
+
+  const staleLink =
+    scope.ignoredSearch === searchScope &&
+    (searchParams.has("contract_id") || searchParams.has("ai_task"));
+  const linkedContractId = scopeChanged || staleLink ? null : searchParams.get("contract_id");
   const includeEnded =
     statusFilter === "ended" || statusFilter === "all" || Boolean(linkedContractId);
   const contractsQuery = useContractList({ includeEnded });
@@ -2848,20 +2965,37 @@ export function ContractsPage() {
   const linkedTab: DetailTab = searchParams.has("ai_task") ? "amounts" : "overview";
   const linkedContractMissing =
     Boolean(linkedContractId) && contractsQuery.isSuccess && !linkedContract;
+  const openContractId = dialog?.kind === "detail" ? dialog.contract.id : null;
+  const updatedContract = contractsQuery.data?.find((contract) => contract.id === openContractId);
+  const localDialog =
+    dialog?.kind === "detail" && updatedContract
+      ? { ...dialog, contract: updatedContract }
+      : dialog;
   const activeDialog =
-    dialog ??
+    (scopeChanged ? null : localDialog) ??
     (linkedContract
       ? { kind: "detail" as const, contract: linkedContract, initialTab: linkedTab }
       : null);
 
+  const clearLink = useCallback(() => {
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("ai_task");
+        next.delete("contract_id");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
+
+  useEffect(() => {
+    if (staleLink) clearLink();
+  }, [clearLink, staleLink]);
+
   const closeDialog = () => {
     setDialog(null);
-    if (searchParams.has("ai_task") || searchParams.has("contract_id")) {
-      const next = new URLSearchParams(searchParams);
-      next.delete("ai_task");
-      next.delete("contract_id");
-      setSearchParams(next, { replace: true });
-    }
+    if (searchParams.has("ai_task") || searchParams.has("contract_id")) clearLink();
   };
 
   const contracts = useMemo(() => {
@@ -2869,6 +3003,7 @@ export function ContractsPage() {
     const needle = search.trim().toLowerCase();
     const filtered = all
       .filter((contract) => contract.direction === direction)
+      .filter((contract) => !missedOnly || contract.missed_periods > 0)
       .filter((contract) => {
         if (statusFilter === "active") return contract.status === "active";
         if (statusFilter === "ending") {
@@ -2884,12 +3019,15 @@ export function ContractsPage() {
         if (categoryFilter === "uncategorized") return contract.category_id === null;
         return contract.category_id === categoryFilter;
       })
-      .filter(
-        (contract) =>
+      .filter((contract) => {
+        const category = contract.category_id ? categoryIndex.get(contract.category_id) : undefined;
+        return (
           !needle ||
-          contract.name.toLowerCase().includes(needle) ||
-          (contract.provider_label ?? "").toLowerCase().includes(needle),
-      );
+          [contract.name, contract.provider_label, contract.note, category?.path].some((value) =>
+            value?.toLowerCase().includes(needle),
+          )
+        );
+      });
     return sortContracts(filtered, sortKey, categoryIndex);
   }, [
     contractsQuery.data,
@@ -2899,13 +3037,55 @@ export function ContractsPage() {
     search,
     sortKey,
     categoryIndex,
+    missedOnly,
   ]);
 
   const summary = summaryQuery.data;
-  const monthlyTotal =
-    direction === "expense" ? summary?.monthly_expense_minor : summary?.monthly_income_minor;
-  const yearlyTotal =
-    direction === "expense" ? summary?.yearly_expense_minor : summary?.yearly_income_minor;
+  const fixedRatio =
+    summary && summary.monthly_income_minor > 0
+      ? Math.round((summary.monthly_expense_minor / summary.monthly_income_minor) * 100)
+      : null;
+  const currentDirectionContracts = (contractsQuery.data ?? []).filter(
+    (contract) => contract.direction === direction && contract.status === "active",
+  );
+  const missedCount = currentDirectionContracts.filter(
+    (contract) => contract.missed_periods > 0,
+  ).length;
+  const activeTotal = currentDirectionContracts.reduce(
+    (sum, contract) => sum + yearlyMinor(contract),
+    0,
+  );
+  const topThreeTotal = [...currentDirectionContracts]
+    .sort((a, b) => yearlyMinor(b) - yearlyMinor(a))
+    .slice(0, 3)
+    .reduce((sum, contract) => sum + yearlyMinor(contract), 0);
+  const topThreeShare =
+    currentDirectionContracts.length > 3 && activeTotal > 0
+      ? Math.round((topThreeTotal / activeTotal) * 100)
+      : null;
+  const selectedVisible = selected.filter((id) => contracts.some((contract) => contract.id === id));
+  const displayedTotal = contracts.reduce(
+    (sum, contract) => sum + periodMinor(contract, amountPeriod),
+    0,
+  );
+  const groups = grouped
+    ? contractListGroups(contracts, categoryIndex)
+    : [{ key: "all", label: "", color: null, contracts }];
+  const toggleGroup = (key: string) =>
+    setCollapsedGroups((previous) => {
+      const next = new Set(previous);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const resetFilters = () => {
+    setStatusFilter("active");
+    setCategoryFilter("all");
+    setSearch("");
+    setMissedOnly(false);
+    setSelected([]);
+    setCollapsedGroups(new Set());
+  };
 
   const toggleSelected = (contractId: string) =>
     setSelected((previous) =>
@@ -2927,14 +3107,9 @@ export function ContractsPage() {
   };
 
   return (
-    <section className="page">
+    <section className="page contracts-page">
       <div className="page-header">
-        <div>
-          <h1 className="page-heading">Verträge &amp; Fixkosten</h1>
-          <p className="placeholder-note">
-            Jeder Vertrag lässt sich bearbeiten, beenden, zusammenführen und löschen.
-          </p>
-        </div>
+        <h1 className="page-heading">Verträge &amp; Fixkosten</h1>
         {canEdit && (
           <div style={{ display: "flex", gap: "var(--space-2)", alignItems: "center" }}>
             <button
@@ -2993,7 +3168,18 @@ export function ContractsPage() {
           dieselbe Fixkostensumme, zeigt sie aber im Verhaeltnis zum Ziel. Beide
           Kopfzeilen gleichzeitig ergaeben zwei Kennzahlenbloecke uebereinander,
           die dasselbe Geld verschieden beschriften. */}
-      <div className="filter-tabs" role="group" aria-label="Ansicht">
+      <div className="filter-tabs contracts-view-tabs" role="group" aria-label="Ansicht">
+        {(["expense", "income"] as const).map((item) => (
+          <button
+            key={item}
+            type="button"
+            className={`filter-tab ${panel === "list" && direction === item ? "filter-tab--active" : ""}`}
+            aria-pressed={panel === "list" && direction === item}
+            onClick={() => setDirection(item)}
+          >
+            {item === "expense" ? "Ausgaben" : "Einnahmen"}
+          </button>
+        ))}
         {PANEL_TABS.map((item) => (
           <button
             key={item.key}
@@ -3022,66 +3208,139 @@ export function ContractsPage() {
 
       {panel === "list" && (
         <>
-          <div className="metric-grid">
-            <div className="card metric-card">
-              <span className="metric-label">
-                {direction === "expense" ? "Monatliche Fixkosten" : "Monatliche Einnahmen"}
-              </span>
-              <span className="metric-value">
-                {monthlyTotal === undefined ? "—" : formatMinorUnitsAsEuro(monthlyTotal)}
-              </span>
-              <span className="metric-hint">Hochgerechnet pro Monat</span>
+          <div className="contracts-cockpit" aria-label="Verträge im Überblick">
+            <div className="contracts-overview-metrics">
+              <div className="contracts-kpi">
+                <span className="metric-label">Einnahmen / Monat</span>
+                <strong className="contracts-kpi-value transaction-amount--positive">
+                  {summary ? formatMinorUnitsAsEuro(summary.monthly_income_minor) : "—"}
+                </strong>
+                <span className="txn-note">
+                  {summary ? `${formatMinorUnitsAsEuro(summary.yearly_income_minor)} / Jahr` : ""}
+                </span>
+              </div>
+              <div className="contracts-kpi">
+                <span className="metric-label">Fixkosten / Monat</span>
+                <strong className="contracts-kpi-value">
+                  {summary ? formatMinorUnitsAsEuro(summary.monthly_expense_minor) : "—"}
+                </strong>
+                <span className="txn-note">
+                  {summary ? `${formatMinorUnitsAsEuro(summary.yearly_expense_minor)} / Jahr` : ""}
+                </span>
+              </div>
+              <div className="contracts-kpi">
+                <span className="metric-label">Vertragssaldo / Monat</span>
+                <strong
+                  className={`contracts-kpi-value ${summary && summary.monthly_net_minor < 0 ? "transaction-amount--negative" : "transaction-amount--positive"}`}
+                >
+                  {summary
+                    ? `${summary.monthly_net_minor > 0 ? "+" : ""}${formatMinorUnitsAsEuro(summary.monthly_net_minor)}`
+                    : "—"}
+                </strong>
+                <span className="txn-note">Vor variablen Ausgaben</span>
+              </div>
+              <div className="contracts-kpi">
+                <span className="metric-label">Fixkostenquote</span>
+                <strong className="contracts-kpi-value">
+                  {fixedRatio === null ? "—" : `${fixedRatio} %`}
+                </strong>
+                <div
+                  className={`contracts-ratio-track ${fixedRatio !== null && fixedRatio > 100 ? "contracts-ratio-track--warning" : ""}`}
+                  aria-hidden="true"
+                >
+                  <span style={{ width: `${Math.min(100, Math.max(0, fixedRatio ?? 0))}%` }} />
+                </div>
+                <span className="txn-note">Anteil an Vertragseinnahmen</span>
+              </div>
             </div>
-            <div className="card metric-card">
-              <span className="metric-label">
-                {direction === "expense" ? "Jährliche Fixkosten" : "Jährliche Einnahmen"}
-              </span>
-              <span className="metric-value">
-                {yearlyTotal === undefined ? "—" : formatMinorUnitsAsEuro(yearlyTotal)}
-              </span>
-              <span className="metric-hint">Hochgerechnet pro Jahr</span>
-            </div>
-            {/* Bewusst NICHT "Verfuegbar nach Fixkosten": diese Zahl rechnet
-            Einnahmevertraege gegen Ausgabevertraege. Die gleichnamige Kennzahl
-            in Uebersicht und Budget rechnet gegen die GEBUCHTEN Einnahmen -
-            beide gleich zu benennen ergaebe zwei verschiedene Zahlen unter
-            einem Namen. */}
-            <div className="card metric-card">
-              <span className="metric-label">Vertragssaldo</span>
-              <span className="metric-value">
-                {summary === undefined ? "—" : formatMinorUnitsAsEuro(summary.monthly_net_minor)}
-              </span>
-              <span className="metric-hint">Einnahme- minus Ausgabeverträge je Monat</span>
-            </div>
-            <div className="card metric-card">
-              <span className="metric-label">Läuft demnächst aus</span>
-              <span className="metric-value">{summary?.ending_soon.length ?? 0}</span>
-              <span className="metric-hint">Innerhalb der nächsten 60 Tage</span>
+            <div className="contracts-insights" aria-label="Wichtige Hinweise">
+              {summaryQuery.isError && (
+                <span className="txn-note">Kennzahlen konnten nicht geladen werden.</span>
+              )}
+              {missedCount > 0 && (
+                <button
+                  type="button"
+                  className={`contracts-insight contracts-insight--warning ${missedOnly ? "contracts-insight--active" : ""}`}
+                  aria-pressed={missedOnly}
+                  onClick={() => {
+                    resetFilters();
+                    setMissedOnly(!missedOnly);
+                    setCollapsedGroups(new Set());
+                  }}
+                >
+                  <strong>{missedCount}</strong> mit ausgebliebener Zahlung{" "}
+                  <span aria-hidden="true">→</span>
+                </button>
+              )}
+              {summary && summary.term_deadlines.length > 0 && (
+                <button
+                  type="button"
+                  className="contracts-insight"
+                  onClick={() => setPanel("deadlines")}
+                >
+                  <strong>{summary.term_deadlines.length}</strong> Kündigungsfristen{" "}
+                  <span aria-hidden="true">→</span>
+                </button>
+              )}
+              {summary && summary.ending_soon.length > 0 && (
+                <span className="contracts-insight">
+                  <strong>{summary.ending_soon.length}</strong> laufen in 60 Tagen aus
+                </span>
+              )}
+              {summary &&
+                contractsQuery.isSuccess &&
+                missedCount === 0 &&
+                summary.term_deadlines.length === 0 &&
+                summary.ending_soon.length === 0 && (
+                  <span className="txn-note">
+                    Keine anstehenden Fristen oder ausgebliebenen Zahlungen in dieser Ansicht.
+                  </span>
+                )}
+              <button
+                type="button"
+                className="contracts-insight contracts-insight--link"
+                onClick={() => {
+                  resetFilters();
+                  setSortKey("yearly");
+                  setGrouped(false);
+                }}
+              >
+                {topThreeShare !== null
+                  ? `Top 3: ${topThreeShare} % der aktiven ${direction === "expense" ? "Fixkosten" : "Einnahmen"}`
+                  : direction === "expense"
+                    ? "Größte Fixkosten"
+                    : "Größte Einnahmequellen"}{" "}
+                <span aria-hidden="true">↓</span>
+              </button>
             </div>
           </div>
 
-          <div className="direction-toggle">
-            <button
-              type="button"
-              className={`direction-btn ${direction === "expense" ? "direction-btn--active" : ""}`}
-              onClick={() => setDirection("expense")}
-              aria-pressed={direction === "expense"}
-            >
-              Ausgaben
-            </button>
-            <button
-              type="button"
-              className={`direction-btn ${direction === "income" ? "direction-btn--active" : ""}`}
-              onClick={() => setDirection("income")}
-              aria-pressed={direction === "income"}
-            >
-              Einnahmen
-            </button>
+          <div className="contracts-list-heading">
+            <div>
+              <h2 className="card-heading">
+                {direction === "expense" ? "Ausgabenverträge" : "Einnahmeverträge"}
+              </h2>
+              <span className="txn-note">
+                {contractsQuery.isLoading
+                  ? "Verträge werden geladen …"
+                  : `${contractCountLabel(contracts.length)} · ${formatMinorUnitsAsEuro(displayedTotal)} / ${amountPeriod === "month" ? "Monat" : "Jahr"} in dieser Ansicht`}
+              </span>
+            </div>
+            {direction === "income" && (
+              <button
+                type="button"
+                className="btn-secondary"
+                aria-expanded={showIncomeAnalysis}
+                onClick={() => setShowIncomeAnalysis(!showIncomeAnalysis)}
+              >
+                Einnahmenanalyse &amp; Personen {showIncomeAnalysis ? "▴" : "▾"}
+              </button>
+            )}
           </div>
 
-          {direction === "income" ? <IncomeOverview canEdit={canEdit} /> : null}
+          {direction === "income" && showIncomeAnalysis && <IncomeOverview canEdit={canEdit} />}
 
-          <div className="category-toolbar">
+          <div className="contracts-toolbar">
             <div className="filter-tabs" role="group" aria-label="Status">
               {STATUS_FILTERS.map((item) => (
                 <button
@@ -3089,7 +3348,12 @@ export function ContractsPage() {
                   type="button"
                   className={`filter-tab ${statusFilter === item.key ? "filter-tab--active" : ""}`}
                   aria-pressed={statusFilter === item.key}
-                  onClick={() => setStatusFilter(item.key)}
+                  onClick={() => {
+                    setStatusFilter(item.key);
+                    setMissedOnly(false);
+                    setSelected([]);
+                    setCollapsedGroups(new Set());
+                  }}
                 >
                   {item.label}
                 </button>
@@ -3099,17 +3363,25 @@ export function ContractsPage() {
               type="search"
               className="form-input"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Vertrag oder Anbieter suchen"
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setCollapsedGroups(new Set());
+                setSelected([]);
+              }}
+              placeholder="Verträge suchen…"
               aria-label="Verträge durchsuchen"
             />
-            <label className="form-label" htmlFor="contract-category-filter">
-              Kategorie
+            <label className="contracts-filter" htmlFor="contract-category-filter">
+              <span className="contracts-visually-hidden">Kategorie</span>
               <select
                 id="contract-category-filter"
                 className="form-input"
                 value={categoryFilter}
-                onChange={(event) => setCategoryFilter(event.target.value)}
+                onChange={(event) => {
+                  setCategoryFilter(event.target.value);
+                  setCollapsedGroups(new Set());
+                  setSelected([]);
+                }}
               >
                 <option value="all">Alle Kategorien</option>
                 <option value="uncategorized">{UNCATEGORIZED_LABEL}</option>
@@ -3128,8 +3400,8 @@ export function ContractsPage() {
                   ))}
               </select>
             </label>
-            <label className="form-label" htmlFor="contract-sort">
-              Sortieren nach
+            <label className="contracts-filter" htmlFor="contract-sort">
+              <span className="contracts-visually-hidden">Sortieren nach</span>
               <select
                 id="contract-sort"
                 className="form-input"
@@ -3138,57 +3410,115 @@ export function ContractsPage() {
               >
                 {SORT_OPTIONS.map((option) => (
                   <option key={option.key} value={option.key}>
-                    {option.label}
+                    {option.key === "yearly" && direction === "income"
+                      ? "Jahresbetrag (höchster zuerst)"
+                      : option.label}
                   </option>
                 ))}
               </select>
             </label>
+          </div>
+          <div className="contracts-list-options">
+            <div className="contracts-segmented" role="group" aria-label="Betragszeitraum">
+              <button
+                type="button"
+                aria-pressed={amountPeriod === "month"}
+                onClick={() => setAmountPeriod("month")}
+              >
+                Monat
+              </button>
+              <button
+                type="button"
+                aria-pressed={amountPeriod === "year"}
+                onClick={() => setAmountPeriod("year")}
+              >
+                Jahr
+              </button>
+            </div>
+            <button
+              type="button"
+              className="btn-secondary"
+              aria-pressed={grouped}
+              onClick={() => {
+                setGrouped(!grouped);
+                setCollapsedGroups(new Set());
+              }}
+            >
+              Nach Gruppen
+            </button>
+            {grouped && groups.length > 0 && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() =>
+                  setCollapsedGroups(
+                    groups.every((group) => collapsedGroups.has(group.key))
+                      ? new Set()
+                      : new Set(groups.map((group) => group.key)),
+                  )
+                }
+              >
+                {groups.every((group) => collapsedGroups.has(group.key))
+                  ? "Alle ausklappen"
+                  : "Alle einklappen"}
+              </button>
+            )}
+            {(search || categoryFilter !== "all" || statusFilter !== "active" || missedOnly) && (
+              <button type="button" className="btn-secondary" onClick={resetFilters}>
+                Filter zurücksetzen
+              </button>
+            )}
             {canEdit && (
-              <label className="form-label" htmlFor="contract-auto-end">
-                Automatisch beenden nach
-                <select
-                  id="contract-auto-end"
-                  className="form-input"
-                  value={settingsQuery.data?.auto_end_after_missed ?? "3"}
-                  onChange={(event) =>
-                    settingsMutation.mutate({
-                      auto_end_after_missed: event.target
-                        .value as ContractSettings["auto_end_after_missed"],
-                    })
-                  }
-                >
-                  <option value="off">nie (nur Vorschlag)</option>
-                  <option value="2">2 ausgebliebenen Zahlungen</option>
-                  <option value="3">3 ausgebliebenen Zahlungen</option>
-                  <option value="4">4 ausgebliebenen Zahlungen</option>
-                </select>
-              </label>
+              <details className="contracts-settings">
+                <summary>Automatik</summary>
+                <label className="form-label" htmlFor="contract-auto-end">
+                  Automatisch beenden nach
+                  <select
+                    id="contract-auto-end"
+                    className="form-input"
+                    value={settingsQuery.data?.auto_end_after_missed ?? "3"}
+                    onChange={(event) =>
+                      settingsMutation.mutate({
+                        auto_end_after_missed: event.target
+                          .value as ContractSettings["auto_end_after_missed"],
+                      })
+                    }
+                  >
+                    <option value="off">nie (nur Vorschlag)</option>
+                    <option value="2">2 ausgebliebenen Zahlungen</option>
+                    <option value="3">3 ausgebliebenen Zahlungen</option>
+                    <option value="4">4 ausgebliebenen Zahlungen</option>
+                  </select>
+                </label>
+              </details>
             )}
           </div>
 
-          {selected.length > 1 && canEdit && (
+          {selectedVisible.length > 0 && canEdit && (
             <div className="selection-bar">
-              <span className="selection-bar-count">{selected.length} ausgewählt</span>
+              <span className="selection-bar-count">{selectedVisible.length} ausgewählt</span>
               <span className="selection-bar-message">
                 Gehören diese Zeilen zu einem Vertrag? Der zuletzt gültige wird zum Ziel.
               </span>
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={() => {
-                  // Ziel ist der zuletzt gueltige Vertrag: seine Preisstufe ist die
-                  // aktuelle, alle anderen wandern als aeltere Stufen in den Verlauf.
-                  const target = mergeTarget(contracts, selected);
-                  if (!target) return;
-                  setDialog({
-                    kind: "merge",
-                    targetId: target,
-                    sourceIds: selected.filter((id) => id !== target),
-                  });
-                }}
-              >
-                Zu einem Vertrag zusammenführen
-              </button>
+              {selectedVisible.length > 1 && (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => {
+                    // Ziel ist der zuletzt gueltige Vertrag: seine Preisstufe ist die
+                    // aktuelle, alle anderen wandern als aeltere Stufen in den Verlauf.
+                    const target = mergeTarget(contracts, selectedVisible);
+                    if (!target) return;
+                    setDialog({
+                      kind: "merge",
+                      targetId: target,
+                      sourceIds: selectedVisible.filter((id) => id !== target),
+                    });
+                  }}
+                >
+                  Zu einem Vertrag zusammenführen
+                </button>
+              )}
               <button type="button" className="btn-secondary" onClick={() => setSelected([])}>
                 Auswahl aufheben
               </button>
@@ -3203,223 +3533,298 @@ export function ContractsPage() {
 
           {contractsQuery.isLoading && <p role="status">Verträge werden geladen…</p>}
 
-          {!contractsQuery.isLoading && contracts.length === 0 && (
+          {contractsQuery.isError && (
+            <div className="card" role="alert">
+              <p className="status-error">Verträge konnten nicht geladen werden.</p>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  void contractsQuery.refetch();
+                }}
+              >
+                Erneut versuchen
+              </button>
+            </div>
+          )}
+
+          {contractsQuery.isSuccess && contracts.length === 0 && (
             <div className="card" style={{ textAlign: "center", padding: "var(--space-6)" }}>
-              <h2 className="card-heading">Keine Verträge</h2>
+              <h2 className="card-heading">Keine passenden Verträge</h2>
               <p className="card-body">
-                Miete, Versicherungen oder Abonnements hier erfassen — oder in der Review-Inbox aus
-                dem Buchungsverlauf übernehmen.
+                {search || categoryFilter !== "all" || missedOnly || statusFilter !== "active"
+                  ? "Passe die Filter an, um weitere Verträge anzuzeigen."
+                  : "Erfasse einen Vertrag oder übernimm Vorschläge aus der Review-Inbox."}
               </p>
             </div>
           )}
 
           {contracts.length > 0 && (
-            <div className="txn-table-wrapper contract-list-wrap">
-              <table className="txn-table contract-list-table">
+            <div className="txn-table-wrapper contracts-ledger-wrap">
+              <table className="txn-table contracts-ledger-table" aria-label="Vertragsliste">
                 <thead>
                   <tr>
                     {canEdit && <th className="txn-th txn-th--select" aria-label="Auswahl" />}
-                    <th className="txn-th">Vertrag</th>
-                    <th className="txn-th">Kategorie</th>
-                    <th className="txn-th">Rhythmus</th>
-                    <th className="txn-th">Nächste Fälligkeit</th>
-                    <th className="txn-th">Laufzeit</th>
-                    <th className="txn-th">Status</th>
-                    <th className="txn-th txn-th--amount">Betrag</th>
-                    <th className="txn-th txn-th--amount">Pro Jahr</th>
-                    {canEdit && <th className="txn-th txn-th--actions">Aktionen</th>}
+                    <th className="txn-th">Vertrag / Kategorie</th>
+                    <th className="txn-th contracts-ledger-due">Nächste Zahlung</th>
+                    <th className="txn-th contracts-ledger-hints">Hinweise</th>
+                    <th className="txn-th txn-th--amount contracts-ledger-amount">
+                      {amountPeriod === "month" ? "Pro Monat" : "Pro Jahr"}
+                    </th>
+                    {canEdit && (
+                      <th className="txn-th contracts-ledger-actions" aria-label="Aktionen" />
+                    )}
                   </tr>
                 </thead>
                 <tbody>
-                  {contracts.map((contract) => (
-                    <tr key={contract.id} className="txn-tr contract-list-card">
-                      {canEdit && (
-                        <td className="txn-td txn-td--select contract-list-card__select">
-                          <input
-                            type="checkbox"
-                            checked={selected.includes(contract.id)}
-                            onChange={() => toggleSelected(contract.id)}
-                            aria-label={`${contract.name} auswählen`}
-                          />
-                        </td>
-                      )}
-                      <td className="txn-td contract-list-card__name" data-label="Vertrag">
-                        <button
-                          type="button"
-                          className="cell-button"
-                          onClick={() => setDialog({ kind: "detail", contract })}
-                        >
-                          <span className="txn-payee">{contract.name}</span>
-                        </button>
-                        {contract.provider_label && contract.provider_label !== contract.name && (
-                          <span className="txn-note">{contract.provider_label}</span>
-                        )}
-                        {/* Bei gleichnamigen Vertraegen (z. B. mehrere Vertraege desselben
-                        Anbieters fuer Mobilfunk, DSL, TV) ist die Notiz die einzige Stelle, an
-                        der sich unterscheiden laesst, welcher welcher ist - ohne
-                        sie jedes Mal ueber "Bearbeiten" nachzuschlagen. */}
-                        {contract.note && <span className="txn-note">{contract.note}</span>}
-                      </td>
-                      <td className="txn-td contract-list-card__category" data-label="Kategorie">
-                        {contract.category_id && categoryIndex.get(contract.category_id) ? (
-                          <>
-                            <CategoryDot
-                              color={categoryIndex.get(contract.category_id)?.color ?? null}
-                            />
-                            {categoryIndex.get(contract.category_id)?.name}
-                          </>
-                        ) : (
-                          <span className="txn-note">{UNCATEGORIZED_LABEL}</span>
-                        )}
-                      </td>
-                      <td className="txn-td contract-list-card__frequency" data-label="Rhythmus">
-                        <span className="status-badge status-badge--neutral">
-                          {FREQUENCY_LABEL[contract.frequency]}
-                        </span>
-                        {contract.reserve_enabled && (contract.reserve_monthly_minor ?? 0) > 0 && (
-                          <span className="contract-reserve-inline">
-                            <span className="status-badge status-badge--highlight">
-                              Fixkosten-Rücklage
-                            </span>
-                            <small>
-                              {formatMinorUnitsAsEuro(contract.reserve_monthly_minor ?? 0)} / Monat
-                            </small>
-                          </span>
-                        )}
-                      </td>
-                      <td
-                        className="txn-td contract-list-card__due"
-                        data-label="Nächste Fälligkeit"
-                        style={{ fontFamily: "var(--font-mono)", fontSize: "12px" }}
-                      >
-                        {formatDate(contract.next_due_date)}
-                      </td>
-                      <td className="txn-td contract-list-card__term" data-label="Laufzeit">
-                        <TermDeadlineCell
-                          endsOn={contract.ends_on}
-                          cancelledOn={contract.cancelled_on}
-                          deadline={contract.term_deadline}
-                        />
-                      </td>
-                      <td className="txn-td contract-list-card__status" data-label="Status">
-                        <span className={`status-badge ${STATUS_CLASS[contract.status]}`}>
-                          {STATUS_LABEL[contract.status]}
-                        </span>
-                        {contract.missed_periods > 0 && (
-                          <span
-                            className="status-badge status-badge--warning"
-                            style={{ marginLeft: "var(--space-1)" }}
-                            title={missedPaymentHint(contract, formatDate)}
-                          >
-                            Zahlung ausgeblieben
-                          </span>
-                        )}
-                      </td>
-                      <td
-                        data-label="Betrag"
-                        className={`txn-td txn-td--amount contract-list-card__amount ${
-                          contract.direction === "expense"
-                            ? "transaction-amount--negative"
-                            : "transaction-amount--positive"
-                        }`}
-                      >
-                        {formatMinorUnitsAsEuro(signedForDisplay(contract, contract.amount_minor))}
-                      </td>
-                      <td
-                        className="txn-td txn-td--amount contract-list-card__yearly"
-                        data-label="Pro Jahr"
-                      >
-                        {formatMinorUnitsAsEuro(signedForDisplay(contract, yearlyMinor(contract)))}
-                      </td>
-                      {canEdit && (
-                        <td
-                          className="txn-td txn-td--actions contract-list-card__actions"
-                          data-label="Aktionen"
-                        >
-                          <button
-                            type="button"
-                            className="btn-inline"
-                            onClick={() => setDialog({ kind: "edit", contract })}
-                          >
-                            Bearbeiten
-                          </button>
-                          <RowMenu
-                            label={`Weitere Aktionen für ${contract.name}`}
-                            open={openMenu === contract.id}
-                            onToggle={() =>
-                              setOpenMenu((previous) =>
-                                previous === contract.id ? null : contract.id,
-                              )
-                            }
-                          >
+                  {groups.map((group) => (
+                    <Fragment key={group.key}>
+                      {grouped && (
+                        <tr className="contracts-ledger-group">
+                          <td className="txn-td" colSpan={canEdit ? 6 : 4}>
                             <button
                               type="button"
-                              role="menuitem"
-                              className="category-menu-item"
-                              onClick={() => {
-                                setOpenMenu(null);
-                                setDialog({ kind: "amount", contract });
-                              }}
+                              className="contracts-group-toggle"
+                              aria-expanded={!collapsedGroups.has(group.key)}
+                              onClick={() => toggleGroup(group.key)}
                             >
-                              Betrag korrigieren
+                              <span aria-hidden="true">
+                                {collapsedGroups.has(group.key) ? "▸" : "▾"}
+                              </span>
+                              <CategoryDot color={group.color} />
+                              <span className="contracts-group-name">{group.label}</span>
+                              <small>{contractCountLabel(group.contracts.length)}</small>
+                              <strong>
+                                {formatMinorUnitsAsEuro(
+                                  group.contracts.reduce(
+                                    (sum, contract) =>
+                                      sum +
+                                      signedForDisplay(
+                                        contract,
+                                        periodMinor(contract, amountPeriod),
+                                      ),
+                                    0,
+                                  ),
+                                )}
+                              </strong>
                             </button>
-                            {contract.status !== "ended" && (
+                          </td>
+                        </tr>
+                      )}
+                      {(!grouped || !collapsedGroups.has(group.key)) &&
+                        group.contracts.map((contract) => (
+                          <tr
+                            key={contract.id}
+                            className={`txn-tr contracts-ledger-row ${selected.includes(contract.id) ? "txn-tr--selected" : ""}`}
+                          >
+                            {canEdit && (
+                              <td className="txn-td txn-td--select contracts-ledger-select">
+                                <input
+                                  type="checkbox"
+                                  checked={selected.includes(contract.id)}
+                                  onChange={() => toggleSelected(contract.id)}
+                                  aria-label={`${contract.name} auswählen`}
+                                />
+                              </td>
+                            )}
+                            <td className="txn-td contracts-ledger-name" data-label="Vertrag">
                               <button
                                 type="button"
-                                role="menuitem"
-                                className="category-menu-item"
-                                onClick={() => runStatusChange(contract, "ended")}
+                                className="cell-button"
+                                title={contract.name}
+                                onClick={() => setDialog({ kind: "detail", contract })}
                               >
-                                Als beendet markieren
+                                <span className="txn-payee">{contract.name}</span>
                               </button>
-                            )}
-                            {contract.status === "active" && (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className="category-menu-item"
-                                onClick={() => runStatusChange(contract, "paused")}
+                              <div
+                                className="contracts-ledger-meta"
+                                title={[
+                                  contract.category_id
+                                    ? categoryIndex.get(contract.category_id)?.path
+                                    : UNCATEGORIZED_LABEL,
+                                  contract.provider_label !== contract.name
+                                    ? contract.provider_label
+                                    : null,
+                                  contract.note,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
                               >
-                                Pausieren
-                              </button>
-                            )}
-                            {(contract.status === "ended" ||
-                              contract.status === "not_a_contract") && (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                className="category-menu-item"
-                                onClick={() => runStatusChange(contract, "active")}
-                              >
-                                Wieder aktivieren
-                              </button>
-                            )}
-                            {contract.status !== "not_a_contract" &&
-                              contract.status !== "ended" && (
-                                <button
-                                  type="button"
-                                  role="menuitem"
-                                  className="category-menu-item"
-                                  onClick={() => runStatusChange(contract, "not_a_contract")}
-                                >
-                                  Kein Vertrag
-                                </button>
+                                <CategoryDot
+                                  color={
+                                    contract.category_id
+                                      ? (categoryIndex.get(contract.category_id)?.color ?? null)
+                                      : null
+                                  }
+                                />
+                                <span className="txn-note">
+                                  {contract.category_id
+                                    ? (categoryIndex.get(contract.category_id)?.name ??
+                                      UNCATEGORIZED_LABEL)
+                                    : UNCATEGORIZED_LABEL}
+                                  {contract.provider_label &&
+                                  contract.provider_label !== contract.name
+                                    ? ` · ${contract.provider_label}`
+                                    : ""}
+                                  {contract.note ? ` · ${contract.note}` : ""}
+                                </span>
+                              </div>
+                            </td>
+                            <td
+                              className="txn-td contracts-ledger-due"
+                              data-label="Nächste Zahlung"
+                            >
+                              <span className="contracts-ledger-date">
+                                {formatDate(contract.next_due_date)}
+                              </span>
+                              <span className="txn-note contracts-ledger-secondary">
+                                {FREQUENCY_LABEL[contract.frequency]}
+                                {periodMinor(contract, amountPeriod) !== contract.amount_minor &&
+                                  ` · ${formatMinorUnitsAsEuro(contract.amount_minor)}`}
+                              </span>
+                            </td>
+                            <td className="txn-td contracts-ledger-hints" data-label="Hinweise">
+                              {contract.status !== "active" && (
+                                <span className={`status-badge ${STATUS_CLASS[contract.status]}`}>
+                                  {STATUS_LABEL[contract.status]}
+                                </span>
                               )}
-                            <button
-                              type="button"
-                              role="menuitem"
-                              className="category-menu-item"
-                              onClick={() => {
-                                setOpenMenu(null);
-                                setDialog({ kind: "delete", contract });
-                              }}
+                              {contract.missed_periods > 0 && (
+                                <span
+                                  className="status-badge status-badge--warning"
+                                  title={missedPaymentHint(contract, formatDate)}
+                                >
+                                  Zahlung ausgeblieben
+                                </span>
+                              )}
+                              {(contract.ends_on ||
+                                contract.term_deadline?.kind === "fixed_term") && (
+                                <div className="contracts-ledger-term">
+                                  <TermDeadlineCell
+                                    endsOn={contract.ends_on}
+                                    cancelledOn={contract.cancelled_on}
+                                    deadline={contract.term_deadline}
+                                  />
+                                </div>
+                              )}
+                              {contract.reserve_enabled &&
+                                (contract.reserve_monthly_minor ?? 0) > 0 && (
+                                  <div
+                                    className="contracts-ledger-reserve"
+                                    title="Kalkulatorische Fixkosten-Rücklage, kein Kontostand"
+                                  >
+                                    <span className="txn-note">Fixkosten-Rücklage</span>
+                                    <small>
+                                      {formatMinorUnitsAsEuro(contract.reserve_monthly_minor ?? 0)}{" "}
+                                      / Monat
+                                    </small>
+                                  </div>
+                                )}
+                            </td>
+                            <td
+                              data-label={amountPeriod === "month" ? "Pro Monat" : "Pro Jahr"}
+                              className={`txn-td txn-td--amount contracts-ledger-amount ${
+                                contract.direction === "expense"
+                                  ? "transaction-amount--negative"
+                                  : "transaction-amount--positive"
+                              }`}
                             >
-                              Löschen
-                            </button>
-                          </RowMenu>
-                        </td>
-                      )}
-                    </tr>
+                              {formatMinorUnitsAsEuro(
+                                signedForDisplay(contract, periodMinor(contract, amountPeriod)),
+                              )}
+                            </td>
+                            {canEdit && (
+                              <td className="txn-td contracts-ledger-actions" data-label="Aktionen">
+                                <RowMenu
+                                  label={`Weitere Aktionen für ${contract.name}`}
+                                  open={openMenu === contract.id}
+                                  onToggle={() =>
+                                    setOpenMenu((previous) =>
+                                      previous === contract.id ? null : contract.id,
+                                    )
+                                  }
+                                >
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="category-menu-item"
+                                    onClick={() => {
+                                      setOpenMenu(null);
+                                      setDialog({ kind: "edit", contract });
+                                    }}
+                                  >
+                                    Bearbeiten
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="category-menu-item"
+                                    onClick={() => {
+                                      setOpenMenu(null);
+                                      setDialog({ kind: "amount", contract });
+                                    }}
+                                  >
+                                    Betrag korrigieren
+                                  </button>
+                                  {contract.status !== "ended" && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      className="category-menu-item"
+                                      onClick={() => runStatusChange(contract, "ended")}
+                                    >
+                                      Als beendet markieren
+                                    </button>
+                                  )}
+                                  {contract.status === "active" && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      className="category-menu-item"
+                                      onClick={() => runStatusChange(contract, "paused")}
+                                    >
+                                      Pausieren
+                                    </button>
+                                  )}
+                                  {(contract.status === "ended" ||
+                                    contract.status === "not_a_contract") && (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      className="category-menu-item"
+                                      onClick={() => runStatusChange(contract, "active")}
+                                    >
+                                      Wieder aktivieren
+                                    </button>
+                                  )}
+                                  {contract.status !== "not_a_contract" &&
+                                    contract.status !== "ended" && (
+                                      <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="category-menu-item"
+                                        onClick={() => runStatusChange(contract, "not_a_contract")}
+                                      >
+                                        Kein Vertrag
+                                      </button>
+                                    )}
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="category-menu-item"
+                                    onClick={() => {
+                                      setOpenMenu(null);
+                                      setDialog({ kind: "delete", contract });
+                                    }}
+                                  >
+                                    Löschen
+                                  </button>
+                                </RowMenu>
+                              </td>
+                            )}
+                          </tr>
+                        ))}
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
@@ -3429,7 +3834,7 @@ export function ContractsPage() {
       )}
 
       {activeDialog?.kind === "create" && (
-        <ContractFormModal
+        <ContractFormPanel
           contract={null}
           defaultDirection={direction}
           onClose={closeDialog}
@@ -3439,29 +3844,32 @@ export function ContractsPage() {
         />
       )}
       {activeDialog?.kind === "edit" && (
-        <ContractFormModal
+        <ContractFormPanel
+          key={activeDialog.contract.id}
           contract={activeDialog.contract}
           defaultDirection={activeDialog.contract.direction}
           onClose={closeDialog}
         />
       )}
       {activeDialog?.kind === "detail" && (
-        <ContractDetailModal
+        <ContractDetailPanel
+          key={`${activeDialog.contract.id}:${activeDialog.initialTab ?? ""}`}
           contract={activeDialog.contract}
           initialTab={activeDialog.initialTab}
           onClose={closeDialog}
-          // Die beiden Aktionen tauschen den Dialog aus, statt einen zweiten
-          // darueberzulegen - gestapelte Modals sind mit der Tastatur kaum
-          // wieder zu verlassen.
-          onCorrectAmount={() => setDialog({ kind: "amount", contract: activeDialog.contract })}
           onDelete={() => setDialog({ kind: "delete", contract: activeDialog.contract })}
+          onEdit={() => setDialog({ kind: "edit", contract: activeDialog.contract })}
         />
       )}
       {activeDialog?.kind === "amount" && (
-        <AmountModal contract={activeDialog.contract} onClose={closeDialog} />
+        <AmountPanel
+          key={activeDialog.contract.id}
+          contract={activeDialog.contract}
+          onClose={closeDialog}
+        />
       )}
       {activeDialog?.kind === "merge" && (
-        <MergeModal
+        <MergePanel
           targetId={activeDialog.targetId}
           sourceIds={activeDialog.sourceIds}
           onClose={() => {

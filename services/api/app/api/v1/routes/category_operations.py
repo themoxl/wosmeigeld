@@ -1,5 +1,4 @@
-"""Lebenszyklus-Endpunkte der Kategorienverwaltung (Lieferabschnitte 2 und 4
-aus docs/KATEGORISIERUNGSPLAN.md): Verschieben, Archivieren, Wiederherstellen
+"""Lebenszyklus-Endpunkte der Kategorienverwaltung: Verschieben, Archivieren, Wiederherstellen
 und Zusammenfuehren - jeweils als Paar aus Vorschau und bestaetigtem Anwenden.
 
 Bewusst ein zweiter Router mit demselben Prefix `/categories` neben
@@ -56,7 +55,7 @@ router = APIRouter(prefix="/categories", tags=["categories"])
 HouseholdEditorSession = Annotated[
     tuple[AsyncSession, UUID], Depends(require_household_editor)
 ]
-# Der Merge ist irreversibel und veraendert historische Buchungen - laut Plan
+# Der Merge ist irreversibel und veraendert historische Buchungen - deshalb
 # darf ihn ausschliesslich der Owner ausloesen.
 HouseholdOwnerSession = Annotated[
     tuple[AsyncSession, UUID], Depends(require_household_owner)

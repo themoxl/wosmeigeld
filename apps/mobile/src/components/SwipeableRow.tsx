@@ -27,8 +27,7 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /**
- * Wischaktionen fuer Listenzeilen (Auftrag Punkt 1: Kategorie aendern,
- * Loeschen). Statt einer neuen Abhaengigkeit (z. B.
+ * Wischaktionen fuer Listenzeilen (Kategorie aendern, Loeschen). Statt einer neuen Abhaengigkeit (z. B.
  * react-native-gesture-handler's Swipeable) nutzt diese Komponente
  * ausschliesslich React Natives eingebaute Animated-/PanResponder-APIs -
  * beides ist Teil des react-native-Kernpakets und in diesem Projekt bereits

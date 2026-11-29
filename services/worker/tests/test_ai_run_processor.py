@@ -1,6 +1,6 @@
 """Lebenszyklus eines Batch-Klassifikationslaufs (worker/ai/processor.py).
 
-Hintergrund (docs/KI-FINANZASSISTENT-PLAN.md, Ausbaustufe 0): seit pro
+Hintergrund: seit pro
 Haushalt nur noch ein aktiver Lauf erlaubt ist, ist ein Lauf, der faelschlich
 auf 'pending' stehen bleibt, kein Schoenheitsfehler mehr - er blockiert jeden
 weiteren Start. Getestet werden deshalb genau die Uebergaenge, die das
@@ -467,7 +467,7 @@ async def test_two_identical_errors_in_a_row_stop_the_run() -> None:
 
 
 async def test_no_match_answers_never_trip_the_breaker() -> None:
-    """no_match ist eine richtige Antwort, kein Fehler (Leitplanke 8). Ein
+    """no_match ist eine richtige Antwort, kein Fehler. Ein
     Modell, das den Vertrag sauber einhaelt, darf den Lauf nicht abwuergen."""
     session = _FakeSession(transaction_count=3)
     classify = AsyncMock(side_effect=[_no_match(), _no_match(), _no_match()])

@@ -273,7 +273,7 @@ export function VariableCostsReport({ months, onOpen }: { months: number; onOpen
         </div>
         <Chart
           option={stackedBarOption(chartResult, "date:month", "kind", "sum_amount")}
-          height={320}
+          height={360}
           description="Variable und fixe Kosten je Monat, gestapelt."
           tableFallback={<CostsByMonthTable series={data.series} />}
         />

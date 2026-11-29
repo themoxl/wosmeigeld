@@ -1,11 +1,11 @@
-"""Export von Vorhaben-Szenarien (Plan Abschnitt 10.3): XLSX-Arbeitsmappe mit
+"""Export von Vorhaben-Szenarien: XLSX-Arbeitsmappe mit
 acht festen Blaettern und CSV-Export der Kostenpositionen.
 
 Reine Praesentationsschicht -- alle Werte kommen unveraendert aus
 `project_service.py` (Kosten/Finanzierung/Haushaltsannahmen/Cashflow),
 `debt_plan_service.py` (Tilgungsplaene) und `funding_catalog_service.py`
 (Foerderprofil/-check). Dieser Dienst berechnet nichts neu, er formatiert nur
--- keine Formeln, damit der Export reproduzierbar bleibt (Plan 10.3)."""
+-- keine Formeln, damit der Export reproduzierbar bleibt."""
 
 import csv
 import io
@@ -14,6 +14,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID
 
+from fastapi.concurrency import run_in_threadpool
 from openpyxl import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,7 +41,7 @@ _MONEY_FORMAT: str = "#,##0.00"
 
 @dataclass(frozen=True)
 class _SheetHeader:
-    """Kopfbloecke, die laut Plan 10.3 auf JEDEM Blatt stehen: Projekt,
+    """Kopfbloecke, die auf JEDEM Blatt stehen: Projekt,
     Szenario, Datenstand, Waehrung, Engine-Version."""
 
     project: MajorProject
@@ -79,8 +80,8 @@ def _sanitize_text(value: str | None) -> str | None:
 
 def _apply_money_cell(ws: Worksheet, row: int, col: int, value_minor: int | None) -> None:
     """Schreibt eine Geldspalte als reine Zahl (`value_minor / 100`), nie als
-    lokalisierten Text -- Plan 10.3 verlangt Zahlen mit Zahlenformat, keine
-    Textbetraege, und keine Formeln."""
+    lokalisierten Text -- Zahlen mit Zahlenformat, keine Textbetraege und
+    keine Formeln."""
     value = value_minor / 100 if value_minor is not None else None
     cell = ws.cell(row=row, column=col, value=value)
     if value is not None:
@@ -500,7 +501,7 @@ def _write_actuals_sheet(
 async def export_scenario_xlsx(
     session: AsyncSession, household_id: UUID, project_id: UUID, scenario_id: UUID
 ) -> bytes:
-    """Baut die 8-Blatt-Arbeitsmappe (Plan 10.3, in dieser Reihenfolge:
+    """Baut die 8-Blatt-Arbeitsmappe (in dieser Reihenfolge:
     Zusammenfassung, Kosten, Finanzierung, Tilgungsplaene, Cashflow,
     Foerderungen, Annahmen, Ist-Zuordnungen) und gibt die rohen XLSX-Bytes
     zurueck. Holt alle Werte unveraendert aus den bestehenden Diensten --
@@ -552,6 +553,42 @@ async def export_scenario_xlsx(
         engine_version=calc.engine_version,
     )
 
+    # Die Mappe und das ZIP-Archiv entstehen ausserhalb der API-Ereignisschleife.
+    # Nur die bereits geladenen Schema-Objekte gehen in den Threadpool; die
+    # AsyncSession bleibt beim Request.
+    return await run_in_threadpool(
+        _build_scenario_xlsx,
+        header,
+        calc,
+        sections,
+        items,
+        financing_sources,
+        debt_plans_by_source,
+        timeline,
+        eligibility_profile,
+        funding_check,
+        cashflow_assumptions,
+        recurring_impacts,
+        goal_assumptions,
+        actuals_by_item,
+    )
+
+
+def _build_scenario_xlsx(
+    header: _SheetHeader,
+    calc: ScenarioCalculation,
+    sections: list[CostSection],
+    items: list[CostItem],
+    financing_sources: list[FinancingSource],
+    debt_plans_by_source: dict[UUID, list[DebtPlan]],
+    timeline: ScenarioTimeline,
+    eligibility_profile: EligibilityProfile | None,
+    funding_check: FundingCheckRunResponse | None,
+    cashflow_assumptions: CashflowAssumptions | None,
+    recurring_impacts: list[RecurringImpact],
+    goal_assumptions: list[GoalAssumption],
+    actuals_by_item: dict[UUID, list[CostActual]],
+) -> bytes:
     workbook = Workbook()
     summary_ws = workbook.active
     assert summary_ws is not None
@@ -596,11 +633,15 @@ def _decimal_to_csv(value: Decimal | None) -> str:
 async def export_cost_items_csv(
     session: AsyncSession, household_id: UUID, scenario_id: UUID
 ) -> str:
-    """CSV-Export der Kostenpositionen (eine Zeile pro Position, Plan 10.3).
+    """CSV-Export der Kostenpositionen (eine Zeile pro Position).
     Deutsches Excel-Trennzeichen (`;`) plus UTF-8-BOM, damit Excel Umlaute
     korrekt zeigt statt die Datei als ein-Spalten-Text zu interpretieren."""
     items = await project_service.list_cost_items(session, household_id, scenario_id)
     sections = await project_service.list_cost_sections(session, household_id, scenario_id)
+    return await run_in_threadpool(_build_cost_items_csv, items, sections)
+
+
+def _build_cost_items_csv(items: list[CostItem], sections: list[CostSection]) -> str:
     section_names = {section.id: _sanitize_text(section.name) or "" for section in sections}
 
     buffer = io.StringIO()

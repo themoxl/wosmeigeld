@@ -29,6 +29,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
@@ -39,20 +40,38 @@ from app.auth.dependencies import (
 from app.auth.jwt import AuthenticatedUser
 from app.core.config import get_settings
 from app.schemas.household_document import (
+    DOCUMENT_TAG_MAX_LENGTH,
     DocType,
+    DocumentLinkState,
+    DocumentReviewState,
+    DocumentSort,
     DocumentStatus,
     EntityType,
     HouseholdDocumentDetail,
     HouseholdDocumentExtraction,
     HouseholdDocumentExtractionConfirm,
+    HouseholdDocumentFilingSuggestions,
     HouseholdDocumentLink,
     HouseholdDocumentLinkCreate,
     HouseholdDocumentList,
+    HouseholdDocumentMetadataSuggestion,
     HouseholdDocumentPageText,
+    HouseholdDocumentReviewRequest,
+    HouseholdDocumentReviewResult,
+    HouseholdDocumentSummary,
     HouseholdDocumentUpdate,
     HouseholdDocumentUpload,
+    normalize_document_tag,
 )
+from app.schemas.household_document_collection import (
+    HouseholdDocumentCollection,
+    HouseholdDocumentCollectionCreate,
+    HouseholdDocumentCollectionUpdate,
+)
+from app.services import ai_answers, ai_household_document_metadata_service
+from app.services import household_document_collection_service as collections
 from app.services import household_document_dispatch as dispatch
+from app.services import household_document_filing_service as filing
 from app.services import household_document_queries as queries
 from app.services import household_document_service as service
 
@@ -88,6 +107,11 @@ async def list_documents(
     doc_type: DocType | None = None,
     document_status: Annotated[DocumentStatus | None, Query(alias="status")] = None,
     q: Annotated[str | None, Query(max_length=200)] = None,
+    tag: Annotated[str | None, Query(min_length=1, max_length=DOCUMENT_TAG_MAX_LENGTH)] = None,
+    sort: DocumentSort | None = None,
+    link_state: DocumentLinkState | None = None,
+    review_state: DocumentReviewState | None = None,
+    collection_id: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> HouseholdDocumentList:
@@ -96,6 +120,13 @@ async def list_documents(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="household_document_link_incomplete",
         )
+    try:
+        tag = normalize_document_tag(tag) if tag is not None else None
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="household_document_invalid_tag",
+        ) from exc
     db, household_id = session_ctx
     return await queries.list_documents(
         db,
@@ -105,9 +136,91 @@ async def list_documents(
         doc_type=doc_type,
         status_filter=document_status,
         q=q,
+        tag=tag,
+        sort=sort,
+        link_state=link_state,
+        review_state=review_state,
+        collection_id=collection_id,
         limit=limit,
         offset=offset,
     )
+
+
+@router.get("/tags", response_model=list[str])
+async def list_document_tags(session_ctx: HouseholdSession) -> list[str]:
+    db, household_id = session_ctx
+    return await queries.list_document_tags(db, household_id)
+
+
+@router.get("/summary", response_model=HouseholdDocumentSummary)
+async def document_summary(session_ctx: HouseholdSession) -> HouseholdDocumentSummary:
+    db, household_id = session_ctx
+    return await queries.document_summary(db, household_id)
+
+
+@router.get("/collections", response_model=list[HouseholdDocumentCollection])
+async def list_collections(
+    session_ctx: HouseholdSession, document_id: UUID | None = None
+) -> list[HouseholdDocumentCollection]:
+    db, household_id = session_ctx
+    return await collections.list_collections(db, household_id, document_id=document_id)
+
+
+@router.post(
+    "/collections", response_model=HouseholdDocumentCollection, status_code=status.HTTP_201_CREATED
+)
+async def create_collection(
+    payload: HouseholdDocumentCollectionCreate, session_ctx: HouseholdEditorSession
+) -> HouseholdDocumentCollection:
+    db, household_id = session_ctx
+    return await collections.create_collection(db, household_id, payload)
+
+
+@router.patch("/collections/{collection_id}", response_model=HouseholdDocumentCollection)
+async def update_collection(
+    collection_id: UUID,
+    payload: HouseholdDocumentCollectionUpdate,
+    session_ctx: HouseholdEditorSession,
+) -> HouseholdDocumentCollection:
+    db, household_id = session_ctx
+    return await collections.update_collection(db, household_id, collection_id, payload)
+
+
+@router.delete("/collections/{collection_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_collection(collection_id: UUID, session_ctx: HouseholdEditorSession) -> Response:
+    db, household_id = session_ctx
+    await collections.delete_collection(db, household_id, collection_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.put(
+    "/collections/{collection_id}/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def add_collection_document(
+    collection_id: UUID, document_id: UUID, session_ctx: HouseholdEditorSession
+) -> Response:
+    db, household_id = session_ctx
+    await collections.set_membership(db, household_id, collection_id, document_id, member=True)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "/collections/{collection_id}/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def remove_collection_document(
+    collection_id: UUID, document_id: UUID, session_ctx: HouseholdEditorSession
+) -> Response:
+    db, household_id = session_ctx
+    await collections.set_membership(db, household_id, collection_id, document_id, member=False)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/review", response_model=HouseholdDocumentReviewResult)
+async def review_documents(
+    payload: HouseholdDocumentReviewRequest, session_ctx: HouseholdEditorSession, user: CurrentUser
+) -> HouseholdDocumentReviewResult:
+    db, household_id = session_ctx
+    return await service.review_documents(db, household_id, user.id, payload)
 
 
 @router.post("", response_model=HouseholdDocumentUpload, status_code=status.HTTP_201_CREATED)
@@ -166,6 +279,31 @@ async def update_document(
     return await service.update_document(db, household_id, document_id, payload)
 
 
+@router.post(
+    "/{document_id}/metadata/suggest",
+    response_model=HouseholdDocumentMetadataSuggestion,
+)
+async def suggest_document_metadata(
+    document_id: UUID, session_ctx: HouseholdEditorSession
+) -> HouseholdDocumentMetadataSuggestion | JSONResponse:
+    """Schlaegt Angaben aus dem gelesenen Dokumenttext vor."""
+    db, household_id = session_ctx
+    try:
+        return await ai_household_document_metadata_service.suggest_metadata(
+            db, household_id, document_id
+        )
+    except ai_answers.AIStepError as exc:
+        return exc.response()
+
+
+@router.get("/{document_id}/filing-suggestions", response_model=HouseholdDocumentFilingSuggestions)
+async def suggest_filing(
+    document_id: UUID, session_ctx: HouseholdEditorSession
+) -> HouseholdDocumentFilingSuggestions:
+    db, household_id = session_ctx
+    return await filing.suggest_filing(db, household_id, document_id)
+
+
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_document(
     document_id: UUID, session_ctx: HouseholdEditorSession, background: BackgroundTasks
@@ -198,10 +336,13 @@ async def download_document(
 
 @router.get("/{document_id}/pages/{page_number}")
 async def document_page(
-    document_id: UUID, page_number: int, session_ctx: HouseholdSession
+    document_id: UUID,
+    page_number: int,
+    session_ctx: HouseholdSession,
+    max_edge: Annotated[int, Query(ge=128, le=2000)] = 2000,
 ) -> Response:
     db, household_id = session_ctx
-    png = await service.render_page(db, household_id, document_id, page_number)
+    png = await service.render_page(db, household_id, document_id, page_number, max_edge=max_edge)
     return Response(content=png, media_type="image/png", headers=_PRIVATE_HEADERS)
 
 

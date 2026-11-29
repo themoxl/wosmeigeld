@@ -85,7 +85,7 @@ export function useUpdateForecastSettings() {
 /**
  * Simulation. Bewusst eine Mutation und keine Query: sie hat einen Body, wird
  * bei jeder Eingabe neu ausgeloest und soll nichts zwischenspeichern - ein
- * Szenarioentwurf ist per Definition fluechtig (Plan Abschnitt 6.1).
+ * Szenarioentwurf ist per Definition fluechtig.
  */
 export function useForecastSimulation() {
   const { accessToken } = useAuth();

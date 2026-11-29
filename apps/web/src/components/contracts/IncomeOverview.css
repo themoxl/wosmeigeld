@@ -1,9 +1,9 @@
-/* Einnahmenauswertung der Vertragsseite (Plan Stufe 6).
+/* Einnahmenauswertung der Vertragsseite.
  *
  * Neben der Komponente statt in der globalen Datei - dasselbe Vorgehen wie
  * bei BudgetFlow.css. Vite buendelt global, es gibt keine Kapselung, deshalb
  * ausnahmslos das Praefix `.income-`. Farben nur ueber Theme-Variablen. */
-/* --- Einnahmenauswertung (Plan Stufe 6) ---------------------------------- */
+/* --- Einnahmenauswertung ------------------------------------------------- */
 .income-overview {
   display: flex;
   flex-direction: column;

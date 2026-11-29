@@ -1,4 +1,4 @@
-"""Fachlogik der Personenverwaltung (Liquiditaetsplan, Stufe 6).
+"""Fachlogik der Personenverwaltung.
 
 Muster wie `contract_service`: SQLAlchemy Core mit `text()`, kein ORM, und
 kein `commit()` - die Transaktion umschliesst den gesamten Request

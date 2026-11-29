@@ -1,5 +1,4 @@
-"""PII-Redaction in Logs (Architekturplan Abschnitt 16, docs/SICHERHEIT.md
-Punkt 7). Reine Unit-Tests, keine echte DB/Supabase noetig."""
+"""PII-Redaction in Logs. Reine Unit-Tests, keine echte DB/Supabase noetig."""
 
 import json
 import logging

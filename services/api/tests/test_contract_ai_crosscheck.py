@@ -1,12 +1,12 @@
-"""Gegenpruefung von Vertragspaaren durch das Sprachmodell (P5.3).
+"""Gegenpruefung von Vertragspaaren durch das Sprachmodell.
 
-docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Abschnitt 19.11. Ersetzt ist ausschliesslich
+Ersetzt ist ausschliesslich
 der Modellaufruf; Vorfilterung, Belegsuche, Maskierung und Antwortpruefung
 laufen echt. Genau dort sitzen die Zusicherungen, die ein Mock nicht nachweisen
 koennte:
 
 * zwei vorhandene, verschiedene Vertragsschluessel werden gar nicht erst
-  gefragt (Leitsatz 4),
+  gefragt,
 * eine gemerkte Verneinung bleibt in beide Richtungen wirksam,
 * eine unbrauchbare Modellantwort ist kein Treffer,
 * und die Referenz aus dem Verwendungszweck ueberlebt die PII-Maskierung -
@@ -18,7 +18,7 @@ pruefbar, was frueher fest im Dienst stand und jetzt nicht mehr: kein
 erzwungenes reasoning="off", kein Ausgabebudget von 512 Token, und jeder
 Fehlschlag steht mit seinem Grund in `meldung` und in llm_calls.
 
-Der Referenzfall ist der aus Abschnitt 19.1: drei Legacy-Zeilen
+Der Referenzfall: drei Legacy-Zeilen
 "Musterfunk Deutschland GmbH" ohne `contract_key`, ohne Zeitraeume und mit
 `payee_id is null` an jeder Buchung.
 """
@@ -215,7 +215,7 @@ def test_a_reason_may_name_the_reference() -> None:
 
 
 def test_the_answer_schema_has_no_confidence_field() -> None:
-    """Leitsatz 8, erste Durchsetzungsebene: das Modell bekommt gar keinen Ort
+    """Keine Konfidenzzahl, erste Durchsetzungsebene: das Modell bekommt gar keinen Ort
     fuer eine Prozentzahl."""
     properties = crosscheck.CROSSCHECK_JSON_SCHEMA["schema"]["properties"]
     assert set(properties) == {"gehoert_zusammen", "begruendung"}
@@ -285,7 +285,7 @@ def test_the_prompt_carries_both_references() -> None:
 async def test_two_different_contract_keys_are_never_asked(
     household_headers: Headers, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Leitsatz 4: verschiedene vorhandene Schluessel schliessen das Paar aus -
+    """Verschiedene vorhandene Schluessel schliessen das Paar aus -
     das Modell bekommt es gar nicht erst zu sehen."""
     festnetz = _create_contract(household_headers, PROVIDER, 4995)
     mobilfunk = _create_contract(household_headers, PROVIDER, 9990)
@@ -538,7 +538,7 @@ async def test_nothing_to_check_reports_no_message(
 
 
 # ---------------------------------------------------------------------------
-# Referenzfall Musterfunk (Abschnitt 19.1)
+# Referenzfall Musterfunk
 # ---------------------------------------------------------------------------
 
 
@@ -569,7 +569,7 @@ def _answer_by_reference(prompt: str) -> dict[str, Any]:
 async def test_musterfunk_reference_case_keeps_mobilfunk_apart(
     household_headers: Headers, account_id: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Der Fall aus Abschnitt 19.1.
+    """Der Musterfunk-Referenzfall.
 
     Drei Legacy-Zeilen ohne Schluessel und ohne Zeitraeume, alle Buchungen ohne
     `payee_id`. `GET /v1/contracts/duplicate-suggestions` findet hier nichts -
@@ -663,7 +663,7 @@ async def test_an_answer_lost_in_reasoning_is_named_not_retried(
     household_headers: Headers, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Verbraucht das Denken das Budget, gibt es keinen zweiten Aufruf "ohne
-    Denken" (E1), sondern den benannten Grund model_budget_exhausted."""
+    Denken", sondern den benannten Grund model_budget_exhausted."""
     _create_contract(household_headers, PROVIDER, 4995)
     _create_contract(household_headers, PROVIDER, 3995)
 

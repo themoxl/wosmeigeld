@@ -11,8 +11,8 @@ import {
   UNCATEGORIZED_SECTION_LABEL,
 } from "./useContracts";
 
-// Kategoriegliederung der Vertragsliste (Redesign-Plan Abschnitt 7,
-// "FlatList wird zu SectionList ... Sections pro konkreter Kategorie").
+// Kategoriegliederung der Vertragsliste (SectionList mit einer Section pro
+// konkreter Kategorie).
 // Nur die reine Sortier-/Gruppierlogik wird hier getestet - das Rendering
 // steht in src/components/__tests__/VertraegeScreen.test.tsx.
 
@@ -196,7 +196,7 @@ describe("groupContractsByCategory", () => {
   });
 });
 
-// Personengliederung der Einnahmenliste (Liquiditaetsplan Stufe 6). Dieselbe
+// Personengliederung der Einnahmenliste. Dieselbe
 // Trennung wie oben: hier nur Sortier- und Gruppierlogik, das Rendering steht
 // in src/components/__tests__/VertraegeScreen.test.tsx.
 describe("groupContractsByPerson", () => {

@@ -6,11 +6,13 @@ versicherten Person, Haushaltsdokumente am ganzen Haushalt.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date, datetime
-from typing import Any, Literal, get_args
+from typing import Annotated, Any, Literal, Self, get_args
+from unicodedata import normalize
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 DocType = Literal[
     "contract",
@@ -26,6 +28,16 @@ DocType = Literal[
 ]
 DocTypeSource = Literal["user", "rule", "model"]
 DocumentStatus = Literal["pending", "processing", "ready", "failed"]
+DocumentSort = Literal[
+    "uploaded_desc",
+    "uploaded_asc",
+    "document_date_desc",
+    "document_date_asc",
+    "title_asc",
+    "title_desc",
+]
+DocumentLinkState = Literal["linked", "unlinked"]
+DocumentReviewState = Literal["inbox", "filed"]
 EntityType = Literal[
     "contract",
     "transaction",
@@ -34,6 +46,8 @@ EntityType = Literal[
     "asset",
     "project",
     "debt",
+    "dish",
+    "funding_program_version",
 ]
 ExtractionStatus = Literal["skipped", "proposed", "failed", "confirmed"]
 ContractInterval = Literal["monthly", "quarterly", "half_yearly", "yearly"]
@@ -42,6 +56,31 @@ DOC_TYPES: tuple[str, ...] = get_args(DocType)
 ENTITY_TYPES: tuple[str, ...] = get_args(EntityType)
 # Nur fuer diese Typen werden Vertragsfelder ausgelesen.
 FIELD_DOC_TYPES: frozenset[str] = frozenset({"contract", "price_change", "policy"})
+DOCUMENT_TAG_LIMIT = 20
+DOCUMENT_TAG_MAX_LENGTH = 48
+DOCUMENT_REVIEW_BATCH_LIMIT = 100
+
+
+def normalize_document_tag(value: str) -> str:
+    tag = normalize("NFC", " ".join(value.split()))
+    if not tag or len(tag) > DOCUMENT_TAG_MAX_LENGTH or not tag.isprintable():
+        raise ValueError(f"Ein Tag braucht 1 bis {DOCUMENT_TAG_MAX_LENGTH} druckbare Zeichen.")
+    return tag
+
+
+def normalize_document_tags(values: Iterable[str]) -> list[str]:
+    tags: dict[str, str] = {}
+    for value in values:
+        tag = normalize_document_tag(value)
+        tags.setdefault(tag.lower(), tag)
+    return list(tags.values())
+
+
+DocumentTags = Annotated[
+    list[str],
+    Field(max_length=DOCUMENT_TAG_LIMIT),
+    AfterValidator(normalize_document_tags),
+]
 
 
 class HouseholdDocument(BaseModel):
@@ -58,9 +97,12 @@ class HouseholdDocument(BaseModel):
     error: str | None
     document_date: date | None
     notes: str | None
+    tags: list[str] = Field(default_factory=list)
     supersedes_id: UUID | None
     uploaded_by: UUID | None
     processed_at: datetime | None
+    # NULL = Eingang, unabhaengig von OCR oder bestaetigten Vertragsfeldern.
+    filed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     # Es gibt ein neueres Dokument, das dieses ablöst (supersedes_id zeigt hierher).
@@ -82,6 +124,15 @@ class HouseholdDocumentList(BaseModel):
     offset: int
 
 
+class HouseholdDocumentSummary(BaseModel):
+    total: int
+    inbox: int
+    inbox_ready: int
+    inbox_waiting: int
+    inbox_failed: int
+    failed: int
+
+
 class HouseholdDocumentRef(BaseModel):
     id: UUID
     title: str
@@ -98,6 +149,9 @@ class HouseholdDocumentLink(BaseModel):
     # Anzeigename des Ziels, unter den Rechten des Lesenden gelesen. None, wenn
     # das Ziel fuer ihn nicht sichtbar ist.
     entity_label: str | None
+    # Die Foerderversion gehoert zu einem Programm. Die Programm-ID erlaubt
+    # eine genaue Navigation, ohne die Verknuepfung selbst umzudeuten.
+    entity_parent_id: UUID | None = None
     created_by: UUID | None
     created_at: datetime
 
@@ -108,6 +162,66 @@ class HouseholdDocumentLinkCreate(BaseModel):
     entity_type: EntityType
     entity_id: UUID
     role: str | None = Field(default=None, min_length=1, max_length=60)
+
+
+class HouseholdDocumentFilingLinkSuggestion(BaseModel):
+    entity_type: Literal["contract", "insurance_policy", "transaction"]
+    entity_id: UUID
+    entity_label: str
+    reason: Literal["policy_number", "provider", "invoice_match"]
+
+
+class HouseholdDocumentFilingCollectionSuggestion(BaseModel):
+    collection_id: UUID
+    collection_name: str
+    reason: Literal["tag", "title", "text", "rule"]
+
+
+class HouseholdDocumentFilingSuggestions(BaseModel):
+    """Schnelle Vorschlaege aus bereits gelesenen Daten, ohne Modellaufruf."""
+
+    title: str | None = None
+    tags: DocumentTags = Field(default_factory=list)
+    link: HouseholdDocumentFilingLinkSuggestion | None = None
+    collections: list[HouseholdDocumentFilingCollectionSuggestion] = Field(default_factory=list)
+
+
+class HouseholdDocumentReviewChanges(BaseModel):
+    """Explizit ausgewaehlte Vorschlaege, zusammen mit der Ablage gespeichert."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    expected_updated_at: datetime
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    add_tags: DocumentTags = Field(default_factory=list)
+    link: HouseholdDocumentLinkCreate | None = None
+    collection_ids: list[UUID] = Field(default_factory=list, max_length=10)
+
+
+class HouseholdDocumentReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    document_ids: list[UUID] = Field(min_length=1, max_length=DOCUMENT_REVIEW_BATCH_LIMIT)
+    state: DocumentReviewState
+    changes: HouseholdDocumentReviewChanges | None = None
+
+    @model_validator(mode="after")
+    def changes_only_for_one_document(self) -> Self:
+        if self.changes is not None and (self.state != "filed" or len(self.document_ids) != 1):
+            raise ValueError("Ablagevorschläge können nur für ein Dokument übernommen werden.")
+        return self
+
+
+class HouseholdDocumentReviewItem(BaseModel):
+    id: UUID
+    filed_at: datetime | None
+    updated_at: datetime
+    title: str
+    tags: list[str]
+
+
+class HouseholdDocumentReviewResult(BaseModel):
+    items: list[HouseholdDocumentReviewItem]
 
 
 class HouseholdDocumentPage(BaseModel):
@@ -137,8 +251,8 @@ class HouseholdDocumentUpload(BaseModel):
 
 
 class HouseholdDocumentUpdate(BaseModel):
-    """Teilaenderung. Fehlende Felder bleiben; ausdruecklich `null` leert
-    document_date, notes und supersedes_id (title und doc_type nicht)."""
+    """Teilaenderung. Fehlende Felder bleiben erhalten. Ein leeres Array
+    leert die Tags. Bei document_date, notes und supersedes_id leert null."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -146,7 +260,17 @@ class HouseholdDocumentUpdate(BaseModel):
     doc_type: DocType | None = None
     document_date: date | None = None
     notes: str | None = Field(default=None, max_length=4000)
+    tags: DocumentTags = Field(default_factory=list)
     supersedes_id: UUID | None = None
+
+
+class HouseholdDocumentMetadataSuggestion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    doc_type: DocType | None = None
+    document_date: date | None = None
+    tags: DocumentTags = Field(default_factory=list)
 
 
 class ContractFields(BaseModel):

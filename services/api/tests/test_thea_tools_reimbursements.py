@@ -59,6 +59,8 @@ NEW_TOOLS = [
     "reimbursements_overview",
     "reimbursement_cases",
     "reimbursement_case",
+    "reimbursement_folders",
+    "reimbursement_folder_documents",
     "insurance_policies",
     "insurance_policy",
     "insurance_claims",
@@ -393,3 +395,58 @@ async def test_other_household_never_sees_household_a(world: dict[str, Any]) -> 
     overview = await run_tool("reimbursements_overview", world["household"], other)
     assert overview.summary is not None and overview.summary["open_case_count"] == 0
     assert overview.summary["open_marks"]["count"] == 0
+
+
+async def test_private_folders_apply_health_rls_to_discovery_and_document_scope(
+    world: dict[str, Any],
+) -> None:
+    """Auch eine direkt geratene Ordner-ID eröffnet keine fremden Belege."""
+    base = "/v1/reimbursements/document-folders"
+    household, owner = world["household"], world["owner"]
+    headers = headers_for(owner, household)
+    anna_result = client.post(
+        base,
+        json={"name": "Anna nur Rechnung", "insured_person_id": world["anna"]},
+        headers=headers,
+    )
+    assert anna_result.status_code == 201, anna_result.text
+    anna_id = anna_result.json()["id"]
+    ben_result = client.post(
+        base,
+        json={"name": "Ben", "insured_person_id": world["ben"]},
+        headers=headers,
+    )
+    assert ben_result.status_code == 201, ben_result.text
+    ben_id = ben_result.json()["id"]
+    path = f"{base}/{anna_id}/documents/{world['invoice_document']}"
+    assert client.put(path, headers=headers).status_code == 204
+
+    owner_folders = rows_of(await run_tool("reimbursement_folders", household, owner))
+    assert {row["folder_id"] for row in owner_folders} == {anna_id, ben_id}
+    ben_folders = rows_of(await run_tool("reimbursement_folders", household, world["ben_reader"]))
+    assert [row["folder_id"] for row in ben_folders] == [ben_id]
+    assert rows_of(await run_tool("reimbursement_folders", household, world["stranger"])) == []
+
+    anna = await run_tool(
+        "reimbursement_folder_documents", household, owner, {"folder_id": anna_id}
+    )
+    assert [row["id"] for row in rows_of(anna)] == [world["invoice_document"]]
+    assert paths(anna) == [
+        f"/erstattungen?folder_id={anna_id}",
+        f"/erstattungen?document_id={world['invoice_document']}",
+    ]
+    assert world["statement_document"] not in repr(anna)
+    empty = await run_tool(
+        "reimbursement_folder_documents", household, world["ben_reader"], {"folder_id": ben_id}
+    )
+    assert rows_of(empty) == []
+    for reader, scope in (
+        (world["stranger"], household),
+        (world["ben_reader"], household),
+        (world["other_owner"], world["other_household"]),
+    ):
+        hidden = await run_tool(
+            "reimbursement_folder_documents", scope, reader, {"folder_id": anna_id}
+        )
+        assert hidden.status == "rejected" and hidden.links == ()
+        assert "Anna" not in repr(hidden)

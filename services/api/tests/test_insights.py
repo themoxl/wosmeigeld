@@ -468,7 +468,7 @@ def test_a_contract_increase_is_not_reported_a_second_time_by_payee(
 def test_price_increases_of_the_same_type_in_one_month_become_one_message(
     headers: dict[str, str], account_id: str
 ) -> None:
-    """I13: fuenf Beitragsanpassungen zum Jahreswechsel sind eine Nachricht.
+    """Fuenf Beitragsanpassungen zum Jahreswechsel sind eine Nachricht.
     Die Summe, um die es geht, stuende auf keiner der Einzelkarten."""
     groceries = _category_id(headers, "Lebensmittel")
     for month in range(3):
@@ -876,7 +876,7 @@ def test_report_stays_complete_without_a_model(
 async def test_a_truncated_answer_never_becomes_advice(
     headers: dict[str, str], account_id: str, monkeypatch: pytest.MonkeyPatch, content: str
 ) -> None:
-    """Befund K2: finish_reason=length heisst unvollstaendig - nie ein Rat.
+    """finish_reason=length heisst unvollstaendig - nie ein Rat.
     Das ist ein Zustand der Einstellung (Denken frisst das Budget), deshalb
     wird keine weitere Empfehlung gefragt und kein "ohne Denken" versucht."""
     _restaurant_trend(headers, account_id)

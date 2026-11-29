@@ -20,9 +20,8 @@ type Props = {
  *
  * Frueher war das eine ausgeschriebene, nicht durchsuchbare Gruppenliste
  * direkt im Formular. Mit dem Standardpaket (50 Kategorien) waere das eine
- * unbedienbar lange Seite geworden, und der Plan verlangt ausdruecklich, dass
- * "Buchungszeile, Detailseite, neue Buchung und Review denselben Suchpicker
- * benutzen". Deshalb ist es jetzt eine einzelne Zeile, die das durchsuchbare
+ * unbedienbar lange Seite geworden, und Buchungszeile, Detailseite, neue
+ * Buchung und Review sollen bewusst denselben Suchpicker benutzen. Deshalb ist es jetzt eine einzelne Zeile, die das durchsuchbare
  * Sheet oeffnet und den vollstaendigen Pfad `Gruppe · Kategorie` anzeigt.
  *
  * Die Zeile sieht bewusst aus wie ein <TextField> (gleicher Grund, gleicher

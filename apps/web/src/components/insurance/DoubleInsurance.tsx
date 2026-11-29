@@ -1,5 +1,5 @@
 /**
- * Mutmassliche Doppelversicherungen (docs/VERSICHERUNGEN-PLAN.md, 10.4).
+ * Mutmassliche Doppelversicherungen.
  *
  * **Der ganze Block ist als Vermutung formuliert, und das ist keine Hoeflichkeit
  * gegenueber dem Nutzer, sondern die Wahrheit ueber die Erkennung.** Sie liest
@@ -16,7 +16,7 @@
  *    Doppelung, bei dem man selbst suchen muss, welche zwei Vertraege gemeint
  *    sind, ist keiner.
  * 2. **Ein Befund ohne erfasste Bausteine wird nicht als Befund ausgespielt**,
- *    sondern als die Aufgabe, die ihn belastbar machen wuerde (10.4). Ein
+ *    sondern als die Aufgabe, die ihn belastbar machen wuerde. Ein
  *    Befund, der sich selbst entwertet, ist schlechter als keiner.
  * 3. **Angezeigt wird die Rechtsfolge, kein Rat.** Doppelte Beitraege bringen
  *    kein doppeltes Geld, und bei nachgewiesener Doppelversicherung ist der
@@ -101,7 +101,7 @@ export function DoubleInsurance({
     given ?? names.get(policyId) ?? "Police ohne Namen";
 
   // Belastbar sind nur die Befunde, bei denen die Bausteine beider Policen
-  // erfasst sind. Der Rest wird zur Aufgabe, nicht zum Befund (10.4).
+  // erfasst sind. Der Rest wird zur Aufgabe, nicht zum Befund.
   const established = findings.filter((finding) => finding.certainty !== "unclear");
   const pending = findings.filter((finding) => finding.certainty === "unclear");
 
@@ -117,22 +117,13 @@ export function DoubleInsurance({
         <h2 className="insurance-block-title" id="insurance-duplicates-title">
           Könnte doppelt versichert sein
         </h2>
-        <span className="insurance-block-hint">Vermutung aus dem Katalog, keine Feststellung</span>
+        <span className="insurance-block-hint">Hinweise aus dem Katalog</span>
       </div>
 
-      <div className="card insurance-needs-card">
+      <div className="insurance-duplicates-results">
         {error && (
           <p className="insurance-error" role="alert">
             {error}
-          </p>
-        )}
-
-        {findings.length > 0 && (
-          <p className="insurance-scope-note" role="note">
-            Erkannt wird über den Spartenkatalog und die erfassten Bausteine – nicht über die
-            Bedingungen Ihrer Policen. Was daran wirklich doppelt ist, steht in den beiden
-            Verträgen. Die Rechtslage dazu: doppelte Beiträge bringen kein doppeltes Geld, und bei
-            nachgewiesener Doppelversicherung ist der später geschlossene Vertrag fristlos kündbar.
           </p>
         )}
 
@@ -140,34 +131,36 @@ export function DoubleInsurance({
           <ul className="insurance-duplicate-list">
             {established.map((finding) => (
               <li key={findingKey(finding)} className="insurance-duplicate">
-                <strong className="insurance-duplicate-question">{question(finding)}</strong>
+                <div className="insurance-duplicate-head">
+                  <strong className="insurance-duplicate-question">{question(finding)}</strong>
+                  <span className="insurance-finding-outcome">Mögliche Überschneidung</span>
+                </div>
 
                 <p className="insurance-duplicate-pair">
-                  Beteiligt sind{" "}
                   <PolicyChip
                     policyId={finding.policy_id}
                     label={nameOf(finding.policy_id, finding.policy_label)}
                     onOpenPolicy={onOpenPolicy}
                   />{" "}
-                  und{" "}
+                  <span aria-hidden="true">·</span>{" "}
                   <PolicyChip
                     policyId={finding.other_policy_id}
                     label={nameOf(finding.other_policy_id, finding.other_policy_label)}
                     onOpenPolicy={onOpenPolicy}
                   />
-                  .
                 </p>
-
-                {/* Der Begruendungssatz kommt vom Server, damit hier keine
-                    zweite Fassung derselben Aussage entsteht. */}
-                <p className="insurance-duplicate-why">{finding.rationale}</p>
 
                 {finding.yearly_minor !== null && (
                   <p className="insurance-duplicate-amount">
-                    Betroffener Jahresbeitrag: {formatMinorUnitsAsEuro(finding.yearly_minor)}. Ob
-                    davon etwas entfällt, hängt an den Bedingungen – die Zahl ist keine Ersparnis.
+                    Betroffener Jahresbeitrag {formatMinorUnitsAsEuro(finding.yearly_minor)}. Eine
+                    mögliche Ersparnis hängt von den Bedingungen ab.
                   </p>
                 )}
+                <details className="insurance-duplicate-disclosure">
+                  <summary>Grund für den Hinweis</summary>
+                  {/* Der Begruendungssatz kommt unverändert vom Server. */}
+                  <p className="insurance-duplicate-why">{finding.rationale}</p>
+                </details>
               </li>
             ))}
           </ul>
@@ -176,10 +169,6 @@ export function DoubleInsurance({
         {pending.length > 0 && (
           <div className="insurance-duplicate-pending">
             <h3 className="insurance-panel-subtitle">Dafür fehlen noch Angaben</h3>
-            <p className="insurance-form-help">
-              Hier könnte eine Doppelung stehen – ohne die erfassten Bausteine der beteiligten
-              Policen wäre sie aber geraten. Solange bleibt es bei der Aufgabe, sie zu erfassen.
-            </p>
             <ul className="insurance-duplicate-list">
               {pending.map((finding) => {
                 const missing =
@@ -189,8 +178,10 @@ export function DoubleInsurance({
                     : [finding.policy_id, finding.other_policy_id];
                 return (
                   <li key={findingKey(finding)} className="insurance-duplicate">
-                    <strong className="insurance-duplicate-question">{question(finding)}</strong>
-                    <p className="insurance-duplicate-why">{finding.rationale}</p>
+                    <div className="insurance-duplicate-head">
+                      <strong className="insurance-duplicate-question">{question(finding)}</strong>
+                      <span className="insurance-finding-outcome">Angaben fehlen</span>
+                    </div>
                     {/* Die Aufgabe benennt der Server, nicht diese Komponente:
                         er weiss, WELCHE der beiden Policen ihre Bausteine
                         vermissen laesst. */}
@@ -208,11 +199,26 @@ export function DoubleInsurance({
                         </span>
                       ))}
                     </p>
+                    <details className="insurance-duplicate-disclosure">
+                      <summary>Grund für den Hinweis</summary>
+                      <p className="insurance-duplicate-why">{finding.rationale}</p>
+                    </details>
                   </li>
                 );
               })}
             </ul>
           </div>
+        )}
+        {findings.length > 0 && (
+          <details className="insurance-needs-missing">
+            <summary>Einordnung und Rechtsfolge</summary>
+            <p className="insurance-scope-note" role="note">
+              Der Katalog gleicht die erfassten Bausteine ab. Für die tatsächliche
+              Doppelversicherung gelten die Bedingungen beider Policen. Doppelte Beiträge bringen
+              kein doppeltes Geld. Bei nachgewiesener Doppelversicherung ist der später geschlossene
+              Vertrag fristlos kündbar.
+            </p>
+          </details>
         )}
       </div>
     </section>

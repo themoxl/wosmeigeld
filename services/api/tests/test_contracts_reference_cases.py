@@ -1,4 +1,4 @@
-"""Referenzfaelle der Vertragserkennung (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, 14).
+"""Referenzfaelle der Vertragserkennung.
 
 Die dreizehn Faelle sind die Abnahmekriterien der Erkennung v2.
 Jeder Fall bekommt einen eigenen Haushalt:
@@ -110,8 +110,8 @@ async def _execute(sql: str, **params: Any) -> None:
 async def _category_id(household_id: str, semantic_key: str) -> str:
     """Kategorie des Standardpakets ueber ihren `semantic_key`.
 
-    Bewusst nicht ueber den Anzeigenamen: die Kategorieaffinitaet aus
-    Abschnitt 6.4 haengt genau an diesem Schluessel.
+    Bewusst nicht ueber den Anzeigenamen: die Kategorieaffinitaet des
+    Vertrags-Scores haengt genau an diesem Schluessel.
     """
     rows = await _rows(
         "select id from categories where household_id = :household_id "
@@ -409,7 +409,7 @@ async def test_maxenergy_price_drop_is_one_contract_with_a_stage_delta(
 async def test_the_rent_is_monthly_and_not_weekly(
     household_headers: Headers, account_id: str
 ) -> None:
-    """Der Regressionstest fuer den Scoring-Fehler aus Abschnitt 6.3.
+    """Der Regressionstest fuer den Scoring-Fehler der Rhythmuserkennung.
 
     Ein einziger vorgezogener Zahltag hat "monatlich" unter die alte Schwelle
     von 75 % gedrueckt, waehrend "woechentlich mit ausgelassenen Wochen" bei
@@ -856,6 +856,166 @@ async def test_two_legacy_entries_of_one_provider_become_a_duplicate_question(
     assert history[1]["delta_minor"] == -1_000
 
 
+async def test_three_way_merge_never_offers_the_hidden_sources_again(
+    household_headers: Headers,
+) -> None:
+    older = _create_contract(household_headers, name="Musterfunk", amount_minor=3_000)
+    middle = _create_contract(household_headers, name="Musterfunk", amount_minor=4_000)
+    newer = _create_contract(household_headers, name="Musterfunk", amount_minor=4_500)
+    await _set_seen_range(older["id"], _payday(3, 8), _payday(3, 6))
+    await _set_seen_range(middle["id"], _payday(3, 5), _payday(3, 3))
+    await _set_seen_range(newer["id"], _payday(3, 2), _payday(3, 0))
+    await _execute(
+        "update contracts set missed_periods = 2 "
+        "where id in (cast(:older as uuid), cast(:middle as uuid))",
+        older=older["id"],
+        middle=middle["id"],
+    )
+    before = client.get("/v1/contracts/duplicate-suggestions", headers=household_headers)
+    assert len(before.json()["items"]) >= 2
+
+    merge = client.post(
+        "/v1/contracts/merge",
+        json={
+            "target_id": newer["id"],
+            "source_ids": [older["id"], middle["id"]],
+            "request_id": "three-way-merge-no-duplicates",
+        },
+        headers=household_headers,
+    )
+    assert merge.status_code == 200, merge.text
+    inbox = client.get("/v1/review", headers=household_headers)
+    assert inbox.status_code == 200, inbox.text
+    assert inbox.json()["contract_duplicate_suggestions"] == []
+    assert inbox.json()["contract_ended_checks"] == []
+    duplicate_response = client.get(
+        "/v1/contracts/duplicate-suggestions", headers=household_headers
+    )
+    assert duplicate_response.json()["items"] == []
+    duplicate_check = client.post(
+        "/v1/contracts/duplicate-check", json={"name": "Musterfunk"}, headers=household_headers
+    )
+    assert [item["id"] for item in duplicate_check.json()] == [newer["id"]]
+
+    # Die Entscheidung ist reversibel, also darf ein bewusst rueckgaengig
+    # gemachter Merge die beiden wieder sichtbaren Vertraege nicht verstecken.
+    merge_id = merge.json()["merge_id"]
+    undo = client.post(f"/v1/contracts/merges/{merge_id}/undo", headers=household_headers)
+    assert undo.status_code == 200, undo.text
+    after = client.get("/v1/contracts/duplicate-suggestions", headers=household_headers).json()
+    assert any(item["source_ids"] == [older["id"]] for item in after["items"])
+
+
+async def test_a_new_price_import_after_merge_does_not_recreate_the_contract(
+    household_headers: Headers, account_id: str
+) -> None:
+    household_id = household_headers["X-Household-Id"]
+    older = _create_contract(
+        household_headers,
+        name="Musterabo",
+        amount_minor=3_000,
+        next_due_date=_payday(3, 8).isoformat(),
+    )
+    newer = _create_contract(
+        household_headers,
+        name="Musterabo",
+        amount_minor=4_000,
+        next_due_date=_payday(3, 5).isoformat(),
+    )
+    # Altbestand ohne verknuepfte Faelligkeiten und ohne Vertragsschluessel.
+    await _set_seen_range(older["id"], _payday(3, 8), _payday(3, 6))
+    await _set_seen_range(newer["id"], _payday(3, 5), _payday(3, 3))
+    for months_ago in range(8, 2, -1):
+        await _seed(
+            household_id,
+            account_id,
+            _payday(3, months_ago),
+            -3_000 if months_ago >= 6 else -4_000,
+            payee_label="Musterabo",
+        )
+    merge = client.post(
+        "/v1/contracts/merge",
+        json={
+            "target_id": newer["id"],
+            "source_ids": [older["id"]],
+            "request_id": "merge-before-next-price-import",
+        },
+        headers=household_headers,
+    )
+    assert merge.status_code == 200, merge.text
+    assert _suggestions(household_headers) == []
+
+    # Der Preis aendert sich ein weiteres Mal. Dieselbe Zahlungsreihe darf
+    # selbst vor dem naechsten Vertragsabgleich kein Neuvertrag sein.
+    for months_ago in range(2, -1, -1):
+        await _seed(
+            household_id, account_id, _payday(3, months_ago), -4_500, payee_label="Musterabo"
+        )
+    assert _suggestions(household_headers) == []
+    contracts = client.get("/v1/contracts", headers=household_headers).json()
+    assert [row["id"] for row in contracts] == [newer["id"]]
+
+
+async def test_merge_journal_keeps_colliding_historical_payments_known(
+    household_headers: Headers, account_id: str
+) -> None:
+    household_id = household_headers["X-Household-Id"]
+    target = _create_contract(household_headers, name="Manuelles Ziel", amount_minor=4_000)
+    source = _create_contract(household_headers, name="Manuelle Quelle", amount_minor=3_000)
+    lost_ids: list[str] = []
+    for month in range(3):
+        due = _payday(3, month)
+        for contract, label, amount in (
+            (target, "Neuer Bankname", -4_000),
+            (source, "Alter Bankname", -2_500),
+        ):
+            tx_id = await _seed(household_id, account_id, due, amount, payee_label=label)
+            if contract == source:
+                lost_ids.append(tx_id)
+            await _execute(
+                "insert into contract_occurrences "
+                "(household_id, contract_id, due_date, status, transaction_id) "
+                "values (:household_id, :contract_id, :due_date, 'matched', :transaction_id)",
+                household_id=household_id,
+                contract_id=contract["id"],
+                due_date=due,
+                transaction_id=tx_id,
+            )
+    assert _suggestions(household_headers) == []
+    merge = client.post(
+        "/v1/contracts/merge",
+        json={
+            "target_id": target["id"],
+            "source_ids": [source["id"]],
+            "request_id": "merge-retains-colliding-payment-identity",
+        },
+        headers=household_headers,
+    )
+    assert merge.status_code == 200, merge.text
+    # Die Kollision laesst nur die Faelligkeiten des Ziels bestehen. Ohne
+    # die damaligen Buchungs-IDs aus dem Journal stuenden die Altzahlungen
+    # mit anderem Empfaengernamen und Betrag wieder in der Inbox.
+    occurrences = client.get(f"/v1/contracts/{target['id']}/occurrences", headers=household_headers)
+    assert occurrences.status_code == 200, occurrences.text
+    assert not {row["transaction_id"] for row in occurrences.json()}.intersection(lost_ids)
+    assert _suggestions(household_headers) == []
+
+    # Ein spaeterer Merge des Ziels selbst muss auch Altdaten aus dem ersten
+    # Merge auf das nun sichtbare Ziel aufloesen.
+    final = _create_contract(household_headers, name="Vertrag endgueltig", amount_minor=4_000)
+    merged_again = client.post(
+        "/v1/contracts/merge",
+        json={
+            "target_id": final["id"],
+            "source_ids": [target["id"]],
+            "request_id": "second-merge-retains-first-journal",
+        },
+        headers=household_headers,
+    )
+    assert merged_again.status_code == 200, merged_again.text
+    assert _suggestions(household_headers) == []
+
+
 async def test_overlapping_periods_are_two_real_contracts_and_no_question(
     household_headers: Headers,
 ) -> None:
@@ -904,7 +1064,7 @@ async def test_a_dismissed_duplicate_question_does_not_come_back(
 
 
 # ---------------------------------------------------------------------------
-# 13b. Schluesselbewusste Duplikatvorschlaege (Abschnitt 19.8/19.10)
+# 13b. Schluesselbewusste Duplikatvorschlaege
 # ---------------------------------------------------------------------------
 
 
@@ -920,7 +1080,7 @@ async def _set_contract_key(contract_id: str, contract_key: str | None) -> None:
 
 
 async def test_same_contract_key_is_strong_evidence(household_headers: Headers) -> None:
-    """Der Musterfunk-Festnetz-Fall aus Abschnitt 19.1: gleicher Vertragsschluessel
+    """Der Musterfunk-Festnetz-Fall: gleicher Vertragsschluessel
     (Vertragskonto), zeitlich getrennt - starker Beleg statt Namensraten."""
     older = _create_contract(household_headers, name="Musterfunk Festnetz", amount_minor=4_995)
     newer = _create_contract(household_headers, name="Musterfunk Festnetz", amount_minor=3_995)
@@ -943,7 +1103,7 @@ async def test_same_contract_key_is_strong_evidence(household_headers: Headers) 
 
 async def test_different_contract_keys_are_never_suggested(household_headers: Headers) -> None:
     """Der Musterfunk-Mobilfunk-Fall: gleicher Anbieter, andere Vertragsnummer -
-    auch bei knapper zeitlicher Luecke kein Vorschlag (Leitsatz 4)."""
+    auch bei knapper zeitlicher Luecke kein Vorschlag."""
     older = _create_contract(household_headers, name="Musterfunk Mobilfunk", amount_minor=4_995)
     newer = _create_contract(household_headers, name="Musterfunk Mobilfunk", amount_minor=3_995)
     await _set_seen_range(older["id"], _payday(3, 9), _payday(3, 5))

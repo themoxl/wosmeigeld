@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Modal } from "../components/Modal";
+import { DetailPanel } from "../components/DetailPanel";
 import { AiErrorNotice, AiReasonNotice } from "../components/AiReasonNotice";
 import { CategoryPicker } from "../components/CategoryPicker";
 import { RowMenu } from "../components/RowMenu";
@@ -51,11 +52,10 @@ import {
 } from "../hooks/useCategoryCatalog";
 import { isAiTaskWorking, useAiTask, useEnqueueAiTask } from "../hooks/useAiTaskQueue";
 
-// Kategorienverwaltung (docs/KATEGORISIERUNGSPLAN.md, "Zieloberflaeche:
-// Kategorien verwalten / Web"). Route /kategorien, Sidebar-Eintrag unter
+// Kategorienverwaltung. Route /kategorien, Sidebar-Eintrag unter
 // "System", zusaetzlich verlinkt aus den Einstellungen.
 //
-// Leitplanken, die sich direkt in der Oberflaeche abbilden:
+// Regeln, die sich direkt in der Oberflaeche abbilden:
 // - Es gibt kein hartes Loeschen. Archivieren ist der einzige Weg, und es
 //   zeigt vorher die Servervorschau der betroffenen Referenzen.
 // - Ein Gruppenwechsel laeuft ausschliesslich ueber "In andere Gruppe
@@ -152,14 +152,14 @@ function referenceLines(counts: {
 // Formulare
 // ---------------------------------------------------------------------------
 
-interface CategoryFormModalProps {
+interface CategoryFormPanelProps {
   groups: CatalogGroup[];
   category: CatalogCategory | null;
   initialGroupId: string;
   onClose: () => void;
 }
 
-function CategoryFormModal({ groups, category, initialGroupId, onClose }: CategoryFormModalProps) {
+function CategoryFormPanel({ groups, category, initialGroupId, onClose }: CategoryFormPanelProps) {
   const createMutation = useCreateCategory();
   const updateMutation = useUpdateCategory();
 
@@ -252,7 +252,7 @@ function CategoryFormModal({ groups, category, initialGroupId, onClose }: Catego
   };
 
   return (
-    <Modal title={isEdit ? "Kategorie bearbeiten" : "Kategorie hinzufügen"} onClose={onClose}>
+    <DetailPanel title={isEdit ? "Kategorie bearbeiten" : "Kategorie hinzufügen"} onClose={onClose}>
       <form className="edit-transaction-form" onSubmit={handleSubmit}>
         <div className="form-field">
           <label className="form-label" htmlFor="category-form-name">
@@ -430,16 +430,16 @@ function CategoryFormModal({ groups, category, initialGroupId, onClose }: Catego
           </button>
         </div>
       </form>
-    </Modal>
+    </DetailPanel>
   );
 }
 
-interface GroupFormModalProps {
+interface GroupFormPanelProps {
   group: CatalogGroup | null;
   onClose: () => void;
 }
 
-function GroupFormModal({ group, onClose }: GroupFormModalProps) {
+function GroupFormPanel({ group, onClose }: GroupFormPanelProps) {
   const createMutation = useCreateCategoryGroup();
   const updateMutation = useUpdateCategoryGroup();
   const [name, setName] = useState(group?.name ?? "");
@@ -479,7 +479,7 @@ function GroupFormModal({ group, onClose }: GroupFormModalProps) {
   };
 
   return (
-    <Modal title={isEdit ? "Gruppe umbenennen" : "Gruppe hinzufügen"} onClose={onClose}>
+    <DetailPanel title={isEdit ? "Gruppe umbenennen" : "Gruppe hinzufügen"} onClose={onClose}>
       <form className="edit-transaction-form" onSubmit={handleSubmit}>
         <div className="form-field">
           <label className="form-label" htmlFor="group-form-name">
@@ -532,7 +532,7 @@ function GroupFormModal({ group, onClose }: GroupFormModalProps) {
           </button>
         </div>
       </form>
-    </Modal>
+    </DetailPanel>
   );
 }
 
@@ -546,7 +546,7 @@ interface MoveModalProps {
   onClose: () => void;
 }
 
-function MoveCategoryModal({ category, groups, onClose }: MoveModalProps) {
+function MoveCategoryPanel({ category, groups, onClose }: MoveModalProps) {
   const moveMutation = useMoveCategory();
   const [targetGroupId, setTargetGroupId] = useState("");
   const previewQuery = useMoveCategoryPreview(category.id, targetGroupId);
@@ -579,7 +579,7 @@ function MoveCategoryModal({ category, groups, onClose }: MoveModalProps) {
   };
 
   return (
-    <Modal title="In andere Gruppe verschieben" onClose={onClose}>
+    <DetailPanel title="In andere Gruppe verschieben" onClose={onClose}>
       <div className="edit-transaction-form">
         <p className="card-body">
           „{category.name}“ behält ihre ID und alle Buchungen. Berichte verwenden immer die aktuelle
@@ -655,7 +655,7 @@ function MoveCategoryModal({ category, groups, onClose }: MoveModalProps) {
           </button>
         </div>
       </div>
-    </Modal>
+    </DetailPanel>
   );
 }
 
@@ -1176,8 +1176,8 @@ interface SuggestionEdit {
  *
  * Bewusst zweistufig. Der Lauf startet erst auf Knopfdruck (er belegt ein
  * lokales Modell fuer mehrere Sekunden), und angelegt wird ausschliesslich,
- * was hier ausgewaehlt ist - "KI darf vorschlagen, nicht erfinden" aus
- * docs/KATEGORISIERUNGSPLAN.md ist genau diese Trennung.
+ * was hier ausgewaehlt ist - "KI darf vorschlagen, nicht erfinden" ist genau
+ * diese Trennung.
  */
 function CategorySuggestionsModal({
   groups,
@@ -1768,7 +1768,7 @@ function StandardPackageModal({ onClose }: { onClose: () => void }) {
 
 export function CategoriesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { canEdit, isOwner } = useCategoryContext();
+  const { canEdit, householdId, isOwner } = useCategoryContext();
   const catalogQuery = useCategoryCatalog({ includeArchived: true });
   const standardPackageQuery = useStandardPackageStatus();
   const reorderGroupsMutation = useReorderCategoryGroups();
@@ -1779,6 +1779,11 @@ export function CategoriesPage() {
   const [search, setSearch] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [dialog, setDialog] = useState<DialogState | null>(null);
+  const [dialogHouseholdId, setDialogHouseholdId] = useState(householdId);
+  if (dialogHouseholdId !== householdId) {
+    setDialogHouseholdId(householdId);
+    setDialog(null);
+  }
   const [pageError, setPageError] = useState<string | null>(null);
   // Genau EIN offenes Zeilen-/Gruppenmenue, identifiziert als
   // "category:<id>" bzw. "group:<id>". Ein Set waere hier falsch: zwei
@@ -2408,7 +2413,8 @@ export function CategoriesPage() {
       </div>
 
       {activeDialog?.kind === "category-create" && (
-        <CategoryFormModal
+        <CategoryFormPanel
+          key={activeDialog.groupId}
           groups={allGroups}
           category={null}
           initialGroupId={activeDialog.groupId}
@@ -2416,7 +2422,8 @@ export function CategoriesPage() {
         />
       )}
       {activeDialog?.kind === "category-edit" && (
-        <CategoryFormModal
+        <CategoryFormPanel
+          key={activeDialog.category.id}
           groups={allGroups}
           category={activeDialog.category}
           initialGroupId={activeDialog.category.group_id}
@@ -2424,13 +2431,18 @@ export function CategoriesPage() {
         />
       )}
       {activeDialog?.kind === "group-create" && (
-        <GroupFormModal group={null} onClose={closeDialog} />
+        <GroupFormPanel group={null} onClose={closeDialog} />
       )}
       {activeDialog?.kind === "group-rename" && (
-        <GroupFormModal group={activeDialog.group} onClose={closeDialog} />
+        <GroupFormPanel
+          key={activeDialog.group.id}
+          group={activeDialog.group}
+          onClose={closeDialog}
+        />
       )}
       {activeDialog?.kind === "category-move" && (
-        <MoveCategoryModal
+        <MoveCategoryPanel
+          key={activeDialog.category.id}
           category={activeDialog.category}
           groups={allGroups}
           onClose={closeDialog}

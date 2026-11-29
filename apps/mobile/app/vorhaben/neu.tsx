@@ -11,8 +11,7 @@ import { useCreateProject } from "../../src/hooks/useProjects";
 import { leading, space, typeScale, useTheme } from "../../src/theme";
 
 /**
- * Neues, einfaches Vorhaben anlegen
- * (docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md, Abschnitt 9, P5).
+ * Neues, einfaches Vorhaben anlegen.
  *
  * Bewusst minimal: nur Name und Art, Waehrung/Land bleiben Serverdefaults
  * (EUR/DE, siehe MajorProjectCreate). Kostenplan, Finanzierung und Foerderung

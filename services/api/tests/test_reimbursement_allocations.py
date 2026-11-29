@@ -1,4 +1,4 @@
-"""Bankabgleich eines Erstattungsvorgangs (docs/VERSICHERUNGEN-PLAN.md, Anhang P0).
+"""Bankabgleich eines Erstattungsvorgangs.
 
 Der Pfad, den die Oberflaeche bisher nicht gehen konnte: eine eingegangene
 Auszahlung wird einem Vorgang zugeordnet, teilweise oder ganz, und laesst sich

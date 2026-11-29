@@ -17,6 +17,8 @@ Arten und der Endpunkt, den die Web-App beim Uebernehmen ruft:
   allocate_reimbursement  POST /v1/reimbursements/cases/{case_id}/allocations
   link_document_case      POST /v1/reimbursements/documents/{document_id}/case
   link_document           POST /v1/documents/{document_id}/links
+  add_document_to_collection  PUT /v1/documents/collections/{collection_id}/documents/{document_id}
+  file_document           POST /v1/documents/review
 
 Die Pruefungen spiegeln die des Endpunkts und nutzen, wo es sie gibt, seine
 lesenden Varianten (resolve_category_id, build_reassign_preview,
@@ -38,6 +40,7 @@ from sqlalchemy import Row, text
 from app.assistant import links
 from app.assistant.text import defuse
 from app.assistant.tools.args import (
+    bool_arg,
     check_keys,
     choice_arg,
     optional_int_arg,
@@ -59,6 +62,8 @@ from app.services import (
     category_service,
     contract_service,
     health_document_service,
+    household_document_collection_service,
+    household_document_filing_service,
     household_document_queries,
     reimbursement_decisions,
     reimbursement_service,
@@ -69,6 +74,8 @@ ASSIGN_CONTRACT: Final = "assign_contract"
 ALLOCATE_REIMBURSEMENT: Final = "allocate_reimbursement"
 LINK_DOCUMENT_CASE: Final = "link_document_case"
 LINK_DOCUMENT: Final = "link_document"
+ADD_DOCUMENT_TO_COLLECTION: Final = "add_document_to_collection"
+FILE_DOCUMENT: Final = "file_document"
 
 KINDS: Final[tuple[str, ...]] = (
     SET_CATEGORY,
@@ -76,6 +83,8 @@ KINDS: Final[tuple[str, ...]] = (
     ALLOCATE_REIMBURSEMENT,
     LINK_DOCUMENT_CASE,
     LINK_DOCUMENT,
+    ADD_DOCUMENT_TO_COLLECTION,
+    FILE_DOCUMENT,
 )
 
 # Pflicht-IDs je Art (in dieser Reihenfolge geprueft) und optionale Felder.
@@ -85,8 +94,13 @@ _REQUIRED: Final[dict[str, tuple[str, ...]]] = {
     ALLOCATE_REIMBURSEMENT: ("case_id", "transaction_id"),
     LINK_DOCUMENT_CASE: ("document_id", "case_id"),
     LINK_DOCUMENT: ("document_id", "entity_type", "entity_id"),
+    ADD_DOCUMENT_TO_COLLECTION: ("collection_id", "document_id"),
+    FILE_DOCUMENT: ("document_id",),
 }
-_OPTIONAL: Final[dict[str, tuple[str, ...]]] = {LINK_DOCUMENT_CASE: ("item_index",)}
+_OPTIONAL: Final[dict[str, tuple[str, ...]]] = {
+    LINK_DOCUMENT_CASE: ("item_index",),
+    FILE_DOCUMENT: ("with_link", "with_collections"),
+}
 _ARGS: Final = (
     "kind",
     "transaction_id",
@@ -97,6 +111,9 @@ _ARGS: Final = (
     "item_index",
     "entity_type",
     "entity_id",
+    "collection_id",
+    "with_link",
+    "with_collections",
 )
 
 # Ziele von link_document (Haushaltsdokument -> Fachobjekt) und ihr Name.
@@ -105,6 +122,8 @@ _LINK_TARGETS: Final[dict[str, str]] = {
     "insurance_policy": "Police",
     "insurance_claim": "Schadenfall",
     "transaction": "Buchung",
+    "dish": "Gericht",
+    "funding_program_version": "Förderversion",
 }
 _HOUSEHOLD_DOCUMENT_TYPES: Final[dict[str, str]] = {
     "contract": "Vertrag",
@@ -573,6 +592,28 @@ async def _link_target(
     if entity_type == "transaction":
         tx = await _transaction(ctx, entity_id)
         return _tx_label(tx), _tx_link(tx)
+    if entity_type == "dish":
+        row = (
+            await ctx.session.execute(
+                text("select name from dishes where id = :id and household_id = :household_id"),
+                {"id": str(entity_id), "household_id": str(ctx.household_id)},
+            )
+        ).first()
+        if row is None:
+            raise ToolRejected("Gericht nicht verfügbar. Gültige IDs liefert grocery_dishes.")
+        name = _name(defuse(row.name), "Gericht")
+        return f"„{name}“", links.dish(entity_id, name)
+    if entity_type == "funding_program_version":
+        funding = await household_document_queries.funding_version_link_target(
+            ctx.session, ctx.household_id, entity_id
+        )
+        if funding is None:
+            raise ToolRejected(
+                "Förderversion nicht verfügbar. Gültige IDs liefert funding_program_versions."
+            )
+        version_label, program_id = funding
+        name = _name(defuse(version_label), "Förderversion")
+        return f"„{name}“", links.funding_program(program_id, name, version_id=entity_id)
     if entity_type == "insurance_policy":
         sql = (
             "select coalesce(label, insurer_name) as name from insurance_policies "
@@ -651,6 +692,184 @@ async def _link_document(ctx: ToolContext, args: ToolArgs) -> ToolProposal | Too
     )
 
 
+async def _add_document_to_collection(ctx: ToolContext, args: ToolArgs) -> ToolProposal | ToolReply:
+    collection_id = uuid_arg(args, "collection_id", source="document_collections")
+    document_id = uuid_arg(args, "document_id", source="documents_search")
+    try:
+        collection = await household_document_collection_service.get_collection(
+            ctx.session, ctx.household_id, collection_id
+        )
+        document = await household_document_queries.get_document(
+            ctx.session, ctx.household_id, document_id
+        )
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            raise ToolRejected(
+                "Dokument oder Sammlung ist nicht verfügbar. Gültige IDs liefern "
+                "documents_search und document_collections."
+            ) from None
+        raise
+    if collection.kind != "manual":
+        raise ToolRejected(
+            "Die Sammlung ist automatisch (smart). Ihre Dokumente werden durch die "
+            "gespeicherten Filter bestimmt; eine manuelle Ablage ist nicht möglich."
+        )
+    existing = await household_document_collection_service.list_collections(
+        ctx.session, ctx.household_id, document_id=document_id
+    )
+    title = _name(defuse(document.title), "Dokument")
+    name = _name(defuse(collection.name), "Sammlung")
+    if any(item.id == collection.id for item in existing):
+        return _no_card(f'Das Dokument "{title}" liegt bereits in "{name}".')
+    return ToolProposal(
+        kind=ADD_DOCUMENT_TO_COLLECTION,
+        title=f'Dokument "{title}" in "{name}" ablegen',
+        explanation=(
+            "Das Original und alle bisherigen Sammlungen und Verknüpfungen bleiben erhalten. "
+            f'Danach erscheint das Dokument zusätzlich in der Sammlung "{name}".'
+        ),
+        params={
+            "path": {
+                "collection_id": str(collection.id),
+                "document_id": str(document.id),
+            },
+            "body": {},
+        },
+        links=(
+            links.household_document(document.id, title),
+            links.document_collection(collection.id, name),
+        ),
+    )
+
+
+# Gruende der Ablagevorschlaege (household_document_filing_service), wie die
+# Dokumentseite sie nennt (DocumentReviewPanel).
+_FILING_LINK_REASONS: Final[dict[str, str]] = {
+    "policy_number": "Policennummer stimmt überein",
+    "provider": "Anbieter stimmt überein",
+    "invoice_match": "Betrag, Zeitraum und Zahlungsempfänger stimmen überein",
+}
+_FILING_COLLECTION_REASONS: Final[dict[str, str]] = {
+    "rule": "gemerkte Regel",
+    "tag": "Tag",
+    "title": "Titel",
+    "text": "Volltext",
+}
+
+
+async def _file_document(ctx: ToolContext, args: ToolArgs) -> ToolProposal | ToolReply:
+    """Dokument aus dem Posteingang ablegen - mit den Ablagevorschlaegen des
+    Codes (suggest_filing, dieselben wie auf der Dokumentseite), nie mit
+    Werten des Modells. Wie dort sind Titel und Tags vorausgewaehlt,
+    Verknuepfung und Akten nur auf Wunsch (with_link, with_collections)."""
+    document_id = uuid_arg(args, "document_id", source="documents_search (review_state inbox)")
+    with_link = bool_arg(args, "with_link", default=False)
+    with_collections = bool_arg(args, "with_collections", default=False)
+    try:
+        document = await household_document_queries.get_document(
+            ctx.session, ctx.household_id, document_id
+        )
+    except HTTPException:
+        raise ToolRejected(
+            f"Ein Dokument {document_id} gibt es in diesem Haushalt nicht. Dokument-IDs liefert "
+            "documents_search."
+        ) from None
+    title = _name(defuse(document.title), "Dokument")
+    if document.filed_at is not None:
+        return _no_card(f"Das Dokument „{title}“ liegt schon in der Ablage.")
+    if document.status == "failed":
+        raise ToolRejected(
+            f"„{title}“ konnte nicht gelesen werden. Ob es trotzdem abgelegt wird, entscheidet "
+            "der Nutzer auf der Dokumentseite („Trotz Fehler ablegen“)."
+        )
+    if document.status != "ready":
+        raise ToolRejected(f"„{title}“ wird noch gelesen; ablegen geht erst danach.")
+
+    found = await household_document_filing_service.suggest_filing(
+        ctx.session, ctx.household_id, document_id
+    )
+    changes: dict[str, Any] = {"expected_updated_at": document.updated_at.isoformat()}
+    taken: list[str] = []
+    not_taken: list[str] = []
+    notes: list[str] = []
+    card_links: list[ToolLink] = [links.household_document(document.id, title)]
+    if found.title:
+        changes["title"] = found.title
+        taken.append(f"neuer Titel „{_name(defuse(found.title), 'Dokument')}“")
+    if found.tags:
+        changes["add_tags"] = list(found.tags)
+        names = ", ".join(f"„{_name(defuse(tag), 'Tag')}“" for tag in found.tags)
+        taken.append(f"{'Tag' if len(found.tags) == 1 else 'Tags'} {names}")
+    # Ziel noch einmal wie bei link_document pruefen (Name und Verweis);
+    # faellt es dabei durch, gibt es keine Verknuepfung auf der Karte.
+    target = None
+    if found.link is not None:
+        try:
+            label, target_link = await _link_target(
+                ctx, found.link.entity_type, found.link.entity_id
+            )
+            target = (found.link, label, target_link)
+        except ToolRejected:
+            target = None
+    if target is not None:
+        suggestion, label, target_link = target
+        phrase = (
+            f"{_LINK_TARGETS[suggestion.entity_type]} {label} "
+            f"({_FILING_LINK_REASONS[suggestion.reason]})"
+        )
+        if with_link:
+            changes["link"] = {
+                "entity_type": suggestion.entity_type,
+                "entity_id": str(suggestion.entity_id),
+            }
+            taken.append(f"verknüpft mit {phrase}")
+            card_links.append(target_link)
+        else:
+            not_taken.append(f"Verknüpfung mit {phrase}")
+    elif with_link:
+        notes.append("Eine passende Verknüpfung schlägt die App für dieses Dokument nicht vor.")
+    collection_ids: list[str] = []
+    for item in found.collections:
+        name = _name(defuse(item.collection_name), "Akte")
+        phrase = f"Akte „{name}“ ({_FILING_COLLECTION_REASONS[item.reason]})"
+        if with_collections:
+            collection_ids.append(str(item.collection_id))
+            taken.append(f"in {phrase}")
+            card_links.append(links.document_collection(item.collection_id, name))
+        else:
+            not_taken.append(phrase)
+    if collection_ids:
+        changes["collection_ids"] = collection_ids
+    elif with_collections:
+        notes.append("Eine passende Akte schlägt die App für dieses Dokument nicht vor.")
+
+    doc_kind = _HOUSEHOLD_DOCUMENT_TYPES.get(document.doc_type or "other", "Dokument")
+    dated = f" vom {_day(document.document_date)}" if document.document_date else ""
+    sentences = [f"{doc_kind}{dated}: vom Posteingang in die Ablage."]
+    if taken:
+        sentences.append(f"Dabei: {'; '.join(taken)}.")
+    else:
+        sentences.append("Titel, Tags, Verknüpfungen und Akten bleiben, wie sie sind.")
+    if not_taken:
+        sentences.append(f"Nicht enthalten, auf der Dokumentseite wählbar: {'; '.join(not_taken)}.")
+    sentences.extend(notes)
+    return ToolProposal(
+        kind=FILE_DOCUMENT,
+        title=f"Dokument „{title}“ ablegen",
+        explanation=" ".join(sentences),
+        # Immer mit changes: der Stand beim Vorschlag (expected_updated_at)
+        # schuetzt vor dem Ablegen eines inzwischen geaenderten Dokuments.
+        params={
+            "body": {
+                "document_ids": [str(document.id)],
+                "state": "filed",
+                "changes": changes,
+            }
+        },
+        links=links.dedupe(card_links),
+    )
+
+
 _BUILDERS: Final[
     dict[str, Callable[[ToolContext, ToolArgs], Awaitable[ToolProposal | ToolReply]]]
 ] = {
@@ -659,6 +878,8 @@ _BUILDERS: Final[
     ALLOCATE_REIMBURSEMENT: _allocate_reimbursement,
     LINK_DOCUMENT_CASE: _link_document_case,
     LINK_DOCUMENT: _link_document,
+    ADD_DOCUMENT_TO_COLLECTION: _add_document_to_collection,
+    FILE_DOCUMENT: _file_document,
 }
 
 
@@ -696,7 +917,12 @@ TOOLS: Final[tuple[ToolSpec, ...]] = (
             "contract_id), allocate_reimbursement (case_id, transaction_id des "
             "Erstattungseingangs), link_document_case (document_id, case_id, item_index nur "
             "bei Sammelabrechnung), link_document (document_id aus documents_search, "
-            "entity_type, entity_id)."
+            "entity_type, entity_id; dish aus grocery_dishes, funding_program_version aus "
+            "funding_program_versions: ID der Version, nicht des Programms), "
+            "add_document_to_collection (collection_id aus "
+            "document_collections, document_id aus documents_search; nur manual), "
+            "file_document (document_id aus documents_search review_state=inbox: ablegen mit "
+            "den Ablagevorschlägen der App; with_link/with_collections nur auf Wunsch)."
         ),
         parameters={
             "type": "object",
@@ -710,6 +936,9 @@ TOOLS: Final[tuple[ToolSpec, ...]] = (
                 "item_index": {"type": "integer", "minimum": 0},
                 "entity_type": {"type": "string", "enum": list(_LINK_TARGETS)},
                 "entity_id": {"type": "string"},
+                "collection_id": {"type": "string"},
+                "with_link": {"type": "boolean"},
+                "with_collections": {"type": "boolean"},
             },
             "required": ["kind"],
         },

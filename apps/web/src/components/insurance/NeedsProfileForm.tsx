@@ -1,5 +1,5 @@
 /**
- * Bedarfsprofil des Haushalts (docs/VERSICHERUNGEN-PLAN.md, 4.9 und 10.1; P6).
+ * Bedarfsprofil des Haushalts.
  *
  * **Dieses Formular hat genau eine heikle Eigenschaft, und sie ist der Grund
  * fuer fast jede Entscheidung darin: eine unbeantwortete Frage ist keine
@@ -11,17 +11,17 @@
  *
  * Die Folge steht im Formular selbst und nicht im Kleingedruckten: eine offene
  * Frage erzeugt keinen Befund. Das ist die sichere Richtung - ein Befund ueber
- * einen ungepflegten Bestand ist schaedlicher als gar keiner (Plan 10.2, P6).
+ * einen ungepflegten Bestand ist schaedlicher als gar keiner.
  *
  * **Das Personenprofil ist der sensibelste Datensatz des Moduls.** Erwerbsstatus,
  * Versichertenstatus und Nettoeinkommen fallen unter denselben Schutz wie die
  * Gesundheitspolicen. Die Oberflaeche baut dafuer KEIN zweites Rechtesystem:
  * sie zeigt genau die Personen, die der Server liefert, und laesst genau die
  * schreiben, die er als schreibbar meldet (`health_can_access_person` bzw.
- * `health_can_manage_person`, Plan 4.9).
+ * `health_can_manage_person`).
  */
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useFormatDate } from "../../hooks/useProfile";
 import { parseAmountToMinorUnits } from "../../lib/money";
 import {
@@ -69,12 +69,51 @@ const EMPLOYMENT_STATUSES: EmploymentStatus[] = [
 const HEALTH_COVERAGES: HealthCoverage[] = ["gkv", "pkv", "pkv_beihilfe", "other"];
 
 /** Beihilfebemessungssatz in Basispunkten - die drei Werte, die das Schema
- *  zulaesst (Plan 4.9). */
+ *  zulaesst. */
 const BEIHILFE_RATES: number[] = [5000, 7000, 8000];
 
 const UNSET = "";
 
-const UNSET_NOTE = "ohne Angabe – dazu entsteht kein Befund";
+const HOUSEHOLD_FIELD_IDS: Record<string, string> = {
+  housing_form: "housing-form",
+  living_area_sqm: "living-area",
+  elemental_zone: "elemental-zone",
+  has_oil_tank: "oil-tank",
+  liquid_reserve_minor: "liquid-reserve",
+  vehicle_count: "vehicle-count",
+  travel_frequency: "travel",
+  side_business: "side-business",
+  volunteering: "volunteering",
+  pets: "has-pets",
+};
+
+const PERSON_FIELD_IDS: Record<string, string> = {
+  employment_status: "employment",
+  net_income_minor: "income",
+  health_coverage: "health",
+  beihilfe_rate_bp: "beihilfe",
+  has_dependents: "dependents",
+  education_until: "education",
+  moved_out_on: "moved-out",
+};
+
+function profileInputId(field: string, personId: string | null): string | null {
+  const suffix = (personId ? PERSON_FIELD_IDS : HOUSEHOLD_FIELD_IDS)[field];
+  if (!suffix) return null;
+  return personId ? `needs-person-${personId}-${suffix}` : `needs-${suffix}`;
+}
+
+function focusProfileInput(editor: HTMLElement | null, field: string, personId: string | null) {
+  const id = profileInputId(field, personId);
+  if (!id || !editor) return;
+  const input = document.getElementById(id);
+  if (input && editor.contains(input)) {
+    const section = input.closest<HTMLDetailsElement>(".insurance-profile-section");
+    if (section) section.open = true;
+    if (input.matches(":disabled")) section?.querySelector("summary")?.focus();
+    else input.focus();
+  }
+}
 
 /** Ein Ja/Nein-Feld hat drei Zustaende. Der leere String steht fuer "keine
  *  Angabe" und wird beim Speichern zu `null`, nicht zu `false`. */
@@ -193,10 +232,12 @@ function Question({ id, label, answered, help, blocks, children }: QuestionProps
         <span>{label}</span>
         {children}
       </label>
-      {!answered && <span className="insurance-needs-unset-mark">{UNSET_NOTE}</span>}
       {help && <p className="insurance-form-help">{help}</p>}
       {!answered && blocks.length > 0 && (
-        <p className="insurance-form-help">Ungeprüft bleiben dadurch: {blocks.join(", ")}.</p>
+        <details className="insurance-needs-missing insurance-question-rules">
+          <summary>Ungeprüfte Regeln</summary>
+          <p className="insurance-form-help">Ungeprüft bleiben dadurch: {blocks.join(", ")}.</p>
+        </details>
       )}
     </div>
   );
@@ -327,6 +368,7 @@ function HouseholdFields({
 
   return (
     <div className="insurance-needs-form">
+      <h3 className="insurance-profile-subheading">Wohnen & Rücklagen</h3>
       <div className="insurance-needs-grid">
         <Question
           id="needs-housing-form"
@@ -419,7 +461,9 @@ function HouseholdFields({
             onChange={(event) => update({ liquidReserve: event.target.value })}
           />
         </Question>
-
+      </div>
+      <h3 className="insurance-profile-subheading">Alltag & Mobilität</h3>
+      <div className="insurance-needs-grid">
         <Question
           id="needs-vehicle-count"
           label="Fahrzeuge im Haushalt"
@@ -561,6 +605,7 @@ function PersonFields({
   saving,
   saveError,
   onSave,
+  hideTitle = false,
 }: {
   person: NeedsPersonProfile;
   completeness: NeedsCompleteness | null;
@@ -568,6 +613,7 @@ function PersonFields({
   saving: boolean;
   saveError: string | null;
   onSave: (personId: string, input: NeedsPersonProfileInput) => void;
+  hideTitle?: boolean;
 }) {
   const [draft, setDraft] = useState<PersonDraft>(() => ({
     employmentStatus: person.employment_status ?? UNSET,
@@ -619,7 +665,7 @@ function PersonFields({
 
   return (
     <div className="insurance-needs-person">
-      <h3 className="insurance-panel-subtitle">{person.display_name}</h3>
+      {!hideTitle && <h3 className="insurance-panel-subtitle">{person.display_name}</h3>}
 
       <div className="insurance-needs-grid">
         <Question
@@ -798,6 +844,10 @@ export interface NeedsProfileFormProps {
   canEdit: boolean;
   onSave: (input: NeedsProfileInput) => void;
   onSavePerson: (personId: string, input: NeedsPersonProfileInput) => void;
+  /** Die Bearbeitungsleiste trennt Haushalt und Personen in kurze Abschnitte. */
+  embedded?: boolean;
+  initialPersonId?: string | null;
+  initialField?: string | null;
 }
 
 export function NeedsProfileForm({
@@ -813,30 +863,47 @@ export function NeedsProfileForm({
   canEdit,
   onSave,
   onSavePerson,
+  embedded = false,
+  initialPersonId = null,
+  initialField = null,
 }: NeedsProfileFormProps) {
   const { formatDate } = useFormatDate();
   const persons = profile?.persons ?? [];
+  const editorRef = useRef<HTMLElement>(null);
+  const hasProfile = profile !== null;
+
+  // Vom Hinweis zur tatsächlich fehlenden Angabe, nicht erst zur langen
+  // Formularseite. Die Seitenleiste behält ihren Fokus für nicht änderbare
+  // oder bedingt sichtbare Felder.
+  useEffect(() => {
+    if (!embedded || !hasProfile || !initialField) return;
+    const frame = window.requestAnimationFrame(() => {
+      focusProfileInput(editorRef.current, initialField, initialPersonId);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [embedded, hasProfile, initialField, initialPersonId]);
 
   return (
-    <section className="insurance-block" aria-labelledby="insurance-needs-profile-title">
-      <div className="insurance-block-head">
-        <h2 className="insurance-block-title" id="insurance-needs-profile-title">
-          Angaben zu Ihrem Haushalt
-        </h2>
-        <span className="insurance-block-hint">
-          Jede Frage darf offen bleiben – offen ist nicht „nein“
-        </span>
-      </div>
-
-      <div className="card insurance-needs-card">
-        <p className="insurance-scope-note" role="note">
-          Aus diesen Angaben und Ihrem Policenbestand entstehen die Befunde weiter unten – nach
-          festen Regeln, ohne Bewertung und ohne Empfehlung.{" "}
-          <strong>Eine Frage ohne Antwort ist keine Verneinung:</strong> wo nichts steht, prüft der
-          Abgleich nichts und meldet dazu auch keine Lücke. Das ist Absicht. Eine behauptete Lücke,
-          die nur aus einer ausgebliebenen Antwort entsteht, wäre schlechter als gar kein Befund.
+    <section
+      ref={editorRef}
+      className={`insurance-block${embedded ? " insurance-profile-editor" : ""}`}
+      aria-labelledby={embedded ? undefined : "insurance-needs-profile-title"}
+      aria-label={embedded ? "Angaben zum Haushalt und zu Personen" : undefined}
+    >
+      {embedded ? (
+        <p className="insurance-profile-intro">
+          Offene Fragen bleiben ungeprüft. Ergänzen Sie nur, was Sie wissen.
         </p>
+      ) : (
+        <div className="insurance-block-head">
+          <h2 className="insurance-block-title" id="insurance-needs-profile-title">
+            Haushaltsprofil
+          </h2>
+          <span className="insurance-block-hint">Offene Fragen bleiben ungeprüft</span>
+        </div>
+      )}
 
+      <div className={embedded ? "insurance-needs-card" : "card insurance-needs-card"}>
         {unavailable && (
           <p className="insurance-empty-note">
             Der Bedarfsabgleich ist auf diesem Server noch nicht eingerichtet. Es fehlen keine
@@ -854,16 +921,71 @@ export function NeedsProfileForm({
 
         {profile && (
           <>
-            <HouseholdFields
-              // Der Schluessel bindet das Formular an den geladenen Stand.
-              key={fingerprint(profile)}
-              profile={profile}
-              completeness={completeness}
-              canEdit={canEdit}
-              saving={saving}
-              saveError={saveError}
-              onSave={onSave}
-            />
+            {embedded && completeness && completeness.missing.length > 0 && (
+              <details className="insurance-profile-missing" open={!initialField}>
+                <summary>
+                  Offene Angaben{" "}
+                  <span className="insurance-profile-section-hint">Zum Feld springen</span>
+                </summary>
+                <ul className="insurance-profile-jumps">
+                  {completeness.missing.map((item) => {
+                    const personId = item.person_id ?? null;
+                    const label = `${item.label ?? needsFactLabel(item.field)}${item.person_name ? ` · ${item.person_name}` : ""}`;
+                    const person = persons.find((entry) => entry.insured_person_id === personId);
+                    const canJump =
+                      Boolean(profileInputId(item.field, personId)) &&
+                      (!personId || Boolean(person)) &&
+                      (item.field !== "beihilfe_rate_bp" ||
+                        person?.health_coverage === "pkv_beihilfe");
+                    return (
+                      <li key={`${item.field}-${personId ?? "household"}`}>
+                        {canJump ? (
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() =>
+                              focusProfileInput(editorRef.current, item.field, personId)
+                            }
+                          >
+                            {label} <span aria-hidden="true">↘</span>
+                          </button>
+                        ) : (
+                          <span className="insurance-profile-jump-note">{label}</span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </details>
+            )}
+            {embedded ? (
+              <details className="insurance-profile-section" open={initialPersonId === null}>
+                <summary>
+                  Haushalt{" "}
+                  <span className="insurance-profile-section-hint">Wohnen, Finanzen, Alltag</span>
+                </summary>
+                <HouseholdFields
+                  key={fingerprint(profile)}
+                  profile={profile}
+                  completeness={completeness}
+                  canEdit={canEdit}
+                  saving={saving}
+                  saveError={saveError}
+                  onSave={onSave}
+                />
+              </details>
+            ) : (
+              <HouseholdFields
+                // Der Schluessel bindet das Formular an den geladenen Stand.
+                key={fingerprint(profile)}
+                profile={profile}
+                completeness={completeness}
+                canEdit={canEdit}
+                saving={saving}
+                saveError={saveError}
+                onSave={onSave}
+              />
+            )}
 
             {profile.last_checked_on && (
               <p className="insurance-form-help">
@@ -872,35 +994,52 @@ export function NeedsProfileForm({
             )}
 
             <div className="insurance-needs-persons">
-              <h3 className="insurance-panel-subtitle">Angaben zu einzelnen Personen</h3>
-              <p className="insurance-scope-note" role="note">
-                Erwerbsstatus, Versichertenstatus und Einkommen stehen unter demselben Schutz wie
-                die Gesundheitspolicen: Sie sehen hier nur die Personen, für die Sie freigegeben
-                sind. Wer keine Freigabe hat, liest an dieser Stelle gar nichts – nicht etwa „keine
-                Personen erfasst“.
+              <h3 className="insurance-panel-subtitle">Personen</h3>
+              <p className="insurance-form-help" role="note">
+                Nur freigegebene Personen und Angaben sind sichtbar.
               </p>
               {persons.length === 0 ? (
                 <p className="insurance-empty-note">
-                  Hier steht keine Person. Das kann zweierlei heißen: es ist keine versicherte
-                  Person erfasst, oder Sie sind für keine freigegeben. Personen werden an der Police
-                  im Register „Beteiligte“ erfasst.
+                  Keine Person sichtbar. Personen erfassen Sie in der Police unter „Personen“.
                 </p>
               ) : (
-                persons.map((person) => (
-                  <PersonFields
-                    key={personFingerprint(person)}
-                    person={person}
-                    completeness={completeness}
-                    canEdit={canEdit}
-                    saving={savingPersonId === person.insured_person_id}
-                    saveError={
-                      personSaveError && personSaveError.personId === person.insured_person_id
-                        ? personSaveError.message
-                        : null
-                    }
-                    onSave={onSavePerson}
-                  />
-                ))
+                persons.map((person) => {
+                  const fields = (
+                    <PersonFields
+                      key={personFingerprint(person)}
+                      person={person}
+                      completeness={completeness}
+                      canEdit={canEdit}
+                      saving={savingPersonId === person.insured_person_id}
+                      saveError={
+                        personSaveError && personSaveError.personId === person.insured_person_id
+                          ? personSaveError.message
+                          : null
+                      }
+                      onSave={onSavePerson}
+                      hideTitle={embedded}
+                    />
+                  );
+                  return embedded ? (
+                    <details
+                      className="insurance-profile-section"
+                      key={person.insured_person_id}
+                      open={initialPersonId === person.insured_person_id}
+                    >
+                      <summary>
+                        {person.display_name}{" "}
+                        <span className="insurance-profile-section-hint">
+                          {canEdit && person.can_manage !== false
+                            ? "Angaben bearbeiten"
+                            : "Nur lesen"}
+                        </span>
+                      </summary>
+                      {fields}
+                    </details>
+                  ) : (
+                    fields
+                  );
+                })
               )}
             </div>
 
@@ -920,6 +1059,15 @@ export function NeedsProfileForm({
             )}
           </>
         )}
+
+        <details className="insurance-needs-missing">
+          <summary>Wie der Bedarfscheck funktioniert</summary>
+          <p className="insurance-note">
+            Feste Regeln prüfen die Angaben und die erfassten Policen auf Bedarf und mögliche
+            Überschneidungen. Offene Fragen werden ausgelassen. Auch für Einkommen, Erwerbs- und
+            Versichertenstatus ist eine Freigabe Voraussetzung.
+          </p>
+        </details>
       </div>
     </section>
   );

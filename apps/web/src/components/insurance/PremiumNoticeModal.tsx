@@ -1,5 +1,5 @@
 /**
- * Anpassungsschreiben erfassen (docs/VERSICHERUNGEN-PLAN.md, 4.7; P3).
+ * Anpassungsschreiben erfassen.
  *
  * **Die ganze Sorgfalt dieses Dialogs liegt auf zwei Datumsfeldern.** Sie
  * sehen gleich aus, stehen im Brief oft nebeneinander und bedeuten
@@ -25,7 +25,7 @@
  */
 
 import { useState, type FormEvent } from "react";
-import { Modal } from "../Modal";
+import { DetailPanel } from "../DetailPanel";
 import { formatMinorUnitsAsEuro, parseAmountToMinorUnits } from "../../lib/money";
 import {
   formatBasisPointsAsPercent,
@@ -105,6 +105,7 @@ export interface PremiumNoticeModalProps {
   error: string | null;
   onSubmit: (input: PremiumNoticeCreateInput) => void;
   onClose: () => void;
+  embedded?: boolean;
 }
 
 export function PremiumNoticeModal({
@@ -113,6 +114,7 @@ export function PremiumNoticeModal({
   error,
   onSubmit,
   onClose,
+  embedded = false,
 }: PremiumNoticeModalProps) {
   const [receivedOn, setReceivedOn] = useState("");
   const [effectiveOn, setEffectiveOn] = useState("");
@@ -230,239 +232,238 @@ export function PremiumNoticeModal({
 
   const blocked = blocksWindow();
 
-  return (
-    <Modal
-      title={`Beitragsanpassung erfassen · ${policy.insurer_name}`}
-      size="wide"
-      onClose={onClose}
-      className="insurance-detail-modal"
-    >
-      <form className="insurance-notice-form" onSubmit={handleSubmit}>
-        <p className="insurance-note">
-          Aus dem Schreiben entsteht kein zweiter Beitrag an der Police. Es hält fest, was der
-          Versicherer angekündigt hat – und woraus sich ein Sonderkündigungsrecht ergibt. Der neue
-          Betrag wandert erst mit „Betrag übernehmen“ in den Vertrag.
-        </p>
-
-        {/* Die beiden Daten stehen nebeneinander, damit der Unterschied
+  const form = (
+    <form className="insurance-notice-form" onSubmit={handleSubmit}>
+      {/* Die beiden Daten stehen nebeneinander, damit der Unterschied
             sichtbar ist statt erklärt. Untereinander läse man den zweiten
             Hilfetext nicht mehr. */}
-        <div className="insurance-date-pair">
-          <div className="insurance-form-field insurance-form-field--anchor">
-            <label className="insurance-form-label" htmlFor="premium-notice-received">
-              Schreiben erhalten am
-              <span className="insurance-anchor-mark">Fristanker</span>
-            </label>
-            {/* `aria-required` statt `required`: die native Pflichtpruefung
+      <div className="insurance-date-pair">
+        <div className="insurance-form-field insurance-form-field--anchor">
+          <label className="insurance-form-label" htmlFor="premium-notice-received">
+            Schreiben erhalten am
+            <span className="insurance-anchor-mark">Fristanker</span>
+          </label>
+          {/* `aria-required` statt `required`: die native Pflichtpruefung
                 verhindert das Submit-Ereignis, und damit liefe `handleSubmit`
                 nie - der Nutzer bekaeme die Blase des Browsers statt der
                 Begruendung, warum gerade DIESES Datum die Frist ausloest. Die
                 Ansage an Vorlesewerkzeuge bleibt, die Sperre faellt weg. */}
-            <input
-              id="premium-notice-received"
-              type="date"
-              className="form-input"
-              aria-required="true"
-              value={receivedOn}
-              onChange={(event) => setReceivedOn(event.target.value)}
-            />
-            <p className="insurance-form-help">
-              Der Tag, an dem der Brief bei Ihnen ankam – <strong>nicht</strong> das Datum auf dem
-              Briefkopf. § 40 Abs. 1 S. 1 VVG lässt die Frist ab Zugang laufen: ein Monat, in der
-              privaten Kranken- und Pflegeversicherung zwei. Ist der Tag unsicher, nehmen Sie den
-              spätesten, den Sie belegen können.
-            </p>
-          </div>
-
-          <div className="insurance-form-field">
-            <label className="insurance-form-label" htmlFor="premium-notice-effective">
-              Neuer Beitrag gilt ab
-              <span className="insurance-anchor-mark insurance-anchor-mark--off">
-                kein Fristanker
-              </span>
-            </label>
-            <input
-              id="premium-notice-effective"
-              type="date"
-              className="form-input"
-              aria-required="true"
-              value={effectiveOn}
-              onChange={(event) => setEffectiveOn(event.target.value)}
-            />
-            <p className="insurance-form-help">
-              Der Tag, ab dem der Versicherer den neuen Beitrag verlangt. Er verlängert die Frist
-              nicht. Er ist aber das früheste Datum, zu dem eine Kündigung wirkt – „mit sofortiger
-              Wirkung, frühestens jedoch zum Zeitpunkt des Wirksamwerdens der Erhöhung“.
-            </p>
-          </div>
-        </div>
-
-        <div className="insurance-form-grid">
-          <div className="insurance-form-field">
-            <label className="insurance-form-label" htmlFor="premium-notice-old">
-              Bisheriger Beitrag
-            </label>
-            <input
-              id="premium-notice-old"
-              type="text"
-              inputMode="decimal"
-              className="form-input"
-              placeholder="14,90"
-              value={oldAmount}
-              onChange={(event) => setOldAmount(event.target.value)}
-            />
-          </div>
-          <div className="insurance-form-field">
-            <label className="insurance-form-label" htmlFor="premium-notice-new">
-              Neuer Beitrag
-            </label>
-            <input
-              id="premium-notice-new"
-              type="text"
-              inputMode="decimal"
-              className="form-input"
-              placeholder="16,70"
-              value={newAmount}
-              onChange={(event) => setNewAmount(event.target.value)}
-            />
-          </div>
-          <div className="insurance-form-field">
-            <label className="insurance-form-label" htmlFor="premium-notice-frequency">
-              Zahlweise beider Beträge
-            </label>
-            <select
-              id="premium-notice-frequency"
-              className="form-input"
-              value={frequency}
-              onChange={(event) => setFrequency(event.target.value as PremiumNoticeFrequency | "")}
-            >
-              <option value="">Bitte wählen</option>
-              {NOTICE_FREQUENCIES.map((value) => (
-                <option key={value} value={value}>
-                  {FREQUENCY_LABEL[value]}
-                </option>
-              ))}
-            </select>
-            <p className="insurance-form-help">
-              Einmalbeiträge stehen hier nicht zur Wahl: ein Einmalbeitrag wird nicht angepasst.
-            </p>
-          </div>
-          <div className="insurance-form-field">
-            <label className="insurance-form-label" htmlFor="premium-notice-reason">
-              Anlass laut Schreiben
-            </label>
-            <select
-              id="premium-notice-reason"
-              className="form-input"
-              value={reason}
-              onChange={(event) => setReason(event.target.value as PremiumNoticeReason | "")}
-            >
-              <option value="">nicht angegeben</option>
-              {NOTICE_REASONS.map((value) => (
-                <option key={value} value={value}>
-                  {PREMIUM_NOTICE_REASON_LABEL[value]}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {deltaBp !== null && (
-          <p className="insurance-delta-preview">
-            Änderung: <strong>{formatBasisPointsAsPercent(deltaBp)}</strong>
-            {oldMinor !== null && newMinor !== null && (
-              <>
-                {" "}
-                <span className="insurance-kv-origin">
-                  {formatMinorUnitsAsEuro(oldMinor)} → {formatMinorUnitsAsEuro(newMinor)}
-                  {frequency ? ` · ${FREQUENCY_LABEL[frequency]}` : ""}
-                </span>
-              </>
-            )}
+          <input
+            id="premium-notice-received"
+            type="date"
+            className="form-input"
+            aria-required="true"
+            value={receivedOn}
+            onChange={(event) => setReceivedOn(event.target.value)}
+          />
+          <p className="insurance-form-help">
+            Der tatsächliche Zugang des Schreibens. Bei Unsicherheit den spätesten belegbaren Tag
+            eintragen.
           </p>
-        )}
+        </div>
 
-        {/* Vergleichsbeitrag: auf Kfz-Policen offen, sonst hinter einer Klappe.
+        <div className="insurance-form-field">
+          <label className="insurance-form-label" htmlFor="premium-notice-effective">
+            Neuer Beitrag gilt ab
+            <span className="insurance-anchor-mark insurance-anchor-mark--off">
+              kein Fristanker
+            </span>
+          </label>
+          <input
+            id="premium-notice-effective"
+            type="date"
+            className="form-input"
+            aria-required="true"
+            value={effectiveOn}
+            onChange={(event) => setEffectiveOn(event.target.value)}
+          />
+          <p className="insurance-form-help">
+            Ab diesem Tag kann die Kündigung frühestens wirken. Das Fristende bleibt gleich.
+          </p>
+        </div>
+      </div>
+
+      <div className="insurance-form-grid">
+        <div className="insurance-form-field">
+          <label className="insurance-form-label" htmlFor="premium-notice-old">
+            Bisheriger Beitrag
+          </label>
+          <input
+            id="premium-notice-old"
+            type="text"
+            inputMode="decimal"
+            className="form-input"
+            placeholder="14,90"
+            value={oldAmount}
+            onChange={(event) => setOldAmount(event.target.value)}
+          />
+        </div>
+        <div className="insurance-form-field">
+          <label className="insurance-form-label" htmlFor="premium-notice-new">
+            Neuer Beitrag
+          </label>
+          <input
+            id="premium-notice-new"
+            type="text"
+            inputMode="decimal"
+            className="form-input"
+            placeholder="16,70"
+            value={newAmount}
+            onChange={(event) => setNewAmount(event.target.value)}
+          />
+        </div>
+        <div className="insurance-form-field">
+          <label className="insurance-form-label" htmlFor="premium-notice-frequency">
+            Zahlweise beider Beträge
+          </label>
+          <select
+            id="premium-notice-frequency"
+            className="form-input"
+            value={frequency}
+            onChange={(event) => setFrequency(event.target.value as PremiumNoticeFrequency | "")}
+          >
+            <option value="">Bitte wählen</option>
+            {NOTICE_FREQUENCIES.map((value) => (
+              <option key={value} value={value}>
+                {FREQUENCY_LABEL[value]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="insurance-form-field">
+          <label className="insurance-form-label" htmlFor="premium-notice-reason">
+            Anlass laut Schreiben
+          </label>
+          <select
+            id="premium-notice-reason"
+            className="form-input"
+            value={reason}
+            onChange={(event) => setReason(event.target.value as PremiumNoticeReason | "")}
+          >
+            <option value="">nicht angegeben</option>
+            {NOTICE_REASONS.map((value) => (
+              <option key={value} value={value}>
+                {PREMIUM_NOTICE_REASON_LABEL[value]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {deltaBp !== null && (
+        <p className="insurance-delta-preview">
+          Änderung: <strong>{formatBasisPointsAsPercent(deltaBp)}</strong>
+          {oldMinor !== null && newMinor !== null && (
+            <>
+              {" "}
+              <span className="insurance-kv-origin">
+                {formatMinorUnitsAsEuro(oldMinor)} → {formatMinorUnitsAsEuro(newMinor)}
+                {frequency ? ` · ${FREQUENCY_LABEL[frequency]}` : ""}
+              </span>
+            </>
+          )}
+        </p>
+      )}
+
+      {/* Vergleichsbeitrag: auf Kfz-Policen offen, sonst hinter einer Klappe.
             Er ist kein Randfall, sondern der einzige Weg, eine Erhöhung zu
             erkennen, die sich hinter der jährlichen SF-Hochstufung versteckt -
             aber auf einer Hausratpolice steht er nie auf der Rechnung. */}
-        <div className="insurance-disclosure">
-          <button
-            type="button"
-            className="insurance-inline-button"
-            aria-expanded={comparisonOpen}
-            onClick={toggleComparison}
-          >
-            {comparisonOpen
-              ? "Vergleichsbeitrag ausblenden"
-              : "Auf der Rechnung steht ein Vergleichsbeitrag"}
-          </button>
-          {comparisonOpen && (
-            <div className="insurance-form-field">
-              <label className="insurance-form-label" htmlFor="premium-notice-comparison">
-                Vergleichsbeitrag
-              </label>
-              <input
-                id="premium-notice-comparison"
-                type="text"
-                inputMode="decimal"
-                className="form-input"
-                placeholder="leer lassen, wenn keiner ausgewiesen ist"
-                value={comparisonAmount}
-                onChange={(event) => setComparisonAmount(event.target.value)}
-              />
-              <p className="insurance-form-help">
-                Der Beitrag mit neuer Schadenfreiheitsklasse, aber <strong>ohne</strong> Typ-,
-                Regional- und Tarifanpassung. Liegt der neue Beitrag darüber, besteht das
-                Sonderkündigungsrecht – auch dann, wenn die Rechnung gegenüber dem Vorjahr insgesamt
-                sinkt.
-              </p>
-            </div>
-          )}
-        </div>
+      <div className="insurance-disclosure">
+        <button
+          type="button"
+          className="insurance-quiet-action"
+          aria-expanded={comparisonOpen}
+          onClick={toggleComparison}
+        >
+          {comparisonOpen ? "Vergleichsbeitrag ausblenden" : "Vergleichsbeitrag eintragen"}
+        </button>
+        {comparisonOpen && (
+          <div className="insurance-form-field">
+            <label className="insurance-form-label" htmlFor="premium-notice-comparison">
+              Vergleichsbeitrag
+            </label>
+            <input
+              id="premium-notice-comparison"
+              type="text"
+              inputMode="decimal"
+              className="form-input"
+              placeholder="leer lassen, wenn keiner ausgewiesen ist"
+              value={comparisonAmount}
+              onChange={(event) => setComparisonAmount(event.target.value)}
+            />
+            <p className="insurance-form-help">
+              Beitrag mit neuer Schadenfreiheitsklasse ohne Typ-, Regional- und Tarifanpassung. Ein
+              höherer neuer Beitrag kann das Sonderkündigungsrecht auslösen, auch bei insgesamt
+              gesunkener Rechnung.
+            </p>
+          </div>
+        )}
+      </div>
 
-        <label className="insurance-switch">
-          <input
-            type="checkbox"
-            checked={withBenefitIncrease}
-            onChange={(event) => setWithBenefitIncrease(event.target.checked)}
-          />
-          Mit entsprechender Leistungserweiterung
-        </label>
+      <label className="insurance-switch">
+        <input
+          type="checkbox"
+          checked={withBenefitIncrease}
+          onChange={(event) => setWithBenefitIncrease(event.target.checked)}
+        />
+        Mit entsprechender Leistungserweiterung
+      </label>
+      <p className="insurance-form-help">
+        Ankreuzen, wenn die Mehrleistung laut Schreiben der Erhöhung entspricht. Dann entfällt das
+        Sonderkündigungsrecht.
+      </p>
+
+      {blocked && <p className="insurance-derivation-warning">{blocked}</p>}
+
+      {problems.length > 0 && (
+        <ul className="insurance-error" role="alert">
+          {problems.map((problem) => (
+            <li key={problem}>{problem}</li>
+          ))}
+        </ul>
+      )}
+      {error && (
+        <p className="insurance-error" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div className="insurance-action-row">
+        <button type="submit" className="btn-primary" disabled={busy}>
+          {busy ? "Wird gespeichert …" : "Schreiben erfassen"}
+        </button>
+        <button type="button" className="insurance-quiet-action" onClick={onClose} disabled={busy}>
+          Abbrechen
+        </button>
+      </div>
+      <details className="insurance-form-details">
+        <summary>Fristberechnung und Übernahme</summary>
         <p className="insurance-form-help">
-          Nur ankreuzen, wenn das Schreiben eine Mehrleistung nennt, die der Erhöhung entspricht –
-          eine höhere Versicherungssumme, ein neuer Baustein. Dann entsteht kein Fenster.
+          Ab Zugang läuft die Frist nach § 40 Abs. 1 S. 1 VVG einen Monat. In der privaten Kranken-
+          und Pflegeversicherung sind es zwei Monate. Für die Berechnung zählt der tatsächliche
+          Zugang unabhängig vom Briefdatum.
         </p>
-
-        {blocked && <p className="insurance-derivation-warning">{blocked}</p>}
-
-        {problems.length > 0 && (
-          <ul className="insurance-error" role="alert">
-            {problems.map((problem) => (
-              <li key={problem}>{problem}</li>
-            ))}
-          </ul>
-        )}
-        {error && (
-          <p className="insurance-error" role="alert">
-            {error}
-          </p>
-        )}
-
-        <div className="insurance-action-row">
-          <button type="submit" className="btn-primary" disabled={busy}>
-            {busy ? "Wird gespeichert …" : "Schreiben erfassen"}
-          </button>
-          <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>
-            Abbrechen
-          </button>
-        </div>
-        <p className="insurance-settings-note">
-          Fristende, letzter sicherer Zustelltag und empfohlenes Handlungsdatum rechnet der Server –
-          samt Feiertagen des Bundeslands, in das die Kündigung geht. Sie erscheinen nach dem
-          Speichern im Register „Beiträge“.
+        <p className="insurance-form-help">
+          Fristende, letzter sicherer Zustelltag und Handlungstermin stehen nach dem Speichern unter
+          „Beiträge“. Die Berechnung berücksichtigt Feiertage am Zustellort.
         </p>
-      </form>
-    </Modal>
+        <p className="insurance-form-help">
+          „Betrag übernehmen“ schreibt den neuen Beitrag in den Vertrag.
+        </p>
+      </details>
+    </form>
+  );
+  if (embedded) return form;
+
+  return (
+    <DetailPanel
+      title={`Beitragsanpassung erfassen · ${policy.insurer_name}`}
+      size="wide"
+      onClose={onClose}
+      className="insurance-side-panel"
+    >
+      {form}
+    </DetailPanel>
   );
 }

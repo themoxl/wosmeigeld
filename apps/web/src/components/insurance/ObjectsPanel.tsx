@@ -1,5 +1,5 @@
 /**
- * Register "Objekte" (docs/VERSICHERUNGEN-PLAN.md, 4.5; P4).
+ * Register "Objekte".
  *
  * **Das Erwerbsdatum ist der Grund, warum es dieses Register gibt.** An ihm
  * haengt die Erwerberfrist nach § 96 Abs. 2 S. 2 VVG - ein Monat ab Erwerb,
@@ -256,11 +256,7 @@ export function ObjectsPanel({ policy, canEdit, lines = [] }: ObjectsPanelProps)
 
   return (
     <section className="insurance-panel" aria-labelledby="insurance-objects-title">
-      <h3 id="insurance-objects-title">Was ist hier versichert?</h3>
-      <p className="card-body">
-        Fahrzeug, Immobilie, Tier, Gerät oder Fahrrad. Dasselbe Objekt kann an mehreren Policen
-        hängen – ein Auto trägt Haftpflicht und Kasko.
-      </p>
+      <h3 id="insurance-objects-title">Versicherte Objekte</h3>
 
       {loadError && (
         <p className="insurance-error" role="alert">
@@ -323,22 +319,23 @@ export function ObjectsPanel({ policy, canEdit, lines = [] }: ObjectsPanelProps)
                 </p>
 
                 {!acquiredOn && (
-                  <p className="insurance-form-help">
-                    Ohne Erwerbsdatum ist die Erwerberfrist nach § 96 Abs. 2 S. 2 VVG nicht
-                    berechenbar – ein Monat ab Erwerb, gerechnet ab dem Folgetag. Sie wird dann
-                    nicht geschätzt, sondern gar nicht angezeigt.
-                  </p>
+                  <details className="insurance-form-details">
+                    <summary>Erwerberfrist nicht berechenbar</summary>
+                    <p className="insurance-form-help">
+                      Ohne Erwerbsdatum ist die Erwerberfrist nach § 96 Abs. 2 S. 2 VVG nicht
+                      berechenbar. Die Frist beträgt einen Monat ab Erwerb. Sie beginnt am Folgetag.
+                    </p>
+                  </details>
                 )}
                 {disposedOn && (
                   <p className="insurance-form-help">
-                    Die Veräußerung begründet kein Kündigungsrecht, sondern eine Anzeigepflicht (§
-                    97 Abs. 1 VVG). Das Objekt bleibt deshalb erfasst.
+                    Veräußerung melden (§ 97 Abs. 1 VVG). Das Objekt bleibt deshalb erfasst. Ein
+                    Kündigungsrecht entsteht dadurch nicht.
                   </p>
                 )}
                 {hasRegistrationHistory(entry.kind) && (
                   <p className="insurance-form-help">
-                    Kennzeichen und Halter stehen im Register „Kennzeichen“ – dort ist ein Wechsel
-                    eine neue Zeile und kein Überschreiben.
+                    Halter und Kennzeichen stehen im Register „Kennzeichen“.
                   </p>
                 )}
 
@@ -356,7 +353,7 @@ export function ObjectsPanel({ policy, canEdit, lines = [] }: ObjectsPanelProps)
                     {object && (
                       <button
                         type="button"
-                        className="insurance-inline-button"
+                        className="insurance-quiet-action"
                         onClick={() => setEditingId(object.id)}
                       >
                         {acquiredOn ? "Angaben bearbeiten" : "Erwerbsdatum nachtragen"}
@@ -389,7 +386,7 @@ export function ObjectsPanel({ policy, canEdit, lines = [] }: ObjectsPanelProps)
                     ) : (
                       <button
                         type="button"
-                        className="insurance-inline-button"
+                        className="insurance-quiet-action"
                         onClick={() => setPendingUnlink(entry.id)}
                       >
                         Verknüpfung lösen
@@ -447,9 +444,7 @@ export function ObjectsPanel({ policy, canEdit, lines = [] }: ObjectsPanelProps)
                 </select>
               </label>
               {available.length === 0 && !objectsQuery.isLoading && (
-                <p className="insurance-form-help">
-                  Es gibt kein weiteres Objekt im Haushalt, das noch nicht an dieser Police hängt.
-                </p>
+                <p className="insurance-form-help">Keine weiteren Objekte zum Verknüpfen.</p>
               )}
             </div>
           ) : (
@@ -490,16 +485,17 @@ export function ObjectsPanel({ policy, canEdit, lines = [] }: ObjectsPanelProps)
                 </label>
               </div>
 
-              <p className="insurance-form-help">
-                Das Erwerbsdatum ist der Anker der Erwerberfrist (§ 96 Abs. 2 S. 2 VVG): ein Monat
-                ab Erwerb, Fristbeginn am Folgetag. Es wird nie aus einem anderen Feld abgeleitet –
-                was hier nicht steht, gibt es für die Fristrechnung nicht.
-              </p>
+              <details className="insurance-form-details">
+                <summary>Erwerbsdatum und Erwerberfrist</summary>
+                <p className="insurance-form-help">
+                  Das eingetragene Erwerbsdatum ist der Anker der Erwerberfrist (§ 96 Abs. 2 S. 2
+                  VVG). Die Frist beträgt einen Monat ab Erwerb. Fristbeginn am Folgetag. Das Datum
+                  wird nie aus einem anderen Feld abgeleitet.
+                </p>
+              </details>
               {kind === "vehicle" && (
                 <p className="insurance-form-help">
-                  Kennzeichen und Halter tragen Sie danach im Register „Kennzeichen“ ein. Sie stehen
-                  dort als Historie, damit ein späterer Wechsel die alte Zuordnung nicht
-                  überschreibt.
+                  Kennzeichen und Halter anschließend im Register „Kennzeichen“ eintragen.
                 </p>
               )}
 
@@ -650,9 +646,8 @@ function ObjectDatesForm({
         </label>
       </div>
       <p className="insurance-form-help">
-        Der Erwerb trägt die Erwerberfrist (§ 96 Abs. 2 S. 2 VVG). Die Veräußerung trägt keine
-        Frist, sondern die Anzeigepflicht nach § 97 Abs. 1 VVG – sie erzeugt eine Aufgabe, keinen
-        Countdown.
+        Das Erwerbsdatum bestimmt die Erwerberfrist (§ 96 Abs. 2 S. 2 VVG). Die Veräußerung legt
+        eine Aufgabe zur Meldung an (§ 97 Abs. 1 VVG).
       </p>
       {problem && (
         <p className="insurance-error" role="alert">

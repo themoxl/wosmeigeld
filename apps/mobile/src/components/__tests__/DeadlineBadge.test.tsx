@@ -6,8 +6,7 @@ import type { InsurancePolicy, PolicyDeadline } from "../../api/types";
 import { DateWithSource, DeadlineBadge, deadlineAccessibilityLabel } from "../DeadlineBadge";
 import { isHostElementOfType } from "../testUtils";
 
-// Component-Tests fuer den EINZIGEN Renderpfad eines Fristdatums
-// (docs/VERSICHERUNGEN-PLAN.md, Abschnitt 2.4 und 7).
+// Component-Tests fuer den EINZIGEN Renderpfad eines Fristdatums.
 //
 // Der teuerste Fehler dieses Moduls ist eine Tageszahl unter einem Datum, das
 // niemand geprueft hat: sie sieht aus wie eine Zusage und ist eine Schaetzung.

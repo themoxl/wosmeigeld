@@ -1,0 +1,402 @@
+.insurance-side-panel .insurance-record,
+.insurance-side-panel .insurance-claim-detail {
+  gap: var(--space-3);
+}
+
+.insurance-record .insurance-field-label,
+.insurance-claim-detail .insurance-field-label {
+  color: var(--color-text-secondary);
+}
+
+.insurance-side-panel .insurance-date-origin {
+  color: var(--color-text-secondary);
+}
+
+.insurance-record .insurance-emergency {
+  padding: var(--space-3);
+}
+
+.insurance-record .insurance-emergency-title {
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.insurance-record .insurance-emergency-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+}
+
+.insurance-record .insurance-emergency-grid > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.insurance-contact-heading,
+.insurance-claim-list-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+}
+
+.insurance-contact-heading {
+  margin-bottom: var(--space-1);
+}
+
+.insurance-contact-number,
+.insurance-claim-shortcuts,
+.insurance-claim-termination-action {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+
+.insurance-contact-number {
+  max-width: 100%;
+}
+
+.insurance-contact-copy-feedback {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+#insurance-detail-panel-overview {
+  display: grid;
+  gap: var(--space-3);
+}
+
+#insurance-detail-panel-overview .insurance-action-card {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+.insurance-contact-referral {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.insurance-contact-referral .insurance-note {
+  margin: 0;
+}
+
+.insurance-record .insurance-completeness {
+  margin-top: var(--space-3);
+}
+
+.insurance-record-tabs .filter-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(5.15rem, 1fr));
+  gap: 2px;
+  width: 100%;
+  padding: 2px;
+  box-sizing: border-box;
+  overflow: visible;
+  background-color: var(--color-surface-raised);
+}
+
+.insurance-record-panel .insurance-record-tabs .filter-tab {
+  min-width: 0;
+  padding-inline: var(--space-1);
+  white-space: nowrap;
+}
+
+.insurance-record-tabs .filter-tab--active {
+  border-color: var(--color-border);
+}
+
+.insurance-record-tabs .filter-tab:focus-visible,
+.insurance-record-disclosure > summary:focus-visible,
+.insurance-record [data-policy-focus]:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.insurance-record-disclosure {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface-raised);
+}
+
+.insurance-record-disclosure > summary {
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: var(--space-3);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.insurance-record-disclosure[open] > summary {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.insurance-record-disclosure[open] > :not(summary) {
+  margin-inline: var(--space-3);
+}
+
+.insurance-record-disclosure[open] > :last-child {
+  margin-bottom: var(--space-3);
+}
+
+.insurance-record-disclosure--quiet {
+  border: 0;
+  background-color: transparent;
+}
+
+.insurance-record-disclosure--quiet > summary {
+  padding-inline: 0;
+}
+
+.insurance-record-disclosure--quiet[open] > :not(summary) {
+  margin-inline: 0;
+}
+
+.insurance-claim-overview {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface-raised);
+}
+
+.insurance-claim-overview-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.insurance-claim-overview-state h3 {
+  margin: 0;
+}
+
+.insurance-claim-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  font-size: 13px;
+}
+
+.insurance-claim-next span,
+.insurance-claim-next strong {
+  overflow-wrap: anywhere;
+}
+
+.insurance-claim-detail .insurance-action-card {
+  margin-top: 0;
+}
+
+.insurance-claim-detail .insurance-special-band {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-color: var(--color-border);
+  border-left: 3px solid var(--color-warning);
+  background-color: var(--color-surface-raised);
+}
+
+.insurance-claim-detail .insurance-special-band--open_undetermined {
+  border-left-color: var(--color-highlight);
+}
+
+.insurance-claim-detail .insurance-special-band--open_undetermined .insurance-special-band-title {
+  color: var(--color-text-primary);
+}
+
+.insurance-claim-detail .insurance-special-band--expired {
+  border-left-color: var(--color-border);
+}
+
+.insurance-claim-detail .insurance-special-band-main {
+  gap: var(--space-1);
+}
+
+.insurance-claim-detail .insurance-special-band-title {
+  font-size: 14px;
+}
+
+.insurance-claim-detail .insurance-special-band-dates dt,
+.insurance-deadline-legal dt {
+  color: var(--color-text-secondary);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.insurance-claim-detail .insurance-special-band-primary {
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+}
+
+.insurance-claim-termination-action {
+  font-size: 13px;
+}
+
+.insurance-claim-amounts.insurance-kv {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1) var(--space-3);
+}
+
+.insurance-claim-amounts .insurance-kv-row {
+  display: grid;
+  gap: 2px;
+}
+
+.insurance-claim-amounts .insurance-kv-row dd {
+  text-align: start;
+}
+
+.insurance-claim-amounts .insurance-kv-row:nth-last-child(-n + 2) {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.insurance-claim-detail .insurance-kv-row dd {
+  overflow-wrap: anywhere;
+}
+
+.insurance-claim-cell-label {
+  display: none;
+}
+
+.insurance-side-panel .insurance-deadline-record {
+  gap: var(--space-2);
+  margin-bottom: 0;
+  padding: var(--space-3);
+}
+
+.insurance-deadline-record .insurance-derivation-head {
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.insurance-deadline-record :is(.insurance-derivation-subject, .insurance-chain-body) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.insurance-deadline-result {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface-raised);
+}
+
+.insurance-deadline-dates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--space-2) var(--space-5);
+}
+
+.insurance-deadline-legal {
+  margin: 0;
+  font-size: 12px;
+}
+
+.insurance-deadline-legal dd {
+  margin: 2px 0 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.insurance-deadline-result .insurance-date-value {
+  font-size: 1.2rem;
+  font-weight: 650;
+}
+
+.insurance-deadline-result .insurance-note {
+  margin: 0;
+}
+
+@container (max-width: 640px) {
+  .insurance-claim-list .insurance-table {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .insurance-claim-list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .insurance-claim-list tbody {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .insurance-claim-list tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+  }
+
+  .insurance-claim-list tbody .txn-td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .insurance-claim-title-cell,
+  .insurance-claim-status-cell,
+  .insurance-claim-action-cell {
+    grid-column: 1 / -1;
+  }
+
+  .insurance-claim-cell-label {
+    display: block;
+    font-size: 11px;
+    color: var(--color-text-secondary);
+  }
+}
+
+@container (max-width: 450px) {
+  .insurance-record-tabs .filter-tabs {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .insurance-record-tabs .filter-tab,
+  .insurance-record-disclosure > summary,
+  .insurance-record-panel :is(.btn-primary, .btn-secondary, .form-input),
+  .insurance-deadline-record .btn-secondary {
+    min-height: 44px;
+  }
+
+  .insurance-record .insurance-emergency-grid a[href^="tel:"] {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+  }
+}
+
+@container (max-width: 332px) {
+  .insurance-record-tabs .filter-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px), (pointer: coarse) {
+  .insurance-record-panel .detail-panel__header .detail-panel__back {
+    min-height: 44px;
+  }
+}

@@ -29,11 +29,7 @@ export function PayeeMonthlyReport({
   return (
     <section className="report-ledger-section" aria-labelledby="payee-ledger-title">
       <div className="report-section-heading">
-        <div>
-          <p className="report-eyebrow">Zahlungsziele</p>
-          <h2 id="payee-ledger-title">Empfänger nach Monat</h2>
-        </div>
-        <p>Exakte Monatswerte statt eines schwer vergleichbaren Durchschnitts.</p>
+        <h2 id="payee-ledger-title">Empfänger nach Monat</h2>
       </div>
       <ReportLimitNotice result={result} />
       <ReportMonthlyTable
@@ -48,7 +44,7 @@ export function PayeeMonthlyReport({
               value: row.id,
               from_date: month.from,
               to_date: month.to,
-              direction: "expense",
+              cashflowRole: "expense",
             }),
           )
         }

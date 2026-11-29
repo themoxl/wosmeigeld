@@ -1,5 +1,4 @@
-// Endpunkte des KI-Felds (docs/KI-FELD-SCHNITTSTELLE.md, Abschnitt
-// "Endpunkte"). Kopfzeilen, Basis-URL und Fehlertexte kommen aus lib/api.ts;
+// Endpunkte des KI-Felds. Kopfzeilen, Basis-URL und Fehlertexte kommen aus lib/api.ts;
 // hier stehen nur Pfade und Koerper.
 
 import { apiFetch, apiFetchResponse } from "./api";

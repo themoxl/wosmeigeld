@@ -1,4 +1,4 @@
-"""API-Vertraege des Versicherungsmoduls (docs/VERSICHERUNGEN-PLAN.md, P1).
+"""API-Vertraege des Versicherungsmoduls.
 
 Zwei Dinge unterscheiden diese Modelle von denen der Nachbarmodule:
 
@@ -109,7 +109,7 @@ class InsuranceCoverageKey(BaseModel):
 class PolicyPremium(BaseModel):
     """Der Geldfall einer Police, als Ausgabeform.
 
-    `kind` macht die drei Faelle aus dem Plan in der Oberflaeche unterscheidbar,
+    `kind` macht die drei Faelle in der Oberflaeche unterscheidbar,
     ohne dass sie aus dem Vorhandensein von Feldern erraten werden muessen.
     """
 
@@ -205,7 +205,7 @@ class InsurancePolicy(BaseModel):
     # eines abstrakten Status: "Hauptfaelligkeit bestaetigen" sagt, was zu tun
     # ist, "unvollstaendig" nicht.
     next_task: str | None
-    # Buendel (P4, Plan 3.9): die Wurzelpolice dieser Kindpolice. Der Wert kommt
+    # Buendel: die Wurzelpolice dieser Kindpolice. Der Wert kommt
     # aus der Zeile und ist deshalb keine Behauptung - ohne ihn waere eine
     # einmal gesetzte Buendelzuordnung nach dem Neuladen unsichtbar, und die
     # geteilte Scheinnummer staende ohne erkennbaren Grund zweimal da.
@@ -447,7 +447,7 @@ class BackfillPreviewItem(BaseModel):
 class BackfillPreview(BaseModel):
     """Was die Uebernahme anlegen wuerde - vor dem Anlegen.
 
-    Der Plan verlangt eine Vorschau statt eines stillen Laufs: die Uebernahme
+    Eine Vorschau statt eines stillen Laufs: die Uebernahme
     beruehrt den Bestand, und der Nutzer soll vorher sehen, was entsteht.
     """
 
@@ -500,7 +500,7 @@ class InsuranceSettings(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Beitragsanpassungen (P3)
+# Beitragsanpassungen
 # ---------------------------------------------------------------------------
 
 # Teilmenge von `Frequency`: 'weekly' und 'single' fehlen bewusst. Ein
@@ -592,8 +592,8 @@ class PremiumNoticeCreate(BaseModel):
     """Was auf dem Anschreiben steht.
 
     `received_on` ist bewusst optional deklariert und nicht ueber Pydantic
-    erzwungen: der Plan sieht fuer den fehlenden Zugang einen eigenen
-    Fehlercode vor (`insurance_notice_missing_received_on`), weil "ohne
+    erzwungen: fuer den fehlenden Zugang gibt es einen eigenen
+    Fehlercode (`insurance_notice_missing_received_on`), weil "ohne
     Zugangsdatum entsteht keine Frist, sondern eine Rueckfrage" eine fachliche
     Antwort ist und keine Schemaverletzung. Der Dienst weist sie mit genau
     diesem Code ab.
@@ -719,7 +719,7 @@ class PremiumHistory(BaseModel):
 
 
 class PolicyReplaceRequest(BaseModel):
-    """Gesellschaftswechsel mit Historienmitnahme (Plan 4.15).
+    """Gesellschaftswechsel mit Historienmitnahme.
 
     Entweder eine bestehende Police wird als Nachfolgerin verknuepft, oder eine
     neue wird in derselben Transaktion angelegt - nie beides.
@@ -760,7 +760,7 @@ class PolicyReplacement(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Beteiligte, Objekte, Deckungsbausteine (P4)
+# Beteiligte, Objekte, Deckungsbausteine
 # ---------------------------------------------------------------------------
 
 # Rollen aus GDV Anlage 7, reduziert auf das, was privat vorkommt - und
@@ -1031,7 +1031,7 @@ class PolicyObjectCreate(BaseModel):
 
 
 class PolicyBundle(BaseModel):
-    """Buendelzuordnung (Plan 3.9): Kasko unter Kfz-Haftpflicht, Elementar
+    """Buendelzuordnung: Kasko unter Kfz-Haftpflicht, Elementar
     unter Wohngebaeude.
 
     `parent_policy_id = null` loest das Buendel wieder auf. Genau eine Ebene -
@@ -1058,7 +1058,7 @@ class PolicyBundleResult(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Schaden- und Leistungsfaelle (P5)
+# Schaden- und Leistungsfaelle
 # ---------------------------------------------------------------------------
 
 # Der Statusweg eines Vorgangs. 'draft' ist der erfasste, aber noch nicht
@@ -1426,7 +1426,7 @@ class ClaimTransactionCandidate(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Erstattungsbruecke (P5, Plan 9.1)
+# Erstattungsbruecke
 # ---------------------------------------------------------------------------
 
 
@@ -1473,7 +1473,7 @@ class PayerPolicySuggestion(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Bedarfsabgleich (P6, Plan 4.9 und 10)
+# Bedarfsabgleich
 # ---------------------------------------------------------------------------
 # Drei Eigenheiten unterscheiden diesen Abschnitt vom Rest der Datei:
 #
@@ -1525,14 +1525,14 @@ TargetMetric = Literal[
     "benefit_rate_formula",
     "not_needed",
 ]
-# Die zwei Ausschlussarten aus Plan 10.3 ("Person setzt aus", "Police zaehlt
+# Die zwei Ausschlussarten ("Person setzt aus", "Police zaehlt
 # nicht als Erfuellung") und ihr Spiegelbild aus R24 ("Police zaehlt als
 # vorhanden"). Sie stehen als Datenzeile im Katalog und nicht als Sonderlogik im
 # Auswerter - genau dafuer ist die Datenzeilenform da.
 SpecialKind = Literal["person_suspends", "policy_not_counted", "policy_counts"]
 # Geschlossene Liste benannter Funktionen, KEIN auswertbarer Ausdruck: ein
 # Ausdrucksfeld waere wieder die untestbare Mini-Sprache, die die
-# Operatorbeschraenkung der Bedingungsseite gerade verhindert (Plan 10.1).
+# Operatorbeschraenkung der Bedingungsseite gerade verhindert.
 TargetFormula = Literal[
     "contents_value_per_sqm",
     "open_debt",
@@ -1544,20 +1544,20 @@ TargetFormula = Literal[
 PetKind = Literal["dog", "horse", "cat", "small_animal"]
 DoubleInsuranceKind = Literal["same_line", "contained_in"]
 # 'established' heisst "beide Seiten sind erfasst", 'unclear' heisst woertlich
-# "koennte doppelt sein, ich weiss es aber nicht" (Plan 10.4).
+# "koennte doppelt sein, ich weiss es aber nicht".
 DoubleInsuranceCertainty = Literal["established", "unclear"]
 
 
 # ---------------------------------------------------------------------------
-# Die Regel selbst (Plan 10.1)
+# Die Regel selbst
 # ---------------------------------------------------------------------------
 # Die Regeln liegen als DATENZEILEN in app/data/insurance_rules.py und werden
 # von insurance_needs_service ausgewertet. Ihr Typ steht hier und nicht im
 # Dienst, damit die Datendatei ihn importieren kann, ohne den Auswerter zu
 # importieren - sonst entstuende ein Ringschluss zwischen Daten und Dienst.
 #
-# Der Modellvalidator ist der "Auswerter", gegen den der Plan den Seed geprueft
-# wissen will: jede Regel muss zu ihrer target_metric die dort geforderten
+# Der Modellvalidator ist der "Auswerter", gegen den der Seed geprueft wird:
+# jede Regel muss zu ihrer target_metric die dort geforderten
 # Felder tragen und darf keine anderen setzen. Ein Regelsatz, der das verletzt,
 # faellt beim Laden auf und erzeugt KEINEN Befund - eine fehlende Regel meldet
 # keine Luecke, das ist die sichere Richtung.
@@ -1568,7 +1568,7 @@ _CONDITION_COMPARATORS = frozenset({"in", "gt", "lt", "eq", "is_null"})
 
 
 def _validate_condition(node: Any, path: str = "condition") -> None:
-    """Prueft eine Bedingung gegen das geschlossene Vokabular aus Plan 10.1.
+    """Prueft eine Bedingung gegen das geschlossene Vokabular.
 
     Erlaubt sind ausschliesslich `all`, `any` und ein Vergleich der Form
     `{"fact": ..., <op>: ...}` mit genau einem Operator aus
@@ -1630,7 +1630,7 @@ def condition_facts(node: Any) -> list[str]:
 
 
 class InsuranceRule(BaseModel):
-    """Eine Regel des Bedarfsabgleichs, in der Notation aus Plan 10.1.
+    """Eine Regel des Bedarfsabgleichs in geschlossener Notation.
 
     Unveraenderlich und mit `extra="forbid"`: ein Tippfehler im Feldnamen soll
     beim Laden auffallen und nicht still eine Regel ohne Zielwert erzeugen. Die
@@ -1746,7 +1746,7 @@ class InsuranceRule(BaseModel):
         return found
 
 
-# Wortgleich zur Plan-Notation 10.1, damit die Datenzeilen in
+# Kurzname, damit die Datenzeilen in
 # app/data/insurance_rules.py `Rule(rule_key=...)` heissen duerfen.
 Rule = InsuranceRule
 
@@ -1864,7 +1864,7 @@ class RuleDecision(BaseModel):
 class NeedsFinding(BaseModel):
     """Ein einzelner Befund. Traegt seine Regel, seine Angaben, seine Policen.
 
-    `outcome` ist der Ergebniszustand aus Plan 10.2. `unclear` ist ein
+    `outcome` ist der Ergebniszustand. `unclear` ist ein
     vollwertiges Ergebnis und wird NIE als Luecke gezaehlt: wo Angaben fehlen,
     sagt der Abgleich das, statt eine Luecke zu behaupten, die es womoeglich
     nicht gibt.

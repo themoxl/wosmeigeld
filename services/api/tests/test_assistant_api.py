@@ -1,7 +1,7 @@
 """KI-Feld gegen die echte Datenbank: Endpunkte, Warteschlange, Lauf im
 "Worker" (execute_run mit gefaelschtem Modellserver) und NDJSON-Strom.
 
-Vertrag: docs/KI-FELD-SCHNITTSTELLE.md. Geprueft wird, was die Oberflaeche
+Geprueft wird, was die Oberflaeche
 voraussetzt: CRUD und Privatheit der Chats (fremder Chat 404, Betrachter
 darf fragen), Einreihen mit Idempotenz ueber request_id, Abbrechen (wartend
 sofort, laufend schliesst die Verbindung zum Modell), Wiederholen,

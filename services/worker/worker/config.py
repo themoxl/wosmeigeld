@@ -1,5 +1,7 @@
 from functools import lru_cache
+from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -16,6 +18,20 @@ class Settings(BaseSettings):
     environment: str = "development"
     redis_url: str = "redis://redis:6379/0"
     worker_heartbeat_interval_seconds: int = 15
+    # Der Launcher reserviert einen eigenen Pool fuer interaktive Anfragen.
+    # None: Wert ergibt sich aus dem Profil. Prozess- und Threadzahlen sind
+    # absichtlich begrenzt; mehr Slots bedeuten mehr RAM/DB-Verbindungen.
+    worker_profile: Literal["sparsam", "balanced", "performance"] = "balanced"
+    worker_interactive_processes: int | None = Field(default=None, ge=1, le=8)
+    worker_interactive_threads: int | None = Field(default=None, ge=1, le=16)
+    worker_finance_processes: int | None = Field(default=None, ge=1, le=8)
+    worker_finance_threads: int | None = Field(default=None, ge=1, le=16)
+    worker_documents_processes: int | None = Field(default=None, ge=1, le=8)
+    worker_documents_threads: int | None = Field(default=None, ge=1, le=16)
+    worker_maintenance_processes: int | None = Field(default=None, ge=1, le=8)
+    worker_maintenance_threads: int | None = Field(default=None, ge=1, le=16)
+    worker_background_processes: int | None = Field(default=None, ge=1, le=8)
+    worker_background_threads: int | None = Field(default=None, ge=1, le=16)
     database_url: str = "postgresql+psycopg://postgres:postgres@host.docker.internal:55322/postgres"
     lm_studio_base_url: str = "http://host.docker.internal:1234/v1"
 

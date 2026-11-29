@@ -1,4 +1,4 @@
-"""Analytics-Erweiterung um `project`/`project_cost_item` (Plan 11.6, P5).
+"""Analytics-Erweiterung um `project`/`project_cost_item`.
 
 Beide Felder sind bewusst nur filterbar, nie gruppierbar: project_cost_actuals
 haengt wie transaction_splits unabhaengig an transaction_id, ein JOIN in der
@@ -145,7 +145,7 @@ def test_project_allocation_never_multiplies_the_total_sum(
 ) -> None:
     """Der zentrale Regressionstest: 2 Splits x 2 Projektzuordnungen auf
     derselben Buchung duerfen die ungefilterte Summe NICHT auf das
-    Vierfache aufblaehen (Plan 11.6)."""
+    Vierfache aufblaehen."""
     result = _run(
         headers,
         {

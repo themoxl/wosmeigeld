@@ -8,7 +8,7 @@ import {
 } from "../../hooks/useScenarios";
 import { draftsToChanges, type ChangeDraft } from "./changeDrafts";
 
-// Speichern, Laden und Verwalten von Szenarien (Plan Stufe 7).
+// Speichern, Laden und Verwalten von Szenarien.
 //
 // Der Entwurf im Editor bleibt der Normalfall - gespeichert wird nur, was man
 // wiedersehen will. Deshalb ist das hier eine Leiste ueber dem Editor und
@@ -126,7 +126,12 @@ export function ScenarioBar({
               if (event.key === "Escape") setNaming(false);
             }}
           />
-          <button type="button" className="btn-primary" disabled={create.isPending} onClick={saveAsNew}>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={create.isPending}
+            onClick={saveAsNew}
+          >
             Speichern
           </button>
           <button type="button" className="btn-secondary" onClick={() => setNaming(false)}>
@@ -145,7 +150,9 @@ export function ScenarioBar({
           {scenarios.map((scenario) => (
             <li
               key={scenario.id}
-              className={scenario.id === activeId ? "scenario-item scenario-item--active" : "scenario-item"}
+              className={
+                scenario.id === activeId ? "scenario-item scenario-item--active" : "scenario-item"
+              }
             >
               <button
                 type="button"
@@ -211,4 +218,3 @@ export function ScenarioBar({
     </div>
   );
 }
-

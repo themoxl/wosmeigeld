@@ -104,7 +104,7 @@ function getCount(requests: CapturedRequest[], path: string): number {
   return requests.filter((entry) => entry.url.includes(path) && methodOf(entry) === "GET").length;
 }
 
-function renderAssetsPage(page: "assets" | "debts", requests: CapturedRequest[]) {
+function renderAssetsPage(page: "assets" | "debts", requests: CapturedRequest[], path = "/") {
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -147,6 +147,20 @@ function renderAssetsPage(page: "assets" | "debts", requests: CapturedRequest[])
       if (url.endsWith("/v1/reports/net-worth")) {
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(netWorth) });
       }
+      if (url.endsWith("/v1/debt-plans/plan-1")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ id: "plan-1", name: "Baufinanzierung" }),
+        });
+      }
+      if (url.includes("/v1/documents?")) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ items: [], total: 0, limit: 50, offset: 0 }),
+        });
+      }
       if (/\/v1\/me(?:\?|$)/.test(url)) {
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(meResponse) });
       }
@@ -157,7 +171,7 @@ function renderAssetsPage(page: "assets" | "debts", requests: CapturedRequest[])
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <AuthProvider>
           <HouseholdProvider>
             {page === "assets" ? <AssetsPage /> : <DebtsPage />}
@@ -168,20 +182,75 @@ function renderAssetsPage(page: "assets" | "debts", requests: CapturedRequest[])
   );
 }
 
-describe("Inline-Workflows für Vermögen und Schulden", () => {
+describe("Übersicht und Workflows für Vermögen und Schulden", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it("legt einen Vermögenswert in der permanenten Add-Zeile an und leert sie", async () => {
+  it.each([
+    ["assets", "/vermoegen?asset_id=asset-2", "Autokredit", "asset", "asset-2"],
+    ["debts", "/schulden?debt_plan_id=plan-1", "Baufinanzierung", "debt", "plan-1"],
+  ] as const)("öffnet den im DMS verlinkten Datensatz (%s)", async (page, path, name, type, id) => {
+    const requests: CapturedRequest[] = [];
+    renderAssetsPage(page, requests, path);
+    const dialog = await screen.findByRole("dialog", { name: `Dokumente: ${name}` });
+    expect(within(dialog).getByRole("heading", { name: "Dokumente" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        requests.some(({ url }) => {
+          const parsed = new URL(url, "http://localhost");
+          return (
+            parsed.pathname === "/v1/documents" &&
+            parsed.searchParams.get("entity_type") === type &&
+            parsed.searchParams.get("entity_id") === id
+          );
+        }),
+      ).toBe(true),
+    );
+  });
+
+  it.each([
+    ["assets", "Tagesgeld", "asset-1"],
+    ["debts", "Autokredit", "asset-2"],
+  ] as const)("zeigt die Dokumente einer konkreten Position (%s)", async (page, name, id) => {
+    const requests: CapturedRequest[] = [];
+    const user = userEvent.setup();
+    renderAssetsPage(page, requests);
+    const button = await screen.findByRole("button", { name: `Dokumente zu ${name}` });
+    expect(getCount(requests, "/v1/documents")).toBe(0);
+    await user.click(button);
+    const dialog = await screen.findByRole("dialog", { name: `Dokumente: ${name}` });
+    expect(within(dialog).getByRole("heading", { name: "Dokumente" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        requests.some(({ url }) => {
+          const parsed = new URL(url, "http://localhost");
+          return (
+            parsed.pathname.endsWith("/v1/documents") &&
+            parsed.searchParams.get("entity_type") === "asset" &&
+            parsed.searchParams.get("entity_id") === id
+          );
+        }),
+      ).toBe(true),
+    );
+  });
+
+  it("zeigt eine lesbare Übersicht und legt einen Vermögenswert erst im geöffneten Formular an", async () => {
     const requests: CapturedRequest[] = [];
     const user = userEvent.setup();
     renderAssetsPage("assets", requests);
 
+    expect(
+      await screen.findByRole("table", { name: "Erfasste Vermögenswerte" }),
+    ).toBeInTheDocument();
+    await screen.findByRole("button", { name: "Vermögenswert Tagesgeld bearbeiten" });
+    expect(screen.queryByLabelText("Tagesgeld: Aktueller Wert")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Neuer Vermögenswert: Bezeichnung")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "+ Vermögenswert" }));
     const nameInput = await screen.findByLabelText("Neuer Vermögenswert: Bezeichnung");
     const valueInput = screen.getByLabelText("Neuer Vermögenswert: Aktueller Wert");
-    expect(screen.queryByRole("button", { name: "+ Vermögenswert" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
 
     await user.type(nameInput, "ETF-Depot");
     await user.selectOptions(screen.getByLabelText("Neuer Vermögenswert: Klasse"), "depot");
@@ -198,21 +267,24 @@ describe("Inline-Workflows für Vermögen und Schulden", () => {
         asset_class: "depot",
         current_value_minor: 1250000,
       });
-      expect(nameInput).toHaveValue("");
-      expect(valueInput).toHaveValue("");
-      expect(nameInput).toHaveFocus();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
+    await user.click(screen.getByRole("button", { name: "+ Vermögenswert" }));
+    expect(screen.getByLabelText("Neuer Vermögenswert: Bezeichnung")).toHaveValue("");
+    expect(screen.getByLabelText("Neuer Vermögenswert: Aktueller Wert")).toHaveValue("");
   });
 
-  it("legt eine Schuld mit Zinssatz und Monatsrate inline an und leert sie", async () => {
+  it("legt eine Schuld mit Zinssatz und Monatsrate im Formular an", async () => {
     const requests: CapturedRequest[] = [];
     const user = userEvent.setup();
     renderAssetsPage("debts", requests);
 
+    await screen.findByRole("button", { name: "Schuld Autokredit bearbeiten" });
+    expect(screen.getByRole("table", { name: "Erfasste Schulden" })).toHaveTextContent("44 Mon.");
+    await user.click(screen.getByRole("button", { name: "+ Schuld erfassen" }));
     const nameInput = await screen.findByLabelText("Neue Schuld: Bezeichnung");
     const valueInput = screen.getByLabelText("Neue Schuld: Restschuld");
-    expect(screen.queryByRole("button", { name: "+ Schuld erfassen" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
 
     await user.type(nameInput, "Küchenkredit");
     await user.type(screen.getByLabelText("Neue Schuld: Zinssatz"), "4,25");
@@ -232,31 +304,31 @@ describe("Inline-Workflows für Vermögen und Schulden", () => {
         interest_rate_percent: 4.25,
         monthly_payment_minor: 25000,
       });
-      expect(nameInput).toHaveValue("");
-      expect(valueInput).toHaveValue("");
-      expect(nameInput).toHaveFocus();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
   });
 
-  it("speichert Name und Klasse eines Vermögenswerts per Enter beziehungsweise Blur", async () => {
+  it("speichert Name und Klasse eines Vermögenswerts zusammen erst nach Bestätigung", async () => {
     const requests: CapturedRequest[] = [];
     const user = userEvent.setup();
     renderAssetsPage("assets", requests);
 
+    await user.click(
+      await screen.findByRole("button", { name: "Vermögenswert Tagesgeld bearbeiten" }),
+    );
     const nameInput = await screen.findByLabelText("Tagesgeld: Bezeichnung");
     expect(nameInput).toHaveAttribute("title", "Tagesgeld");
     await user.clear(nameInput);
     await user.type(nameInput, "Liquiditätsreserve");
-    await user.keyboard("{Enter}");
-    await waitFor(() => {
-      expect(patchBodies(requests, "asset-1")).toContainEqual({ name: "Liquiditätsreserve" });
-    });
-
     const classSelect = screen.getByLabelText("Tagesgeld: Klasse");
     await user.selectOptions(classSelect, "depot");
     await user.tab();
+    expect(patchBodies(requests, "asset-1")).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Änderungen speichern" }));
     await waitFor(() => {
-      expect(patchBodies(requests, "asset-1")).toContainEqual({ asset_class: "depot" });
+      expect(patchBodies(requests, "asset-1")).toEqual([
+        { name: "Liquiditätsreserve", asset_class: "depot" },
+      ]);
     });
   });
 
@@ -265,6 +337,9 @@ describe("Inline-Workflows für Vermögen und Schulden", () => {
     const user = userEvent.setup();
     renderAssetsPage("assets", requests);
 
+    await user.click(
+      await screen.findByRole("button", { name: "Vermögenswert Altbestand bearbeiten" }),
+    );
     const existingSelect = await screen.findByLabelText("Altbestand: Klasse");
     expect(existingSelect).toHaveValue("loan");
     expect(
@@ -272,18 +347,20 @@ describe("Inline-Workflows für Vermögen und Schulden", () => {
     ).toBeInTheDocument();
 
     await user.click(existingSelect);
-    await user.tab();
+    await user.click(screen.getByRole("button", { name: "Änderungen speichern" }));
     expect(patchBodies(requests, "asset-3")).toHaveLength(0);
 
+    await user.click(screen.getByRole("button", { name: "+ Vermögenswert" }));
     const addSelect = screen.getByLabelText("Neuer Vermögenswert: Klasse");
     expect(within(addSelect).queryByRole("option", { name: /Kredit/ })).not.toBeInTheDocument();
   });
 
-  it("speichert Zinssatz, Monatsrate und Restschuld einer Schuld direkt", async () => {
+  it("speichert Zinssatz, Monatsrate und Restschuld einer Schuld gemeinsam", async () => {
     const requests: CapturedRequest[] = [];
     const user = userEvent.setup();
     renderAssetsPage("debts", requests);
 
+    await user.click(await screen.findByRole("button", { name: "Schuld Autokredit bearbeiten" }));
     const rateInput = await screen.findByLabelText("Autokredit: Zinssatz");
     await user.clear(rateInput);
     await user.type(rateInput, "3,75");
@@ -292,23 +369,21 @@ describe("Inline-Workflows für Vermögen und Schulden", () => {
     const paymentInput = screen.getByLabelText("Autokredit: Rate pro Monat");
     await user.clear(paymentInput);
     await user.type(paymentInput, "350,00");
-    await user.keyboard("{Enter}");
+    await user.tab();
 
     const valueInput = screen.getByLabelText("Autokredit: Restschuld");
     await user.clear(valueInput);
     await user.type(valueInput, "11.500,00");
     await user.tab();
+    expect(patchBodies(requests, "asset-2")).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Änderungen speichern" }));
 
     await waitFor(() => {
-      expect(patchBodies(requests, "asset-2")).toEqual(
-        expect.arrayContaining([
-          { interest_rate_percent: 3.75 },
-          { monthly_payment_minor: 35000 },
-          { current_value_minor: 1150000 },
-        ]),
-      );
+      expect(patchBodies(requests, "asset-2")).toEqual([
+        { interest_rate_percent: 3.75, monthly_payment_minor: 35000, current_value_minor: 1150000 },
+      ]);
     });
-    expect(screen.getByText("44")).toBeInTheDocument();
+    expect(screen.getByText("44 Mon.")).toBeInTheDocument();
   });
 
   it("stellt Escape ohne PATCH wieder her und hält ungültige Werte lokal", async () => {
@@ -316,23 +391,29 @@ describe("Inline-Workflows für Vermögen und Schulden", () => {
     const user = userEvent.setup();
     renderAssetsPage("assets", requests);
 
-    const nameInput = await screen.findByLabelText("Tagesgeld: Bezeichnung");
+    await user.click(
+      await screen.findByRole("button", { name: "Vermögenswert Tagesgeld bearbeiten" }),
+    );
+    let nameInput = await screen.findByLabelText("Tagesgeld: Bezeichnung");
     await user.clear(nameInput);
     await user.type(nameInput, "Entwurf");
     await user.keyboard("{Escape}");
-    expect(nameInput).toHaveValue("Tagesgeld");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(patchBodies(requests, "asset-1")).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Vermögenswert Tagesgeld bearbeiten" }));
+    nameInput = screen.getByLabelText("Tagesgeld: Bezeichnung");
+    expect(nameInput).toHaveValue("Tagesgeld");
 
     const valueInput = screen.getByLabelText("Tagesgeld: Aktueller Wert");
     await user.clear(valueInput);
     await user.type(valueInput, "-1");
-    await user.tab();
+    await user.click(screen.getByRole("button", { name: "Änderungen speichern" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Wert ungültig");
     expect(valueInput).toHaveValue("-1");
     expect(patchBodies(requests, "asset-1")).toHaveLength(0);
 
     await user.clear(nameInput);
-    await user.tab();
+    await user.click(screen.getByRole("button", { name: "Änderungen speichern" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Name fehlt");
     expect(nameInput).toHaveValue("");
   });
@@ -345,16 +426,18 @@ describe("Inline-Workflows für Vermögen und Schulden", () => {
     await user.click(
       await screen.findByRole("button", { name: "Wertverlauf für Tagesgeld anzeigen" }),
     );
-    expect(await screen.findByText("2026-08-04")).toBeInTheDocument();
+    const valuationDate = await screen.findByText("04.08.2026");
+    expect(valuationDate).toHaveAttribute("datetime", "2026-08-04");
 
     const initialAssetsGets = getCount(requests, "/v1/assets");
     const initialNetWorthGets = getCount(requests, "/v1/reports/net-worth");
     const initialValuationGets = getCount(requests, "/v1/assets/asset-1/valuations");
 
+    await user.click(screen.getByRole("button", { name: "Vermögenswert Tagesgeld bearbeiten" }));
     const valueInput = screen.getByLabelText("Tagesgeld: Aktueller Wert");
     await user.clear(valueInput);
     await user.type(valueInput, "1.500,00");
-    await user.tab();
+    await user.click(screen.getByRole("button", { name: "Änderungen speichern" }));
 
     await waitFor(() => {
       expect(patchBodies(requests, "asset-1")).toContainEqual({ current_value_minor: 150000 });
@@ -366,7 +449,7 @@ describe("Inline-Workflows für Vermögen und Schulden", () => {
     });
   });
 
-  it("löscht erst nach der expliziten Inline-Bestätigung", async () => {
+  it("löscht erst nach der expliziten Bestätigung", async () => {
     const requests: CapturedRequest[] = [];
     const user = userEvent.setup();
     renderAssetsPage("debts", requests);
@@ -387,7 +470,7 @@ describe("Inline-Workflows für Vermögen und Schulden", () => {
     });
   });
 
-  it("kann die Inline-Löschbestätigung wieder abbrechen", async () => {
+  it("kann die Löschbestätigung wieder abbrechen", async () => {
     const requests: CapturedRequest[] = [];
     const user = userEvent.setup();
     renderAssetsPage("assets", requests);
@@ -395,14 +478,38 @@ describe("Inline-Workflows für Vermögen und Schulden", () => {
     await user.click(
       await screen.findByRole("button", { name: "Vermögenswert Tagesgeld löschen" }),
     );
-    const actionCell = screen
-      .getByRole("button", { name: "Vermögenswert Tagesgeld wirklich löschen" })
-      .closest("td");
-    await user.click(within(actionCell as HTMLElement).getByRole("button", { name: /abbrechen/i }));
+    const dialog = screen.getByRole("dialog", { name: "Vermögenswert löschen" });
+    await user.click(within(dialog).getByRole("button", { name: /abbrechen/i }));
 
     expect(
       screen.queryByRole("button", { name: "Vermögenswert Tagesgeld wirklich löschen" }),
     ).not.toBeInTheDocument();
     expect(requests.some((entry) => methodOf(entry) === "DELETE")).toBe(false);
+  });
+
+  it("filtert und zeigt Gesamtsalden unabhängig von der Liste, ohne Daten zu ändern", async () => {
+    const requests: CapturedRequest[] = [];
+    const user = userEvent.setup();
+    renderAssetsPage("assets", requests);
+    await screen.findByRole("button", { name: "Vermögenswert Tagesgeld bearbeiten" });
+    const table = screen.getByRole("table", { name: "Erfasste Vermögenswerte" });
+    expect(screen.getByRole("heading", { name: "Nettovermögen" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Vermögensaufteilung" })).toBeInTheDocument();
+    await user.type(screen.getByRole("searchbox", { name: "Vermögen durchsuchen" }), "Tagesgeld");
+    expect(
+      within(table).getByRole("button", { name: "Vermögenswert Tagesgeld bearbeiten" }),
+    ).toBeInTheDocument();
+    expect(
+      within(table).queryByRole("button", { name: "Vermögenswert Altbestand bearbeiten" }),
+    ).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Klasse filtern"), "loan");
+    expect(within(table).getByText("Keine passenden Positionen gefunden.")).toBeInTheDocument();
+    await user.click(within(table).getByRole("button", { name: "Filter zurücksetzen" }));
+    expect(
+      within(table).getByRole("button", { name: "Vermögenswert Altbestand bearbeiten" }),
+    ).toBeInTheDocument();
+    expect(requests.some((entry) => ["POST", "PATCH", "DELETE"].includes(methodOf(entry)))).toBe(
+      false,
+    );
   });
 });

@@ -1,5 +1,4 @@
-"""Textpflege fuer die Agentenschleife des KI-Felds (Port aus
-sia_public/src/core/ai.js).
+"""Textpflege fuer die Agentenschleife des KI-Felds.
 
 * `<think>`-Bloecke im Inhalt (manche lokale Modelle denken dort statt in
   reasoning_content) sind nie Teil der Antwort - auch ein offener,

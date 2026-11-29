@@ -58,7 +58,11 @@ const budget = {
   groups: [],
 } as unknown as BudgetSummary;
 
-function renderFlow(overrides: Partial<BudgetSummary> = {}, includeReserves = false) {
+function renderFlow(
+  overrides: Partial<BudgetSummary> = {},
+  includeReserves = false,
+  forecastOpen = true,
+) {
   const onChange = vi.fn();
   const onOpenReserves = vi.fn();
   render(
@@ -67,6 +71,8 @@ function renderFlow(overrides: Partial<BudgetSummary> = {}, includeReserves = fa
         budget={{ ...budget, ...overrides }}
         includeReserves={includeReserves}
         onIncludeReservesChange={onChange}
+        forecastOpen={forecastOpen}
+        onForecastOpenChange={vi.fn()}
         onOpenReserves={onOpenReserves}
         year={2026}
         month={8}
@@ -89,11 +95,8 @@ describe("BudgetFlow smoke", () => {
     // Der Hinweis nennt ausdruecklich auch die Planbetraege: der Schalter
     // blendet die ganze Kette ab Stufe 3 aus, nicht nur die Ruecklagen.
     expect(
-      screen.getByText(/Einrechnen, um Planbeträge, Fixkosten-Rücklagen und Sparziele abzuziehen/),
+      screen.getByText("Bezieht variable Planbeträge, Fixkosten-Rücklagen und Sparziele ein."),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("heading", { name: /wirklich frei bleibt/i }),
-    ).not.toBeInTheDocument();
 
     await userEvent.click(
       screen.getByRole("checkbox", { name: "Rücklagen in den Monatsplan einrechnen" }),
@@ -155,7 +158,7 @@ describe("BudgetFlow smoke", () => {
   });
 
   it("weist unkategorisierte Ausgaben aus", () => {
-    renderFlow();
+    renderFlow({}, false, false);
     expect(screen.getByTestId("budget-flow-uncategorized")).toHaveTextContent("42,10");
     expect(screen.getByTestId("budget-booked-progress")).toBeInTheDocument();
   });

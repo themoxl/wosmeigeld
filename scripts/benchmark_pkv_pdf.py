@@ -1,4 +1,4 @@
-"""Gleicher anonymisierter PDF-Bestand fuer PKV-Leser und Audit Companion.
+"""Vergleich der PKV-Lesung (alt gegen neu) auf einem anonymisierten PDF-Bestand.
 
 Verglichen wird die lokale Lesung ohne Modellaufruf, nicht eine behauptete
 Erkennungsquote fuer Nutzerunterlagen. PDFs werden nur im Speicher erzeugt.
@@ -7,7 +7,6 @@ Erkennungsquote fuer Nutzerunterlagen. PDFs werden nur im Speicher erzeugt.
 from __future__ import annotations
 
 import argparse
-import base64
 import io
 import json
 import subprocess
@@ -99,32 +98,8 @@ def old_read(content: bytes, binary: str) -> str:
     return "\n".join(parts)
 
 
-AUDIT_READER = """
-import base64, json, sys, time
-from pathlib import Path
-import pymupdf as fitz
-from audit_companion.services import pdf, ocr
-data=json.load(sys.stdin)
-tool=ocr.OcrTool(Path(data['binary']),data['languages'],'gemeinsames Tesseract')
-ocr.get_tool=lambda languages=None: tool
-output={}
-for name, encoded in data['documents'].items():
- started=time.perf_counter()
- parts=[]
- with fitz.open(stream=base64.b64decode(encoded),filetype='pdf') as document:
-  for page in document:
-   frame,lines=pdf.read_text_layer(page)
-   usable,_=pdf.assess_text_quality(lines)
-   if not usable: lines=ocr.ocr_page(page,frame,dpi=300).lines
-   parts.extend(line.text for line in lines)
- output[name]={'text':'\\n'.join(parts),'seconds':round(time.perf_counter()-started,3)}
-print(json.dumps(output))
-"""
-
-
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--audit-root", type=Path)
     parser.add_argument("--output", type=Path,
                         default=ROOT / "dogfood-output/pkv-pdf-benchmark.json")
     args = parser.parse_args()
@@ -139,16 +114,6 @@ def main() -> None:
             started = time.perf_counter()
             text = read(content, binary) if engine == "pkv_previous_reading" else read(content, binary, languages)
             engines[engine][name] = {"text": text, "seconds": round(time.perf_counter() - started, 3)}
-    if args.audit_root:
-        response = subprocess.run(
-            [str(args.audit_root / ".venv/Scripts/python.exe"), "-c", AUDIT_READER],
-            input=json.dumps({"binary": binary, "languages": languages,
-                              "documents": {key: base64.b64encode(value).decode("ascii")
-                                            for key, value in documents.items()}}),
-            cwd=args.audit_root / "app", capture_output=True, text=True, encoding="utf-8",
-            check=True, timeout=240,
-        )
-        engines["audit_companion"] = json.loads(response.stdout)
     report = {"scope": "synthetic local text/OCR reading, no model", "fixtures": len(documents),
               "engines": {}}
     for engine, results in engines.items():

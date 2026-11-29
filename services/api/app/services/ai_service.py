@@ -565,7 +565,7 @@ async def classify_transaction_with_llm(
     purpose: str | None,
     amount_minor: int,
 ) -> AIClassifyResult:
-    """Klassifiziert eine Buchung strukturiert ueber den KI-Kern (Abschnitt 8.3)."""
+    """Klassifiziert eine Buchung strukturiert ueber den KI-Kern."""
     resolved = await ai_settings_service.resolve(session, household_id)
     candidates = await load_categories(session, household_id)
     # Jede llm_calls-Zeile traegt Vertrags- UND Taxonomieversion.

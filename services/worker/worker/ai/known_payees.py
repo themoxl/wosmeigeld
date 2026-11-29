@@ -8,8 +8,8 @@ Datenbank steht.
 
 WARUM EIGENES MODUL UND NICHT IN classifier.py:
 `worker/ai/classifier.py` ist der Zwilling von
-`services/api/app/services/ai_service.py` und muss dort wortgleich bleiben
-(docs/KI-KATEGORISIERUNG.md). Der Vorfilter gehoert aber bewusst NUR in den
+`services/api/app/services/ai_service.py` und muss dort wortgleich bleiben.
+Der Vorfilter gehoert aber bewusst NUR in den
 Stapellauf: `POST /v1/ai/classify` ist der Knopf "jetzt das Modell fragen" -
 dort erwartet der Nutzer einen echten Modellaufruf, keine Wiederholung dessen,
 was er schon weiss. Neben dem Zwilling statt in ihm hinein zu bauen haelt die
@@ -44,7 +44,7 @@ DIE DREI REGELN DES VORFILTERS:
 3. EXAKTER VERGLEICH, KEINE AEHNLICHKEIT. Normalisiert werden nur
    Schreibweise und Satzzeichen (`_payee_compare_key`). "REWE SAGT DANKE" und
    "Rewe Markt GmbH" bleiben verschiedene Empfaenger. Alles andere waere eine
-   Heuristik, die genau das tut, was Leitplanke 8 verbietet: raten.
+   Heuristik, die genau das tut, was der KI verboten ist: raten.
 
 WAS DER VORFILTER NICHT TUT: Er schreibt keine Kategorie an die Buchung. Er
 erzeugt einen Eintrag in `classification_decisions` - denselben Vorschlag, den

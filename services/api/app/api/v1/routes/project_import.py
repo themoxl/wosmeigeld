@@ -1,6 +1,6 @@
-"""Kostenplanimport-API: Preview/Apply (Plan 10.2) und Mappingprofile (Plan
-10.1). Eigener Router statt Erweiterung von routes/projects.py, um diese
-grosse, haeufig angefasste Datei nicht weiter aufzublaehen."""
+"""Kostenplanimport-API: Preview/Apply und Mappingprofile. Eigener Router
+statt Erweiterung von routes/projects.py, um diese grosse, haeufig angefasste
+Datei nicht weiter aufzublaehen."""
 
 import json
 from typing import Annotated

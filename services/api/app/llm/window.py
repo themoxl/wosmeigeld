@@ -7,8 +7,7 @@ haeufig mit 8192 Token, und wer mit dem Maximum rechnet, stellt Anfragen, die
 der Server mit "Context size has been exceeded" ablehnt. max_context_length
 steht nur zur Information in WindowInfo.max_context.
 
-Leser in fester Reihenfolge (Port von sia_public/server/jet_server.py,
-_ki_lesen_*), es gilt der erste, der ein Fenster nennt:
+Leser in fester Reihenfolge, es gilt der erste, der ein Fenster nennt:
 
   1. LM Studio  GET {wurzel}/api/v1/models
                 loaded_instances[].config.context_length der adressierten

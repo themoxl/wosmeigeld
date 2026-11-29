@@ -1,6 +1,5 @@
 // Handgepflegte TypeScript-Spiegelung von
-// services/api/app/schemas/category.py (Kategorienverwaltung,
-// docs/KATEGORISIERUNGSPLAN.md).
+// services/api/app/schemas/category.py (Kategorienverwaltung).
 //
 // Bewusst NICHT aus packages/contracts abgeleitet: der Generator wird erst
 // nach dem Backend-Merge neu erzeugt, die Oberflaeche braucht die Felder aber
@@ -15,7 +14,7 @@ export type CategoryDefaultType = "income" | "expense" | "transfer";
 export type CategoryBudgetBucket = "needs" | "wants" | "savings";
 export type CategoryOrigin = "standard" | "user" | "legacy";
 
-/** Obergrenze aus dem Plan ("Maximal 500 Buchungen pro Vorgang"). */
+/** Obergrenze: maximal 500 Buchungen pro Vorgang. */
 export const MAX_BULK_TRANSACTIONS = 500;
 
 // ---------------------------------------------------------------------------
@@ -106,7 +105,7 @@ export function buildCategoryIndex(
 // ---------------------------------------------------------------------------
 
 /**
- * Referenzzahlen je Tabelle. Der Plan trennt historische Referenzen (bleiben
+ * Referenzzahlen je Tabelle. Getrennt werden historische Referenzen (bleiben
  * erhalten) von zukunftswirksamen (muessen bei Archivierung ersetzt oder
  * geloest werden) - deshalb wird derselbe Typ zweimal verwendet.
  */

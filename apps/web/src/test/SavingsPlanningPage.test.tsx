@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider } from "../auth/AuthProvider";
 import { HouseholdProvider } from "../household/HouseholdProvider";
 import { SavingsPlanningPage } from "../pages/SavingsPlanningPage";
+import { TheaDraftContext } from "../components/thea/theaDraftContext";
 
 const session = {
   access_token: "test-access-token",
@@ -91,7 +92,14 @@ const wish = {
 
 type RequestRecord = { url: string; init?: RequestInit };
 
-function renderPage(requests: RequestRecord[]) {
+function renderPage(
+  requests: RequestRecord[],
+  options: {
+    budgetError?: boolean;
+    openThea?: (question: string) => void;
+    initialPath?: string;
+  } = {},
+) {
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -140,6 +148,12 @@ function renderPage(requests: RequestRecord[]) {
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([wish]) });
       }
       if (url.includes("/v1/budgets/")) {
+        if (options.budgetError)
+          return Promise.resolve({
+            ok: false,
+            status: 503,
+            json: () => Promise.resolve({ detail: "Monatsplan nicht verfügbar" }),
+          });
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(budget) });
       }
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
@@ -149,10 +163,12 @@ function renderPage(requests: RequestRecord[]) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={["/sparen"]}>
+      <MemoryRouter initialEntries={[options.initialPath ?? "/sparen"]}>
         <AuthProvider>
           <HouseholdProvider>
-            <SavingsPlanningPage />
+            <TheaDraftContext.Provider value={options.openThea ?? null}>
+              <SavingsPlanningPage />
+            </TheaDraftContext.Provider>
           </HouseholdProvider>
         </AuthProvider>
       </MemoryRouter>
@@ -163,6 +179,14 @@ function renderPage(requests: RequestRecord[]) {
 describe("Sparen & Wünsche", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("öffnet das verlinkte Sparziel auf dem richtigen Reiter", async () => {
+    renderPage([], { initialPath: "/sparen?tab=goals&goal_id=goal-1" });
+    await waitFor(() => expect(screen.getByText("Spartopf bearbeiten")).toBeInTheDocument());
+    expect(
+      screen.getByRole("button", { name: "Sparziel Familienbesuch bearbeiten" }),
+    ).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("zeigt vier Tabs, startet einen Wunsch-Sparplan und berechnet ein Szenario", async () => {
     const requests: RequestRecord[] = [];
     const user = userEvent.setup();
@@ -172,6 +196,12 @@ describe("Sparen & Wünsche", () => {
     for (const label of ["Übersicht", "Spartöpfe", "Wünsche", "Analyse"]) {
       expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
     }
+    expect(await screen.findByRole("progressbar", { name: /Familienbesuch/ })).toHaveAttribute(
+      "aria-valuenow",
+      "33",
+    );
+    expect(await screen.findByText("Neues Handy")).toBeInTheDocument();
+    await user.click(await screen.findByText("Aufschlüsselung des Monatsplans"));
     const equation = await screen.findByRole("region", {
       name: "Kalkulatorische Haushaltsplanung",
     });
@@ -190,6 +220,10 @@ describe("Sparen & Wünsche", () => {
     await user.click(screen.getByRole("button", { name: "Wünsche" }));
     await user.click(await screen.findByRole("button", { name: "Sparplan starten" }));
     const dialog = screen.getByRole("dialog", { name: /Sparplan für Neues Handy/ });
+    expect(dialog).toHaveClass("detail-panel");
+    expect(within(dialog).getByLabelText("Zieldatum")).toBeVisible();
+    expect(within(dialog).getByLabelText("Bereits gespart")).toBeVisible();
+    expect(within(dialog).getByLabelText("Im Monatsplan berücksichtigen")).toBeChecked();
     await user.selectOptions(within(dialog).getByLabelText("Planungsart"), "monthly_amount");
     await user.type(within(dialog).getByLabelText("Monatsbetrag"), "50,00");
     await user.click(within(dialog).getByRole("button", { name: "Spartopf anlegen" }));
@@ -214,5 +248,39 @@ describe("Sparen & Wünsche", () => {
 
     expect(await screen.findByText(/Ziel voraussichtlich/)).toHaveTextContent("01.10.2027");
     expect(requests.some((entry) => entry.url.endsWith("/v1/goals/planning-preview"))).toBe(true);
+    await user.clear(screen.getByLabelText("Monatsbetrag"));
+    await user.type(screen.getByLabelText("Monatsbetrag"), "75,00");
+    expect(screen.queryByText(/Ziel voraussichtlich/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Eingaben geändert/)).toBeInTheDocument();
+  });
+
+  it("zeigt verfügbare Spartöpfe und Wünsche auch bei nicht verfügbarem Monatsplan", async () => {
+    const requests: RequestRecord[] = [];
+    const user = userEvent.setup();
+    renderPage(requests, { budgetError: true });
+    expect(await screen.findByText("Monatsplan konnte nicht geladen werden.")).toBeInTheDocument();
+    expect(await screen.findByRole("progressbar", { name: /Familienbesuch/ })).toBeInTheDocument();
+    expect(await screen.findByText("Neues Handy")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Analyse" }));
+    expect(
+      await screen.findByRole("heading", { name: "Monatsplan noch nicht verfügbar" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Rücklagen passen ins Monatsbudget/)).not.toBeInTheDocument();
+  });
+
+  it("bereitet eine kontextbezogene Thea-Frage vor, ohne Daten zu ändern", async () => {
+    const requests: RequestRecord[] = [];
+    const openThea = vi.fn();
+    const user = userEvent.setup();
+    renderPage(requests, { openThea });
+    const button = await screen.findByRole("button", { name: "Thea fragen" });
+    expect(openThea).not.toHaveBeenCalled();
+    await user.click(button);
+    expect(openThea).toHaveBeenCalledWith(expect.stringContaining("ohne etwas zu ändern"));
+    expect(
+      requests.some(
+        (request) => request.init?.method === "POST" || request.init?.method === "PATCH",
+      ),
+    ).toBe(false);
   });
 });

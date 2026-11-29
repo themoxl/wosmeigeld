@@ -1,8 +1,9 @@
-/* Designkasten-Stand a6db8b45920d · Quelle: sia_public/designkasten · hier nicht aendern, sondern dort und dann node designkasten/verteilen.js */
+/* Designkasten-Stand 0e55540c437b · Teil von wosmeigeld, wird hier gepflegt · nach einer bewussten Aenderung die Pruefsumme neu setzen (src/test/designs.test.ts) */
 /* Designkasten · designs.css — Grundfarben der Kasten-Designs und Stil des Designfensters.
-   ERZEUGT von designkasten/bauen.js aus SIA (src/theme.css, src/index.html). Nicht von Hand aendern:
-   in SIA aendern, dann node designkasten/bauen.js und node designkasten/verteilen.js.
-   Programme lesen nur die Rollen --d-*; ihre Bruecke uebersetzt sie auf die eigenen Farbnamen. */
+   Gehoert zu wosmeigeld und wird hier gepflegt. Die Pruefsumme in Zeile 1 schuetzt vor
+   versehentlichen Aenderungen; nach einer bewussten Aenderung wird sie neu gesetzt.
+   Die App liest nur die Rollen --d-*; ihre Bruecke (src/styles/global.css) uebersetzt sie auf
+   die eigenen Farbnamen. */
 
 :root[data-design="warm"] {
   color-scheme: dark;
@@ -113,16 +114,176 @@
   --d-rand-aktiv:#5a7d4f; --d-grund:none;
 }
 
+/* Gemeinsame Farbwelten der Designs. Status- und Diagrammfarben teilen sich
+   je eine helle und dunkle Palette. Die Designbloecke ueberschreiben diese
+   Vorgaben bei Bedarf. */
+:root:where([data-design-herkunft="kasten"]) {
+  --d-faint:var(--d-muted); --d-akzent-hell:var(--d-akzent); --d-akzent-tief:var(--d-akzent); --d-auf-akzent2:var(--d-auf-akzent);
+  --d-auf-akzent-tief:var(--d-auf-akzent); --d-akzent-flaeche:var(--d-hl); --d-auf-status:var(--d-bg); --d-ok-flaeche:color-mix(in srgb, var(--d-ok) 15%, var(--d-panel));
+  --d-bad-flaeche:color-mix(in srgb, var(--d-bad) 15%, var(--d-panel)); --d-warn-flaeche:color-mix(in srgb, var(--d-warn) 15%, var(--d-panel)); --d-info-flaeche:color-mix(in srgb, var(--d-info) 15%, var(--d-panel)); --d-stufe-krit:var(--d-bad);
+  --d-stufe-hoch:var(--d-bad-stark); --d-stufe-mittel:var(--d-warn); --d-stufe-niedrig:var(--d-ok); --d-code:var(--d-panel2);
+  --d-code-text:var(--d-fg); --d-gitter:color-mix(in srgb, var(--d-line) 65%, transparent); --d-kopf-linie:var(--d-line);
+}
+
+:root:where([data-design-herkunft="kasten"][data-design-art="hell"]) {
+  --d-line-stark:#9b9e8e; --d-ok:#345f49; --d-ok-stark:#28503d; --d-warn:#74561d;
+  --d-bad:#943e3a; --d-bad-stark:#792d2a; --d-info:#31576b; --d-overlay:#211c246c;
+  --d-schatten:0 18px 48px #332b2929; --d-achse:#686e67; --d-cat-b:#42668e; --d-cat-c:#8b6b30;
+  --d-cat-d:#835e8f; --d-cat-e:#a8554a; --d-cat-f:#48766e; --d-cat-g:#906a52;
+  --d-heat-0:#dedfd9; --d-heat-1:#a8c5d2; --d-heat-2:#75a6a2; --d-heat-3:#688d67;
+  --d-heat-4:#8b6b30; --d-heat-5:#943e3a;
+}
+
+:root:where([data-design-herkunft="kasten"][data-design-art="dunkel"]) {
+  --d-line-stark:#777383; --d-ok:#a4d6b2; --d-ok-stark:#88bfa0; --d-warn:#e8c482;
+  --d-bad:#f4a49a; --d-bad-stark:#e9887e; --d-info:#a0c8e9; --d-overlay:#090910b8;
+  --d-schatten:0 18px 48px #07090c99; --d-achse:#a5a4ae; --d-cat-b:#89b5d7; --d-cat-c:#d6b674;
+  --d-cat-d:#bf91ba; --d-cat-e:#e19083; --d-cat-f:#7fbbb1; --d-cat-g:#a5bd85;
+  --d-heat-0:#5f6470; --d-heat-1:#84a8c6; --d-heat-2:#91bdac; --d-heat-3:#d5bd82;
+  --d-heat-4:#dc9b69; --d-heat-5:#e8877c;
+}
+
+:root[data-design="morgenlicht"] {
+  --d-bg:#f4ede7; --d-panel:#fffcf7; --d-panel2:#f1e7e0; --d-line:#dbcdc4;
+  --d-fg:#362930; --d-fg2:#594952; --d-muted:#6e5a5c; --d-akzent:#84462e;
+  --d-akzent2:#7b526b; --d-auf-akzent:#fff8ed; --d-hl:#f5e2d4; --d-cat-a:#84462e;
+  --d-kopf:linear-gradient(105deg, #3e354c, #674956 48%, #935839); --d-kopf-flaeche:#3e354c; --d-kopf-text:#fff2e9; --d-rand-aktiv:#84462e;
+  --d-grund:radial-gradient(ellipse at 1% 0%, #d7cbe687, transparent 53%), radial-gradient(ellipse at 98% 0%, #ffd6b675, transparent 61%);
+}
+
+:root[data-design="gletscher"] {
+  --d-bg:#eaf2f5; --d-panel:#f9fcfd; --d-panel2:#e1ebef; --d-line:#c5d7dd;
+  --d-fg:#213742; --d-fg2:#3c5663; --d-muted:#4e6874; --d-akzent:#215d70;
+  --d-akzent2:#35736e; --d-auf-akzent:#f3feff; --d-hl:#d9ebef; --d-cat-a:#215d70;
+  --d-kopf:linear-gradient(110deg, #27374e, #385c72 50%, #296a65); --d-kopf-flaeche:#27374e; --d-kopf-text:#fff2e9; --d-rand-aktiv:#215d70;
+  --d-grund:radial-gradient(ellipse at 4% 0%, #cbd5ed9c, transparent 55%), radial-gradient(ellipse at 95% 0%, #b6e0db92, transparent 61%);
+}
+
+:root[data-design="nachglut"] {
+  --d-bg:#241d27; --d-panel:#2c242f; --d-panel2:#352b37; --d-line:#4d3c48;
+  --d-fg:#f5eaf0; --d-fg2:#d5c2ca; --d-muted:#b5a0ad; --d-akzent:#f4b897;
+  --d-akzent2:#ffbc91; --d-auf-akzent:#36262b; --d-hl:#49333c; --d-cat-a:#f4b897;
+  --d-kopf:linear-gradient(105deg, #40334f, #633c50 52%, #914f3d); --d-kopf-flaeche:#40334f; --d-kopf-text:#fff2e9; --d-rand-aktiv:#ffbc91;
+  --d-grund:radial-gradient(ellipse at 0% 0%, #65568038, transparent 56%), radial-gradient(ellipse at 98% 0%, #a658393c, transparent 58%);
+}
+
+:root[data-design="graphit"] {
+  --d-bg:#1a1c22; --d-panel:#22252d; --d-panel2:#292d37; --d-line:#3e4452;
+  --d-fg:#edeef5; --d-fg2:#c4cad8; --d-muted:#a5adbc; --d-akzent:#bbcbff;
+  --d-akzent2:#c3d1ff; --d-auf-akzent:#202b47; --d-hl:#30394c; --d-cat-a:#bbcbff;
+  --d-kopf:linear-gradient(112deg, #282b34, #36465a 53%, #52546e); --d-kopf-flaeche:#282b34; --d-kopf-text:#fff2e9; --d-rand-aktiv:#c3d1ff;
+  --d-grund:radial-gradient(ellipse at 0% 0%, #52678138, transparent 63%), radial-gradient(ellipse at 100% 0%, #78618729, transparent 60%);
+}
+
+:root[data-design="sternenlicht"] {
+  --d-bg:#080d16; --d-panel:#101925; --d-panel2:#15212f; --d-line:#2b3a4a;
+  --d-fg:#edf5fa; --d-fg2:#bdcdda; --d-muted:#a1b2c1; --d-akzent:#b7f1ff;
+  --d-akzent2:#ffe3b9; --d-auf-akzent:#102332; --d-hl:#192e40; --d-cat-a:#b7f1ff;
+  --d-kopf:linear-gradient(90deg, #0e1824 0%, #12213a 55%, #1b2b3c 100%); --d-kopf-flaeche:#0e1824; --d-kopf-text:#edf5fa; --d-rand-aktiv:#ffe3b9;
+  --d-ok:#8fd4ae; --d-warn:#f0c27a; --d-bad:#ff9a8f; --d-info:#8fc3ff;
+  --d-overlay:#03070eb9; --d-schatten:0 18px 52px #02050acc;
+  --d-grund:radial-gradient(1100px 520px at 52% 0%, #1b2b3c94, transparent 62%);
+}
+
+:root[data-design="polarlicht"] {
+  --d-bg:#102024; --d-panel:#172b31; --d-panel2:#14262b; --d-line:#304751;
+  --d-fg:#eaf7f6; --d-fg2:#b8d3d7; --d-muted:#9cbcc2; --d-akzent:#a3ede1;
+  --d-akzent2:#81eee4; --d-auf-akzent:#123133; --d-hl:#23414b; --d-cat-a:#a3ede1;
+  --d-kopf:linear-gradient(90deg, #13252a 0%, #17343a 50%, #1d3c48 100%); --d-kopf-flaeche:#13252a; --d-kopf-text:#eaf7f6; --d-rand-aktiv:#81eee4;
+  --d-ok:#a6e3a1; --d-warn:#efc27c; --d-bad:#ffa08f; --d-info:#9cc8ff;
+  --d-overlay:#05181eb9; --d-schatten:0 18px 52px #020c10cc;
+  --d-grund:radial-gradient(1100px 520px at 0% 0%, #3fd1a81a, transparent 62%), radial-gradient(1000px 520px at 100% 0%, #5aa0ff14, transparent 62%);
+}
+
+:root[data-design="milchstrasse"] {
+  --d-bg:#121218; --d-panel:#1b1a21; --d-panel2:#24232b; --d-line:#3b3841;
+  --d-fg:#f2eae0; --d-fg2:#d4cbc7; --d-muted:#b2a9ac; --d-akzent:#e6cd9d;
+  --d-akzent2:#e6cd9d; --d-auf-akzent:#28232a; --d-hl:#373137; --d-cat-a:#e6cd9d;
+  --d-kopf:linear-gradient(112deg, #211e29, #423444 48%, #685246 76%, #33313e); --d-kopf-flaeche:#211e29; --d-kopf-text:#faf2e7; --d-rand-aktiv:#e6cd9d;
+  --d-grund:radial-gradient(ellipse at 68% 0%, #85705d29, transparent 50%), radial-gradient(ellipse at 22% 0%, #65587e26, transparent 56%);
+}
+
+:root[data-design="singularitaet"] {
+  --d-bg:#101010; --d-panel:#1b1918; --d-panel2:#26211e; --d-line:#453b32;
+  --d-fg:#f2ebe2; --d-fg2:#d4c9be; --d-muted:#b6a89c; --d-akzent:#e2b18a;
+  --d-akzent2:#ecc19b; --d-auf-akzent:#291c15; --d-hl:#392d25; --d-cat-a:#e2b18a;
+  --d-kopf:linear-gradient(103deg, #171617 12%, #28231f 51%, #614632 78%, #2c2521); --d-kopf-flaeche:#171617; --d-kopf-text:#f8eee1; --d-rand-aktiv:#ecc19b;
+  --d-grund:radial-gradient(ellipse at 82% 0%, #b7825124, transparent 50%);
+}
+
+:root[data-design="urknall"] {
+  --d-bg:#20141b; --d-panel:#2b1a22; --d-panel2:#38222c; --d-line:#553740;
+  --d-fg:#faeae6; --d-fg2:#e2c9c9; --d-muted:#c5a7ac; --d-akzent:#ffb0a0;
+  --d-akzent2:#ffc5ae; --d-auf-akzent:#341a22; --d-hl:#4b2b34; --d-cat-a:#ffb0a0;
+  --d-kopf:linear-gradient(107deg, #34202d, #572c3b 42%, #834553 75%, #693b3d); --d-kopf-flaeche:#34202d; --d-kopf-text:#fff2e9; --d-rand-aktiv:#ffc5ae;
+  --d-grund:radial-gradient(ellipse at 96% 0%, #c86f5e33, transparent 54%), radial-gradient(ellipse at 17% 0%, #75364e2b, transparent 56%);
+}
+
+:root[data-design="astralnebel"] {
+  --d-bg:#191822; --d-panel:#22212e; --d-panel2:#2c2a39; --d-line:#454155;
+  --d-fg:#f0eaf4; --d-fg2:#d6cbdf; --d-muted:#b8adbf; --d-akzent:#d9beec;
+  --d-akzent2:#e1cbec; --d-auf-akzent:#2a2136; --d-hl:#3b324b; --d-cat-a:#d9beec;
+  --d-kopf:linear-gradient(114deg, #243942, #344151 35%, #52455e 65%, #65475f); --d-kopf-flaeche:#243942; --d-kopf-text:#faf1ff; --d-rand-aktiv:#e1cbec;
+  --d-grund:radial-gradient(ellipse at 8% 0%, #48747826, transparent 52%), radial-gradient(ellipse at 92% 0%, #8c608c33, transparent 62%);
+}
+
+:root[data-design="herbarium"] {
+  --d-bg:#19221d; --d-panel:#222d26; --d-panel2:#2b362d; --d-line:#405044;
+  --d-fg:#eef1e6; --d-fg2:#ccd7c8; --d-muted:#acbaaa; --d-akzent:#d2dda8;
+  --d-akzent2:#d9e8af; --d-auf-akzent:#273325; --d-hl:#374336; --d-cat-a:#d2dda8;
+  --d-kopf:linear-gradient(110deg, #213c34, #394e3c 53%, #635737); --d-kopf-flaeche:#213c34; --d-kopf-text:#fff2e9; --d-rand-aktiv:#d9e8af;
+  --d-grund:radial-gradient(ellipse at 5% 0%, #557b543d, transparent 60%), radial-gradient(ellipse at 97% 0%, #9c874035, transparent 58%);
+}
+
+:root[data-design="kronendach"] {
+  --d-bg:#e6e9d9; --d-panel:#f6f6e9; --d-panel2:#e6ead7; --d-line:#c4cbb3;
+  --d-fg:#273629; --d-fg2:#425440; --d-muted:#52604f; --d-akzent:#3b5938;
+  --d-akzent2:#626332; --d-auf-akzent:#f5f8e7; --d-hl:#dce6be; --d-cat-a:#3b5938;
+  --d-kopf:linear-gradient(108deg, #233c31, #38523a 46%, #555e38 77%, #625d37); --d-kopf-flaeche:#233c31; --d-kopf-text:#f5f6e2; --d-rand-aktiv:#3b5938;
+  --d-grund:radial-gradient(ellipse at 90% 0%, #f6e2a57a, transparent 57%), radial-gradient(ellipse at 3% 0%, #a9bea044, transparent 60%);
+}
+
+:root[data-design="nachtdschungel"] {
+  --d-bg:#101b23; --d-panel:#16252d; --d-panel2:#1b3035; --d-line:#344a4c;
+  --d-fg:#e4f2ee; --d-fg2:#c1d8d1; --d-muted:#a0bdb5; --d-akzent:#9ce2be;
+  --d-akzent2:#b1edc6; --d-auf-akzent:#122b26; --d-hl:#24403e; --d-cat-a:#9ce2be;
+  --d-kopf:linear-gradient(111deg, #182534, #1d3440 40%, #2a514a 74%, #213e37); --d-kopf-flaeche:#182534; --d-kopf-text:#e9f8ed; --d-rand-aktiv:#b1edc6;
+  --d-grund:radial-gradient(ellipse at 88% 0%, #4684682e, transparent 50%), radial-gradient(ellipse at 9% 0%, #384f7530, transparent 55%);
+}
+
 /* ---------- Designfenster (designwahl.js) ----------
-   Nachbau von SIAs .sia-designwahl. Nutzt NUR die Fensterrollen (Designkasten.fensterrollen):
+   Nutzt NUR die Fensterrollen (Designkasten.fensterrollen):
    --d-panel --d-panel2 --d-line --d-fg --d-fg2 --d-muted --d-hl --d-akzent --d-warn --d-schatten.
    Kasten-Designs setzen sie selbst; fuer eigene Designs setzt sie die Bruecke des Programms. */
-.dk-wahl { position:fixed; z-index:10070; width:288px; max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); overflow:auto; padding:6px; border:1px solid var(--d-line); border-radius:10px; background:var(--d-panel); box-shadow:var(--d-schatten); color:var(--d-fg); font:12px/1.35 -apple-system,"Segoe UI",system-ui,sans-serif; text-align:left; }
+.dk-wahl { position:fixed; z-index:10070; display:flex; flex-direction:column; box-sizing:border-box; width:320px; max-width:calc(100vw - 16px); max-height:calc(100dvh - 16px); overflow:hidden; padding:6px; border:1px solid var(--d-line); border-radius:10px; background:var(--d-panel); box-shadow:var(--d-schatten); color:var(--d-fg); font:12px/1.35 -apple-system,"Segoe UI",system-ui,sans-serif; text-align:left; }
 .dk-wahl[hidden] { display:none; }
-.dk-wahl.dk-eingebettet { position:static; z-index:auto; width:auto; max-width:none; max-height:none; overflow:visible; padding:0; border:0; border-radius:0; background:transparent; box-shadow:none; }
-.dk-kopf { display:flex; justify-content:space-between; align-items:baseline; gap:8px; padding:6px 8px 8px; margin-bottom:4px; border-bottom:1px solid var(--d-line); }
+.dk-wahl.dk-eingebettet { display:block; position:static; z-index:auto; width:auto; max-width:none; max-height:none; overflow:visible; padding:0; border:0; border-radius:0; background:transparent; box-shadow:none; }
+.dk-kopf { display:flex; flex:none; justify-content:space-between; align-items:baseline; gap:8px; padding:6px 8px 8px; margin-bottom:4px; }
 .dk-kopf span { font-size:12.5px; font-weight:700; }
 .dk-kopf small { color:var(--d-muted); font:10px/1 ui-monospace,Consolas,monospace; }
+.dk-vorschau {
+  position:relative; isolation:isolate; display:flex; flex:none; align-items:center;
+  box-sizing:border-box; min-height:100px; margin-bottom:4px; padding:12px 14px;
+  overflow:hidden; border:1px solid var(--d-line); border-radius:7px;
+  background:var(--dk-vorschau-grund, var(--d-panel2));
+  color:var(--dk-vorschau-schrift, var(--d-fg));
+}
+.dk-vorschau img { position:absolute; inset:0; z-index:-2; width:100%; height:100%; object-fit:cover; object-position:78% center; }
+.dk-vorschau::before {
+  position:absolute; inset:0; z-index:-1; content:"";
+  background:linear-gradient(95deg, var(--dk-vorschau-grund, var(--d-panel2)) 10px, var(--dk-vorschau-grund, var(--d-panel2)) 110px, transparent 85%);
+}
+.dk-vorschau strong { display:block; font:600 25px/1.12 var(--font-heading, Georgia, serif); }
+.dk-vorschau small { display:block; margin-top:4px; font-size:11.5px; }
+.dk-eingebettet .dk-vorschau { min-height:116px; margin-bottom:8px; }
+.dk-liste { min-height:0; overflow:auto; overscroll-behavior:contain; }
+.dk-eingebettet .dk-liste { overflow:visible; }
+@media (max-width:1024px) {
+  .dk-eingebettet .dk-liste { max-height:min(24rem, 42dvh); overflow-y:auto; overscroll-behavior:auto; }
+}
+@media (max-height:400px) {
+  .dk-wahl .dk-vorschau { min-height:70px; padding-block:8px; }
+}
 .dk-meldung { margin:2px 4px 6px; padding:6px 8px; border-left:3px solid var(--d-warn); border-radius:0 6px 6px 0; background:var(--d-panel2); color:var(--d-fg2); font-size:11.5px; }
 .dk-gruppe { padding:8px 8px 4px; color:var(--d-muted); font:700 9px/1 ui-monospace,Consolas,monospace; letter-spacing:.14em; text-transform:uppercase; }
 .dk-item { display:flex; width:100%; align-items:center; gap:11px; margin:0; padding:7px 8px; border:0; border-radius:7px; background:transparent; color:var(--d-fg2); font:inherit; text-align:left; cursor:pointer; }

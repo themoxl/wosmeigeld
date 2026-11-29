@@ -65,11 +65,10 @@ import type {
 } from "../lib/assistantTypes";
 
 export const assistantKeys = {
-  chats: (householdId: string) => ["assistant", householdId, "chats"] as const,
-  chat: (householdId: string, chatId: string) =>
-    ["assistant", householdId, "chat", chatId] as const,
-  run: (householdId: string, runId: string) => ["assistant", householdId, "run", runId] as const,
-  live: (householdId: string, runId: string) => ["assistant", householdId, "live", runId] as const,
+  chats: (scope: string) => ["assistant", scope, "chats"] as const,
+  chat: (scope: string, chatId: string) => ["assistant", scope, "chat", chatId] as const,
+  run: (scope: string, runId: string) => ["assistant", scope, "run", runId] as const,
+  live: (scope: string, runId: string) => ["assistant", scope, "live", runId] as const,
 };
 
 /** Gnadenfrist, bevor ein nicht mehr gezeigter Strom geschlossen wird. */
@@ -93,7 +92,10 @@ export function useAssistantContext() {
   const { selectedHouseholdId } = useHousehold();
   const token = session?.access_token ?? "";
   const householdId = selectedHouseholdId ?? "";
-  return { token, householdId, enabled: Boolean(token && householdId) };
+  // Chatdaten sind privat, auch innerhalb desselben Haushalts.
+  const userId = session?.user?.id;
+  const scope = userId && householdId ? JSON.stringify([userId, householdId]) : householdId;
+  return { token, householdId, scope, enabled: Boolean(token && householdId) };
 }
 
 // ---------------------------------------------------------------------------
@@ -108,31 +110,31 @@ function mergeMessages(messages: ChatMessage[], incoming: ChatMessage[]): ChatMe
 
 function patchChat(
   queryClient: QueryClient,
-  householdId: string,
+  scope: string,
   chatId: string,
   update: (chat: ChatDetail) => ChatDetail,
 ) {
-  queryClient.setQueryData<ChatDetail>(assistantKeys.chat(householdId, chatId), (current) =>
+  queryClient.setQueryData<ChatDetail>(assistantKeys.chat(scope, chatId), (current) =>
     current ? update(current) : current,
   );
 }
 
 async function applySendResponse(
   queryClient: QueryClient,
-  householdId: string,
+  scope: string,
   chatId: string,
   response: SendResponse,
 ) {
   // Ein GET des Chats, das vor dem Senden losging, darf die neuen Nachrichten
   // nicht mit seinem aelteren Stand ueberschreiben.
-  await queryClient.cancelQueries({ queryKey: assistantKeys.chat(householdId, chatId) });
-  patchChat(queryClient, householdId, chatId, (chat) => ({
+  await queryClient.cancelQueries({ queryKey: assistantKeys.chat(scope, chatId) });
+  patchChat(queryClient, scope, chatId, (chat) => ({
     ...chat,
     messages: mergeMessages(chat.messages, [response.user_message, response.assistant_message]),
   }));
   // Warteplatz aus der Antwort, bis der Strom den ersten Stand liefert.
   queryClient.setQueryData<LiveRunState | null>(
-    assistantKeys.live(householdId, response.run_id),
+    assistantKeys.live(scope, response.run_id),
     (current) =>
       current ??
       createLiveRun(response.run_id, {
@@ -147,9 +149,9 @@ async function applySendResponse(
 // ---------------------------------------------------------------------------
 
 export function useAssistantChats(active = true) {
-  const { token, householdId, enabled } = useAssistantContext();
+  const { token, householdId, scope, enabled } = useAssistantContext();
   return useQuery<ChatListItem[]>({
-    queryKey: assistantKeys.chats(householdId),
+    queryKey: assistantKeys.chats(scope),
     queryFn: () => listAssistantChats(token, householdId),
     enabled: enabled && active,
   });
@@ -160,9 +162,9 @@ export function useAssistantChats(active = true) {
  * Auftrags im Cache), beim Einhaengen nicht neu laden.
  */
 export function useAssistantChat(chatId: string | null, options: { background?: boolean } = {}) {
-  const { token, householdId, enabled } = useAssistantContext();
+  const { token, householdId, scope, enabled } = useAssistantContext();
   return useQuery<ChatDetail>({
-    queryKey: assistantKeys.chat(householdId, chatId ?? ""),
+    queryKey: assistantKeys.chat(scope, chatId ?? ""),
     queryFn: () => getAssistantChat(token, householdId, chatId as string),
     enabled: enabled && Boolean(chatId),
     ...(options.background ? { refetchOnMount: false } : {}),
@@ -171,9 +173,9 @@ export function useAssistantChat(chatId: string | null, options: { background?: 
 
 /** Laufprotokoll - erst laden, wenn jemand die Laufkarte aufklappt. */
 export function useAssistantRunLog(runId: string | null, open: boolean) {
-  const { token, householdId, enabled } = useAssistantContext();
+  const { token, householdId, scope, enabled } = useAssistantContext();
   return useQuery<RunLog>({
-    queryKey: assistantKeys.run(householdId, runId ?? ""),
+    queryKey: assistantKeys.run(scope, runId ?? ""),
     queryFn: () => getAssistantRun(token, householdId, runId as string),
     enabled: enabled && open && Boolean(runId),
     staleTime: 60_000,
@@ -185,34 +187,34 @@ export function useAssistantRunLog(runId: string | null, open: boolean) {
 // ---------------------------------------------------------------------------
 
 export function useCreateAssistantChat() {
-  const { token, householdId } = useAssistantContext();
+  const { token, householdId, scope } = useAssistantContext();
   const queryClient = useQueryClient();
   return useMutation<ChatDetail, Error, ChatCreateInput>({
     mutationFn: (input) => createAssistantChat(token, householdId, input),
     onSuccess: (chat) => {
-      queryClient.setQueryData(assistantKeys.chat(householdId, chat.id), chat);
-      void queryClient.invalidateQueries({ queryKey: assistantKeys.chats(householdId) });
+      queryClient.setQueryData(assistantKeys.chat(scope, chat.id), chat);
+      void queryClient.invalidateQueries({ queryKey: assistantKeys.chats(scope) });
     },
   });
 }
 
 export function useDeleteAssistantChat() {
-  const { token, householdId } = useAssistantContext();
+  const { token, householdId, scope } = useAssistantContext();
   const queryClient = useQueryClient();
   return useMutation<void, Error, string>({
     mutationFn: (chatId) => deleteAssistantChat(token, householdId, chatId),
     onSuccess: (_result, chatId) => {
-      queryClient.setQueryData<ChatListItem[]>(assistantKeys.chats(householdId), (current) =>
+      queryClient.setQueryData<ChatListItem[]>(assistantKeys.chats(scope), (current) =>
         current?.filter((chat) => chat.id !== chatId),
       );
-      queryClient.removeQueries({ queryKey: assistantKeys.chat(householdId, chatId) });
+      queryClient.removeQueries({ queryKey: assistantKeys.chat(scope, chatId) });
     },
   });
 }
 
 /** PATCH eines Chats; der Denken-Schalter springt sofort um und faellt bei Fehler zurueck. */
 export function useUpdateAssistantChat() {
-  const { token, householdId } = useAssistantContext();
+  const { token, householdId, scope } = useAssistantContext();
   const queryClient = useQueryClient();
   return useMutation<
     ChatDetail,
@@ -222,37 +224,37 @@ export function useUpdateAssistantChat() {
   >({
     mutationFn: ({ chatId, input }) => updateAssistantChat(token, householdId, chatId, input),
     onMutate: ({ chatId, input }) => {
-      const key = assistantKeys.chat(householdId, chatId);
+      const key = assistantKeys.chat(scope, chatId);
       const previous = queryClient.getQueryData<ChatDetail>(key);
       if (previous) queryClient.setQueryData<ChatDetail>(key, { ...previous, ...input });
       return { previous };
     },
     onError: (_error, { chatId }, context) => {
       if (context?.previous) {
-        queryClient.setQueryData(assistantKeys.chat(householdId, chatId), context.previous);
+        queryClient.setQueryData(assistantKeys.chat(scope, chatId), context.previous);
       }
     },
     onSuccess: (chat) => {
-      queryClient.setQueryData(assistantKeys.chat(householdId, chat.id), chat);
-      void queryClient.invalidateQueries({ queryKey: assistantKeys.chats(householdId) });
+      queryClient.setQueryData(assistantKeys.chat(scope, chat.id), chat);
+      void queryClient.invalidateQueries({ queryKey: assistantKeys.chats(scope) });
     },
   });
 }
 
 export function useSendAssistantMessage() {
-  const { token, householdId } = useAssistantContext();
+  const { token, householdId, scope } = useAssistantContext();
   const queryClient = useQueryClient();
   return useMutation<SendResponse, Error, { chatId: string; input: SendMessageInput }>({
     mutationFn: ({ chatId, input }) => sendAssistantMessage(token, householdId, chatId, input),
     onSuccess: async (response, { chatId }) => {
-      await applySendResponse(queryClient, householdId, chatId, response);
-      void queryClient.invalidateQueries({ queryKey: assistantKeys.chats(householdId) });
+      await applySendResponse(queryClient, scope, chatId, response);
+      void queryClient.invalidateQueries({ queryKey: assistantKeys.chats(scope) });
     },
   });
 }
 
 export function useRetryAssistantRun(chatId: string | null) {
-  const { token, householdId } = useAssistantContext();
+  const { token, householdId, scope } = useAssistantContext();
   const queryClient = useQueryClient();
   return useMutation<SendResponse, Error, { runId: string; reasoningOverride?: ReasoningOverride }>(
     {
@@ -264,26 +266,26 @@ export function useRetryAssistantRun(chatId: string | null) {
           reasoningOverride === undefined ? {} : { reasoning_override: reasoningOverride },
         ),
       onSuccess: async (response) => {
-        if (chatId) await applySendResponse(queryClient, householdId, chatId, response);
+        if (chatId) await applySendResponse(queryClient, scope, chatId, response);
       },
     },
   );
 }
 
 export function useCancelAssistantRun(chatId: string | null) {
-  const { token, householdId } = useAssistantContext();
+  const { token, householdId, scope } = useAssistantContext();
   const queryClient = useQueryClient();
   return useMutation<{ status: MessageStatus }, Error, string>({
     mutationFn: (runId) => cancelAssistantRun(token, householdId, runId),
     onSuccess: ({ status }, runId) => {
       if (!chatId) return;
-      patchChat(queryClient, householdId, chatId, (chat) => ({
+      patchChat(queryClient, scope, chatId, (chat) => ({
         ...chat,
         messages: chat.messages.map((message) =>
           message.run_id === runId ? { ...message, status } : message,
         ),
       }));
-      void queryClient.invalidateQueries({ queryKey: assistantKeys.chat(householdId, chatId) });
+      void queryClient.invalidateQueries({ queryKey: assistantKeys.chat(scope, chatId) });
     },
   });
 }
@@ -302,6 +304,7 @@ export function useCompactAssistantChat(chatId: string | null) {
 interface StreamAuth {
   token: string;
   householdId: string;
+  scope: string;
   chatId: string;
 }
 
@@ -325,7 +328,7 @@ function registryFor(queryClient: QueryClient): Map<string, StreamEntry> {
   return registry;
 }
 
-const entryId = (householdId: string, runId: string) => `${householdId}:${runId}`;
+const entryId = (scope: string, runId: string) => `${scope}:${runId}`;
 
 function finishRun(
   queryClient: QueryClient,
@@ -333,11 +336,11 @@ function finishRun(
   runId: string,
   final: ChatMessage | null,
 ) {
-  const { householdId, chatId } = auth;
+  const { scope, chatId } = auth;
   if (final) {
     // Nur eine Nachricht ersetzen, die der Chat schon kennt; alles andere
     // (z. B. eine Verdichtung) kommt mit dem Neuladen.
-    patchChat(queryClient, householdId, chatId, (chat) =>
+    patchChat(queryClient, scope, chatId, (chat) =>
       chat.messages.some((message) => message.id === final.id)
         ? {
             ...chat,
@@ -347,15 +350,15 @@ function finishRun(
         : chat,
     );
   }
-  void queryClient.invalidateQueries({ queryKey: assistantKeys.chat(householdId, chatId) });
-  void queryClient.invalidateQueries({ queryKey: assistantKeys.chats(householdId) });
-  void queryClient.invalidateQueries({ queryKey: assistantKeys.run(householdId, runId) });
+  void queryClient.invalidateQueries({ queryKey: assistantKeys.chat(scope, chatId) });
+  void queryClient.invalidateQueries({ queryKey: assistantKeys.chats(scope) });
+  void queryClient.invalidateQueries({ queryKey: assistantKeys.run(scope, runId) });
 }
 
 function startRunStream(queryClient: QueryClient, runId: string, entry: StreamEntry) {
   const controller = new AbortController();
   entry.controller = controller;
-  const key = assistantKeys.live(entry.auth.householdId, runId);
+  const key = assistantKeys.live(entry.auth.scope, runId);
   const update = (change: (state: LiveRunState) => LiveRunState) =>
     queryClient.setQueryData<LiveRunState | null>(key, (current) =>
       change(current ?? createLiveRun(runId)),
@@ -410,7 +413,7 @@ function startRunStream(queryClient: QueryClient, runId: string, entry: StreamEn
 
 function retainRunStream(queryClient: QueryClient, runId: string, auth: StreamAuth): () => void {
   const registry = registryFor(queryClient);
-  const id = entryId(auth.householdId, runId);
+  const id = entryId(auth.scope, runId);
   let entry = registry.get(id);
   if (!entry) {
     entry = { refs: 0, auth, controller: null, releaseTimer: null };
@@ -423,9 +426,7 @@ function retainRunStream(queryClient: QueryClient, runId: string, auth: StreamAu
     clearTimeout(held.releaseTimer);
     held.releaseTimer = null;
   }
-  const live = queryClient.getQueryData<LiveRunState | null>(
-    assistantKeys.live(auth.householdId, runId),
-  );
+  const live = queryClient.getQueryData<LiveRunState | null>(assistantKeys.live(auth.scope, runId));
   if (!held.controller && !live?.final) startRunStream(queryClient, runId, held);
 
   return () => {
@@ -456,10 +457,10 @@ export function useAssistantLiveRun(
   runId: string | null,
   retain: boolean,
 ): AssistantLiveHandle {
-  const { token, householdId } = useAssistantContext();
+  const { token, householdId, scope } = useAssistantContext();
   const queryClient = useQueryClient();
   const { data } = useQuery<LiveRunState | null>({
-    queryKey: assistantKeys.live(householdId, runId ?? ""),
+    queryKey: assistantKeys.live(scope, runId ?? ""),
     // Wird nie abgefragt: den Inhalt schreibt allein der Strom.
     queryFn: () => null,
     enabled: false,
@@ -469,20 +470,18 @@ export function useAssistantLiveRun(
 
   useEffect(() => {
     if (!retain || !runId || !chatId || !token || !householdId) return undefined;
-    return retainRunStream(queryClient, runId, { token, householdId, chatId });
-  }, [queryClient, retain, runId, chatId, token, householdId]);
+    return retainRunStream(queryClient, runId, { token, householdId, scope, chatId });
+  }, [queryClient, retain, runId, chatId, token, householdId, scope]);
 
   const reconnect = useCallback(() => {
     if (!runId) return;
-    const entry = registryFor(queryClient).get(entryId(householdId, runId));
+    const entry = registryFor(queryClient).get(entryId(scope, runId));
     if (!entry || entry.controller) return;
-    queryClient.setQueryData<LiveRunState | null>(
-      assistantKeys.live(householdId, runId),
-      (current) =>
-        current ? { ...current, connection: "connecting", connectionNote: null } : current,
+    queryClient.setQueryData<LiveRunState | null>(assistantKeys.live(scope, runId), (current) =>
+      current ? { ...current, connection: "connecting", connectionNote: null } : current,
     );
     startRunStream(queryClient, runId, entry);
-  }, [queryClient, householdId, runId]);
+  }, [queryClient, scope, runId]);
 
   return { state: runId ? (data ?? null) : null, reconnect };
 }
@@ -492,7 +491,7 @@ export function useAssistantLiveRun(
 // ---------------------------------------------------------------------------
 
 /**
- * Verfuegbarkeit von Thea (GET /v1/ai/availability, 4.6). Selten gefragt:
+ * Verfuegbarkeit von Thea (GET /v1/ai/availability, docs/THEA.md 4.6). Selten gefragt:
  * kein Dauerpolling - neu gelesen wird beim Oeffnen (neuer Beobachter) nach
  * Ablauf der staleTime des Hooks und nach dem Speichern der KI-Einstellungen
  * (dort invalidiert). Ein Fehler der Abfrage (z. B. 404 eines aelteren
@@ -522,20 +521,17 @@ export interface TheaActivity {
   openProposals: number;
 }
 
-function liveOf(queryClient: QueryClient, householdId: string, runId: string | null) {
+function liveOf(queryClient: QueryClient, scope: string, runId: string | null) {
   return runId
-    ? (queryClient.getQueryData<LiveRunState | null>(assistantKeys.live(householdId, runId)) ??
-        null)
+    ? (queryClient.getQueryData<LiveRunState | null>(assistantKeys.live(scope, runId)) ?? null)
     : null;
 }
 
-function activitySnapshot(queryClient: QueryClient, householdId: string): string {
+function activitySnapshot(queryClient: QueryClient, scope: string): string {
   let activeRun: TheaActivity["activeRun"] = null;
   let openProposals = 0;
-  if (householdId) {
-    const chats = queryClient
-      .getQueryCache()
-      .findAll({ queryKey: ["assistant", householdId, "chat"] });
+  if (scope) {
+    const chats = queryClient.getQueryCache().findAll({ queryKey: ["assistant", scope, "chat"] });
     for (const query of chats) {
       const chat = query.state.data as ChatDetail | undefined;
       if (!chat || !Array.isArray(chat.messages)) continue;
@@ -544,14 +540,14 @@ function activitySnapshot(queryClient: QueryClient, householdId: string): string
         if (message.role !== "assistant") continue;
         last = message;
         if (activeRun || !message.run_id || !isActiveStatus(message.status)) continue;
-        const live = liveOf(queryClient, householdId, message.run_id);
+        const live = liveOf(queryClient, scope, message.run_id);
         // Abgeschlossen oder vom Server abgelehnt: nicht mehr "denkt".
         if (!live || (!live.final && live.connection !== "lost")) {
           activeRun = { chatId: chat.id, runId: message.run_id };
         }
       }
       if (last) {
-        const live = liveOf(queryClient, householdId, last.run_id);
+        const live = liveOf(queryClient, scope, last.run_id);
         const cards = live && live.proposals.length ? live.proposals : (last.proposals ?? []);
         openProposals += cards.filter((card) => card.state === "open").length;
       }
@@ -567,14 +563,12 @@ function activitySnapshot(queryClient: QueryClient, householdId: string): string
  */
 export function useTheaActivity(): TheaActivity {
   const queryClient = useQueryClient();
-  const { householdId } = useAssistantContext();
+  const { scope } = useAssistantContext();
   const subscribe = useCallback(
     (onChange: () => void) => queryClient.getQueryCache().subscribe(onChange),
     [queryClient],
   );
-  const snapshot = useSyncExternalStore(subscribe, () =>
-    activitySnapshot(queryClient, householdId),
-  );
+  const snapshot = useSyncExternalStore(subscribe, () => activitySnapshot(queryClient, scope));
   return useMemo(() => JSON.parse(snapshot) as TheaActivity, [snapshot]);
 }
 
@@ -607,7 +601,7 @@ export function useTheaStatus(): TheaStatus {
 /** Neuer Zustand einer Karte in alle Caches, die sie zeigen. */
 function patchProposal(
   queryClient: QueryClient,
-  householdId: string,
+  scope: string,
   runId: string,
   updated: AssistantProposal,
 ) {
@@ -619,7 +613,7 @@ function patchProposal(
     );
   for (const query of queryClient
     .getQueryCache()
-    .findAll({ queryKey: ["assistant", householdId, "chat"] })) {
+    .findAll({ queryKey: ["assistant", scope, "chat"] })) {
     queryClient.setQueryData<ChatDetail>(query.queryKey, (chat) =>
       chat && chat.messages.some((message) => message.run_id === runId)
         ? {
@@ -633,10 +627,10 @@ function patchProposal(
         : chat,
     );
   }
-  queryClient.setQueryData<LiveRunState | null>(assistantKeys.live(householdId, runId), (live) =>
+  queryClient.setQueryData<LiveRunState | null>(assistantKeys.live(scope, runId), (live) =>
     live ? { ...live, proposals: merge(live.proposals) ?? [] } : live,
   );
-  queryClient.setQueryData<RunLog>(assistantKeys.run(householdId, runId), (log) =>
+  queryClient.setQueryData<RunLog>(assistantKeys.run(scope, runId), (log) =>
     log && log.proposals ? { ...log, proposals: merge(log.proposals) } : log,
   );
 }
@@ -657,8 +651,8 @@ function appliedSet(queryClient: QueryClient): Set<string> {
   return set;
 }
 
-const appliedKey = (householdId: string, runId: string, proposalId: string) =>
-  `${householdId}:${runId}:${proposalId}`;
+const appliedKey = (scope: string, runId: string, proposalId: string) =>
+  `${scope}:${runId}:${proposalId}`;
 
 export interface AcceptProposalInput {
   runId: string;
@@ -679,30 +673,30 @@ export interface AcceptProposalInput {
  * z. B. eine Erstattung doppelt zuzuordnen.
  */
 export function useProposalDecision() {
-  const { token, householdId } = useAssistantContext();
+  const { token, householdId, scope } = useAssistantContext();
   const queryClient = useQueryClient();
 
   const settle = (runId: string, updated: AssistantProposal) => {
-    patchProposal(queryClient, householdId, runId, updated);
-    void queryClient.invalidateQueries({ queryKey: assistantKeys.run(householdId, runId) });
+    patchProposal(queryClient, scope, runId, updated);
+    void queryClient.invalidateQueries({ queryKey: assistantKeys.run(scope, runId) });
   };
   const onDecisionError = (error: Error) => {
     // Schon entschieden (anderes Fenster) oder Karte weg: den wahren Stand holen.
     const code = proposalErrorCode(error);
     if (code === "assistant_proposal_settled" || code === "assistant_not_found") {
-      void queryClient.invalidateQueries({ queryKey: ["assistant", householdId, "chat"] });
+      void queryClient.invalidateQueries({ queryKey: ["assistant", scope, "chat"] });
     }
   };
 
   const applied = appliedSet(queryClient);
   const wasApplied = useCallback(
-    (runId: string, proposalId: string) => applied.has(appliedKey(householdId, runId, proposalId)),
-    [applied, householdId],
+    (runId: string, proposalId: string) => applied.has(appliedKey(scope, runId, proposalId)),
+    [applied, scope],
   );
 
   const accept = useMutation<AssistantProposal, Error, AcceptProposalInput>({
     mutationFn: async ({ runId, proposal, alreadyApplied, onApplied }) => {
-      const key = appliedKey(householdId, runId, proposal.id);
+      const key = appliedKey(scope, runId, proposal.id);
       if (!alreadyApplied && !applied.has(key)) {
         const ready = prepareProposal(proposal);
         if (!ready.ok) throw new Error(ready.reason);

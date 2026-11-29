@@ -16,7 +16,7 @@ import type {
 } from "../lib/assistantTypes";
 
 // Gefaelschter Server des KI-Felds: Chats im Speicher, je Lauf ein Strom, in
-// den der Test Zeilen schiebt (docs/KI-FELD-SCHNITTSTELLE.md).
+// den der Test Zeilen schiebt.
 
 const api = vi.hoisted(() => ({
   listAssistantChats: vi.fn(),
@@ -249,14 +249,22 @@ function renderPanel(initialChatId: string | null) {
 
 const input = () => screen.getByRole("textbox", { name: "Frage an Thea" });
 
+/** Waehlt einen frueheren Chat ueber das Aufklappfeld "Verlauf" im Kopf. */
+async function openChatFromHistory(title: string) {
+  fireEvent.click(screen.getByRole("button", { name: "Verlauf" }));
+  const menu = await screen.findByRole("region", { name: "Chats" });
+  fireEvent.click(await within(menu).findByRole("button", { name: new RegExp(`^${title}`) }));
+}
+
 function typeAndEnter(text: string) {
   fireEvent.change(input(), { target: { value: text } });
   fireEvent.keyDown(input(), { key: "Enter" });
 }
 
 describe("KI-Feld", () => {
-  it("merkt die mit der Tastatur gewählte Breite und behält den Entwurf in der breiten Ansicht", () => {
+  it("merkt die Breite und Darstellung und behält den Entwurf beim Andocken", () => {
     window.localStorage.removeItem("assistant.panel.width");
+    window.localStorage.removeItem("assistant.panel.presentation");
     const first = renderPanel(null);
     fireEvent.keyDown(screen.getByRole("separator", { name: "Breite von Thea" }), {
       key: "ArrowLeft",
@@ -265,17 +273,109 @@ describe("KI-Feld", () => {
       screen.getByTestId("assistant-panel").style.getPropertyValue("--assistant-panel-width"),
     ).toBe("464px");
     fireEvent.click(screen.getByRole("button", { name: "Ausgaben" }));
-    fireEvent.click(screen.getByRole("button", { name: "Breite Ansicht" }));
-    expect(screen.getByTestId("assistant-panel")).toHaveClass("assistant-panel--wide");
+    fireEvent.click(screen.getByRole("button", { name: "Lösen" }));
+    expect(screen.getByTestId("assistant-panel")).toHaveClass("assistant-panel--floating");
     expect(input()).toHaveValue("Wofür habe ich diesen Monat am meisten ausgegeben?");
-    fireEvent.click(screen.getByRole("button", { name: "Seitenpanel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Andocken" }));
+    expect(screen.getByTestId("assistant-panel")).toHaveClass("assistant-panel--docked");
     expect(input()).toHaveValue("Wofür habe ich diesen Monat am meisten ausgegeben?");
+    fireEvent.click(screen.getByRole("button", { name: "Lösen" }));
     first.unmount();
     renderPanel(null);
+    expect(screen.getByTestId("assistant-panel")).toHaveClass("assistant-panel--floating");
     expect(
       screen.getByTestId("assistant-panel").style.getPropertyValue("--assistant-panel-width"),
     ).toBe("464px");
     window.localStorage.removeItem("assistant.panel.width");
+    window.localStorage.removeItem("assistant.panel.presentation");
+  });
+
+  it("zeigt den offenen Chat im Kopf und wechselt ueber den Verlauf", async () => {
+    chat("chat-1", { title: "Fixkosten", messages: exchange("Frage 1", "Antwort 1", "run-1") });
+    chat("chat-2", { title: "Autokosten", messages: exchange("Frage 2", "Antwort 2", "run-2") });
+    const onClose = vi.fn();
+    function Closable() {
+      const [chatId, setChatId] = useState<string | null>("chat-1");
+      return <AssistantPanel chatId={chatId} onSelectChat={setChatId} onClose={onClose} />;
+    }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <Closable />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Antwort 1");
+    expect(await screen.findByRole("heading", { name: "Fixkosten" })).toBeInTheDocument();
+    // Keine Auswahlliste und kein zweiter Knopf mehr - nur die Symbole im Kopf.
+    expect(screen.queryByRole("combobox", { name: "Chat wählen" })).not.toBeInTheDocument();
+
+    const history = screen.getByRole("button", { name: "Verlauf" });
+    fireEvent.click(history);
+    expect(history).toHaveAttribute("aria-expanded", "true");
+    const menu = await screen.findByRole("region", { name: "Chats" });
+    const currentItem = within(menu).getByRole("button", { name: /^Fixkosten/ });
+    expect(currentItem.closest("li")).toHaveAttribute("aria-current", "true");
+    await waitFor(() => expect(currentItem).toHaveFocus());
+
+    // Escape schliesst erst das Aufklappfeld, nicht das Panel.
+    fireEvent.keyDown(currentItem, { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Chats" })).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(history).toHaveFocus();
+
+    await openChatFromHistory("Autokosten");
+    expect(await screen.findByText("Antwort 2")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Autokosten" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Chats" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Neuer Chat" }));
+    expect(await screen.findByRole("heading", { name: "Thea" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Neuer Chat" })).toBeDisabled();
+  });
+
+  it("verschiebt das schwebende Fenster am Kopf und dockt per Doppelklick an", () => {
+    window.localStorage.setItem("assistant.panel.presentation", JSON.stringify("floating"));
+    window.localStorage.removeItem("assistant.panel.position");
+    renderPanel(null);
+    const panel = screen.getByTestId("assistant-panel");
+    const head = panel.querySelector("header")!;
+
+    // Ein Klick ohne Bewegung verschiebt nichts.
+    fireEvent.pointerDown(head, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(head, { pointerId: 1, clientX: 101, clientY: 101 });
+    expect(panel).not.toHaveClass("assistant-panel--placed");
+
+    fireEvent.pointerDown(head, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(head, { pointerId: 1, clientX: 160, clientY: 140 });
+    expect(panel).toHaveClass("assistant-panel--placed", "assistant-panel--moving");
+    fireEvent.pointerUp(head, { pointerId: 1, clientX: 160, clientY: 140 });
+    expect(panel).not.toHaveClass("assistant-panel--moving");
+    // jsdom kennt keine Masse: das Fenster stand bei 0/0, gegriffen bei 100/100.
+    expect(panel.style.left).toBe("60px");
+    expect(panel.style.top).toBe("40px");
+    expect(JSON.parse(window.localStorage.getItem("assistant.panel.position")!)).toEqual({
+      x: 60,
+      y: 40,
+    });
+
+    // Knoepfe im Kopf starten kein Verschieben.
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Verlauf" }), {
+      button: 0,
+      pointerId: 2,
+      clientX: 10,
+      clientY: 10,
+    });
+    fireEvent.pointerMove(head, { pointerId: 2, clientX: 400, clientY: 400 });
+    expect(panel.style.left).toBe("60px");
+
+    fireEvent.doubleClick(screen.getByTestId("thea-head-status"));
+    expect(panel).toHaveClass("assistant-panel--docked");
+    expect(panel).not.toHaveClass("assistant-panel--placed");
+    expect(panel.style.left).toBe("");
+    window.localStorage.removeItem("assistant.panel.presentation");
+    window.localStorage.removeItem("assistant.panel.position");
   });
 
   it("legt mit der ersten Frage den Chat an, sendet und zeigt die Antwort live aus delta", async () => {
@@ -487,9 +587,7 @@ describe("KI-Feld", () => {
     );
     expect(screen.getByText("aus: schnellere Antworten")).toBeInTheDocument();
 
-    fireEvent.change(screen.getByRole("combobox", { name: "Chat wählen" }), {
-      target: { value: "chat-2" },
-    });
+    await openChatFromHistory("Chat chat-2");
     await waitFor(() =>
       expect(screen.getByText(/kann nicht denken \(kein Reasoning\)/)).toBeInTheDocument(),
     );
@@ -514,9 +612,7 @@ describe("KI-Feld", () => {
     );
     expect(screen.getByRole("button", { name: "Jetzt verdichten" })).toBeDisabled();
 
-    fireEvent.change(screen.getByRole("combobox", { name: "Chat wählen" }), {
-      target: { value: "chat-2" },
-    });
+    await openChatFromHistory("Chat chat-2");
     await screen.findByText("Zweite Antwort");
     fireEvent.click(screen.getByRole("button", { name: "Verdichten…" }));
     expect(screen.queryByTestId("assistant-compact-blocked")).not.toBeInTheDocument();

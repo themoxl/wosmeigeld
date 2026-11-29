@@ -1,4 +1,4 @@
-// 4px-Basisraster. Geringe Radien, wenige echte Karten (Abschnitt 10.1).
+// 4px-Basisraster. Geringe Radien, wenige echte Karten.
 
 export const spacing = {
   0: "0",

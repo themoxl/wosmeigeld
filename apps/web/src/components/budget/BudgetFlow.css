@@ -1,81 +1,55 @@
-/* -------------------------------------------------------------------------
-   BudgetFlow - der rote Faden der Budgetseite
-
-   Co-located zur Komponente und dort importiert. Vite buendelt die Datei
-   global, es gibt also KEINE Kapselung: jede Klasse traegt deshalb das
-   Praefix .budget-flow, und alle Groessen leben als lokale Variablen auf dem
-   Wurzelelement.
-
-   Farbregel: ausschliesslich die semantischen Tokens bzw. color-mix() gegen
-   --color-surface / --color-surface-raised. Kein fester Hexwert, damit die
-   Komponente in beiden Themes ohne Zusatzregel mitkippt. Fester rgba-Wert ist
-   nur fuer Schatten zulaessig - hier kommt keiner vor.
-
-   Optischer Code des Repos (siehe .planning-equation in global.css):
-   gestrichelte Goldkante = Erwartung/Vorausschau, durchgezogene Kante =
-   gebuchtes Geld.
-   ------------------------------------------------------------------------- */
-
 .budget-flow {
-  --budget-flow-rank: 26px;
-  --budget-flow-meter: 170px;
-  --budget-flow-amount: 128px;
-
   display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
+  flex-wrap: wrap;
+  gap: var(--space-3);
 }
 
-/* --- Rahmen der beiden Bloecke ------------------------------------------ */
-
 .budget-flow__panel {
-  padding: var(--space-5);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
 }
 
 .budget-flow__panel--forecast {
+  display: grid;
+  flex: 2 1 19rem;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
   background: color-mix(in srgb, var(--color-highlight-muted) 62%, var(--color-surface));
   border: 1px dashed var(--color-highlight);
   border-left-width: 3px;
 }
 
 .budget-flow__panel--booked {
+  flex: 3 1 26rem;
+  container: budget-values / inline-size;
   background: var(--color-surface-raised);
   border: 1px solid var(--color-border);
 }
 
-.budget-flow__panel-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
-}
-
-.budget-flow__title {
-  margin: var(--space-2) 0 0;
-  font-family: var(--font-heading);
-  font-size: 17px;
-  font-weight: 600;
-}
-
-.budget-flow__panel-note {
-  color: var(--color-text-secondary);
-  font-size: 11px;
+.budget-flow__panel--forecast > strong {
+  margin-inline-start: auto;
   text-align: right;
 }
 
-.budget-flow__panel-note--block {
-  display: block;
-  max-width: 78ch;
-  margin: calc(-1 * var(--space-2)) 0 var(--space-4);
-  font-size: 12px;
-  text-align: left;
+.budget-flow__title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 15px;
+  font-weight: 600;
 }
 
-/* --- Kette ---------------------------------------------------------------
-   <ol> statt <div>: die Reihenfolge der Stufen ist die Aussage, sie gehoert
-   in die Struktur und nicht nur in die Optik. */
+.budget-flow__forecast-action.btn-secondary {
+  min-height: 38px;
+  padding-inline: var(--space-2);
+}
+
+.budget-flow__forecast-action[aria-expanded="true"] {
+  border-color: var(--color-highlight);
+}
+
+/* Berechnung in der Seitenleiste */
 
 .budget-flow__ledger {
   display: grid;
@@ -90,13 +64,9 @@
 
 .budget-flow__row {
   display: grid;
-  grid-template-columns:
-    var(--budget-flow-rank)
-    minmax(0, 1fr)
-    minmax(0, var(--budget-flow-meter))
-    minmax(var(--budget-flow-amount), auto);
-  align-items: center;
-  gap: var(--space-3);
+  grid-template-columns: 22px minmax(0, 1fr) minmax(0, auto);
+  align-items: start;
+  gap: 4px var(--space-2);
   padding: var(--space-3);
   border-bottom: 1px solid var(--color-border);
 }
@@ -112,7 +82,7 @@
 /* Abzuege sind eingerueckt und leiser als die Stufenergebnisse - sie sind
    Zwischenschritte, keine Aussage fuer sich. */
 .budget-flow__row--deduction {
-  padding-left: calc(var(--space-3) + var(--space-5));
+  padding-inline-start: var(--space-4);
   background: transparent;
 }
 
@@ -157,6 +127,7 @@
 
 .budget-flow__main {
   display: grid;
+  grid-column: 2 / -1;
   min-width: 0;
   gap: 3px;
 }
@@ -164,6 +135,7 @@
 .budget-flow__label {
   font-size: 13px;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .budget-flow__label--quiet {
@@ -178,11 +150,6 @@
   line-height: 1.45;
 }
 
-.budget-flow__hint em {
-  font-style: normal;
-  font-weight: 600;
-}
-
 /* --- Balken --------------------------------------------------------------
    Handgemacht: zwei Hoehen (Stufe kraeftig, Abzug leise) und der Prozentwert
    als echter Text darunter. Der Balken selbst ist aria-hidden, damit nicht
@@ -190,6 +157,9 @@
 
 .budget-flow__meter {
   display: grid;
+  grid-column: 2 / -1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   gap: 3px;
 }
 
@@ -287,6 +257,7 @@
 
 .budget-flow__fact {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 6px;
 }
@@ -342,7 +313,6 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  margin-top: var(--space-3);
   padding: var(--space-3);
   background: color-mix(in srgb, var(--color-highlight-muted) 55%, transparent);
   border: 1px dashed var(--color-highlight);
@@ -361,8 +331,9 @@
 
 .budget-flow__toggle-aside {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-2) var(--space-4);
 }
 
 .budget-flow__aside-fact {
@@ -386,17 +357,21 @@
 
 .budget-flow__booked-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: var(--space-3);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0;
 }
 
 .budget-flow__stat {
   display: grid;
-  gap: 3px;
-  padding: var(--space-3);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  align-content: start;
+  min-width: 0;
+  gap: 2px;
+}
+
+.budget-flow__stat:not(:first-child) {
+  padding-inline-start: var(--space-2);
+  border-inline-start: 1px solid var(--color-border);
 }
 
 .budget-flow__stat-label {
@@ -407,88 +382,68 @@
 }
 
 .budget-flow__stat-value {
+  margin: 0;
   font-family: var(--font-mono);
-  font-size: 20px;
+  font-size: 16px;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .budget-flow__stat-hint {
+  margin: 0;
   color: var(--color-text-secondary);
   font-size: 11px;
   line-height: 1.4;
 }
 
 .budget-flow__booked-progress {
-  display: grid;
-  gap: var(--space-2);
-  margin-top: var(--space-3);
-}
-
-.budget-flow__warn {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  margin: var(--space-3) 0 0;
-  padding: var(--space-2) var(--space-3);
-  background: color-mix(in srgb, var(--color-warning-muted) 72%, transparent);
-  border-left: 3px solid var(--color-warning);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-primary);
-  font-size: 12px;
-  line-height: 1.5;
+  margin-top: var(--space-2);
 }
 
-/* --- Schmale Ansicht -----------------------------------------------------
-   Der Balken rutscht unter Bezeichnung und Betrag, statt beide zu quetschen.
-   Beträge bleiben rechtsbuendig, damit die Kette lesbar bleibt. */
+.budget-flow__booked-progress .progress-inline {
+  flex: 1 1 5rem;
+}
 
-@media (max-width: 780px) {
-  .budget-flow__panel {
-    padding: var(--space-4);
+.budget-flow__booked-progress .progress-bar {
+  height: 4px;
+}
+
+.budget-flow__warn {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+}
+
+@container budget-values (max-width: 25rem) {
+  .budget-flow__booked-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .budget-flow__panel-header {
-    flex-direction: column;
+  .budget-flow__stat:nth-child(3) {
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+}
+
+@container budget (max-width: 20rem) {
+  .budget-flow__panel--forecast {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 4px;
   }
 
-  .budget-flow__panel-note {
-    text-align: left;
-  }
-
-  .budget-flow__row {
-    grid-template-columns: var(--budget-flow-rank) minmax(0, 1fr) minmax(0, auto);
-    align-items: start;
-  }
-
-  .budget-flow__rank,
-  .budget-flow__sign {
+  .budget-flow__panel--forecast > strong {
     grid-column: 1;
-    grid-row: 1;
+    margin-inline-start: 0;
+    text-align: start;
   }
 
-  .budget-flow__main {
-    grid-column: 2;
-    grid-row: 1;
-  }
-
-  .budget-flow__amount {
-    grid-column: 3;
-    grid-row: 1;
-  }
-
-  .budget-flow__meter {
-    grid-column: 2 / 4;
-    grid-row: 2;
-  }
-
-  .budget-flow__row--deduction {
-    padding-left: calc(var(--space-3) + var(--space-3));
-  }
-
-  .budget-flow__toggle-aside {
-    width: 100%;
-    justify-content: space-between;
+  .budget-flow__forecast-action {
+    grid-area: 1 / 2 / span 2;
   }
 }

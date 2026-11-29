@@ -1,4 +1,4 @@
-"""Charakterisierungstests fuer den LLM-Transport des Workers - seit Etappe 0
+"""Charakterisierungstests fuer den LLM-Transport des Workers - inzwischen
 der Gateway des KI-Kerns (services/api/app/llm/gateway.py), den
 worker/ai/classifier.py::classify_transaction aufruft.
 

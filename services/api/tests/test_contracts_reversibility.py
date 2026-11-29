@@ -1,6 +1,6 @@
 """Reversible Zusammenfuehrung und manuelle Buchungszuordnung.
 
-Deckt P5.0 aus docs/VERTRAEGE-FIXKOSTEN-PLAN.md Abschnitt 19.7 ab: eine
+Abgesichert wird: eine
 Zusammenfuehrung darf nach der Bestaetigung nicht mehr endgueltig sein, und
 eine einzelne Fehlzuordnung muss sich ohne Merge korrigieren lassen.
 """
@@ -261,7 +261,7 @@ async def test_undo_ladder_merge_restores_all_three_price_steps(
 ) -> None:
     """Der Musterfunk-Fall rueckwaerts: drei Preisstufen zusammengefuehrt, dann
     wieder auseinandergezogen - genau der Ablauf, den ein Fehlklick bei der
-    neuen Duplikatkarte (P5.2) verlangt."""
+    Duplikatkarte verlangt."""
     alt = _create(household_headers, "Musterfunk 49,95", 4995, 120)
     mittel = _create(household_headers, "Musterfunk 43,95", 4395, 60)
     aktuell = _create(household_headers, "Musterfunk 39,95", 3995, 5)

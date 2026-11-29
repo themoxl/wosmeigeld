@@ -1,6 +1,6 @@
-"""Schaden- und Leistungsfaelle ueber die API (docs/VERSICHERUNGEN-PLAN.md, P5).
+"""Schaden- und Leistungsfaelle ueber die API.
 
-Geprueft werden die vier Leitsaetze der Phase, nicht die Felder:
+Geprueft werden die vier Leitsaetze dieses Bereichs, nicht die Felder:
 
 1. **Gesundheit bleibt beim Erstattungsmodul.** Ein Vorgang auf einer PKV-Police
    wird abgewiesen - mit Verweis auf `/v1/reimbursements`, und zwar sowohl vom
@@ -210,7 +210,7 @@ def _spalten(claim_id: str, spalten: str) -> tuple[Any, ...]:
     """Liest Spalten direkt aus der Datenbank.
 
     Der Nachtlauf liest `special_termination_state` und `_until` aus der Zeile
-    und rechnet nicht nach (Plan 8.2 Punkt 2b) - was die API antwortet, muss
+    und rechnet nicht nach - was die API antwortet, muss
     deshalb auch dort stehen."""
     with psycopg.connect(_DSN, autocommit=True) as verbindung:
         zeile = verbindung.execute(
@@ -228,10 +228,10 @@ def _spalten(claim_id: str, spalten: str) -> tuple[Any, ...]:
 def test_ein_vorgang_auf_einer_pkv_police_wird_mit_verweis_auf_die_erstattung_abgewiesen(
     kopf: dict[str, str],
 ) -> None:
-    """Pflichtfall 1 (Plan 4.8, Leitsatz 2 des Auftrags).
+    """Pflichtfall 1.
 
     Zwei Vorgangsmodelle fuer dieselbe Rechnung waeren die Zweitwahrheit, die
-    dieser Plan ueberall vermeidet. Geprueft wird deshalb nicht nur der Status,
+    das Modul ueberall vermeidet. Geprueft wird deshalb nicht nur der Status,
     sondern auch, dass die Abweisung einen WEG nennt - eine Sackgasse waere
     fachlich dasselbe wie ein 500er.
     """
@@ -284,7 +284,7 @@ def test_ein_vorgang_auf_einer_pkv_police_wird_mit_verweis_auf_die_erstattung_ab
 
 
 def test_die_grenze_zur_gesundheit_haelt_auch_am_dienst_vorbei(kopf: dict[str, str]) -> None:
-    """Der Trigger, nicht der Kommentar (Plan 4.8, "per Trigger erzwungen").
+    """Der Trigger, nicht der Kommentar ("per Trigger erzwungen").
 
     Der Dienst prueft freundlich und antwortet 422. Ein Rennen zwischen zwei
     Anfragen, ein Skript oder eine spaetere zweite Schreibstelle gehen daran
@@ -320,11 +320,11 @@ def test_die_grenze_zur_gesundheit_haelt_auch_am_dienst_vorbei(kopf: dict[str, s
 def test_das_erstattungsmodul_bleibt_unveraendert_auch_ohne_verknuepfte_police(
     kopf: dict[str, str],
 ) -> None:
-    """Pflichtfall 2 (Plan 9.1).
+    """Pflichtfall 2.
 
     Die Bruecke ist eine Spalte und ein Vorschlag - kein Zwang und keine
     Datenmigration. Ein Erstattungsvorgang muss Zeichen fuer Zeichen derselbe
-    bleiben, egal was P5 daneben tut.
+    bleiben, egal was das Schadenmodul daneben tut.
     """
     person = client.post(
         f"{ERSTATTUNG}/people", json={"display_name": "Testperson"}, headers=kopf
@@ -423,7 +423,7 @@ def test_das_erstattungsmodul_bleibt_unveraendert_auch_ohne_verknuepfte_police(
 def test_ohne_verhandlungsschluss_gibt_es_kein_fenster_sondern_die_fehlende_angabe(
     kopf: dict[str, str],
 ) -> None:
-    """Pflichtfall 3 (Plan 3.12 Pruefung 3, Leitsatz 3 des Auftrags).
+    """Pflichtfall 3.
 
     Der Test fuehrt Entscheidungsdatum und Verhandlungsschluss bewusst
     auseinander: 40 Tage liegen dazwischen. Wer aus `decided_on` rechnet,
@@ -510,8 +510,8 @@ def test_ohne_verhandlungsschluss_gibt_es_kein_fenster_sondern_die_fehlende_anga
 def test_ein_vorgang_verfaellt_nie_von_selbst(kopf: dict[str, str]) -> None:
     """Ein 400 Tage alter Vorgang ohne Anker bleibt `open_undetermined`.
 
-    Das Werkzeug erklaert ein Recht niemals von sich aus fuer verfallen (Plan
-    4.8): ohne Abschluss der Verhandlungen ist das Fensterende schlicht nicht
+    Das Werkzeug erklaert ein Recht niemals von sich aus fuer verfallen:
+    ohne Abschluss der Verhandlungen ist das Fensterende schlicht nicht
     bekannt - und ein plausibel aussehendes, frei gerechnetes Datum waere die
     einzige Variante, die dem Nutzer schadet.
     """
@@ -531,7 +531,7 @@ def test_ein_vorgang_verfaellt_nie_von_selbst(kopf: dict[str, str]) -> None:
 
     # Ueber einen GESETZTEN Anker erreicht derselbe Vorgang sehr wohl 'expired' -
     # und bleibt dann sichtbar. Ein verfallenes Recht wird nicht stillschweigend
-    # geleert: der Nutzer soll sehen, dass es bestand (Plan 4.8).
+    # geleert: der Nutzer soll sehen, dass es bestand.
     verfallen = _abschluss(
         kopf,
         str(vorgang["id"]),
@@ -548,7 +548,7 @@ def test_ein_vorgang_verfaellt_nie_von_selbst(kopf: dict[str, str]) -> None:
 def test_haftpflicht_rechnet_ab_anerkennung_kasko_ab_verhandlungsschluss(
     kopf: dict[str, str],
 ) -> None:
-    """Pflichtfall 4 (Plan 13.1, RF-KFZ-FRIST-8 und RF-KFZ-FRIST-9).
+    """Pflichtfall 4 (RF-KFZ-FRIST-8 und RF-KFZ-FRIST-9).
 
     Ein Unfall, zwei Policen, zwei verschiedene Fristen. Waere die Norm global
     statt an der Sparte verankert, lieferten Haftpflicht und Kasko denselben
@@ -654,7 +654,7 @@ def test_ohne_eigene_police_gibt_es_nichts_zu_kuendigen(kopf: dict[str, str]) ->
 
 
 def test_der_fristanker_laesst_sich_nicht_per_patch_setzen(kopf: dict[str, str]) -> None:
-    """Ein Datum ohne Herkunft ist eine Behauptung (Plan 4.8, Muster
+    """Ein Datum ohne Herkunft ist eine Behauptung (Muster
     `main_due_source`).
 
     `negotiations_closed_on` steht in keinem PATCH-Feldsatz. Der Versuch
@@ -819,7 +819,7 @@ def test_der_loeschknopf_an_der_buchung_nimmt_den_belegten_anker_mit(
 
 
 def test_eine_sammelueberweisung_deckt_mehrere_vorgaenge(kopf: dict[str, str]) -> None:
-    """Pflichtfall 5, erste Haelfte (Plan 4.8: n:m ist kein Selbstzweck).
+    """Pflichtfall 5, erste Haelfte (n:m ist kein Selbstzweck).
 
     Der Versicherer ueberweist einmal 500 Euro fuer zwei Schaeden. Danach ist
     die Buchung erschoepft - und darf keinem dritten Vorgang mehr als Kandidat
@@ -961,7 +961,7 @@ def test_ein_vorgang_kennt_abschlag_und_restzahlung(kopf: dict[str, str]) -> Non
 def test_eine_direktzahlung_an_die_werkstatt_kommt_ohne_buchung_aus(
     kopf: dict[str, str],
 ) -> None:
-    """Pflichtfall 6 (Plan 4.8).
+    """Pflichtfall 6.
 
     Der Versicherer zahlt direkt an die Werkstatt: keine Buchung, aber sehr wohl
     eine Zahlung. Ohne sie waere ein vollstaendig regulierter Schaden in der
@@ -1078,8 +1078,8 @@ def test_ein_fremder_haushalt_bekommt_auf_jedem_neuen_endpunkt_404(
     """Pflichtfall 8.
 
     404 und nicht 403: die Existenz einer fremden Ressource soll nicht verraten
-    werden. Geprueft wird jeder schreibende und jeder lesende Einzelendpunkt der
-    Phase, samt der Bruecke ins Erstattungsmodul.
+    werden. Geprueft wird jeder schreibende und jeder lesende Einzelendpunkt des
+    Schadenmoduls, samt der Bruecke ins Erstattungsmodul.
     """
     police = _police(kopf, line_key=HAUSRAT)
     vorgang = _vorgang(kopf, policy_id=police["id"], status="reported")
@@ -1201,7 +1201,7 @@ def test_vorgangsliste_einer_fremden_police_antwortet_404(
 
 
 def test_if_match_ist_pflicht_und_ein_veralteter_stand_verliert(kopf: dict[str, str]) -> None:
-    """Pflichtfall 9 (Plan 5.4).
+    """Pflichtfall 9.
 
     Ein fehlender Header ist 428 und nicht 400: der Client hat nichts falsch
     formuliert, ihm fehlt nur die Vorbedingung. Und eine Zahlung entwertet das

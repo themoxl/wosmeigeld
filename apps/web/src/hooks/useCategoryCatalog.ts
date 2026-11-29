@@ -56,7 +56,7 @@ import type {
 } from "../lib/categoryTypes";
 
 /**
- * Datenzugriff der Kategorienverwaltung (docs/KATEGORISIERUNGSPLAN.md).
+ * Datenzugriff der Kategorienverwaltung.
  *
  * Zwei Caches, bewusst getrennt:
  * - `["categories", householdId]` ist der aktive Picker-Baum. Der Schluessel
@@ -97,9 +97,9 @@ export function useCategoryContext(): CategoryContext {
     householdId: selectedHouseholdId ?? "",
     enabled: Boolean(accessToken && selectedHouseholdId),
     role,
-    // Viewer und Child duerfen ausschliesslich lesen (Plan: "Viewer und Child
-    // sehen die Struktur schreibgeschuetzt und erhalten keine funktionslosen
-    // Bearbeitungsschaltflaechen").
+    // Viewer und Child duerfen ausschliesslich lesen: sie sehen die Struktur
+    // schreibgeschuetzt und erhalten keine funktionslosen
+    // Bearbeitungsschaltflaechen.
     canEdit: role === "owner" || role === "editor",
     isOwner: role === "owner",
   };

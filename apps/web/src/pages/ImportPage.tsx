@@ -33,6 +33,7 @@ import {
 import "./import.css";
 import { AiReasonNotice } from "../components/AiReasonNotice";
 import { Modal } from "../components/Modal";
+import { SourceMappingTable } from "../components/imports/SourceMappingTable";
 import { formatMinorUnitsAsEuro } from "../lib/money";
 import type {
   ImportFormat,
@@ -192,6 +193,15 @@ function formatElapsed(ms: number): string {
 }
 
 type RowFilterMode = "all" | "new" | "duplicates" | "transfers" | "errors";
+type WorkspaceView = "upload" | "review" | "history";
+
+function isSelectable(row: ImportRow): boolean {
+  return !["error", "committed", "skipped"].includes(row.status);
+}
+
+function isDefaultSelected(row: ImportRow): boolean {
+  return row.status === "new" || row.status === "transfer_candidate";
+}
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -208,7 +218,7 @@ function ImportWorkspace() {
   const { accessToken } = useAuth();
   const { selectedHouseholdId } = useHousehold();
   const queryClient = useQueryClient();
-  const { formatDateTime: formatDateTimeValue } = useFormatDate();
+  const { formatDateTime: formatDateTimeValue, formatDate: formatBookingDate } = useFormatDate();
   const formatDate = (iso: string | null) => (iso ? formatDateTimeValue(iso) : "-");
 
   // Upload State
@@ -233,11 +243,16 @@ function ImportWorkspace() {
 
   // Active Import Selection State
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView | null>(null);
+  const [historySearch, setHistorySearch] = useState("");
   const [rowFilter, setRowFilter] = useState<RowFilterMode>("all");
   const [selectionExplicit, setSelectionExplicit] = useState(false);
   const [dragging, setDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const draftScope = useRef<string | null>(null);
+  // Neu hochgeladene generische Dateien zeigen zuerst die Originalspalten.
+  // Nach einem Reparse geht es dagegen direkt in die Buchungsprüfung.
+  const [firstMappingRunId, setFirstMappingRunId] = useState<string | null>(null);
   const previousRun = useRef<{ id: string | null; status: string | undefined }>({
     id: null,
     status: undefined,
@@ -250,6 +265,10 @@ function ImportWorkspace() {
   // Erfolg und Fehler getrennt halten: der Fehlerfall bekommt eine eigene,
   // als Fehler erkennbare Darstellung mit der Servermeldung im Wortlaut.
   const [commitError, setCommitError] = useState<string | null>(null);
+  const [commitConfirmation, setCommitConfirmation] = useState<{
+    runId: string;
+    selectionKey: string;
+  } | null>(null);
 
   // Nachtraegliche Zuweisung des Zielkontos (PATCH /v1/imports/{id}).
   const [assignAccountId, setAssignAccountId] = useState<string>("");
@@ -355,6 +374,12 @@ function ImportWorkspace() {
   const currentRunId = activeRunId ?? runs[0]?.id ?? null;
   // Keep the initial run selected when a background history refresh changes ordering.
   if (!activeRunId && runs[0]) setActiveRunId(runs[0].id);
+  const view =
+    workspaceView ??
+    (runs[0] && runs[0].status !== "completed" && runs[0].status !== "cancelled"
+      ? "review"
+      : "upload");
+  if (workspaceView === null && importRunsQuery.isSuccess) setWorkspaceView(view);
 
   const activeRunQuery = useQuery({
     queryKey: ["import-run", selectedHouseholdId, currentRunId],
@@ -404,6 +429,16 @@ function ImportWorkspace() {
   // listAccounts liefert nur offene Konten (services/api: "where ... not
   // is_closed") - eine leere Liste heisst also wirklich "kein Konto vorhanden".
   const accounts = accountsQuery.data ?? [];
+  const historyTerm = historySearch.trim().toLocaleLowerCase("de");
+  const visibleRuns = historyTerm
+    ? runs.filter((run) =>
+        [
+          run.filename,
+          RUN_STATUS_LABELS[run.status],
+          accounts.find((account) => account.id === run.account_id)?.name ?? "",
+        ].some((value) => value.toLocaleLowerCase("de").includes(historyTerm)),
+      )
+    : runs;
 
   // Mutations
   const uploadMutation = useMutation({
@@ -415,7 +450,7 @@ function ImportWorkspace() {
         vars.accountId,
         vars.mappingProfileId,
       ),
-    onSuccess: (newRun: ImportRun) => {
+    onSuccess: (newRun: ImportRun, variables) => {
       setSelectedFile(null);
       // Muss zusammen mit setSelectedFile(null) passieren, sonst behaelt das
       // DOM-Feld seinen Dateinamen und widerspricht dem State (siehe
@@ -432,6 +467,8 @@ function ImportWorkspace() {
       setSuggestionError(null);
       setSuggestionApplied(false);
       setActiveRunId(newRun.id);
+      setFirstMappingRunId(variables.mappingProfileId ? null : newRun.id);
+      setWorkspaceView("review");
       setSelectedRowIds(new Set());
       setAssignAccountId("");
       setAssignError(null);
@@ -608,6 +645,7 @@ function ImportWorkspace() {
         appliedMapping.current = vars.mapping;
         setMappingDirty(false);
         setShowMappingForm(false);
+        setFirstMappingRunId((previous) => (previous === vars.runId ? null : previous));
         setSelectionExplicit(false);
         setSelectedRowIds(new Set());
       }
@@ -869,6 +907,13 @@ function ImportWorkspace() {
    */
   const mappingColumnChoices: string[] =
     rawColumns.length > 0 ? rawColumns : (suggestion?.source_columns ?? []);
+  const mappingOpen =
+    showMappingForm ||
+    currentRun?.status === "needs_mapping" ||
+    (currentRun?.id === firstMappingRunId &&
+      currentRun.status === "ready" &&
+      ["csv_generic", "xlsx_generic", "xls_generic"].includes(currentRun.detected_format ?? "") &&
+      rawColumns.length > 0);
 
   /**
    * Warum das erneute Einlesen gerade nicht geht. Serverseitig erlaubt sind
@@ -891,7 +936,9 @@ function ImportWorkspace() {
   const toggleRowSelection = (rowId: string) => {
     setSelectionExplicit(true);
     setSelectedRowIds((prev) => {
-      const next = new Set(prev);
+      const next = new Set(
+        selectionExplicit ? prev : allRows.filter(isDefaultSelected).map((row) => row.id),
+      );
       if (next.has(rowId)) {
         next.delete(rowId);
       } else {
@@ -902,11 +949,11 @@ function ImportWorkspace() {
   };
 
   const handleSelectAllFiltered = () => {
-    const uncommittedFiltered = filteredRows.filter(
-      (r) => r.status !== "committed" && r.status !== "skipped" && r.status !== "error",
-    );
+    const uncommittedFiltered = filteredRows.filter(isSelectable);
     setSelectionExplicit(true);
-    const next = new Set(selectedRowIds);
+    const next = new Set(
+      selectionExplicit ? selectedRowIds : allRows.filter(isDefaultSelected).map((row) => row.id),
+    );
     uncommittedFiltered.forEach((r) => next.add(r.id));
     setSelectedRowIds(next);
   };
@@ -919,7 +966,11 @@ function ImportWorkspace() {
 
   const handleDeselectAll = () => {
     setSelectionExplicit(true);
-    setSelectedRowIds(new Set());
+    const next = new Set(
+      selectionExplicit ? selectedRowIds : allRows.filter(isDefaultSelected).map((row) => row.id),
+    );
+    filteredRows.forEach((row) => next.delete(row.id));
+    setSelectedRowIds(next);
   };
 
   const handleAssignAccount = (e: FormEvent) => {
@@ -1051,27 +1102,83 @@ function ImportWorkspace() {
   const handleCommitSelected = () => {
     if (!currentRunId || commitMutation.isPending || commitBlockReason || eligibleCount === 0)
       return;
-    const idsToCommit = selectionExplicit ? selectedEligible.map((row) => row.id) : [];
     setCommitError(null);
+    setCommitConfirmation({ runId: currentRunId, selectionKey });
+  };
+
+  const confirmCommit = () => {
+    if (
+      !commitConfirmation ||
+      commitConfirmation.runId !== currentRunId ||
+      commitConfirmation.selectionKey !== selectionKey ||
+      commitBlockReason ||
+      commitMutation.isPending ||
+      eligibleCount === 0
+    )
+      return;
+    setCommitConfirmation(null);
     commitMutation.mutate({
-      runId: currentRunId,
-      rowIds: idsToCommit.length > 0 ? idsToCommit : undefined,
+      runId: commitConfirmation.runId,
+      rowIds: selectionExplicit ? selectedEligible.map((row) => row.id) : undefined,
     });
   };
 
   const targetAccount = currentRun?.account_id
     ? (accounts.find((a) => a.id === currentRun.account_id) ?? null)
     : null;
-  const selectedEligible = allRows.filter(
-    (row) => selectedRowIds.has(row.id) && !["error", "committed", "skipped"].includes(row.status),
-  );
-  const defaultEligible = allRows.filter(
-    (row) => row.status === "new" || row.status === "transfer_candidate",
-  );
-  const eligibleCount = selectionExplicit ? selectedEligible.length : defaultEligible.length;
+  const selectedEligible = allRows.filter((row) => selectedRowIds.has(row.id) && isSelectable(row));
+  const defaultEligible = allRows.filter(isDefaultSelected);
+  const effectiveSelection = selectionExplicit ? selectedEligible : defaultEligible;
+  const effectiveSelectedIds = new Set(effectiveSelection.map((row) => row.id));
+  const selectedVisibleCount = filteredRows.filter((row) =>
+    effectiveSelectedIds.has(row.id),
+  ).length;
+  const selectableVisibleCount = filteredRows.filter(isSelectable).length;
+  const eligibleCount = effectiveSelection.length;
+  const duplicateSelectionCount = effectiveSelection.filter((row) =>
+    row.status.startsWith("duplicate"),
+  ).length;
+  const transferSelectionCount = effectiveSelection.filter(
+    (row) => row.status === "transfer_candidate",
+  ).length;
+  const selectedAmounts = new Map<string, { income: number; expense: number }>();
+  effectiveSelection.forEach((row) => {
+    if (row.amount_minor == null) return;
+    const currency = row.currency || targetAccount?.currency || "EUR";
+    const sum = selectedAmounts.get(currency) ?? { income: 0, expense: 0 };
+    if (row.amount_minor >= 0) sum.income += row.amount_minor;
+    else sum.expense += row.amount_minor;
+    selectedAmounts.set(currency, sum);
+  });
+  const selectionKey = JSON.stringify([
+    currentRun?.account_id,
+    selectionExplicit,
+    effectiveSelection.map((row) => [
+      row.id,
+      row.status,
+      row.amount_minor,
+      row.booked_date,
+      row.currency,
+      row.payee_raw,
+      row.purpose,
+    ]),
+  ]);
   const commitBlockReason = currentRun
     ? (commitBlockedReason(currentRun) ??
-      (mappingDirty ? "Zuordnung zuerst anwenden oder Änderungen verwerfen." : null))
+      (mappingDirty ? "Zuordnung zuerst anwenden oder Änderungen verwerfen." : null) ??
+      (mappingOpen ? "Spaltenzuordnung schließen und Buchungen prüfen." : null) ??
+      (activeRunQuery.isError || activeRowsQuery.isError
+        ? "Bitte die Vorschau erneut laden."
+        : null) ??
+      (activeRunQuery.isPending ||
+      activeRowsQuery.isPending ||
+      activeRunQuery.isFetching ||
+      activeRowsQuery.isFetching ||
+      reparseMutation.isPending ||
+      assignAccountMutation.isPending ||
+      uploadMutation.isPending
+        ? "Vorschau wird aktualisiert."
+        : null))
     : null;
   const mappingPreview = sourceRows
     .slice(0, 5)
@@ -1100,8 +1207,10 @@ function ImportWorkspace() {
     const status = activeRunQuery.data?.status;
     if (previous.id !== currentRunId) {
       setSelectedRowIds(new Set());
+      setCommitConfirmation(null);
       setSelectionExplicit(false);
       setRowFilter("all");
+      setShowRawColumns(false);
       setShowMappingForm(false);
       setMappingDraft({});
       setMappingDirty(false);
@@ -1146,12 +1255,17 @@ function ImportWorkspace() {
     setSelectedMappingProfileId("");
     setUploadError(null);
   };
-  const mappingOpen = showMappingForm || currentRun?.status === "needs_mapping";
   const completed = currentRun?.status === "completed";
   const closeMapping = () => {
     setMappingDraft(appliedMapping.current);
     setMappingDirty(false);
     setShowMappingForm(false);
+    setFirstMappingRunId((previous) => (previous === currentRunId ? null : previous));
+    setMappingSuccessMsg(null);
+  };
+  const changeMappingField = (field: MappingFieldKey, column: string) => {
+    setMappingDirty(true);
+    setMappingDraft((previous) => ({ ...previous, [field]: column }));
     setMappingSuccessMsg(null);
   };
 
@@ -1160,1149 +1274,1327 @@ function ImportWorkspace() {
       <header className="page-header import-page-header">
         <div>
           <h1 className="page-heading">Importzentrum</h1>
-          <p className="import-muted">Kontoumsätze einlesen und vor der Übernahme prüfen.</p>
+          <p className="import-muted">Datei wählen. Spalten prüfen. Buchungen übernehmen.</p>
         </div>
-        <ol className="import-steps" aria-label="Importschritte">
-          <li aria-current={!currentRun || selectedFile ? "step" : undefined}>
-            <span>1</span>Datei
-          </li>
-          <li aria-current={currentRun && !completed && !selectedFile ? "step" : undefined}>
-            <span>2</span>Prüfen
-          </li>
-          <li aria-current={completed && !selectedFile ? "step" : undefined}>
-            <span>{completed ? "✓" : "3"}</span>Übernehmen
-          </li>
-        </ol>
       </header>
+      <nav className="import-workspace-nav" aria-label="Importbereich">
+        <button
+          type="button"
+          aria-pressed={view === "upload"}
+          onClick={() => setWorkspaceView("upload")}
+        >
+          <span aria-hidden="true">＋</span> Neuer Import
+        </button>
+        <button
+          type="button"
+          disabled={!currentRun}
+          aria-pressed={view === "review"}
+          onClick={() => setWorkspaceView("review")}
+        >
+          Aktueller Import
+          {currentRun && !completed && <span className="import-nav-dot" aria-hidden="true" />}
+        </button>
+        <button
+          type="button"
+          aria-pressed={view === "history"}
+          onClick={() => setWorkspaceView("history")}
+        >
+          Historie <span className="import-muted">{runs.length}</span>
+        </button>
+      </nav>
 
-      <section className="card import-upload" aria-labelledby="import-upload-title">
-        <div className="import-section-heading">
-          <h2 id="import-upload-title">Datei importieren</h2>
-          <span className="import-muted">CSV · Excel · MT940 · CAMT · PayPal</span>
-        </div>
-        <form onSubmit={handleUploadSubmit}>
-          <div className="import-upload-grid">
-            <div className="form-field">
-              <label className="form-label" htmlFor="import-account-select">
-                Zielkonto
-              </label>
-              <select
-                id="import-account-select"
-                className="form-input"
-                value={selectedAccountId}
-                disabled={uploadMutation.isPending}
-                onChange={(event) => {
-                  setSelectedAccountId(event.target.value);
-                  setSelectedMappingProfileId("");
-                  setUploadError(null);
+      {view === "upload" && (
+        <section className="card import-upload" aria-labelledby="import-upload-title">
+          <div className="import-section-heading">
+            <h2 id="import-upload-title">1 · Datei importieren</h2>
+            <span className="import-muted">CSV · Excel · MT940 · CAMT · PayPal</span>
+          </div>
+          <p className="import-muted import-stage-intro">
+            Wählen Sie Ihren Kontoauszug und das dazugehörige Konto. Es werden noch keine Buchungen
+            angelegt.
+          </p>
+          <form onSubmit={handleUploadSubmit}>
+            <div className="import-upload-grid">
+              <div
+                className={`import-dropzone ${dragging ? "is-dragging" : ""} ${selectedFile ? "has-file" : ""}`}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  if (!uploadMutation.isPending) setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setDragging(false);
+                  if (!uploadMutation.isPending) {
+                    setSelectedFile(event.dataTransfer.files[0] ?? null);
+                    setFileInputKey((key) => key + 1);
+                    setSelectedMappingProfileId("");
+                    setUploadError(null);
+                    setLastUploadedName(null);
+                  }
                 }}
               >
-                <option value="">Konto wählen</option>
-                {accounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.name}
-                    {account.institution ? ` · ${account.institution}` : ""}
-                  </option>
-                ))}
-              </select>
-              {accountsQuery.isError && (
-                <p className="status-error" role="alert">
-                  Konten konnten nicht geladen werden.
-                </p>
-              )}
-              {!accountsQuery.isPending && !accountsQuery.isError && accounts.length === 0 && (
-                <p className="import-muted">
-                  Zuerst unter <Link to="/konten">Konten</Link> ein Konto anlegen.
-                </p>
-              )}
-            </div>
-            <div
-              className={`import-dropzone ${dragging ? "is-dragging" : ""} ${selectedFile ? "has-file" : ""}`}
-              onDragOver={(event) => {
-                event.preventDefault();
-                if (!uploadMutation.isPending) setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={(event) => {
-                event.preventDefault();
-                setDragging(false);
-                if (!uploadMutation.isPending) {
-                  setSelectedFile(event.dataTransfer.files[0] ?? null);
-                  setFileInputKey((key) => key + 1);
-                  setSelectedMappingProfileId("");
-                  setUploadError(null);
-                  setLastUploadedName(null);
-                }
-              }}
-            >
-              <input
-                key={fileInputKey}
-                ref={fileInputRef}
-                type="file"
-                id="import-file-input"
-                className="import-file-input"
-                aria-label="Datei auswählen"
-                accept=".csv,.xlsx,.xls,.txt,.sta,.mt940,.xml"
-                disabled={uploadMutation.isPending}
-                onChange={handleFileChange}
-              />
-              <span className="import-file-icon" aria-hidden="true">
-                ↑
-              </span>
-              <div className="import-file-copy">
-                <strong title={selectedFile?.name}>
-                  {selectedFile?.name ?? "Datei hier ablegen"}
-                </strong>
-                <span>
-                  {selectedFile
-                    ? formatFileSize(selectedFile.size)
-                    : "oder über den Dateidialog auswählen"}
+                <input
+                  key={fileInputKey}
+                  ref={fileInputRef}
+                  type="file"
+                  id="import-file-input"
+                  className="import-file-input"
+                  aria-label="Datei auswählen"
+                  tabIndex={-1}
+                  accept=".csv,.xlsx,.xls,.txt,.sta,.mt940,.xml"
+                  disabled={uploadMutation.isPending}
+                  onChange={handleFileChange}
+                />
+                <span className="import-file-icon" aria-hidden="true">
+                  ↑
                 </span>
+                <label className="import-file-copy" htmlFor="import-file-input">
+                  <strong title={selectedFile?.name}>
+                    {selectedFile?.name ?? "Datei hier ablegen"}
+                  </strong>
+                  <span>
+                    {selectedFile
+                      ? formatFileSize(selectedFile.size)
+                      : "oder über den Dateidialog auswählen"}
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={uploadMutation.isPending}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  {selectedFile ? "Ändern" : "Datei wählen"}
+                </button>
+                {selectedFile && (
+                  <button
+                    type="button"
+                    className="import-icon-button"
+                    aria-label="Datei entfernen"
+                    disabled={uploadMutation.isPending}
+                    onClick={resetFile}
+                  >
+                    ×
+                  </button>
+                )}
               </div>
-              <button
-                type="button"
-                className="btn-secondary"
-                disabled={uploadMutation.isPending}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                {selectedFile ? "Ändern" : "Datei wählen"}
-              </button>
-              {selectedFile && (
-                <button
-                  type="button"
-                  className="import-icon-button"
-                  aria-label="Datei entfernen"
+              <div className="form-field">
+                <label className="form-label" htmlFor="import-account-select">
+                  Zielkonto
+                </label>
+                <select
+                  id="import-account-select"
+                  className="form-input"
+                  value={selectedAccountId}
                   disabled={uploadMutation.isPending}
-                  onClick={resetFile}
+                  onChange={(event) => {
+                    setSelectedAccountId(event.target.value);
+                    setSelectedMappingProfileId("");
+                    setUploadError(null);
+                  }}
                 >
-                  ×
-                </button>
-              )}
-            </div>
-            <button
-              type="submit"
-              className="btn-primary import-analyse"
-              disabled={uploadMutation.isPending}
-            >
-              {uploadMutation.isPending ? "Wird hochgeladen …" : "Datei analysieren"}
-            </button>
-          </div>
-          <div aria-live="polite">
-            {uploadMutation.isPending && (
-              <p className="import-progress">
-                <span className="import-spinner" />
-                Datei wird übertragen. Die Analyse startet anschließend automatisch.
-              </p>
-            )}
-            {uploadError && (
-              <p className="status-error" role="alert">
-                {uploadError}
-              </p>
-            )}
-            {lastUploadedName && !selectedFile && !uploadMutation.isPending && (
-              <p className="import-muted import-upload-success">
-                ✓ <span title={lastUploadedName}>{lastUploadedName}</span> hochgeladen
-              </p>
-            )}
-          </div>
-          <details className="import-details import-profile-manager">
-            <summary>
-              Gespeicherte Zuordnungen{" "}
-              <span className="import-muted">
-                {(mappingProfilesQuery.data ?? []).length > 0
-                  ? `(${mappingProfilesQuery.data?.length})`
-                  : "(keine)"}
-              </span>
-              {selectedMappingProfileId && (
-                <span className="status-badge status-badge--highlight">
-                  Für diesen Upload ausgewählt
-                </span>
-              )}
-            </summary>
-            <div className="import-profile-content">
-              <label className="form-label" htmlFor="import-mapping-profile-select">
-                Zuordnung für diese Datei
-              </label>
-              <select
-                id="import-mapping-profile-select"
-                className="form-input"
-                value={selectedMappingProfileId}
-                disabled={uploadMutation.isPending}
-                onChange={(event) => setSelectedMappingProfileId(event.target.value)}
-              >
-                <option value="">Automatisch erkennen</option>
-                {(mappingProfilesQuery.data ?? []).map((profile) => (
-                  <option key={profile.id} value={profile.id}>
-                    {profile.name} · {formatLabel(FORMAT_LABELS, profile.bank_format)}
-                  </option>
-                ))}
-              </select>
-              {selectedMappingProfileId && (
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  disabled={uploadMutation.isPending}
-                  onClick={() => setSelectedMappingProfileId("")}
-                >
-                  Automatische Erkennung verwenden
-                </button>
-              )}
-              {(mappingProfilesQuery.data ?? []).map((profile) => (
-                <div className="import-profile-row" key={profile.id}>
-                  <div>
-                    <strong>{profile.name}</strong>
-                    <span className="import-muted">
-                      {formatLabel(FORMAT_LABELS, profile.bank_format)}
-                    </span>
-                  </div>
-                  {profileToDelete === profile.id ? (
-                    <div className="import-actions">
-                      <span className="import-muted">Nur die Zuordnung wird gelöscht.</span>
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        disabled={deleteProfileMutation.isPending}
-                        onClick={() => setProfileToDelete(null)}
-                      >
-                        Abbrechen
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        disabled={deleteProfileMutation.isPending}
-                        onClick={() => deleteProfileMutation.mutate(profile.id)}
-                      >
-                        {deleteProfileMutation.isPending ? "Wird gelöscht …" : "Löschen bestätigen"}
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      aria-label={`Zuordnung ${profile.name} löschen`}
-                      disabled={deleteProfileMutation.isPending || uploadMutation.isPending}
-                      onClick={() => {
-                        setProfileError(null);
-                        setProfileMessage(null);
-                        setProfileToDelete(profile.id);
-                      }}
-                    >
-                      {deleteProfileMutation.isPending &&
-                      deleteProfileMutation.variables === profile.id
-                        ? "Wird gelöscht …"
-                        : "Löschen"}
-                    </button>
-                  )}
-                </div>
-              ))}
-              {mappingProfilesQuery.isError && (
-                <p className="status-error" role="alert">
-                  Zuordnungen konnten nicht geladen werden.
-                </p>
-              )}
-              {profileError && (
-                <p className="status-error" role="alert">
-                  {profileError}
-                </p>
-              )}
-              {profileMessage && (
-                <p className="status-success" role="status">
-                  {profileMessage}
-                </p>
-              )}
-            </div>
-          </details>
-        </form>
-      </section>
-
-      {currentRun ? (
-        <section
-          className="card import-review"
-          aria-labelledby="import-review-title"
-          aria-busy={isRunProcessing || reparseMutation.isPending}
-        >
-          <div className="import-section-heading import-review-heading">
-            <div className="import-review-name">
-              <span className="import-eyebrow">
-                {completed ? "Import abgeschlossen" : "Buchungen prüfen"}
-              </span>
-              <h2 id="import-review-title" title={currentRun.filename}>
-                {currentRun.filename}
-              </h2>
-              <p className="import-muted">
-                {targetAccount?.name ??
-                  (currentRun.account_id ? "Zugewiesenes Konto" : "Kein Zielkonto")}{" "}
-                <span aria-hidden="true">·</span>{" "}
-                {currentRun.detected_format
-                  ? formatLabel(FORMAT_LABELS, currentRun.detected_format)
-                  : "Format wird erkannt"}{" "}
-                <span aria-hidden="true">·</span> {formatFileSize(currentRun.file_size_bytes)}
-              </p>
-            </div>
-            <div className="import-actions">
-              <span
-                className={`status-badge status-badge--${completed ? "positive" : currentRun.status === "failed" ? "error" : "highlight"}`}
-              >
-                {RUN_STATUS_LABELS[currentRun.status]}
-              </span>
-              {!completed && !isRunProcessing && (
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  aria-expanded={mappingOpen}
-                  onClick={() => (mappingOpen ? closeMapping() : setShowMappingForm(true))}
-                >
-                  Spalten zuordnen
-                </button>
-              )}
-            </div>
-          </div>
-          {!currentRun.account_id && (
-            <div className="import-notice">
-              <p>Diesem Importlauf ist kein Zielkonto zugewiesen.</p>
-              {currentRun.status === "ready" ? (
-                accounts.length === 0 ? (
-                  <p>
-                    In diesem Haushalt existiert noch kein Konto. Unter{" "}
-                    <Link to="/konten">Konten</Link> anlegen.
+                  <option value="">Konto wählen</option>
+                  {accounts.map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.name}
+                      {account.institution ? ` · ${account.institution}` : ""}
+                    </option>
+                  ))}
+                </select>
+                {accountsQuery.isError && (
+                  <p className="status-error" role="alert">
+                    Konten konnten nicht geladen werden.
                   </p>
-                ) : (
-                  <form onSubmit={handleAssignAccount} className="import-inline-form">
-                    <label className="form-label" htmlFor="assign-account-select">
-                      Zielkonto nachträglich zuweisen
-                    </label>
-                    <select
-                      id="assign-account-select"
-                      className="form-input"
-                      value={assignAccountId}
-                      onChange={(event) => setAssignAccountId(event.target.value)}
-                    >
-                      <option value="">Konto wählen</option>
-                      {accounts.map((account) => (
-                        <option key={account.id} value={account.id}>
-                          {account.name}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      className="btn-primary"
-                      disabled={!assignAccountId || assignAccountMutation.isPending}
-                    >
-                      Zielkonto zuweisen
-                    </button>
-                  </form>
-                )
-              ) : (
-                <p className="import-muted">
-                  Nachtragen lässt sich das Zielkonto nur vor der Übernahme im Status „Bereit zur
-                  Übernahme“.
-                </p>
-              )}
-            </div>
-          )}
-          {assignError && (
-            <p className="status-error" role="alert">
-              {assignError}
-            </p>
-          )}
-          {assignMessage && (
-            <p className="status-success" role="status">
-              {assignMessage}
-            </p>
-          )}
-          {currentRun.error_message && (
-            <p className="status-error" role="alert">
-              {currentRun.error_message}
-            </p>
-          )}
-          {activeRunQuery.isError && (
-            <p className="status-error" role="alert">
-              Aktualisierung fehlgeschlagen:{" "}
-              {errorText(activeRunQuery.error, "Bitte erneut versuchen.")}{" "}
-              <button className="btn-secondary" onClick={() => void activeRunQuery.refetch()}>
-                Erneut versuchen
-              </button>
-            </p>
-          )}
-          {isRunProcessing ? (
-            <div className="import-processing" role="status">
-              <span
-                className={runIsStale || workerIsDown ? "import-processing-mark" : "import-spinner"}
-                aria-hidden="true"
-              >
-                {runIsStale || workerIsDown ? "!" : ""}
-              </span>
-              <div>
-                <strong>
-                  {runIsStale
-                    ? "Verarbeitung unterbrochen"
-                    : workerIsDown
-                      ? "Die Verarbeitung steht still"
-                      : currentRun.status === "committing"
-                        ? "Buchungen werden übernommen"
-                        : "Datei wird analysiert"}
-                </strong>
-                <p className="import-muted">
-                  {runIsStale || workerIsDown
-                    ? "Die Datei bleibt gespeichert. Bitte später erneut versuchen."
-                    : `${currentRunAge === null ? "" : `Seit ${formatElapsed(currentRunAge)} · `}Diese Ansicht aktualisiert sich automatisch.`}
-                </p>
-                {workerIsDown && workerHealth?.detail && (
-                  <p className="import-muted">{workerHealth.detail}</p>
+                )}
+                {!accountsQuery.isPending && !accountsQuery.isError && accounts.length === 0 && (
+                  <p className="import-muted">
+                    Zuerst unter <Link to="/konten">Konten</Link> ein Konto anlegen.
+                  </p>
                 )}
               </div>
               <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => {
-                  void activeRunQuery.refetch();
-                  void systemHealthQuery.refetch();
-                }}
+                type="submit"
+                className="btn-primary import-analyse"
+                disabled={uploadMutation.isPending}
               >
-                Aktualisieren
+                {uploadMutation.isPending ? "Wird hochgeladen …" : "Datei analysieren"}
               </button>
             </div>
-          ) : (
-            <>
-              {mappingOpen && (
-                <div className="import-mapping-panel">
-                  <div className="import-section-heading">
+            <div aria-live="polite">
+              {uploadMutation.isPending && (
+                <p className="import-progress">
+                  <span className="import-spinner" />
+                  Datei wird übertragen. Die Analyse startet anschließend automatisch.
+                </p>
+              )}
+              {uploadError && (
+                <p className="status-error" role="alert">
+                  {uploadError}
+                </p>
+              )}
+              {lastUploadedName && !selectedFile && !uploadMutation.isPending && (
+                <p className="import-muted import-upload-success">
+                  ✓ <span title={lastUploadedName}>{lastUploadedName}</span> hochgeladen
+                </p>
+              )}
+            </div>
+            <details className="import-details import-profile-manager">
+              <summary>
+                Gespeicherte Zuordnungen{" "}
+                <span className="import-muted">
+                  {(mappingProfilesQuery.data ?? []).length > 0
+                    ? `(${mappingProfilesQuery.data?.length})`
+                    : "(keine)"}
+                </span>
+                {selectedMappingProfileId && (
+                  <span className="status-badge status-badge--highlight">
+                    Für diesen Upload ausgewählt
+                  </span>
+                )}
+              </summary>
+              <div className="import-profile-content">
+                <label className="form-label" htmlFor="import-mapping-profile-select">
+                  Zuordnung für diese Datei
+                </label>
+                <select
+                  id="import-mapping-profile-select"
+                  className="form-input"
+                  value={selectedMappingProfileId}
+                  disabled={uploadMutation.isPending}
+                  onChange={(event) => setSelectedMappingProfileId(event.target.value)}
+                >
+                  <option value="">Automatisch erkennen</option>
+                  {(mappingProfilesQuery.data ?? []).map((profile) => (
+                    <option key={profile.id} value={profile.id}>
+                      {profile.name} · {formatLabel(FORMAT_LABELS, profile.bank_format)}
+                    </option>
+                  ))}
+                </select>
+                {selectedMappingProfileId && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={uploadMutation.isPending}
+                    onClick={() => setSelectedMappingProfileId("")}
+                  >
+                    Automatische Erkennung verwenden
+                  </button>
+                )}
+                {(mappingProfilesQuery.data ?? []).map((profile) => (
+                  <div className="import-profile-row" key={profile.id}>
                     <div>
-                      <h3>Spalten zuordnen</h3>
-                      <p className="import-muted">
-                        Spalte wählen. Das Beispiel und die Vorschau ändern sich sofort.
-                      </p>
+                      <strong>{profile.name}</strong>
+                      <span className="import-muted">
+                        {formatLabel(FORMAT_LABELS, profile.bank_format)}
+                      </span>
                     </div>
-                    {currentRun.status !== "needs_mapping" && (
-                      <button
-                        className="import-icon-button"
-                        type="button"
-                        aria-label="Spaltenzuordnung schließen"
-                        onClick={closeMapping}
-                      >
-                        ×
-                      </button>
-                    )}
-                  </div>
-                  <div className="import-mapping-layout">
-                    <div className="import-mapping-fields">
-                      {MAPPING_FIELD_ORDER.map(({ key, label, required }) => {
-                        const example = sourceRows
-                          .map((row) => String(row.raw_data?.[mappingDraft[key] ?? ""] ?? ""))
-                          .find((value) => value.trim());
-                        const invalid =
-                          required &&
-                          mappingPreview.length > 0 &&
-                          mappingPreview.some((row) =>
-                            key === "booked_date" ? row.date === null : row.amount === null,
-                          );
-                        return (
-                          <div className="import-mapping-field" key={key}>
-                            <label className="form-label" htmlFor={`mapping-col-${key}`}>
-                              {label}
-                              {required && <span className="import-required"> (erforderlich)</span>}
-                            </label>
-                            <select
-                              id={`mapping-col-${key}`}
-                              className="form-input"
-                              value={mappingDraft[key] ?? ""}
-                              disabled={reparseMutation.isPending}
-                              aria-invalid={invalid}
-                              aria-describedby={`mapping-example-${key}`}
-                              onChange={(event) => {
-                                setMappingDirty(true);
-                                setMappingDraft((previous) => ({
-                                  ...previous,
-                                  [key]: event.target.value,
-                                }));
-                                setMappingSuccessMsg(null);
-                              }}
-                            >
-                              <option value="">
-                                {required ? "Spalte wählen" : "Nicht zuordnen"}
-                              </option>
-                              {mappingColumnChoices.map((column) => (
-                                <option key={column} value={column}>
-                                  {column}
-                                </option>
-                              ))}
-                            </select>
-                            <div
-                              id={`mapping-example-${key}`}
-                              className={`import-source-example ${invalid ? "status-error" : ""}`}
-                              title={example}
-                            >
-                              {example || (mappingDraft[key] ? "Kein Beispielwert vorhanden" : "—")}
-                              {invalid && (
-                                <span>
-                                  {" "}
-                                  · {key === "booked_date" ? "Datum prüfen" : "Betrag prüfen"}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                    <div
-                      className="import-live-preview"
-                      aria-label="Live-Vorschau"
-                      aria-live="polite"
-                    >
-                      <div className="import-preview-label">
-                        <span className="import-live-dot" />
-                        Live-Vorschau{" "}
-                        <span className="import-muted">Erste {mappingPreview.length} Zeilen</span>
-                      </div>
-                      <div className="import-table-scroll">
-                        <table className="txn-table">
-                          <thead>
-                            <tr>
-                              <th className="txn-th">Datum</th>
-                              <th className="txn-th">Empfänger</th>
-                              <th className="txn-th">Verwendungszweck</th>
-                              <th className="txn-th txn-th--amount">Betrag</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {mappingPreview.map((row) => (
-                              <tr className="txn-tr" key={row.id}>
-                                <td className="txn-td">
-                                  {row.date ?? <span className="status-error">Datum prüfen</span>}
-                                </td>
-                                <td className="txn-td">{row.payee || "—"}</td>
-                                <td className="txn-td">{row.purpose || "—"}</td>
-                                <td className="txn-td txn-td--amount">
-                                  {row.amount === null ? (
-                                    <span className="status-error">Betrag prüfen</span>
-                                  ) : (
-                                    formatMinorUnitsAsEuro(row.amount)
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                      {mappingPreview.length === 0 && (
-                        <p className="import-muted">
-                          Noch keine Rohzeilen verfügbar. Bitte die Datei erneut hochladen.
-                        </p>
-                      )}
-                      <p className="import-muted import-preview-note">
-                        Entwurf · Wird erst mit „Zuordnung anwenden“ eingelesen.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="import-mapping-footer">
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => {
-                        setMappingDirty(true);
-                        setMappingDraft(inferMapping(mappingColumnChoices));
-                        setMappingSuccessMsg(null);
-                      }}
-                    >
-                      Automatisch zuordnen
-                    </button>
-                    <div className="import-actions">
-                      {mappingInvalid && (
-                        <span className="import-muted">
-                          Datum und Betrag in der Vorschau prüfen.
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        disabled={
-                          mappingInvalid || reparseMutation.isPending || !!reparseBlockedReason
-                        }
-                        onClick={handleReparse}
-                      >
-                        {reparseMutation.isPending ? "Wird angewendet …" : "Zuordnung anwenden"}
-                      </button>
-                    </div>
-                  </div>
-                  {reparseBlockedReason && <p className="import-muted">{reparseBlockedReason}</p>}
-                  <details className="import-details">
-                    <summary>Zuordnung speichern oder laden</summary>
-                    <div className="import-profile-content">
-                      {(mappingProfilesQuery.data ?? []).length > 0 && (
-                        <div className="import-actions">
-                          <label className="form-label" htmlFor="draft-profile-select">
-                            Gespeicherte Zuordnung laden
-                          </label>
-                          <select
-                            id="draft-profile-select"
-                            className="form-input"
-                            defaultValue=""
-                            onChange={(event) => {
-                              const profile = mappingProfilesQuery.data?.find(
-                                (item) => item.id === event.target.value,
-                              );
-                              if (profile) {
-                                setMappingDirty(true);
-                                setMappingDraft(
-                                  Object.fromEntries(
-                                    MAPPING_FIELD_ORDER.map(({ key }) => [
-                                      key,
-                                      profile.column_mapping?.[key] ?? "",
-                                    ]),
-                                  ),
-                                );
-                                setMappingSuccessMsg(null);
-                              }
-                              event.target.value = "";
-                            }}
-                          >
-                            <option value="">Zuordnung wählen</option>
-                            {mappingProfilesQuery.data?.map((profile) => (
-                              <option key={profile.id} value={profile.id}>
-                                {profile.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-                      {(mappingProfilesQuery.data ?? []).length > 0 && (
-                        <div>
-                          <label className="form-label" htmlFor="save-profile-select">
-                            Speichern als
-                          </label>
-                          <select
-                            id="save-profile-select"
-                            className="form-input"
-                            value={replaceProfileId}
-                            onChange={(event) => {
-                              setReplaceProfileId(event.target.value);
-                              setProfileName(
-                                mappingProfilesQuery.data?.find(
-                                  (profile) => profile.id === event.target.value,
-                                )?.name ?? "",
-                              );
-                              setMappingSuccessMsg(null);
-                            }}
-                          >
-                            <option value="">Neue Zuordnung</option>
-                            {mappingProfilesQuery.data?.map((profile) => (
-                              <option key={profile.id} value={profile.id}>
-                                {profile.name} ersetzen
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-                      <form onSubmit={handleSaveMappingProfile} className="import-inline-form">
-                        <label className="form-label" htmlFor="mapping-profile-name">
-                          Name
-                        </label>
-                        <input
-                          id="mapping-profile-name"
-                          className="form-input"
-                          placeholder="z. B. MLP Girokonto"
-                          value={profileName}
-                          onChange={(event) => setProfileName(event.target.value)}
-                        />
+                    {profileToDelete === profile.id ? (
+                      <div className="import-actions">
+                        <span className="import-muted">Nur die Zuordnung wird gelöscht.</span>
                         <button
-                          type="submit"
+                          type="button"
                           className="btn-secondary"
-                          disabled={
-                            !profileName.trim() ||
-                            mappingInvalid ||
-                            createMappingProfileMutation.isPending ||
-                            reparseMutation.isPending
-                          }
+                          disabled={deleteProfileMutation.isPending}
+                          onClick={() => setProfileToDelete(null)}
                         >
-                          {createMappingProfileMutation.isPending
-                            ? "Wird gespeichert …"
-                            : replaceProfileId
-                              ? "Zuordnung ersetzen"
-                              : "Zuordnung speichern"}
+                          Abbrechen
                         </button>
-                      </form>
-                      <p className="import-muted">Nur auf Wunsch beim nächsten Upload verwenden.</p>
-                      {mappingFormError && (
-                        <p className="status-error" role="alert">
-                          {mappingFormError}
-                        </p>
-                      )}
-                      {mappingSuccessMsg && (
-                        <p className="status-success" role="status">
-                          {mappingSuccessMsg}
-                        </p>
-                      )}
-                    </div>
-                  </details>
-                  <details className="import-details">
-                    <summary>Hilfe bei der Zuordnung</summary>
-                    <div className="import-profile-content">
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          disabled={deleteProfileMutation.isPending}
+                          onClick={() => deleteProfileMutation.mutate(profile.id)}
+                        >
+                          {deleteProfileMutation.isPending
+                            ? "Wird gelöscht …"
+                            : "Löschen bestätigen"}
+                        </button>
+                      </div>
+                    ) : (
                       <button
                         type="button"
                         className="btn-secondary"
-                        disabled={suggestionMutation.isPending}
-                        onClick={() => currentRunId && suggestionMutation.mutate(currentRunId)}
+                        aria-label={`Zuordnung ${profile.name} löschen`}
+                        disabled={deleteProfileMutation.isPending || uploadMutation.isPending}
+                        onClick={() => {
+                          setProfileError(null);
+                          setProfileMessage(null);
+                          setProfileToDelete(profile.id);
+                        }}
                       >
-                        {suggestionMutation.isPending
-                          ? "Vorschlag wird erstellt …"
-                          : "Spaltenvorschlag von der lokalen KI"}
+                        {deleteProfileMutation.isPending &&
+                        deleteProfileMutation.variables === profile.id
+                          ? "Wird gelöscht …"
+                          : "Löschen"}
                       </button>
-                      {suggestionError && (
-                        <p className="status-error" role="alert">
-                          {suggestionError}
-                        </p>
-                      )}
-                      {suggestion &&
-                        (suggestion.available && suggestion.reason === "ok" ? (
-                          <div className="import-notice">
-                            <strong>KI-Vorschlag</strong>
-                            <p className="import-muted">
-                              {Object.entries(suggestion.column_mapping ?? {})
-                                .map(
-                                  ([key, value]) =>
-                                    `${MAPPING_FIELD_ORDER.find((field) => field.key === key)?.label ?? key}: ${value}`,
-                                )
-                                .join(" · ")}
-                            </p>
-                            <button
-                              type="button"
-                              className="btn-secondary"
-                              onClick={handleApplySuggestion}
-                            >
-                              {suggestionApplied
-                                ? "Erneut ins Formular übernehmen"
-                                : "Vorschlag ins Formular übernehmen"}
-                            </button>
-                            <details className="import-details">
-                              <summary>Vorschlagsdetails</summary>
-                              <p className="import-muted">
-                                {suggestion.model_name} · Datum:{" "}
-                                {suggestion.date_format ?? "automatisch"} · Dezimalzeichen:{" "}
-                                {suggestion.decimal_separator ?? "automatisch"}
-                              </p>
-                            </details>
-                          </div>
-                        ) : (
-                          <AiReasonNotice
-                            className="import-muted"
-                            prefix="Kein KI-Vorschlag verfügbar:"
-                            code={suggestion.reason}
-                            message={suggestion.message}
-                          />
-                        ))}
-                    </div>
-                  </details>
-                </div>
-              )}
-              {reparseError && (
-                <p className="status-error" role="alert">
-                  {reparseError}
-                </p>
-              )}
-              {reparseMessage && (
-                <p className="status-success" role="status">
-                  {reparseMessage}
-                </p>
-              )}
-              {completed && (
-                <div className="import-completed" role="status">
-                  <span aria-hidden="true">✓</span>
-                  <div>
-                    <strong>
-                      {currentRun.committed_count ?? counts.committed} Buchungen übernommen
-                    </strong>
-                    <p className="import-muted">Der Import ist abgeschlossen.</p>
+                    )}
                   </div>
-                  <Link className="btn-secondary" to="/buchungen">
-                    Buchungen ansehen
-                  </Link>
-                </div>
-              )}
-              {commitMessage && !completed && (
-                <p className="status-success" role="status">
-                  {commitMessage}
+                ))}
+                {mappingProfilesQuery.isError && (
+                  <p className="status-error" role="alert">
+                    Zuordnungen konnten nicht geladen werden.
+                  </p>
+                )}
+                {profileError && (
+                  <p className="status-error" role="alert">
+                    {profileError}
+                  </p>
+                )}
+                {profileMessage && (
+                  <p className="status-success" role="status">
+                    {profileMessage}
+                  </p>
+                )}
+              </div>
+            </details>
+          </form>
+        </section>
+      )}
+
+      {view === "review" &&
+        (currentRun ? (
+          <section
+            className="card import-review"
+            aria-labelledby="import-review-title"
+            aria-busy={isRunProcessing || reparseMutation.isPending}
+          >
+            <div className="import-section-heading import-review-heading">
+              <div className="import-review-name">
+                <span className="import-eyebrow">
+                  {completed
+                    ? "Import abgeschlossen"
+                    : mappingOpen
+                      ? "2 · Spalten prüfen"
+                      : "2 · Buchungen prüfen"}
+                </span>
+                <h2 id="import-review-title" title={currentRun.filename}>
+                  {currentRun.filename}
+                </h2>
+                <p className="import-muted">
+                  {targetAccount?.name ??
+                    (currentRun.account_id ? "Zugewiesenes Konto" : "Kein Zielkonto")}{" "}
+                  <span aria-hidden="true">·</span>{" "}
+                  {currentRun.detected_format
+                    ? formatLabel(FORMAT_LABELS, currentRun.detected_format)
+                    : "Format wird erkannt"}{" "}
+                  <span aria-hidden="true">·</span> {formatFileSize(currentRun.file_size_bytes)}
                 </p>
-              )}
-              {commitError && (
-                <p className="status-error" role="alert">
-                  {commitError}
-                </p>
-              )}
-              <div className="import-review-toolbar">
-                <div className="import-filter-tabs" aria-label="Buchungen filtern">
-                  {(
-                    [
-                      ["all", "Alle"],
-                      ["new", "Neu"],
-                      ["duplicates", "Dubletten"],
-                      ["transfers", "Transfers"],
-                      ["errors", "Fehler"],
-                    ] as [RowFilterMode, string][]
-                  ).map(([filter, label]) => (
-                    <button
-                      type="button"
-                      key={filter}
-                      className={`import-filter ${rowFilter === filter ? "is-active" : ""}`}
-                      aria-pressed={rowFilter === filter}
-                      onClick={() => setRowFilter(filter)}
-                    >
-                      {label}
-                      <span>{counts[filter]}</span>
-                    </button>
-                  ))}
+              </div>
+              <div className="import-actions">
+                <span
+                  className={`status-badge status-badge--${completed ? "positive" : currentRun.status === "failed" ? "error" : "highlight"}`}
+                >
+                  {RUN_STATUS_LABELS[currentRun.status]}
+                </span>
+                {!completed && !isRunProcessing && !mappingOpen && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    aria-expanded={mappingOpen}
+                    onClick={() => setShowMappingForm(true)}
+                  >
+                    Spalten zuordnen
+                  </button>
+                )}
+              </div>
+            </div>
+            {!currentRun.account_id && (
+              <div className="import-notice">
+                <p>Diesem Importlauf ist kein Zielkonto zugewiesen.</p>
+                {currentRun.status === "ready" ? (
+                  accounts.length === 0 ? (
+                    <p>
+                      In diesem Haushalt existiert noch kein Konto. Unter{" "}
+                      <Link to="/konten">Konten</Link> anlegen.
+                    </p>
+                  ) : (
+                    <form onSubmit={handleAssignAccount} className="import-inline-form">
+                      <label className="form-label" htmlFor="assign-account-select">
+                        Zielkonto nachträglich zuweisen
+                      </label>
+                      <select
+                        id="assign-account-select"
+                        className="form-input"
+                        value={assignAccountId}
+                        onChange={(event) => setAssignAccountId(event.target.value)}
+                      >
+                        <option value="">Konto wählen</option>
+                        {accounts.map((account) => (
+                          <option key={account.id} value={account.id}>
+                            {account.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        className="btn-primary"
+                        disabled={!assignAccountId || assignAccountMutation.isPending}
+                      >
+                        Zielkonto zuweisen
+                      </button>
+                    </form>
+                  )
+                ) : (
+                  <p className="import-muted">
+                    Nachtragen lässt sich das Zielkonto nur vor der Übernahme im Status „Bereit zur
+                    Übernahme“.
+                  </p>
+                )}
+              </div>
+            )}
+            {assignError && (
+              <p className="status-error" role="alert">
+                {assignError}
+              </p>
+            )}
+            {assignMessage && (
+              <p className="status-success" role="status">
+                {assignMessage}
+              </p>
+            )}
+            {cancelMessage && (
+              <p className="status-success" role="status">
+                {cancelMessage}
+              </p>
+            )}
+            {cancelError && (
+              <p className="status-error" role="alert">
+                {cancelError}
+              </p>
+            )}
+            {currentRun.error_message && (
+              <p className="status-error" role="alert">
+                {currentRun.error_message}
+              </p>
+            )}
+            {activeRunQuery.isError && (
+              <p className="status-error" role="alert">
+                Aktualisierung fehlgeschlagen:{" "}
+                {errorText(activeRunQuery.error, "Bitte erneut versuchen.")}{" "}
+                <button className="btn-secondary" onClick={() => void activeRunQuery.refetch()}>
+                  Erneut versuchen
+                </button>
+              </p>
+            )}
+            {isRunProcessing ? (
+              <div className="import-processing" role="status">
+                <span
+                  className={
+                    runIsStale || workerIsDown ? "import-processing-mark" : "import-spinner"
+                  }
+                  aria-hidden="true"
+                >
+                  {runIsStale || workerIsDown ? "!" : ""}
+                </span>
+                <div>
+                  <strong>
+                    {runIsStale
+                      ? "Verarbeitung unterbrochen"
+                      : workerIsDown
+                        ? "Die Verarbeitung steht still"
+                        : currentRun.status === "committing"
+                          ? "Buchungen werden übernommen"
+                          : "Datei wird analysiert"}
+                  </strong>
+                  <p className="import-muted">
+                    {runIsStale || workerIsDown
+                      ? "Die Datei bleibt gespeichert. Bitte später erneut versuchen."
+                      : `${currentRunAge === null ? "" : `Seit ${formatElapsed(currentRunAge)} · `}Diese Ansicht aktualisiert sich automatisch.`}
+                  </p>
+                  {workerIsDown && workerHealth?.detail && (
+                    <p className="import-muted">{workerHealth.detail}</p>
+                  )}
                 </div>
                 <button
                   type="button"
                   className="btn-secondary"
-                  aria-pressed={showRawColumns}
-                  onClick={() => setShowRawColumns(!showRawColumns)}
+                  onClick={() => {
+                    void activeRunQuery.refetch();
+                    void systemHealthQuery.refetch();
+                  }}
                 >
-                  {showRawColumns ? "Buchungsansicht" : "Originalspalten"}
+                  Aktualisieren
                 </button>
-              </div>
-              <div className="import-table-scroll import-rows-scroll">
-                <table className="txn-table" aria-label="Importierte Zeilen">
-                  <thead>
-                    <tr>
-                      <th className="txn-th">
-                        <input
-                          type="checkbox"
-                          aria-label="Alle sichtbaren auswählen"
-                          disabled={
-                            completed ||
-                            !filteredRows.some(
-                              (row) => !["error", "committed", "skipped"].includes(row.status),
-                            )
-                          }
-                          checked={
-                            filteredRows.some(
-                              (row) => !["error", "committed", "skipped"].includes(row.status),
-                            ) &&
-                            filteredRows
-                              .filter(
-                                (row) => !["error", "committed", "skipped"].includes(row.status),
-                              )
-                              .every((row) => selectedRowIds.has(row.id))
-                          }
-                          onChange={(event) =>
-                            event.target.checked ? handleSelectAllFiltered() : handleDeselectAll()
-                          }
-                        />
-                      </th>
-                      <th className="txn-th">#</th>
-                      {showRawColumns ? (
-                        rawColumns.map((column) => (
-                          <th className="txn-th" key={column}>
-                            {column}
-                          </th>
-                        ))
-                      ) : (
-                        <>
-                          <th className="txn-th">Datum</th>
-                          <th className="txn-th">Empfänger</th>
-                          <th className="txn-th">Verwendungszweck</th>
-                          <th className="txn-th txn-th--amount">Betrag</th>
-                        </>
-                      )}
-                      <th className="txn-th">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {activeRowsQuery.isPending ||
-                    (activeRowsQuery.isFetching && !allRows.length) ? (
-                      <tr>
-                        <td className="txn-td import-table-empty" colSpan={tableColSpan}>
-                          Buchungen werden geladen …
-                        </td>
-                      </tr>
-                    ) : activeRowsQuery.isError ? (
-                      <tr>
-                        <td className="txn-td import-table-empty" colSpan={tableColSpan}>
-                          <span role="alert">Buchungen konnten nicht geladen werden.</span>{" "}
-                          <button
-                            type="button"
-                            className="btn-secondary"
-                            onClick={() => void activeRowsQuery.refetch()}
-                          >
-                            Erneut versuchen
-                          </button>
-                        </td>
-                      </tr>
-                    ) : filteredRows.length === 0 ? (
-                      <tr>
-                        <td className="txn-td import-table-empty" colSpan={tableColSpan}>
-                          {allRows.length
-                            ? "Keine Buchungen in diesem Filter."
-                            : "Noch keine Buchungen verfügbar."}
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredRows.map((row) => (
-                        <tr
-                          key={row.id}
-                          className={`txn-tr ${selectedRowIds.has(row.id) ? "txn-tr--selected" : ""}`}
-                        >
-                          <td className="txn-td">
-                            <input
-                              type="checkbox"
-                              aria-label={`Zeile ${row.row_number} auswählen`}
-                              checked={selectedRowIds.has(row.id)}
-                              disabled={
-                                completed || ["error", "committed", "skipped"].includes(row.status)
-                              }
-                              onChange={() => toggleRowSelection(row.id)}
-                            />
-                          </td>
-                          <td className="txn-td import-muted">{row.row_number}</td>
-                          {showRawColumns ? (
-                            rawColumns.map((column) => (
-                              <td className="txn-td" key={column}>
-                                {String(row.raw_data?.[column] ?? "") || "—"}
-                              </td>
-                            ))
-                          ) : (
-                            <>
-                              <td className="txn-td import-date">
-                                {row.booked_date || row.value_date || "—"}
-                              </td>
-                              <td className="txn-td txn-payee">{row.payee_raw || "—"}</td>
-                              <td className="txn-td txn-note">{row.purpose || "—"}</td>
-                              <td
-                                className={`txn-td txn-td--amount transaction-amount ${(row.amount_minor ?? 0) < 0 ? "transaction-amount--negative" : "transaction-amount--positive"}`}
-                              >
-                                {row.amount_minor !== null
-                                  ? formatMinorUnitsAsEuro(row.amount_minor)
-                                  : "—"}
-                              </td>
-                            </>
-                          )}
-                          <td className="txn-td">
-                            <span
-                              className={`status-badge status-badge--${row.status === "error" ? "error" : row.status.startsWith("duplicate") ? "warning" : row.status === "new" || row.status === "committed" ? "positive" : "neutral"}`}
-                            >
-                              {ROW_STATUS_LABELS[row.status]}
-                            </span>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-              {!completed && (
-                <div className="import-commit-bar">
-                  <div>
-                    <strong>
-                      {selectionExplicit
-                        ? `${selectedEligible.length} ausgewählt`
-                        : `${defaultEligible.length} neue Buchungen bereit`}
-                    </strong>
-                    {commitBlockReason ? (
-                      <p className="status-error">{commitBlockReason}</p>
-                    ) : selectionExplicit &&
-                      selectedEligible.some((row) => row.status.startsWith("duplicate")) ? (
-                      <p className="status-error">
-                        Ausgewählte Dubletten werden zusätzlich übernommen.
-                      </p>
-                    ) : (
-                      <p className="import-muted">
-                        {selectionExplicit
-                          ? "Nur die markierten Zeilen werden übernommen."
-                          : "Dubletten bleiben zunächst unberücksichtigt."}
-                      </p>
-                    )}
-                    <div className="import-selection-actions">
-                      <button type="button" onClick={handleSelectOnlyNew}>
-                        Nur neue auswählen
-                      </button>
-                      {selectionExplicit && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectionExplicit(false);
-                            setSelectedRowIds(new Set());
-                          }}
-                        >
-                          Standardauswahl
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                {isCancellable(currentRun) && (
                   <button
                     type="button"
-                    className="btn-primary"
-                    disabled={
-                      commitMutation.isPending ||
-                      !!commitBlockReason ||
-                      eligibleCount === 0 ||
-                      activeRowsQuery.isPending ||
-                      reparseMutation.isPending
-                    }
-                    onClick={handleCommitSelected}
+                    className="btn-secondary"
+                    disabled={cancelRunMutation.isPending}
+                    onClick={() => handleCancelRun(currentRun)}
                   >
-                    {commitMutation.isPending
-                      ? "Wird übernommen …"
-                      : `${eligibleCount} Buchungen übernehmen`}
+                    Abbrechen
                   </button>
-                </div>
-              )}
-            </>
-          )}
-        </section>
-      ) : (
-        <section className="card import-empty">
-          <span className="import-eyebrow">Bereit für den ersten Import</span>
-          <h2>Ihre Buchungen, vor der Übernahme im Blick.</h2>
-          <p className="import-muted">
-            Zielkonto und Datei auswählen. Anschließend prüfen Sie die Vorschau.
-          </p>
-        </section>
-      )}
-
-      <section className="card import-history" aria-labelledby="import-history-title">
-        <div className="import-section-heading">
-          <h2 id="import-history-title">
-            Import-Historie <span className="import-muted">{runs.length}</span>
-          </h2>
-          <button
-            type="button"
-            className="btn-secondary"
-            disabled={importRunsQuery.isFetching}
-            onClick={() => void importRunsQuery.refetch()}
-          >
-            Historie neu laden
-          </button>
-        </div>
-        {deleteMessage && (
-          <p className="status-success" role="status">
-            {deleteMessage}
-          </p>
-        )}
-        {cancelMessage && (
-          <p className="status-success" role="status">
-            {cancelMessage}
-          </p>
-        )}
-        {revertMessage && (
-          <p className="status-success" role="status">
-            {revertMessage}
-          </p>
-        )}
-        {[deleteError, cancelError, revertError].filter(Boolean).map((error) => (
-          <p key={error} className="status-error" role="alert">
-            {error}
-          </p>
-        ))}
-        {importRunsQuery.isError ? (
-          <p className="status-error" role="alert">
-            Historie konnte nicht geladen werden.
-          </p>
-        ) : importRunsQuery.isPending ? (
-          <p className="import-muted">Historie wird geladen …</p>
-        ) : runs.length === 0 ? (
-          <p className="import-muted">Noch keine bisherigen Importläufe vorhanden.</p>
-        ) : (
-          <div className="import-table-scroll">
-            <table className="txn-table">
-              <thead>
-                <tr>
-                  <th className="txn-th">Datei</th>
-                  <th className="txn-th">Datum</th>
-                  <th className="txn-th">Zeilen</th>
-                  <th className="txn-th">Status</th>
-                  <th className="txn-th">Aktionen</th>
-                </tr>
-              </thead>
-              <tbody>
-                {runs.map((run) => (
-                  <tr
-                    className={`txn-tr ${run.id === currentRunId ? "txn-tr--selected" : ""}`}
-                    key={run.id}
-                  >
-                    <td className="txn-td">
-                      <span className="import-history-filename" title={run.filename}>
-                        {run.filename}
-                      </span>
-                    </td>
-                    <td className="txn-td import-muted">{formatDate(run.created_at)}</td>
-                    <td className="txn-td">{run.total_rows}</td>
-                    <td className="txn-td">
-                      <span
-                        className={`status-badge status-badge--${run.status === "completed" ? "positive" : run.status === "failed" ? "error" : "neutral"}`}
-                      >
-                        {RUN_STATUS_LABELS[run.status]}
-                      </span>
-                    </td>
-                    <td className="txn-td">
-                      <div className="import-history-actions">
+                )}
+              </div>
+            ) : (
+              <>
+                {mappingOpen && (
+                  <div className="import-mapping-panel">
+                    <div className="import-section-heading import-mapping-heading">
+                      <div>
+                        <h3>Spalten zuordnen</h3>
+                        <p className="import-muted">
+                          Prüfen Sie die Zuordnung anhand der Originaldaten. Die Vorschau ist ein
+                          Entwurf.
+                        </p>
+                      </div>
+                      <div className="import-actions">
                         <button
                           type="button"
                           className="btn-secondary"
-                          onClick={() => {
-                            setActiveRunId(run.id);
-                            setCommitMessage(null);
-                            setCommitError(null);
-                            setAssignAccountId("");
-                            setAssignError(null);
-                            setAssignMessage(null);
-                          }}
+                          disabled={suggestionMutation.isPending || reparseMutation.isPending}
+                          onClick={() => currentRunId && suggestionMutation.mutate(currentRunId)}
                         >
-                          Anzeigen
+                          {suggestionMutation.isPending ? "KI prüft …" : "✦ KI-Spaltenvorschlag"}
                         </button>
-                        {isCancellable(run) ? (
+                        {currentRun.status !== "needs_mapping" && (
                           <button
-                            type="button"
                             className="btn-secondary"
-                            disabled={cancelRunMutation.isPending}
-                            onClick={() => handleCancelRun(run)}
-                          >
-                            Abbrechen
-                          </button>
-                        ) : hasActiveTransactions(run) ? (
-                          <button
                             type="button"
-                            className="btn-secondary"
-                            disabled={revertRunMutation.isPending}
-                            onClick={() => {
-                              setRevertError(null);
-                              setRevertMessage(null);
-                              setRevertIncludeLinked(false);
-                              setRevertRun(run);
-                            }}
+                            aria-label="Spaltenzuordnung schließen"
+                            onClick={closeMapping}
                           >
-                            Buchungen entfernen
+                            {mappingDirty ? "Änderungen verwerfen" : "Weiter zur Buchungsprüfung"}
                           </button>
-                        ) : deleteBlockedReason(run) === null ? (
-                          <button
-                            type="button"
-                            className="btn-secondary"
-                            disabled={deleteRunMutation.isPending}
-                            onClick={() => handleDeleteRun(run)}
-                          >
-                            {deleteRunMutation.isPending &&
-                            deleteRunMutation.variables?.runId === run.id
-                              ? "Wird entfernt …"
-                              : "Entfernen"}
-                          </button>
-                        ) : (
-                          <span
-                            className="import-muted"
-                            title={deleteBlockedReason(run) ?? undefined}
-                          >
-                            {run.status === "committing"
-                              ? "Wird verarbeitet"
-                              : "Als Nachweis gespeichert"}
-                          </span>
                         )}
                       </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+                    {suggestionError && (
+                      <p className="status-error" role="alert">
+                        {suggestionError}
+                      </p>
+                    )}
+                    {suggestion &&
+                      (suggestion.available && suggestion.reason === "ok" ? (
+                        <div className="import-notice">
+                          <strong>KI-Vorschlag</strong>
+                          <p className="import-muted">
+                            {Object.entries(suggestion.column_mapping ?? {})
+                              .map(
+                                ([key, value]) =>
+                                  `${MAPPING_FIELD_ORDER.find((field) => field.key === key)?.label ?? key}: ${value}`,
+                              )
+                              .join(" · ")}
+                          </p>
+                          <p className="import-muted">
+                            Nur ein Vorschlag. Prüfen Sie Datum, Betrag und Vorzeichen in der
+                            Vorschau.
+                          </p>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            disabled={reparseMutation.isPending}
+                            onClick={handleApplySuggestion}
+                          >
+                            {suggestionApplied
+                              ? "Erneut ins Formular übernehmen"
+                              : "Vorschlag ins Formular übernehmen"}
+                          </button>
+                          <details className="import-details">
+                            <summary>Vorschlagsdetails</summary>
+                            <p className="import-muted">
+                              {suggestion.model_name} · Datum:{" "}
+                              {suggestion.date_format ?? "automatisch"} · Dezimalzeichen:{" "}
+                              {suggestion.decimal_separator ?? "automatisch"}
+                            </p>
+                          </details>
+                        </div>
+                      ) : (
+                        <AiReasonNotice
+                          className="import-muted"
+                          prefix="Kein KI-Vorschlag verfügbar:"
+                          code={suggestion.reason}
+                          message={suggestion.message}
+                        />
+                      ))}
+                    <SourceMappingTable
+                      columns={mappingColumnChoices}
+                      rows={sourceRows}
+                      draft={mappingDraft}
+                      disabled={reparseMutation.isPending}
+                      onChange={changeMappingField}
+                    />
+                    <div className="import-mapping-layout">
+                      <div className="import-mapping-fields">
+                        {MAPPING_FIELD_ORDER.map(({ key, label, required }) => {
+                          const example = sourceRows
+                            .map((row) => String(row.raw_data?.[mappingDraft[key] ?? ""] ?? ""))
+                            .find((value) => value.trim());
+                          const invalid =
+                            required &&
+                            mappingPreview.length > 0 &&
+                            mappingPreview.some((row) =>
+                              key === "booked_date" ? row.date === null : row.amount === null,
+                            );
+                          return (
+                            <div className="import-mapping-field" key={key}>
+                              <label className="form-label" htmlFor={`mapping-col-${key}`}>
+                                {label}
+                                {required && (
+                                  <span className="import-required"> (erforderlich)</span>
+                                )}
+                              </label>
+                              <select
+                                id={`mapping-col-${key}`}
+                                className="form-input"
+                                value={mappingDraft[key] ?? ""}
+                                disabled={reparseMutation.isPending}
+                                aria-invalid={invalid}
+                                aria-describedby={`mapping-example-${key}`}
+                                onChange={(event) => changeMappingField(key, event.target.value)}
+                              >
+                                <option value="">
+                                  {required ? "Spalte wählen" : "Nicht zuordnen"}
+                                </option>
+                                {mappingColumnChoices.map((column) => (
+                                  <option key={column} value={column}>
+                                    {column}
+                                  </option>
+                                ))}
+                              </select>
+                              <div
+                                id={`mapping-example-${key}`}
+                                className={`import-source-example ${invalid ? "status-error" : ""}`}
+                                title={example}
+                              >
+                                {example ||
+                                  (mappingDraft[key] ? "Kein Beispielwert vorhanden" : "—")}
+                                {invalid && (
+                                  <span>
+                                    {" "}
+                                    · {key === "booked_date" ? "Datum prüfen" : "Betrag prüfen"}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <div
+                        className="import-live-preview"
+                        aria-label="Live-Vorschau"
+                        aria-live="polite"
+                      >
+                        <div className="import-preview-label">
+                          <span className="import-live-dot" />
+                          Live-Vorschau{" "}
+                          <span className="import-muted">Erste {mappingPreview.length} Zeilen</span>
+                        </div>
+                        <div className="import-table-scroll">
+                          <table className="txn-table">
+                            <thead>
+                              <tr>
+                                <th className="txn-th">Datum</th>
+                                <th className="txn-th">Empfänger</th>
+                                <th className="txn-th">Verwendungszweck</th>
+                                <th className="txn-th txn-th--amount">Betrag</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {mappingPreview.map((row) => (
+                                <tr className="txn-tr" key={row.id}>
+                                  <td className="txn-td">
+                                    {row.date ?? <span className="status-error">Datum prüfen</span>}
+                                  </td>
+                                  <td className="txn-td">{row.payee || "—"}</td>
+                                  <td className="txn-td">{row.purpose || "—"}</td>
+                                  <td className="txn-td txn-td--amount">
+                                    {row.amount === null ? (
+                                      <span className="status-error">Betrag prüfen</span>
+                                    ) : (
+                                      formatMinorUnitsAsEuro(row.amount)
+                                    )}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                        {mappingPreview.length === 0 && (
+                          <p className="import-muted">
+                            Noch keine Rohzeilen verfügbar. Bitte die Datei erneut hochladen.
+                          </p>
+                        )}
+                        <p className="import-muted import-preview-note">
+                          Beispielvorschau · Die vollständige Prüfung erfolgt erst mit „Zuordnung
+                          anwenden“. Noch keine Buchungen.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="import-mapping-footer">
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          setMappingDirty(true);
+                          setMappingDraft(inferMapping(mappingColumnChoices));
+                          setMappingSuccessMsg(null);
+                        }}
+                      >
+                        Automatisch zuordnen
+                      </button>
+                      <div className="import-actions">
+                        {mappingInvalid && (
+                          <span className="import-muted">
+                            Datum und Betrag in der Vorschau prüfen.
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          disabled={
+                            mappingInvalid || reparseMutation.isPending || !!reparseBlockedReason
+                          }
+                          onClick={handleReparse}
+                        >
+                          {reparseMutation.isPending ? "Wird angewendet …" : "Zuordnung anwenden"}
+                        </button>
+                      </div>
+                    </div>
+                    {reparseBlockedReason && <p className="import-muted">{reparseBlockedReason}</p>}
+                    <details className="import-details">
+                      <summary>Zuordnung speichern oder laden</summary>
+                      <div className="import-profile-content">
+                        {(mappingProfilesQuery.data ?? []).length > 0 && (
+                          <div className="import-actions">
+                            <label className="form-label" htmlFor="draft-profile-select">
+                              Gespeicherte Zuordnung laden
+                            </label>
+                            <select
+                              id="draft-profile-select"
+                              className="form-input"
+                              defaultValue=""
+                              onChange={(event) => {
+                                const profile = mappingProfilesQuery.data?.find(
+                                  (item) => item.id === event.target.value,
+                                );
+                                if (profile) {
+                                  setMappingDirty(true);
+                                  setMappingDraft(
+                                    Object.fromEntries(
+                                      MAPPING_FIELD_ORDER.map(({ key }) => [
+                                        key,
+                                        profile.column_mapping?.[key] ?? "",
+                                      ]),
+                                    ),
+                                  );
+                                  setMappingSuccessMsg(null);
+                                }
+                                event.target.value = "";
+                              }}
+                            >
+                              <option value="">Zuordnung wählen</option>
+                              {mappingProfilesQuery.data?.map((profile) => (
+                                <option key={profile.id} value={profile.id}>
+                                  {profile.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                        {(mappingProfilesQuery.data ?? []).length > 0 && (
+                          <div>
+                            <label className="form-label" htmlFor="save-profile-select">
+                              Speichern als
+                            </label>
+                            <select
+                              id="save-profile-select"
+                              className="form-input"
+                              value={replaceProfileId}
+                              onChange={(event) => {
+                                setReplaceProfileId(event.target.value);
+                                setProfileName(
+                                  mappingProfilesQuery.data?.find(
+                                    (profile) => profile.id === event.target.value,
+                                  )?.name ?? "",
+                                );
+                                setMappingSuccessMsg(null);
+                              }}
+                            >
+                              <option value="">Neue Zuordnung</option>
+                              {mappingProfilesQuery.data?.map((profile) => (
+                                <option key={profile.id} value={profile.id}>
+                                  {profile.name} ersetzen
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                        <form onSubmit={handleSaveMappingProfile} className="import-inline-form">
+                          <label className="form-label" htmlFor="mapping-profile-name">
+                            Name
+                          </label>
+                          <input
+                            id="mapping-profile-name"
+                            className="form-input"
+                            placeholder="z. B. MLP Girokonto"
+                            value={profileName}
+                            onChange={(event) => setProfileName(event.target.value)}
+                          />
+                          <button
+                            type="submit"
+                            className="btn-secondary"
+                            disabled={
+                              !profileName.trim() ||
+                              mappingInvalid ||
+                              createMappingProfileMutation.isPending ||
+                              reparseMutation.isPending
+                            }
+                          >
+                            {createMappingProfileMutation.isPending
+                              ? "Wird gespeichert …"
+                              : replaceProfileId
+                                ? "Zuordnung ersetzen"
+                                : "Zuordnung speichern"}
+                          </button>
+                        </form>
+                        <p className="import-muted">
+                          Nur auf Wunsch beim nächsten Upload verwenden.
+                        </p>
+                        {mappingFormError && (
+                          <p className="status-error" role="alert">
+                            {mappingFormError}
+                          </p>
+                        )}
+                        {mappingSuccessMsg && (
+                          <p className="status-success" role="status">
+                            {mappingSuccessMsg}
+                          </p>
+                        )}
+                      </div>
+                    </details>
+                  </div>
+                )}
+                {reparseError && (
+                  <p className="status-error" role="alert">
+                    {reparseError}
+                  </p>
+                )}
+                {reparseMessage && (
+                  <p className="status-success" role="status">
+                    {reparseMessage}
+                  </p>
+                )}
+                {completed && (
+                  <div className="import-completed" role="status">
+                    <span aria-hidden="true">✓</span>
+                    <div>
+                      <strong>
+                        {currentRun.committed_count ?? counts.committed} Buchungen übernommen
+                      </strong>
+                      <p className="import-muted">Der Import ist abgeschlossen.</p>
+                    </div>
+                    <Link className="btn-secondary" to="/buchungen">
+                      Buchungen ansehen
+                    </Link>
+                  </div>
+                )}
+                {commitMessage && !completed && (
+                  <p className="status-success" role="status">
+                    {commitMessage}
+                  </p>
+                )}
+                {commitError && (
+                  <p className="status-error" role="alert">
+                    {commitError}
+                  </p>
+                )}
+                {!mappingOpen && (
+                  <>
+                    <div className="import-review-toolbar">
+                      <div className="import-summary-strip" aria-label="Buchungen filtern">
+                        {(
+                          [
+                            ["all", "Alle"],
+                            ["new", "Neu"],
+                            ["duplicates", "Dubletten"],
+                            ["transfers", "Transfers"],
+                            ["errors", "Fehler"],
+                          ] as [RowFilterMode, string][]
+                        ).map(([filter, label]) => (
+                          <button
+                            type="button"
+                            key={filter}
+                            className={`import-summary-item ${filter === "new" ? "is-positive" : filter === "duplicates" || filter === "transfers" ? "is-warning" : filter === "errors" ? "is-error" : ""}`}
+                            aria-pressed={rowFilter === filter}
+                            onClick={() => setRowFilter(filter)}
+                          >
+                            <span>{label}</span>
+                            <strong>{counts[filter]}</strong>
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-secondary import-view-switch"
+                        aria-pressed={showRawColumns}
+                        onClick={() => setShowRawColumns(!showRawColumns)}
+                      >
+                        {showRawColumns ? "Buchungsansicht" : "Originalspalten"}
+                      </button>
+                    </div>
+                    <div
+                      className={`import-table-scroll import-rows-scroll ${showRawColumns ? "is-raw" : ""} ${completed ? "is-completed" : ""}`}
+                    >
+                      <table className="txn-table" aria-label="Importierte Zeilen">
+                        <thead>
+                          <tr>
+                            <th className="txn-th">
+                              <input
+                                type="checkbox"
+                                aria-label="Alle sichtbaren auswählen"
+                                ref={(input) => {
+                                  if (input)
+                                    input.indeterminate =
+                                      selectedVisibleCount > 0 &&
+                                      selectedVisibleCount < selectableVisibleCount;
+                                }}
+                                disabled={completed || !filteredRows.some(isSelectable)}
+                                checked={
+                                  filteredRows.some(isSelectable) &&
+                                  filteredRows
+                                    .filter(isSelectable)
+                                    .every((row) => effectiveSelectedIds.has(row.id))
+                                }
+                                onChange={(event) =>
+                                  event.target.checked
+                                    ? handleSelectAllFiltered()
+                                    : handleDeselectAll()
+                                }
+                              />
+                            </th>
+                            <th className="txn-th">#</th>
+                            {showRawColumns ? (
+                              rawColumns.map((column) => (
+                                <th className="txn-th" key={column}>
+                                  {column}
+                                </th>
+                              ))
+                            ) : (
+                              <>
+                                <th className="txn-th">Datum</th>
+                                <th className="txn-th">Empfänger</th>
+                                <th className="txn-th">Verwendungszweck</th>
+                                <th className="txn-th txn-th--amount">Betrag</th>
+                              </>
+                            )}
+                            <th className="txn-th">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {activeRowsQuery.isPending ||
+                          (activeRowsQuery.isFetching && !allRows.length) ? (
+                            <tr>
+                              <td className="txn-td import-table-empty" colSpan={tableColSpan}>
+                                Buchungen werden geladen …
+                              </td>
+                            </tr>
+                          ) : activeRowsQuery.isError ? (
+                            <tr>
+                              <td className="txn-td import-table-empty" colSpan={tableColSpan}>
+                                <span role="alert">Buchungen konnten nicht geladen werden.</span>{" "}
+                                <button
+                                  type="button"
+                                  className="btn-secondary"
+                                  onClick={() => void activeRowsQuery.refetch()}
+                                >
+                                  Erneut versuchen
+                                </button>
+                              </td>
+                            </tr>
+                          ) : filteredRows.length === 0 ? (
+                            <tr>
+                              <td className="txn-td import-table-empty" colSpan={tableColSpan}>
+                                {allRows.length
+                                  ? "Keine Buchungen in diesem Filter."
+                                  : "Noch keine Buchungen verfügbar."}
+                              </td>
+                            </tr>
+                          ) : (
+                            filteredRows.map((row) => (
+                              <tr
+                                key={row.id}
+                                className={`txn-tr ${effectiveSelectedIds.has(row.id) ? "txn-tr--selected" : ""}`}
+                              >
+                                <td className="txn-td">
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Zeile ${row.row_number} auswählen`}
+                                    checked={effectiveSelectedIds.has(row.id)}
+                                    disabled={
+                                      completed ||
+                                      ["error", "committed", "skipped"].includes(row.status)
+                                    }
+                                    onChange={() => toggleRowSelection(row.id)}
+                                  />
+                                </td>
+                                <td className="txn-td import-muted">{row.row_number}</td>
+                                {showRawColumns ? (
+                                  rawColumns.map((column) => (
+                                    <td className="txn-td" key={column}>
+                                      {String(row.raw_data?.[column] ?? "") || "—"}
+                                    </td>
+                                  ))
+                                ) : (
+                                  <>
+                                    <td className="txn-td import-date">
+                                      {row.booked_date || row.value_date
+                                        ? formatBookingDate((row.booked_date || row.value_date)!)
+                                        : "—"}
+                                    </td>
+                                    <td className="txn-td txn-payee">{row.payee_raw || "—"}</td>
+                                    <td className="txn-td txn-note">{row.purpose || "—"}</td>
+                                    <td
+                                      className={`txn-td txn-td--amount transaction-amount ${(row.amount_minor ?? 0) < 0 ? "transaction-amount--negative" : "transaction-amount--positive"}`}
+                                    >
+                                      {row.amount_minor !== null
+                                        ? formatMinorUnitsAsEuro(
+                                            row.amount_minor,
+                                            row.currency || "EUR",
+                                          )
+                                        : "—"}
+                                    </td>
+                                  </>
+                                )}
+                                <td className="txn-td">
+                                  <span
+                                    className={`status-badge status-badge--${row.status === "error" ? "error" : row.status.startsWith("duplicate") ? "warning" : row.status === "new" || row.status === "committed" ? "positive" : "neutral"}`}
+                                  >
+                                    {ROW_STATUS_LABELS[row.status]}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+                {!completed && (
+                  <div className="import-commit-bar">
+                    <div>
+                      <strong>
+                        {selectionExplicit
+                          ? `${eligibleCount} ausgewählt`
+                          : `${eligibleCount} Buchungen bereit`}
+                      </strong>
+                      {commitBlockReason ? (
+                        <p className="status-error">{commitBlockReason}</p>
+                      ) : duplicateSelectionCount > 0 ? (
+                        <p className="status-error">
+                          Achtung: {duplicateSelectionCount} ausgewählte Dubletten werden zusätzlich
+                          übernommen.
+                        </p>
+                      ) : (
+                        <p className="import-muted">
+                          {selectionExplicit
+                            ? "Nur die markierten Zeilen werden übernommen."
+                            : "Neue Buchungen und Transfer-Kandidaten sind vorausgewählt. Dubletten bleiben außen vor."}
+                        </p>
+                      )}
+                      <div className="import-selection-actions">
+                        <button type="button" onClick={handleSelectOnlyNew}>
+                          Nur neue auswählen
+                        </button>
+                        {eligibleCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectionExplicit(true);
+                              setSelectedRowIds(new Set());
+                            }}
+                          >
+                            Auswahl leeren
+                          </button>
+                        )}
+                        {selectionExplicit && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectionExplicit(false);
+                              setSelectedRowIds(new Set());
+                            }}
+                          >
+                            Standardauswahl
+                          </button>
+                        )}
+                      </div>
+                      {!mappingOpen &&
+                        rowFilter !== "all" &&
+                        eligibleCount > selectedVisibleCount && (
+                          <p className="import-muted">
+                            {eligibleCount - selectedVisibleCount} ausgewählte Zeilen liegen
+                            außerhalb dieses Filters.
+                          </p>
+                        )}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={
+                        commitMutation.isPending ||
+                        !!commitBlockReason ||
+                        eligibleCount === 0 ||
+                        activeRowsQuery.isPending ||
+                        reparseMutation.isPending
+                      }
+                      onClick={handleCommitSelected}
+                    >
+                      {commitMutation.isPending
+                        ? "Wird übernommen …"
+                        : `${eligibleCount} Buchungen übernehmen`}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+        ) : (
+          <section className="card import-empty">
+            <span className="import-eyebrow">Bereit für den ersten Import</span>
+            <h2>Ihre Buchungen, vor der Übernahme im Blick.</h2>
+            <p className="import-muted">
+              Zielkonto und Datei auswählen. Anschließend prüfen Sie die Vorschau.
+            </p>
+          </section>
+        ))}
+
+      {view === "history" && (
+        <section className="card import-history" aria-labelledby="import-history-title">
+          <div className="import-section-heading">
+            <h2 id="import-history-title">
+              Import-Historie <span className="import-muted">{runs.length}</span>
+            </h2>
+            <div className="import-history-tools">
+              <input
+                type="search"
+                className="form-input"
+                aria-label="Historie durchsuchen"
+                placeholder="Datei, Konto oder Status suchen"
+                value={historySearch}
+                onChange={(event) => setHistorySearch(event.target.value)}
+              />
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={importRunsQuery.isFetching}
+                onClick={() => void importRunsQuery.refetch()}
+              >
+                Historie neu laden
+              </button>
+            </div>
           </div>
-        )}
-      </section>
+          {deleteMessage && (
+            <p className="status-success" role="status">
+              {deleteMessage}
+            </p>
+          )}
+          {cancelMessage && (
+            <p className="status-success" role="status">
+              {cancelMessage}
+            </p>
+          )}
+          {revertMessage && (
+            <p className="status-success" role="status">
+              {revertMessage}
+            </p>
+          )}
+          {[deleteError, cancelError, revertError].filter(Boolean).map((error) => (
+            <p key={error} className="status-error" role="alert">
+              {error}
+            </p>
+          ))}
+          {importRunsQuery.isError ? (
+            <p className="status-error" role="alert">
+              Historie konnte nicht geladen werden.
+            </p>
+          ) : importRunsQuery.isPending ? (
+            <p className="import-muted">Historie wird geladen …</p>
+          ) : runs.length === 0 ? (
+            <p className="import-muted">Noch keine bisherigen Importläufe vorhanden.</p>
+          ) : visibleRuns.length === 0 ? (
+            <p className="import-muted">Keine passenden Importe gefunden.</p>
+          ) : (
+            <div className="import-table-scroll">
+              <table className="txn-table">
+                <thead>
+                  <tr>
+                    <th className="txn-th">Datei</th>
+                    <th className="txn-th">Datum</th>
+                    <th className="txn-th">Zeilen</th>
+                    <th className="txn-th">Status</th>
+                    <th className="txn-th">Aktionen</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleRuns.map((run) => (
+                    <tr
+                      className={`txn-tr ${run.id === currentRunId ? "txn-tr--selected" : ""}`}
+                      key={run.id}
+                    >
+                      <td className="txn-td">
+                        <span className="import-history-filename" title={run.filename}>
+                          {run.filename}
+                        </span>
+                        <span className="import-muted">
+                          {accounts.find((account) => account.id === run.account_id)?.name ??
+                            (run.account_id ? "Zugewiesenes Konto" : "Kein Zielkonto")}
+                        </span>
+                      </td>
+                      <td className="txn-td import-muted">{formatDate(run.created_at)}</td>
+                      <td className="txn-td">{run.total_rows}</td>
+                      <td className="txn-td">
+                        <span
+                          className={`status-badge status-badge--${run.status === "completed" ? "positive" : run.status === "failed" ? "error" : "neutral"}`}
+                        >
+                          {RUN_STATUS_LABELS[run.status]}
+                        </span>
+                      </td>
+                      <td className="txn-td">
+                        <div className="import-history-actions">
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => {
+                              setActiveRunId(run.id);
+                              setWorkspaceView("review");
+                              setCommitMessage(null);
+                              setCommitError(null);
+                              setAssignAccountId("");
+                              setAssignError(null);
+                              setAssignMessage(null);
+                            }}
+                          >
+                            Anzeigen
+                          </button>
+                          {isCancellable(run) ? (
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              disabled={cancelRunMutation.isPending}
+                              onClick={() => handleCancelRun(run)}
+                            >
+                              Abbrechen
+                            </button>
+                          ) : hasActiveTransactions(run) ? (
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              disabled={revertRunMutation.isPending}
+                              onClick={() => {
+                                setRevertError(null);
+                                setRevertMessage(null);
+                                setRevertIncludeLinked(false);
+                                setRevertRun(run);
+                              }}
+                            >
+                              Buchungen entfernen
+                            </button>
+                          ) : deleteBlockedReason(run) === null ? (
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              disabled={deleteRunMutation.isPending}
+                              onClick={() => handleDeleteRun(run)}
+                            >
+                              {deleteRunMutation.isPending &&
+                              deleteRunMutation.variables?.runId === run.id
+                                ? "Wird entfernt …"
+                                : "Entfernen"}
+                            </button>
+                          ) : (
+                            <span
+                              className="import-muted"
+                              title={deleteBlockedReason(run) ?? undefined}
+                            >
+                              {run.status === "committing"
+                                ? "Wird verarbeitet"
+                                : "Als Nachweis gespeichert"}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+      {commitConfirmation && currentRun && (
+        <Modal title="Buchungen verbindlich übernehmen" onClose={() => setCommitConfirmation(null)}>
+          <p className="import-muted">
+            Prüfen Sie vor der endgültigen Übernahme noch einmal die Auswahl.
+          </p>
+          <div className="import-commit-dialog-summary">
+            <strong>{eligibleCount} Buchungen</strong>
+            <p>
+              {targetAccount?.name ?? "Zugewiesenes Konto"} · {currentRun.filename}
+            </p>
+          </div>
+          <dl className="import-commit-dialog-list">
+            <div>
+              <dt>Neue Buchungen</dt>
+              <dd>{effectiveSelection.filter((row) => row.status === "new").length}</dd>
+            </div>
+            <div>
+              <dt>Transfer-Kandidaten</dt>
+              <dd>{transferSelectionCount}</dd>
+            </div>
+            <div>
+              <dt>Zusätzliche Dubletten</dt>
+              <dd>{duplicateSelectionCount}</dd>
+            </div>
+            {Array.from(selectedAmounts, ([currency, sums]) => (
+              <div key={currency}>
+                <dt>Einnahmen / Ausgaben ({currency})</dt>
+                <dd>
+                  {formatMinorUnitsAsEuro(sums.income, currency)} /{" "}
+                  {formatMinorUnitsAsEuro(sums.expense, currency)}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {duplicateSelectionCount > 0 && (
+            <p className="status-error" role="alert">
+              Diese Auswahl enthält Dubletten. Sie können zu doppelten Buchungen führen.
+            </p>
+          )}
+          {(commitConfirmation.selectionKey !== selectionKey ||
+            commitConfirmation.runId !== currentRunId ||
+            commitBlockReason) && (
+            <p className="status-error" role="alert">
+              Die Vorschau hat sich geändert oder ist noch nicht bereit. Bitte schließen und erneut
+              prüfen.
+            </p>
+          )}
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setCommitConfirmation(null)}
+            >
+              Abbrechen
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={
+                commitConfirmation.selectionKey !== selectionKey ||
+                commitConfirmation.runId !== currentRunId ||
+                !!commitBlockReason ||
+                eligibleCount === 0 ||
+                commitMutation.isPending
+              }
+              onClick={confirmCommit}
+            >
+              Jetzt verbindlich übernehmen
+            </button>
+          </div>
+        </Modal>
+      )}
       {revertRun && (
         <Modal title="Buchungen aus dem Import entfernen" onClose={() => setRevertRun(null)}>
           <p className="card-body">

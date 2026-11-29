@@ -1,4 +1,4 @@
-"""Paket-/Dateiimport und Export des Foerderkatalogs (Import-Plan S3/S4).
+"""Paket-/Dateiimport und Export des Foerderkatalogs.
 
 Die tragenden Zusagen des Moduls:
 
@@ -477,6 +477,27 @@ def test_manual_terms_update_creates_a_new_current_version(
     assert body["current_version"]["loan_terms_json"]["nominal_rate_bps_annual"] == 275
     assert body["current_version"]["loan_terms_json"]["fixed_rate_months"] == 120
 
+    # DMS-Verknuepfungen zeigen den unveraenderten Stand, nicht die neueren
+    # Konditionen desselben Programms.
+    versions_url = f"/v1/funding/programs/{program['id']}/versions"
+    history = client.get(versions_url, headers=household_headers)
+    assert history.status_code == 200, history.text
+    assert [entry["id"] for entry in history.json()] == [body["current_version_id"], old_version_id]
+    historical = client.get(f"{versions_url}/{old_version_id}", headers=household_headers)
+    assert historical.status_code == 200, historical.text
+    assert historical.json()["id"] == old_version_id
+    assert historical.json()["source_version"] == package["programs"][0]["source_version"]
+    assert historical.json()["benefit_json"] == package["programs"][0]["benefit_json"]
+    current = client.get(f"{versions_url}/{body['current_version_id']}", headers=household_headers)
+    assert current.status_code == 200, current.text
+    assert current.json()["benefit_json"]["amount_minor"] == 7_000_000
+    other_program = next(p for p in programs if p["id"] != program["id"])
+    wrong_parent = client.get(
+        f"/v1/funding/programs/{other_program['id']}/versions/{old_version_id}",
+        headers=household_headers,
+    )
+    assert wrong_parent.status_code == 404
+
 
 def test_manual_terms_update_rejects_incomplete_subsidized_rate(
     household_headers: dict[str, str],
@@ -646,6 +667,11 @@ def test_imported_program_is_invisible_to_another_household(
 
     detail = client.get(f"/v1/funding/programs/{own_entry['id']}", headers=foreign_headers)
     assert detail.status_code == 404
+    versions_url = f"/v1/funding/programs/{own_entry['id']}/versions"
+    assert client.get(versions_url, headers=foreign_headers).status_code == 404
+    assert client.get(
+        f"{versions_url}/{own_entry['current_version_id']}", headers=foreign_headers
+    ).status_code == 404
 
 
 def test_deactivate_removes_own_program_from_the_check_but_keeps_history(

@@ -1,6 +1,5 @@
 /**
- * Register "Kennzeichen" - Halter- und Kennzeichenhistorie
- * (docs/VERSICHERUNGEN-PLAN.md, 4.5; P4).
+ * Register "Kennzeichen" - Halter- und Kennzeichenhistorie.
  *
  * **Ein Kennzeichenwechsel ist eine neue Zeile, kein Ueberschreiben.** Stuenden
  * Kennzeichen und Halter als Merkmal am Objekt, wuerde der Umzug von M nach N
@@ -148,10 +147,6 @@ export function RegistrationHistoryPanel({ policy, canEdit }: RegistrationHistor
   return (
     <section className="insurance-panel" aria-labelledby="insurance-registrations-title">
       <h3 id="insurance-registrations-title">Halter und Kennzeichen</h3>
-      <p className="card-body">
-        Jeder Wechsel ist eine eigene Zeile mit eigenem Zeitraum. Alte Zeilen bleiben stehen – an
-        ihnen hängt, unter welchem Kennzeichen ein Vorgang passiert ist.
-      </p>
 
       {(linksQuery.error || objectsQuery.error) && (
         <p className="insurance-error" role="alert">
@@ -163,8 +158,7 @@ export function RegistrationHistoryPanel({ policy, canEdit }: RegistrationHistor
           Abfrage weiss nicht, dass kein Fahrzeug daran haengt. */}
       {!linksQuery.isLoading && !linksQuery.error && vehicles.length === 0 && (
         <p className="insurance-empty-note">
-          An dieser Police hängt kein Fahrzeug. Kennzeichen und Halter werden am Objekt geführt –
-          legen Sie das Fahrzeug zuerst im Register „Objekte“ an.
+          An dieser Police hängt kein Fahrzeug. Fahrzeug unter „Objekte“ hinzufügen.
         </p>
       )}
 
@@ -367,12 +361,12 @@ function RegistrationForm({
       {/* Die Folge des Speicherns steht VOR dem Knopf, nicht als Meldung
           danach: der neue Eintrag beendet einen bestehenden. */}
       <div className="insurance-preview" role="note">
-        <p className="insurance-preview-title">Was beim Speichern passiert</p>
+        <p className="insurance-preview-title">Beim Speichern</p>
         {running ? (
           <ul>
             <li>
               Der laufende Eintrag <strong>{running.plate ?? "ohne Kennzeichen"}</strong> (seit{" "}
-              {formatDate(running.valid_from)}) wird geschlossen. Er bleibt in der Historie stehen.
+              {formatDate(running.valid_from)}) wird geschlossen und bleibt in der Historie.
             </li>
             <li>
               Ab {validFrom ? formatDate(validFrom) : "dem gewählten Tag"} gilt für „{objectLabel}“
@@ -381,7 +375,7 @@ function RegistrationForm({
           </ul>
         ) : (
           <ul>
-            <li>Dies wird der erste Eintrag für „{objectLabel}“. Es wird nichts geschlossen.</li>
+            <li>Erster Eintrag für „{objectLabel}“.</li>
           </ul>
         )}
       </div>

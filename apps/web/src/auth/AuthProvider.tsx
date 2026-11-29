@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
+import { runtimeSupabaseUrl } from "../lib/runtimeConfig";
 import { supabase } from "../lib/supabase";
 
-// Abschnitt 2 / 5 des Architekturplans: Auth laeuft client-seitig direkt
-// gegen Supabase Auth. Dieser Provider haelt die aktuelle Session, kapselt
+// Auth laeuft client-seitig direkt gegen Supabase Auth. Dieser Provider haelt die aktuelle Session, kapselt
 // signIn/signUp/signOut und stellt den Access Token fuer authentifizierte
 // API-Aufrufe (siehe lib/api.ts) bereit.
 
@@ -53,7 +53,7 @@ function isNetworkFailure(error: AuthErrorLike): boolean {
 // werden unveraendert durchgereicht, damit kein Fehler verschluckt wird.
 function translateAuthError(error: AuthErrorLike): string {
   if (isNetworkFailure(error)) {
-    const target = import.meta.env.VITE_SUPABASE_URL;
+    const target = runtimeSupabaseUrl();
     return target
       ? `Der Anmeldedienst unter ${target} ist nicht erreichbar. Laeuft die lokale Supabase-Instanz?`
       : "Der Anmeldedienst ist nicht erreichbar: VITE_SUPABASE_URL ist nicht gesetzt.";
@@ -165,8 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-// Kontext-Hook neben dem Provider in derselben Datei (siehe
-// Aufgabenstellung) - Fast Refresh bleibt fuer den Provider selbst
+// Kontext-Hook neben dem Provider in derselben Datei - Fast Refresh bleibt fuer den Provider selbst
 // funktionsfaehig, nur der Hook-Export loest die Regel aus.
 // eslint-disable-next-line react-refresh/only-export-components
 export function useAuth(): AuthContextValue {

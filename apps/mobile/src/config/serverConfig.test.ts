@@ -8,7 +8,7 @@ import {
 
 const SELF_HOSTED: ServerConfig = {
   mode: "self-hosted",
-  apiBaseUrl: "http://192.168.1.23:8882",
+  apiBaseUrl: "http://192.168.0.10:8882",
   supabaseUrl: "https://nas.example/supabase",
   supabaseAnonKey: "anon-key-value",
   instanceDisplayName: "Meine NAS",

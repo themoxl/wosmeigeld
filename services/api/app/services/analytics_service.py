@@ -1,4 +1,4 @@
-"""Der Aggregationsdienst (docs/ANALYSE-EXPLORER-PLAN.md, Baustein B).
+"""Der Aggregationsdienst des Analyse-Explorers.
 
 Die einzige Stelle, an der aus einer `AnalyticsQuery` SQL wird. Explorer,
 Diagramme, Drilldown, Berichte und der spaetere KI-Assistent lesen
@@ -152,6 +152,17 @@ _FIELDS: Final[tuple[FieldDef, ...]] = (
         label_sql="cg.name",
     ),
     FieldDef(
+        # Fachlicher Typ der Kategorie (NULL ohne Kategorie). Traegt die
+        # Ueberleitung "alle Abbuchungen -> Ausgaben laut Cashflow": er sagt,
+        # WARUM eine Abbuchung nicht als Ausgabe zaehlt (Umbuchungs- oder
+        # Einnahmekategorie statt nicht budgetiert).
+        "category_type",
+        "Kategorietyp",
+        "cat",
+        "c.default_type",
+        enum_values=("income", "expense", "transfer"),
+    ),
+    FieldDef(
         "budget_bucket",
         "Budgetbereich",
         "cat",
@@ -214,13 +225,13 @@ _FIELDS: Final[tuple[FieldDef, ...]] = (
     FieldDef("is_transfer", "Umbuchung", "bool", "t.is_transfer"),
     FieldDef("goal", "Sparziel", "cat", "s.goal_id::text"),
     FieldDef("import_run", "Importlauf", "cat", "t.import_run_id::text"),
-    # --- Vorhaben (Plan VORHABEN-GROSSINVESTITIONEN-PLAN.md 11.6, P5) -----
+    # --- Vorhaben ----------------------------------------------------------
     # NUR filterbar, nie gruppierbar: project_cost_actuals haengt (wie
     # transaction_splits) unabhaengig an transaction_id, nicht an split_id -
     # ein JOIN auf project_cost_actuals in _FROM_SQL wuerde also fuer eine
     # Buchung mit z. B. 2 Splits und 2 Projektzuordnungen 4 statt 2 Zeilen
-    # erzeugen und amount_minor damit verfaelschen (Plan 11.6: "Keine
-    # Vervielfachung der Transaktionssumme bei mehreren Projektzuordnungen").
+    # erzeugen und amount_minor damit verfaelschen - die Transaktionssumme darf
+    # sich bei mehreren Projektzuordnungen nicht vervielfachen.
     # Als skalare korrelierte Subquery in einer WHERE-Bedingung kann daraus
     # dagegen nie eine zusaetzliche Zeile entstehen - eine Bedingung schliesst
     # eine Zeile nur ein oder aus, multipliziert sie nie. Eine auf mehrere
@@ -284,7 +295,7 @@ _SEARCH_FIELDS: Final[tuple[str, ...]] = (
 # Basis jeder Auswertung. Der LEFT JOIN auf categories ist bewusst OHNE
 # Archivfilter: eine historische Zuordnung auf eine inzwischen archivierte
 # Kategorie muss sichtbar bleiben, sonst verschwinden Betraege aus der
-# Vergangenheit (KATEGORISIERUNGSPLAN.md, "Historie, Budgets und Berichte").
+# Vergangenheit.
 _FROM_SQL: Final = """
 from transaction_splits s
 join transactions t on t.id = s.transaction_id

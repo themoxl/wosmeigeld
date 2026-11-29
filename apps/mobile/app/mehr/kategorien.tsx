@@ -36,8 +36,7 @@ import { generateId } from "../../src/offline/queueStore";
 import { MIN_TOUCH, radii, space, typeScale, useTheme } from "../../src/theme";
 import { normalizeSearchText } from "../../src/utils/categorySearch";
 
-// Kategorienverwaltung (docs/KATEGORISIERUNGSPLAN.md, "Zieloberflaeche:
-// Kategorien verwalten / Mobile"): aufklappbare Gruppenkarten mit denselben
+// Kategorienverwaltung auf Mobile: aufklappbare Gruppenkarten mit denselben
 // Informationen und Zustaenden wie im Web. Kritische Aktionen liegen
 // ausschliesslich im BESCHRIFTETEN Menue - bewusst nicht hinter einer
 // Wischgeste, weil Archivieren und Zusammenfuehren nicht versehentlich

@@ -1,4 +1,4 @@
-"""Feiertagskalender je Bundesland (docs/VERSICHERUNGEN-PLAN.md, P2).
+"""Feiertagskalender je Bundesland.
 
 Warum landesspezifisch und nicht bundesweit: Paragraph 193 BGB stellt auf den
 "am Erklaerungs- oder Leistungsort staatlich anerkannten allgemeinen Feiertag"

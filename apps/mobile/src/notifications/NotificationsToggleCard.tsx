@@ -7,7 +7,7 @@ import { typeScale, useTheme } from "../theme";
 import { registerForPushNotifications } from "./usePushNotifications";
 
 /**
- * "Benachrichtigungen"-Karte in den Einstellungen (Phase 9). Spiegelt den
+ * "Benachrichtigungen"-Karte in den Einstellungen. Spiegelt den
  * OS-Permission-Status statt eine eigene App-Praeferenz zu fuehren - einmal
  * erteilte OS-Permissions lassen sich innerhalb der App ohnehin nicht
  * zurueckziehen, nur ueber die Systemeinstellungen (siehe Linking.openSettings()

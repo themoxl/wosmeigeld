@@ -19,7 +19,7 @@ HOUSEHOLD_ROLE_KEY = "household_role"
 
 # Rollen aus dem Typ household_role (supabase/migrations/0001_schema.sql), die
 # schreiben duerfen - deckungsgleich mit can_edit_household() im Schema. Die
-# Pruefung hier ist die erste Schicht (Architekturplan Abschnitt 5, Punkt 5),
+# Pruefung hier ist die erste Schicht,
 # RLS bleibt unveraendert die zweite.
 _EDITOR_ROLES = frozenset({"owner", "editor"})
 
@@ -37,8 +37,8 @@ async def get_current_user(
 
 async def _set_authenticated_role(session: AsyncSession, user: AuthenticatedUser) -> None:
     """Bildet nach, was PostgREST fuer jeden Request tut, damit auth.uid()/
-    auth.role() in RLS-Policies korrekt aufloesen - siehe supabase/migrations
-    und docs/SICHERHEIT.md. Die API verbindet sich als "postgres" (Superuser,
+    auth.role() in RLS-Policies korrekt aufloesen - siehe supabase/migrations.
+    Die API verbindet sich als "postgres" (Superuser,
     BYPASSRLS); BYPASSRLS gilt aber nur fuer die Login-Rolle, nicht fuer den
     per SET ROLE aktiven current_user, daher greift RLS ab hier wirklich.
     """
@@ -65,9 +65,9 @@ async def get_household_session(
     x_household_id: Annotated[UUID | None, Header(alias="X-Household-Id")] = None,
 ) -> AsyncIterator[tuple[AsyncSession, UUID]]:
     """DB-Session mit Haushaltskontext. Prueft die Mitgliedschaft explizit auf
-    API-Ebene (Architekturplan Abschnitt 5, Punkt 5: "API-Endpunkte pruefen
-    Rolle und Operation zusaetzlich") und setzt danach den Haushaltskontext
-    als Session-GUC, den RLS als zweite Schutzschicht erneut prueft."""
+    API-Ebene (API-Endpunkte pruefen Rolle und Operation zusaetzlich) und
+    setzt danach den Haushaltskontext als Session-GUC, den RLS als zweite
+    Schutzschicht erneut prueft."""
     if x_household_id is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="missing_household_header"

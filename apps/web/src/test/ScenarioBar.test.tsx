@@ -1,5 +1,5 @@
 /**
- * Gespeicherte Haushaltsszenarien (Plan Stufe 7).
+ * Gespeicherte Haushaltsszenarien.
  *
  * Der Entwurf bleibt der Normalfall; gespeichert wird, was man wiedersehen
  * will. Geprueft wird hier vor allem, was an den Server geht - die Wirkung
@@ -195,7 +195,9 @@ describe("ScenarioBar", () => {
     renderBar({ canEdit: false });
 
     await screen.findByTestId("scenario-bar");
-    expect(screen.queryByRole("button", { name: "Als Szenario speichern" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Als Szenario speichern" }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /löschen/i })).not.toBeInTheDocument();
   });
 });

@@ -1,0 +1,216 @@
+.documents-collections {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  min-width: 0;
+}
+
+.documents-collections-bar,
+.documents-collection-select,
+.documents-collection-actions,
+.documents-collection-form-actions,
+.documents-collection-confirm,
+.documents-collection-picker-header,
+.documents-collection-membership-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.documents-collection-select {
+  flex-wrap: nowrap;
+  max-width: 100%;
+  flex: 0 1 auto;
+}
+
+.documents-collection-select > span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.documents-collection-select select {
+  min-width: 0;
+  width: 15rem;
+  max-width: 100%;
+}
+
+.documents-collection-actions {
+  margin-inline-start: auto;
+}
+
+.documents-collections-bar .btn-secondary,
+.documents-collection-select select {
+  min-height: 34px;
+  font-size: 13px;
+}
+
+.documents-collection-description {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.documents-collection-form,
+.documents-collection-picker {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.documents-collection-form > p,
+.documents-collection-picker > p {
+  margin: 0;
+}
+
+.documents-collection-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-3);
+}
+
+.documents-collection-fields label,
+.documents-collection-picker-header label {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.documents-collection-fields .form-input,
+.documents-collection-picker-header .form-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.documents-collection-confirm {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-warning-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-muted);
+  font-size: 13px;
+}
+
+.documents-collection-confirm > span {
+  flex: 1 1 16rem;
+  overflow-wrap: anywhere;
+}
+
+.documents-collection-picker-header {
+  align-items: end;
+}
+
+.documents-collection-picker-header label {
+  flex: 1 1 15rem;
+}
+
+.documents-collection-picker-results {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 16rem;
+  overflow: auto;
+}
+
+.documents-collection-picker-results li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-block: var(--space-1);
+  border-bottom: 1px solid var(--color-border);
+  font-size: 13px;
+}
+
+.documents-collection-picker-results li:last-child {
+  border: 0;
+}
+
+.documents-collection-picker-results li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.documents-collection-picker-results button {
+  flex: 0 0 auto;
+}
+
+.documents-collection-membership {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.documents-collection-membership li {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  font-size: 12px;
+}
+
+.documents-collection-membership a {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: var(--space-1);
+  padding: 3px 6px;
+  overflow-wrap: anywhere;
+  color: var(--color-highlight);
+  text-decoration: none;
+}
+
+.documents-collection-membership a:hover {
+  text-decoration: underline;
+}
+
+.documents-collection-membership button {
+  padding: 3px 6px;
+  border: 0;
+  border-left: 1px solid var(--color-border);
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.documents-collection-membership button:hover:not(:disabled) {
+  color: var(--color-warning-strong);
+}
+
+.documents-collection-membership-add {
+  flex-wrap: nowrap;
+}
+
+.documents-collection-membership-add label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.documents-collection-membership-add .form-input {
+  width: 100%;
+  min-width: 0;
+}
+
+@container document-workspace (max-width: 780px) {
+  .documents-collection-actions {
+    margin-inline-start: 0;
+  }
+}

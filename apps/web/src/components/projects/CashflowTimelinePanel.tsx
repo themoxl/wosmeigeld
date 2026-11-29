@@ -15,7 +15,7 @@ import {
 // Die vollstaendige Aufstellung: was reinkommt, was rausgeht, was das Vorhaben
 // kostet und was am Monatsende uebrig bleibt.
 //
-// Der Rechenkern liefert das seit P2 monatsgenau ueber
+// Der Rechenkern liefert das monatsgenau ueber
 // GET /projects/{id}/scenarios/{sid}/timeline - `useProjectTimeline` war bis
 // hierher toter Hook-Code. Die Kennzahlen weiter oben zeigen nur Endergebnisse
 // ("niedrigste Reserve", "Monatsueberschuss"); wo diese Zahlen herkommen und

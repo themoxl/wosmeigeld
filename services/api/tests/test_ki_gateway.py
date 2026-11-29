@@ -459,7 +459,7 @@ async def test_empty_answer_at_the_length_limit_is_a_named_budget_failure() -> N
     assert result.reason_code == reasons.MODEL_BUDGET_EXHAUSTED
     assert result.reasoning_text == "Ich denke nach ..."
     assert result.message is not None and "Antwortbudget" in result.message
-    # Kein automatischer zweiter Versuch (E1).
+    # Kein automatischer zweiter Versuch.
     assert len(server.bodies) == 1
 
 
@@ -569,7 +569,7 @@ async def test_the_connection_test_neither_logs_nor_measures() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Werkzeuge und Abbruch (Etappe 2 nutzt beides)
+# Werkzeuge und Abbruch (das KI-Feld nutzt beides)
 # ---------------------------------------------------------------------------
 
 

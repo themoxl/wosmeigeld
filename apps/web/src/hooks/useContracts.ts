@@ -81,7 +81,7 @@ import type {
 } from "../lib/types";
 
 /**
- * Datenzugriff der Vertragsverwaltung (docs/VERTRAEGE-FIXKOSTEN-PLAN.md).
+ * Datenzugriff der Vertragsverwaltung.
  *
  * Drei Caches, bewusst getrennt:
  * - `["contracts", householdId]` die Liste,
@@ -102,12 +102,12 @@ export const contractCostTargetQueryKey = (householdId: string) =>
 export const contractScenariosQueryKey = (householdId: string) =>
   ["contract-scenarios", householdId] as const;
 /**
- * Schluesselbewusste Duplikatvorschlaege (Abschnitt 19.8/19.10).
+ * Schluesselbewusste Duplikatvorschlaege.
  *
  * Steht bewusst hier oben bei den uebrigen Schluesseln und nicht erst bei
  * `useContractDuplicateSuggestions` weiter unten: `useInvalidateContracts`
  * braucht ihn, und ein Schluessel, der nur an seiner Abfrage haengt, wird beim
- * Invalidieren zuverlaessig vergessen - genau die Luecke aus 19.14 Punkt 9.
+ * Invalidieren zuverlaessig vergessen - genau diese Luecke gab es frueher.
  */
 export const contractDuplicateSuggestionsQueryKey = (householdId: string) =>
   ["contract-duplicate-suggestions", householdId] as const;
@@ -169,7 +169,7 @@ export interface FixedCostsRating {
   hint: string;
 }
 
-/** Schwellen der Fixkostenampel (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, I7). */
+/** Schwellen der Fixkostenampel. */
 export const FIXED_COSTS_TENSE_PERCENT = 50;
 export const FIXED_COSTS_CRITICAL_PERCENT = 70;
 
@@ -249,8 +249,8 @@ export function useInvalidateContracts() {
     void queryClient.invalidateQueries({ queryKey: ["contract-history", householdId] });
     void queryClient.invalidateQueries({ queryKey: ["contract-occurrences", householdId] });
     void queryClient.invalidateQueries({ queryKey: ["contract-events", householdId] });
-    // Belege je Preisstufe und die Liste der noch freien Buchungen (Abschnitt
-    // 19.7). Beide haengen unmittelbar am Zuordnen: eine nachgetragene Buchung
+    // Belege je Preisstufe und die Liste der noch freien Buchungen. Beide
+    // haengen unmittelbar am Zuordnen: eine nachgetragene Buchung
     // ist danach nicht mehr frei und stuetzt dafuer eine Preisstufe. Ohne diese
     // beiden Zeilen zeigte der Betragsverlauf weiter "kein Beleg", waehrend die
     // Buchung schon am Vertrag hing - und die Auswahl bot dieselbe Buchung ein
@@ -259,7 +259,7 @@ export function useInvalidateContracts() {
     void queryClient.invalidateQueries({ queryKey: ["contract-free-transactions", householdId] });
     void queryClient.invalidateQueries({ queryKey: ["budget", householdId] });
     void queryClient.invalidateQueries({ queryKey: ["insights", householdId] });
-    // Uebersicht und Fixkostenbericht tragen seit Phase 4 Vertragszahlen
+    // Uebersicht und Fixkostenbericht tragen Vertragszahlen
     // (Fixkostenquote, "Verfuegbar nach Fixkosten", Zeitreihe). Ohne diese
     // beiden Zeilen zeigte die Uebersicht nach dem Anlegen eines Vertrags
     // weiter die alte Quote.
@@ -270,9 +270,8 @@ export function useInvalidateContracts() {
     // Frage moeglicherweise schon - ohne diese Invalidierung stuende die
     // erledigte Frage dort weiter.
     void queryClient.invalidateQueries({ queryKey: ["review-inbox", householdId] });
-    // Duplikatvorschlaege und Undo-Vorschau (Abschnitt 19.10, Planforderung
-    // "Merge und Undo invalidieren sowohl Vertrags- als auch
-    // Vorschlags-Queries"). Ohne diese beiden Zeilen stand die Duplikatkarte
+    // Duplikatvorschlaege und Undo-Vorschau: Merge und Undo invalidieren
+    // sowohl Vertrags- als auch Vorschlags-Queries. Ohne diese beiden Zeilen stand die Duplikatkarte
     // nach dem Zusammenfuehren weiter mit dem inzwischen ausgeblendeten
     // Quellvertrag da und bot ein zweites Mal denselben Merge an - und die
     // Undo-Vorschau meldete nach dem Rueckgaengigmachen weiter `can_undo`.
@@ -307,8 +306,7 @@ export function useContractSummary() {
 /**
  * Erwartete Faelligkeiten der naechsten `days` Tage.
  *
- * Der Endpunkt existiert seit Phase 1 und wird von Mobile genutzt; im Web war
- * er bis Phase 4 ungenutzt. Er liefert die Faelligkeiten einzeln - die
+ * Der Endpunkt wird auch von Mobile genutzt. Er liefert die Faelligkeiten einzeln - die
  * laufende Summe daraus bildet die Oberflaeche, damit sichtbar wird, an
  * welchem Tag es eng wird.
  */
@@ -590,7 +588,7 @@ export function useApplyContractMerge() {
 }
 
 /**
- * Sicherheitsleine fuer eine Zusammenfuehrung (Abschnitt 19.7): sofort nach
+ * Sicherheitsleine fuer eine Zusammenfuehrung: sofort nach
  * dem Merge und spaeter aus dem Ereignisverlauf erreichbar.
  */
 export function useContractMergeUndoPreview(mergeId: string | null) {
@@ -647,7 +645,7 @@ export function useDismissContractDuplicate() {
 }
 
 /**
- * Gegenpruefung durch das lokale Sprachmodell (Abschnitt 19.11).
+ * Gegenpruefung durch das lokale Sprachmodell.
  *
  * Bewusst eine Mutation, obwohl nichts geschrieben wird: der Lauf ist teuer
  * (mehrere Modellaufrufe nacheinander im Request), soll ausschliesslich auf
@@ -701,7 +699,7 @@ export function useApplyContractReassign() {
 }
 
 // ---------------------------------------------------------------------------
-// Belege, freie Buchungen, Nachtragen (Abschnitt 19.7/19.11)
+// Belege, freie Buchungen, Nachtragen
 // ---------------------------------------------------------------------------
 
 /**
@@ -834,7 +832,7 @@ export function useAssignTransactionsToContract() {
 /**
  * Betragsverlauf ohne vorheriges Zuordnen neu rechnen.
  *
- * Der eigene Weg fuer den Fall aus 19.1: die Buchungen haengen laengst am
+ * Der eigene Weg fuer den typischen Altfall: die Buchungen haengen laengst am
  * Vertrag, nur die Preisstufen stammen noch aus der Datenuebernahme. Dann ist
  * nichts nachzutragen, sondern nur nachzurechnen.
  */
@@ -849,7 +847,7 @@ export function useRecalculateContractAmountHistory() {
 }
 
 /**
- * Buchungspruefung durch das lokale Sprachmodell (Abschnitt 19.11).
+ * Buchungspruefung durch das lokale Sprachmodell.
  *
  * Mutation aus denselben Gruenden wie `useCrosscheckContracts`: teuer, nur auf
  * Knopfdruck, niemals im Hintergrund erneuert. Der Lauf schreibt nichts -

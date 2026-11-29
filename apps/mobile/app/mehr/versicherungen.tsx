@@ -17,8 +17,7 @@ import {
 import { leading, MIN_TOUCH, space, typeScale, useTheme } from "../../src/theme";
 
 /**
- * Versicherungsbestand, gegliedert nach Risikobereich
- * (docs/VERSICHERUNGEN-PLAN.md, Abschnitt 7, P2b).
+ * Versicherungsbestand, gegliedert nach Risikobereich.
  *
  * Die Gruppierung ersetzt hier die Filterleiste des Web. Das ist kein Ersatz
  * aus Platzmangel, sondern die passendere Form: mobil sucht man nicht "alle
@@ -46,7 +45,7 @@ export default function VersicherungenScreen() {
   /**
    * Die offenen Angaben als ein Satz, nicht als drei Zahlen.
    *
-   * Der Plan verlangt, dass die Kennzahlen ihre Unschaerfe mittragen: eine
+   * Die Kennzahlen sollen ihre Unschaerfe mittragen: eine
    * Jahressumme aus einem Bestand mit drei nicht zugeordneten Policen ist
    * keine Auskunft, sondern eine Behauptung. Erledigt wird das Nachtragen im
    * Web - deshalb steht hier eine Feststellung und kein Knopf.
@@ -92,8 +91,8 @@ export default function VersicherungenScreen() {
       />
       <ScreenContainer>
         {/* Der Hinweis nennt die Folge, nicht den Zustand: Versicherungsdaten
-            werden bewusst nicht auf dem Geraet zwischengespeichert (Plan 7.1,
-            Begruendung in src/hooks/useInsurance.ts), ohne Netz ist die Liste
+            werden bewusst nicht auf dem Geraet zwischengespeichert (Begruendung
+            in src/hooks/useInsurance.ts), ohne Netz ist die Liste
             deshalb wirklich leer und nicht nur veraltet. */}
         {!isConnected ? (
           <View style={styles.offlineBanner}>
@@ -143,7 +142,7 @@ export default function VersicherungenScreen() {
               /* Ohne Netz weiss die App NICHT, dass der Bestand leer ist - sie
                  weiss nur, dass sie ihn nicht kennt: die Abfrage pausiert
                  (networkMode "online"), und zwischengespeichert wird hier
-                 bewusst nichts (Plan 7.1). "Noch keine Versicherung erfasst"
+                 bewusst nichts. "Noch keine Versicherung erfasst"
                  waere an dieser Stelle eine Behauptung ueber Daten, die gerade
                  niemand gelesen hat - und fuer einen Haushalt mit zwoelf
                  Policen schlicht falsch. */

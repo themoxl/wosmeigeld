@@ -1,4 +1,4 @@
-"""Bedarfsabgleich und Deckungsluecken (docs/VERSICHERUNGEN-PLAN.md, P6).
+"""Bedarfsabgleich und Deckungsluecken.
 
 Dieser Dienst ist die MASCHINE, nicht der Regelsatz. Die Regeln liegen als
 Datenzeilen in `app/data/insurance_rules.py`; hier steht ausschliesslich, wie
@@ -79,7 +79,7 @@ INSURANCE_RULE_UNKNOWN: Final = "insurance_rule_unknown"
 # Feste Texte
 # ---------------------------------------------------------------------------
 
-# P6-Abnahme: "Der Disclaimer steht im API-Body, nicht nur in der Fusszeile."
+# Der Disclaimer steht im API-Body, nicht nur in der Fusszeile.
 DISCLAIMER: Final = (
     "Dieser Abgleich ist keine Beratung und kein Angebot. Er prueft Ihre Angaben "
     "gegen einen festen Regelkatalog mit Quelle und Pruefdatum. Er nennt keine "
@@ -89,7 +89,7 @@ DISCLAIMER: Final = (
     "Verbraucherzentrale oder ein Versicherungsberater zustaendig."
 )
 
-# Die Rechtsfolge, nicht ein Rat (Plan 10.4).
+# Die Rechtsfolge, nicht ein Rat.
 DOUBLE_INSURANCE_RATIONALE: Final = (
     "Bei einer Doppelversicherung haften zwar beide Versicherer, ersetzt wird "
     "der Schaden aber nur einmal (Paragraph 78 VVG); wer sie nachweist, kann "
@@ -207,7 +207,7 @@ PERSON_FACT_NAMES: Final[frozenset[str]] = frozenset(
 # wo der Katalog es ausdruecklich sagt (`special = 'policy_counts'`).
 COUNTING_STATUS: Final[frozenset[str]] = frozenset({"active"})
 
-# Wiederbeschaffungswert je Quadratmeter in Minor Units (650 Euro, Plan 10.1).
+# Wiederbeschaffungswert je Quadratmeter in Minor Units (650 Euro).
 CONTENTS_VALUE_PER_SQM_MINOR: Final = 65000
 
 _OUTCOME_RANK: Final[dict[str, int]] = {
@@ -382,7 +382,7 @@ class NeedsContext:
     @property
     def stock_empty(self) -> bool:
         """Kein einziger Policeneintrag - dann zeigt der Abgleich "nichts
-        erfasst" und nicht dreissig Luecken (Plan 10.2)."""
+        erfasst" und nicht dreissig Luecken."""
         return not self.policies
 
 
@@ -865,7 +865,7 @@ def evaluate_condition(
 
 
 def _resolve_formula(name: str, facts: Mapping[str, Any], trace: _Trace) -> int | None:
-    """Die geschlossene Liste benannter Funktionen aus Plan 10.1."""
+    """Die geschlossene Liste benannter Funktionen."""
     if name == "contents_value_per_sqm":
         area = facts.get("living_area_sqm")
         if area is None:
@@ -940,7 +940,7 @@ def _visible_policies(
 def _soften_gap(outcome: _Outcome, ctx: NeedsContext) -> _Outcome:
     """Aus "Luecke" wird "ich weiss es nicht", wo der Bestand nichts hergibt.
 
-    Zwei Faelle, beide aus Plan 10.2: ein Haushalt ohne jede erfasste Police
+    Zwei Faelle: ein Haushalt ohne jede erfasste Police
     zeigt "nichts erfasst" statt dreissig Luecken, und eine Police mit noch
     nicht bestaetigter Sparte koennte genau diese Sparte sein.
     """
@@ -987,8 +987,8 @@ def _amount_outcome(
     considered = [p.id for p in matches]
     if not matches:
         # Auch ohne Police gehoert der Zielwert in den Befund, sofern er sich
-        # rechnen laesst: Plan 13.3 nennt fuer R7 ausdruecklich "Zielwert
-        # open_debt = 180.000 Euro". Ohne ihn bliebe "keine Police erfasst"
+        # rechnen laesst (fuer R7 etwa "Zielwert open_debt = 180.000 Euro").
+        # Ohne ihn bliebe "keine Police erfasst"
         # ohne die Zahl, gegen die geprueft wurde - und damit ohne Grundlage.
         return _Outcome(
             outcome="gap",
@@ -1121,7 +1121,7 @@ def _evaluate_target(
     available = _visible_policies(rule, ctx, person)
 
     if rule.special == "policy_not_counted":
-        # Ausschlussart 2 aus Plan 10.3: "Police zaehlt nicht als Erfuellung".
+        # Ausschlussart 2: "Police zaehlt nicht als Erfuellung".
         # Gesucht sind genau die Policen im genannten Status - sie bestehen, aber
         # sie erfuellen nichts, und der Befund sagt das, statt sie zu uebergehen.
         blocked = [
@@ -1177,7 +1177,7 @@ def _evaluate_target(
 
     if rule.target_metric == "coverage_included":
         key = rule.target_coverage_key or ""
-        # Plan 3.9 Punkt 4: derselbe Sachverhalt als Baustein und als
+        # Derselbe Sachverhalt als Baustein und als
         # Einzelpolice muss dasselbe Ergebnis liefern. Der Baustein wird deshalb
         # an ALLEN laufenden Policen gesucht und nicht nur an der Zielsparte -
         # der Elementarbaustein haengt an der Wohngebaeudepolice.
@@ -1344,7 +1344,7 @@ def evaluate(ctx: NeedsContext, rules: Sequence[InsuranceRule]) -> list[NeedsFin
             if not ctx.persons:
                 # Ohne erfasste Person verschwaende eine personenbezogene Regel
                 # sonst spurlos - auch R1, die Krankenversicherungspflicht auf
-                # S0. Leitsatz 4: der Abgleich sagt, dass er nichts weiss,
+                # S0. Grundsatz: der Abgleich sagt, dass er nichts weiss,
                 # statt zu schweigen.
                 findings.append(_no_person_finding(rule, ctx))
                 continue
@@ -1360,7 +1360,7 @@ def evaluate(ctx: NeedsContext, rules: Sequence[InsuranceRule]) -> list[NeedsFin
 
 
 def _suspended_persons(ctx: NeedsContext, rules: Sequence[InsuranceRule]) -> set[UUID]:
-    """Ausschlussart 1 aus Plan 10.3: "Person setzt aus".
+    """Ausschlussart 1: "Person setzt aus".
 
     Sie steht als Regel im Katalog und nicht als Sonderfall im Auswerter - genau
     dafuer ist die Datenzeilenform da. Der Auswerter kennt nur, DASS es diese
@@ -1458,7 +1458,7 @@ def _evaluate_one(
     # nichts angeht, darf keine Angabe verlangen. Vorgezogen fragte R22 jede
     # gesetzlich versicherte Person nach ihrem Beihilfebemessungssatz und R4a
     # jedes Kind nach seinem Nettoeinkommen - eine Onboarding-Fuehrung, die nach
-    # Unzutreffendem fragt, ist genau der ungepflegte Bestand aus Leitsatz 4.
+    # Unzutreffendem fragt, fuehrt genau zu einem ungepflegten Bestand.
     # Fehlt die Angabe bei einer Regel, die greift, bleibt es `unclear`.
     missing = [name for name in rule.required_facts if facts.get(name) is None]
     if missing:
@@ -1799,12 +1799,12 @@ async def clear_decision(
 
 
 # ---------------------------------------------------------------------------
-# Doppelversicherung (Plan 10.4)
+# Doppelversicherung
 # ---------------------------------------------------------------------------
 
 
 def _related(left: PolicyFacts, right: PolicyFacts) -> bool:
-    """Die drei ausgenommenen Paare aus Plan 10.4.
+    """Die drei ausgenommenen Paare.
 
     Ohne sie meldete die Erkennung den Normalfall als Fehler: den Wechsel, das
     Buendel und zwei Personen mit je eigener Police derselben Sparte.

@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures/household-fixture";
 
-// Ergaenzt responsive-smoke.spec.ts (Buchungsregister) um die in
-// docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md Abschnitt 15.6 geforderte
+// Ergaenzt responsive-smoke.spec.ts (Buchungsregister) um die
 // Responsive-Pruefung der Vorhaben-Kostentabelle: 1280/1440 Desktop und eine
 // schmale (Handy-)Ansicht. Anders als responsive-smoke.spec.ts laeuft dieser
 // Test bewusst NICHT ueber eigene Playwright-"projects" (die sind laut
@@ -15,7 +14,7 @@ import { test, expect } from "./fixtures/household-fixture";
 // Position, Berechnung 96px, Status 110px, sechs Betragsspalten je 130px,
 // Aktionen 220px) und braucht deshalb schon bei schmaler Ansicht
 // horizontales Scrollen innerhalb von .txn-table-wrapper (global.css) -
-// Plan-Anforderung "schwere Tabelle darf horizontal scrollen, Aktionen
+// Anforderung: "schwere Tabelle darf horizontal scrollen, Aktionen
 // bleiben erreichbar".
 async function createHomeBuildProject(page: Page, name: string) {
   await page.goto("/vorhaben");

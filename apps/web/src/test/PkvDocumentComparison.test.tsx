@@ -172,7 +172,6 @@ describe("PKV-Dokumentvergleich", () => {
       onConfirm,
       onReprocess: vi.fn(),
       onDelete: vi.fn(),
-      onClose: vi.fn(),
       caseCandidates: [],
       caseCandidatesLoading: false,
       linkedCaseLabel: null,

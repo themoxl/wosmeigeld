@@ -1,5 +1,5 @@
 /**
- * Ein Schadenvorgang mit Zeitstrahl (docs/VERSICHERUNGEN-PLAN.md, 4.8; P5).
+ * Ein Schadenvorgang mit Zeitstrahl.
  *
  * **Der Zeitstrahl zeigt vier Stufen, und die offenen sind als offen zu
  * erkennen.** Ein Vorgang, dessen Stufen nur dann erscheinen, wenn sie erreicht
@@ -9,25 +9,23 @@
  * **Das Sonderkuendigungsband steht oben und nicht in einem Unterbereich.**
  * Eine laufende Frist erreicht niemanden, der gerade die Zahlungen ansieht.
  *
- * **Und wo der Anker fehlt, steht kein leeres Feld, sondern ein Satz.** Genau
- * hier lag der Fehler der zweiten Planfassung: sie rechnete
- * `decided_on + 1 Monat` und meldete damit in zwei von drei Faellen ein
- * bestehendes Recht als verfallen (Plan 3.12, Pruefung 3). Diese Oberflaeche
- * rechnet gar nichts. Sie zeigt entweder ein belegtes Ende mit der Angabe,
- * woraus es stammt, oder sie sagt, dass das Recht besteht und sein Ende noch
- * nicht feststeht.
+ * Die Frist kommt aus der API. Fehlt das Ankerdatum, bleibt das Recht offen.
+ * Der Status und weitere Angaben zur Berechnung stehen getrennt.
  */
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../../auth/AuthProvider";
 import { useHousehold } from "../../household/HouseholdProvider";
 import { useFormatDate } from "../../hooks/useProfile";
 import { toIsoDateString } from "../../lib/dates";
 import { formatMinorUnitsAsEuro } from "../../lib/money";
-import { Modal } from "../Modal";
+import { DetailPanel } from "../DetailPanel";
+import { EntityDocuments } from "../documents/EntityDocuments";
 import { countdownLabel, countdownTone } from "./countdown";
 import { ClaimPayments } from "./ClaimPayments";
+import { focusInsuranceSection } from "./recordFocus";
+import "./insuranceRecordDetail.css";
 import {
   claimStages,
   closeClaimNegotiations,
@@ -106,7 +104,7 @@ export interface ClaimDetailModalProps {
   claimId: string;
   policy: InsurancePolicy;
   canEdit: boolean;
-  onClose: () => void;
+  onClose?: () => void;
   today?: Date;
 }
 
@@ -147,39 +145,120 @@ export function ClaimDetailModal({
   const claim = claimQuery.data ?? null;
   const actionError = status.error ?? closeNegotiations.error;
   const busy = status.isPending || closeNegotiations.isPending;
+  const statusSection = useRef<HTMLDivElement>(null);
+  const negotiationsSection = useRef<HTMLDivElement>(null);
+  const paymentsSection = useRef<HTMLDivElement>(null);
 
-  return (
-    <Modal
-      title={claim ? claim.title : "Vorgang"}
-      size="wide"
-      onClose={onClose}
-      className="insurance-detail-modal"
-    >
-      <div className="insurance-detail">
-        {claimQuery.isLoading && <p className="card-body">Der Vorgang wird geladen …</p>}
-        {claimQuery.error && (
-          <p className="insurance-error" role="alert">
-            {errorMessage(claimQuery.error)}
-          </p>
-        )}
+  const content = (
+    <div className="insurance-detail insurance-claim-detail">
+      {claimQuery.isLoading && <p className="card-body">Der Vorgang wird geladen …</p>}
+      {claimQuery.error && (
+        <p className="insurance-error" role="alert">
+          {errorMessage(claimQuery.error)}
+        </p>
+      )}
 
-        {claim && (
-          <>
-            <ClaimTerminationBand claim={claim} policy={policy} />
-
-            {actionError && (
-              <p className="insurance-error" role="alert">
-                {errorMessage(actionError)}
-              </p>
+      {claim && (
+        <>
+          <section
+            className="insurance-detail-section insurance-claim-overview"
+            aria-label="Stand des Vorgangs"
+          >
+            <div className="insurance-claim-overview-state">
+              <h3>Stand</h3>
+              <span className="insurance-claim-status">{CLAIM_STATUS_LABEL[claim.status]}</span>
+              {claim.decision && <span>{CLAIM_DECISION_LABEL[claim.decision]}</span>}
+            </div>
+            {(claim.next_action || claim.next_action_due) && (
+              <div className="insurance-claim-next">
+                <span className="insurance-field-label">Nächster Schritt</span>
+                {claim.next_action && <strong>{claim.next_action}</strong>}
+                {claim.next_action_due && (
+                  <time dateTime={claim.next_action_due}>{formatDate(claim.next_action_due)}</time>
+                )}
+              </div>
             )}
-
-            <section className="insurance-detail-section" aria-labelledby="insurance-claim-stages">
-              <h3 id="insurance-claim-stages">Stand des Vorgangs</h3>
+            <div className="insurance-claim-shortcuts">
+              {canEdit && (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => {
+                    const section = statusSection.current;
+                    if (section)
+                      focusInsuranceSection(
+                        section,
+                        section.querySelector<HTMLSelectElement>("select:enabled"),
+                      );
+                  }}
+                >
+                  Stand ändern
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-secondary"
+                aria-label="Zu den Zahlungen"
+                onClick={() => {
+                  if (paymentsSection.current) focusInsuranceSection(paymentsSection.current);
+                }}
+              >
+                Zahlungen
+              </button>
+            </div>
+            <details className="insurance-record-disclosure insurance-record-disclosure--quiet">
+              <summary>Verlauf</summary>
               <ClaimTimeline claim={claim} />
-            </section>
+            </details>
+          </section>
 
-            <section className="insurance-detail-section" aria-labelledby="insurance-claim-facts">
-              <h3 id="insurance-claim-facts">Der Vorgang</h3>
+          <ClaimTerminationBand
+            claim={claim}
+            policy={policy}
+            onRecordNegotiations={
+              canEdit
+                ? () => {
+                    const section = negotiationsSection.current;
+                    if (section)
+                      focusInsuranceSection(
+                        section,
+                        section.querySelector<HTMLInputElement>("input:enabled"),
+                      );
+                  }
+                : undefined
+            }
+          />
+
+          {actionError && (
+            <p className="insurance-error" role="alert">
+              {errorMessage(actionError)}
+            </p>
+          )}
+
+          <section className="insurance-detail-section" aria-labelledby="insurance-claim-facts">
+            <h3 id="insurance-claim-facts">Beträge</h3>
+            <dl className="insurance-kv insurance-claim-amounts">
+              <Row label="Gefordert" value={formatMinorUnitsAsEuro(claim.claimed_minor)} />
+              <Row
+                label="Anerkannt"
+                value={
+                  claim.approved_minor === null
+                    ? "Entscheidung offen"
+                    : formatMinorUnitsAsEuro(claim.approved_minor)
+                }
+              />
+              <Row
+                label="Selbstbeteiligung"
+                value={formatMinorUnitsAsEuro(claim.deductible_minor)}
+              />
+              <Row
+                label="Reguliert"
+                value={formatMinorUnitsAsEuro(claim.settled_minor)}
+                origin={claim.paid_to_third_party ? "inkl. Direktzahlung an Dritte" : null}
+              />
+            </dl>
+            <details className="insurance-record-disclosure insurance-record-disclosure--quiet">
+              <summary>Vorgangsdaten</summary>
               <dl className="insurance-kv">
                 <Row label="Schadentag" value={formatDate(claim.occurred_on)} />
                 <Row
@@ -192,70 +271,61 @@ export function ClaimDetailModal({
                 {claim.police_reference && (
                   <Row label="Polizeiliches Aktenzeichen" value={claim.police_reference} />
                 )}
-                <Row label="Gefordert" value={formatMinorUnitsAsEuro(claim.claimed_minor)} />
-                <Row
-                  label="Anerkannt"
-                  value={
-                    claim.approved_minor === null
-                      ? "noch keine Entscheidung"
-                      : formatMinorUnitsAsEuro(claim.approved_minor)
-                  }
-                  origin={
-                    claim.decision ? CLAIM_DECISION_LABEL[claim.decision] : "Entscheidung offen"
-                  }
-                />
-                <Row
-                  label="Selbstbeteiligung"
-                  value={formatMinorUnitsAsEuro(claim.deductible_minor)}
-                />
-                <Row
-                  label="Reguliert"
-                  value={formatMinorUnitsAsEuro(claim.settled_minor)}
-                  origin={
-                    claim.paid_to_third_party
-                      ? "einschließlich Direktzahlung an eine dritte Stelle"
-                      : null
-                  }
-                />
                 {claim.reduction_reason && (
                   <Row label="Grund der Kürzung" value={claim.reduction_reason} />
                 )}
-                {claim.next_action && (
-                  <Row
-                    label="Nächste Handlung"
-                    value={claim.next_action}
-                    origin={
-                      claim.next_action_due ? `fällig ${formatDate(claim.next_action_due)}` : null
-                    }
-                  />
-                )}
                 {claim.description && <Row label="Beschreibung" value={claim.description} />}
               </dl>
-            </section>
+            </details>
+          </section>
 
-            {canEdit && (
+          {canEdit && (
+            <div ref={statusSection} tabIndex={-1}>
               <StatusForm
                 claim={claim}
                 today={today}
                 busy={busy}
                 onSubmit={(input) => status.mutate(input)}
               />
-            )}
+            </div>
+          )}
 
-            {canEdit && claim.termination_basis !== "none" && (
+          {canEdit && claim.termination_basis !== "none" && (
+            <div ref={negotiationsSection} tabIndex={-1}>
               <NegotiationsForm
                 claim={claim}
                 today={today}
                 busy={busy}
                 onSubmit={(input) => closeNegotiations.mutate(input)}
               />
-            )}
+            </div>
+          )}
 
+          <div ref={paymentsSection} tabIndex={-1}>
             <ClaimPayments claim={claim} canEdit={canEdit} today={today} />
-          </>
-        )}
-      </div>
-    </Modal>
+          </div>
+          <section className="insurance-detail-section">
+            <EntityDocuments
+              entityType="insurance_claim"
+              entityId={claim.id}
+              entityLabel="diesem Schadenfall"
+            />
+          </section>
+        </>
+      )}
+    </div>
+  );
+  if (!onClose) return content;
+
+  return (
+    <DetailPanel
+      title={claim?.title ?? "Vorgang"}
+      size="wide"
+      onClose={onClose}
+      className="insurance-side-panel insurance-record-panel"
+    >
+      {content}
+    </DetailPanel>
   );
 }
 
@@ -314,11 +384,7 @@ function ClaimTimeline({ claim }: { claim: InsuranceClaimDetail }) {
           </li>
         ))}
       </ol>
-      <p className="insurance-note">
-        Aktueller Stand: {CLAIM_STATUS_LABEL[claim.status]}
-        {claim.decision ? ` · ${CLAIM_DECISION_LABEL[claim.decision]}` : ""}. Die Stufen stammen aus
-        dem Journal des Vorgangs; es wird geschrieben, nicht geändert.
-      </p>
+      <p className="insurance-note">Die Stufen stammen aus dem Journal des Vorgangs.</p>
     </>
   );
 }
@@ -330,6 +396,7 @@ function ClaimTimeline({ claim }: { claim: InsuranceClaimDetail }) {
 export interface ClaimTerminationBandProps {
   claim: InsuranceClaim;
   policy: InsurancePolicy;
+  onRecordNegotiations?: () => void;
 }
 
 /**
@@ -337,8 +404,7 @@ export interface ClaimTerminationBandProps {
  * verfallenen.
  *
  * `expired` wird ausdruecklich nicht ausgeblendet: ein verfallenes Recht wird
- * nicht stillschweigend geleert, der Nutzer soll sehen, dass es bestand (Plan
- * 4.8). Und `open_undetermined` bekommt statt eines leeren Fristfeldes den
+ * nicht stillschweigend geleert, der Nutzer soll sehen, dass es bestand. Und `open_undetermined` bekommt statt eines leeren Fristfeldes den
  * Satz, dass der Anker fehlt - das ist die Aussage, um die es geht.
  *
  * Die Tageszahl kommt ausschliesslich aus `special_termination.days_left`.
@@ -346,7 +412,11 @@ export interface ClaimTerminationBandProps {
  * Rechnung im Browser ergaebe frueher oder spaeter eine andere Zahl als die,
  * mit der der Push arbeitet.
  */
-export function ClaimTerminationBand({ claim, policy }: ClaimTerminationBandProps) {
+export function ClaimTerminationBand({
+  claim,
+  policy,
+  onRecordNegotiations,
+}: ClaimTerminationBandProps) {
   const { formatDate } = useFormatDate();
   const state = claim.special_termination_state;
   // Nicht `window` nennen: der Name gehoert dem Browser, und ein
@@ -358,19 +428,22 @@ export function ClaimTerminationBand({ claim, policy }: ClaimTerminationBandProp
   if (basis === "none") {
     return (
       <p className="insurance-note" role="note">
-        Für die Sparte „{policy.line_label}“ ist kein Sonderkündigungsrecht nach einem Schaden
-        hinterlegt. Es entsteht deshalb auch keine Frist – ein Fenster, das es nicht gibt, wird hier
-        nicht angedeutet.
+        Für „{policy.line_label}“ ist kein Sonderkündigungsrecht nach einem Schaden hinterlegt.
       </p>
     );
   }
 
   if (state === "none") {
     return (
-      <p className="insurance-note" role="note">
-        Solange der Vorgang nicht gemeldet ist, weist das Werkzeug kein Sonderkündigungsrecht aus.
-        Es entsteht mit der Meldung – und zwar rückwirkend zum Schadentag.
-      </p>
+      <div role="note">
+        <details className="insurance-record-disclosure insurance-record-disclosure--quiet">
+          <summary>Sonderkündigungsrecht ab Meldung</summary>
+          <p className="insurance-special-band-note">
+            Solange der Vorgang nicht gemeldet ist, weist das Werkzeug kein Sonderkündigungsrecht
+            aus. Es entsteht mit der Meldung rückwirkend zum Schadentag.
+          </p>
+        </details>
+      </div>
     );
   }
 
@@ -387,53 +460,29 @@ export function ClaimTerminationBand({ claim, policy }: ClaimTerminationBandProp
           {state === "open_until" && "Sonderkündigungsrecht läuft"}
           {state === "expired" && "Sonderkündigungsrecht ist verfallen"}
         </p>
-        <p className="insurance-special-band-reason">
-          {policy.line_label} · {CLAIM_TERMINATION_BASIS_LABEL[basis]}
-          {resolved?.basis
-            ? ` · ${resolved.basis} (${ANCHOR_BASIS_PHRASE[resolved.basis_kind]})`
-            : ""}
-        </p>
-
         {state === "open_undetermined" && (
-          <>
-            <p className="insurance-special-band-reason">
-              Sonderkündigungsrecht besteht seit dem Schadentag ({formatDate(claim.occurred_on)}).
-              Es endet einen Monat nach {CLAIM_TERMINATION_ANCHOR_TEXT[basis]} – dieses Datum steht
-              noch nicht fest.
-            </p>
-            <dl className="insurance-special-band-dates">
-              <div>
-                <dt>Fristende</dt>
-                {/* Kein leeres Feld: der Satz sagt, was fehlt und was daraus
-                    folgt. */}
-                <dd className="insurance-special-band-primary insurance-special-band-missing">
-                  {CLAIM_ANCHOR_MISSING_TEXT}
-                </dd>
-              </div>
-              <div>
-                <dt>Kündigung wirkt</dt>
-                <dd>{effects || "nach Ihren Versicherungsbedingungen"}</dd>
-              </div>
-            </dl>
-            <p className="insurance-special-band-note">
-              Das Werkzeug erklärt dieses Recht nicht von sich aus für verfallen. Sobald die
-              Verhandlungen abgeschlossen sind, tragen Sie den Tag unten ein – erst dann entsteht
-              ein Enddatum, und es wird gerechnet, nicht geschätzt.
-            </p>
-          </>
+          <div className="insurance-claim-termination-action">
+            <span>Fristende offen</span>
+            {onRecordNegotiations && (
+              <button
+                type="button"
+                className="btn-secondary"
+                aria-label="Verhandlungsabschluss erfassen"
+                onClick={onRecordNegotiations}
+              >
+                Abschluss erfassen
+              </button>
+            )}
+          </div>
         )}
 
         {state === "open_until" && (
-          <>
-            <dl className="insurance-special-band-dates">
+          <dl className="insurance-special-band-dates">
+            {actionOn && (
               <div>
                 <dt>Empfohlen absenden bis</dt>
                 <dd className="insurance-special-band-primary">
-                  {actionOn
-                    ? formatDate(actionOn)
-                    : legalOn
-                      ? formatDate(legalOn)
-                      : "nicht berechenbar"}
+                  {formatDate(actionOn)}
                   {daysLeft !== null && (
                     <span
                       className={`insurance-countdown insurance-countdown--${countdownTone(daysLeft)}`}
@@ -443,40 +492,75 @@ export function ClaimTerminationBand({ claim, policy }: ClaimTerminationBandProp
                   )}
                 </dd>
               </div>
-              <div>
-                <dt>Rechtliches Fristende</dt>
-                <dd>{legalOn ? formatDate(legalOn) : CLAIM_ANCHOR_MISSING_TEXT}</dd>
-              </div>
-              <div>
-                <dt>Kündigung wirkt</dt>
-                <dd>{effects || "nach Ihren Versicherungsbedingungen"}</dd>
-              </div>
+            )}
+            <div>
+              <dt>Rechtliches Fristende</dt>
+              <dd className={actionOn ? undefined : "insurance-special-band-primary"}>
+                {legalOn ? formatDate(legalOn) : "Nicht berechenbar"}
+              </dd>
+            </div>
+          </dl>
+        )}
+
+        {state === "expired" && (
+          <dl className="insurance-special-band-dates">
+            <div>
+              <dt>Fristende</dt>
+              <dd className="insurance-special-band-primary">
+                {legalOn ? formatDate(legalOn) : "Datum nicht erfasst"}
+              </dd>
+            </div>
+          </dl>
+        )}
+        {state === "open_until" && claim.negotiations_closed_certainty === "geschaetzt" && (
+          <p className="insurance-special-band-note">Datum selbst gesetzt</p>
+        )}
+        <details className="insurance-record-disclosure insurance-record-disclosure--quiet">
+          <summary>Herkunft und Wirkung</summary>
+          <p className="insurance-special-band-reason">
+            {policy.line_label} · {CLAIM_TERMINATION_BASIS_LABEL[basis]}
+            {resolved?.basis
+              ? ` · ${resolved.basis} (${ANCHOR_BASIS_PHRASE[resolved.basis_kind]})`
+              : ""}
+          </p>
+          {state !== "expired" && (
+            <dl className="insurance-kv">
+              <Row
+                label="Kündigung wirkt"
+                value={effects || "nach Ihren Versicherungsbedingungen"}
+              />
             </dl>
+          )}
+          {state === "open_undetermined" && (
+            <>
+              <p className="insurance-special-band-note">{CLAIM_ANCHOR_MISSING_TEXT}</p>
+              <p className="insurance-special-band-reason">
+                Sonderkündigungsrecht besteht seit dem Schadentag ({formatDate(claim.occurred_on)}).
+                Es endet einen Monat nach {CLAIM_TERMINATION_ANCHOR_TEXT[basis]} – dieses Datum
+                steht noch nicht fest.
+              </p>
+              <p className="insurance-special-band-note">
+                Das Werkzeug erklärt dieses Recht nicht von sich aus für verfallen. Sobald die
+                Verhandlungen abgeschlossen sind, tragen Sie den Tag unten ein – erst dann entsteht
+                ein Enddatum, und es wird gerechnet, nicht geschätzt.
+              </p>
+            </>
+          )}
+          {state === "open_until" && (
             <p className="insurance-special-band-note">
               <AnchorSentence claim={claim} />
               {resolved?.safe_service_on
                 ? ` Der letzte sichere Zustelltag ist ${formatDate(resolved.safe_service_on)} – eine Kündigung wirkt erst mit Zugang beim Versicherer.`
                 : ""}
             </p>
-          </>
-        )}
-
-        {state === "expired" && (
-          <>
-            <dl className="insurance-special-band-dates">
-              <div>
-                <dt>Fenster endete am</dt>
-                <dd className="insurance-special-band-primary">
-                  {legalOn ? formatDate(legalOn) : "Datum nicht erfasst"}
-                </dd>
-              </div>
-            </dl>
+          )}
+          {state === "expired" && (
             <p className="insurance-special-band-note">
               <AnchorSentence claim={claim} /> Das Fenster bleibt sichtbar, damit erkennbar bleibt,
               dass dieses Recht bestand.
             </p>
-          </>
-        )}
+          )}
+        </details>
       </div>
     </aside>
   );
@@ -641,11 +725,14 @@ function StatusForm({
         )}
       </div>
 
-      <p className="insurance-form-help">
-        Der Stand setzt kein Fristdatum. Mit der Meldung entsteht das Sonderkündigungsrecht, sein
-        Ende aber erst mit dem Ankerdatum darunter – die Entscheidung des Versicherers ist dafür
-        ausdrücklich nicht maßgeblich.
-      </p>
+      <details className="insurance-record-disclosure insurance-record-disclosure--quiet">
+        <summary>Was ändert sich?</summary>
+        <p className="insurance-form-help">
+          Der Stand setzt kein Fristdatum. Mit der Meldung entsteht das Sonderkündigungsrecht, sein
+          Ende erst mit dem Ankerdatum. Die Entscheidung des Versicherers ist dafür nicht
+          maßgeblich.
+        </p>
+      </details>
 
       {problems.length > 0 && (
         <ul className="insurance-error" role="alert">
@@ -730,26 +817,12 @@ function NegotiationsForm({
     <form className="insurance-action-card" onSubmit={handleSubmit}>
       <h4 className="insurance-panel-subtitle">Abschluss der Verhandlungen</h4>
 
-      {suggestion ? (
+      {suggestion && (
         <p className="insurance-form-help">
-          Vorschlag des Dienstes: {formatDate(suggestion.negotiations_closed_on)} ·{" "}
+          Vorschlag · {formatDate(suggestion.negotiations_closed_on)} ·{" "}
           {NEGOTIATIONS_REASON_LABEL[suggestion.reason]} ·{" "}
           {NEGOTIATIONS_CERTAINTY_LABEL[suggestion.certainty]}
-          {suggestion.hint ? ` – ${suggestion.hint}` : ""}. Er ist vorbelegt und wird erst mit dem
-          Speichern zum Anker.
-        </p>
-      ) : claim.decision === "accepted_partial" ? (
-        <p className="insurance-form-help">
-          Bei einer teilweisen Regulierung schlägt das Werkzeug bewusst kein Datum vor: die
-          Entscheidung ist hier der Anfang der Verhandlung und nicht ihr Ende. Tragen Sie den Tag
-          ein, an dem die Verhandlung für Sie abgeschlossen war – er gilt dann als von Ihnen
-          gesetzt, nicht als belegt.
-        </p>
-      ) : (
-        <p className="insurance-form-help">
-          Solange kein Ankerdatum feststeht, bleibt das Recht offen und ohne Ende. Die Frist endet
-          einen Monat nach {CLAIM_TERMINATION_ANCHOR_TEXT[claim.termination_basis]} – nicht nach der
-          Entscheidung des Versicherers, die früher liegen kann.
+          {suggestion.hint ? ` · ${suggestion.hint}` : ""}
         </p>
       )}
 
@@ -782,9 +855,24 @@ function NegotiationsForm({
 
       <p className="insurance-form-help">
         {unchangedFromSuggestion
-          ? "Der zugeordnete Kontoumsatz wandert mit: das Ankerdatum wird dadurch belegt."
-          : "Ohne zugeordneten Kontoumsatz zu diesem Datum bleibt das Ankerdatum eine Angabe von Ihnen – das Werkzeug weist es entsprechend aus."}
+          ? "Belegt durch Kontoumsatz"
+          : "Wird als eigene Angabe gespeichert"}
       </p>
+      <details className="insurance-record-disclosure insurance-record-disclosure--quiet">
+        <summary>Grundlage der Frist</summary>
+        <p className="insurance-form-help">
+          {suggestion
+            ? "Der Vorschlag wird erst beim Speichern zum Ankerdatum."
+            : claim.decision === "accepted_partial"
+              ? "Bei einer teilweisen Regulierung ist die Entscheidung der Anfang der Verhandlung. Trage den tatsächlichen Abschluss ein."
+              : `Das Recht bleibt ohne Ankerdatum offen. Die Frist endet einen Monat nach ${CLAIM_TERMINATION_ANCHOR_TEXT[claim.termination_basis]}. Die Entscheidung des Versicherers kann früher liegen.`}
+        </p>
+        <p className="insurance-form-help">
+          {unchangedFromSuggestion
+            ? "Der zugeordnete Kontoumsatz belegt das Ankerdatum."
+            : "Ohne zugeordneten Kontoumsatz weist die App das Ankerdatum als deine Angabe aus."}
+        </p>
+      </details>
 
       {problems.length > 0 && (
         <ul className="insurance-error" role="alert">

@@ -1,6 +1,6 @@
 """Die Rechnung vor jedem Modellaufruf - reine Funktionen, ohne Netz und DB.
 
-Port von sia_public/src/core/ki_budget.js. Begriffe:
+Begriffe:
 
   W  wirksames Fenster: das geladene, hoechstens "Kontext hoechstens"
   E  Eingabe in Token: EXAKT fuer den Teil, den das Modell im selben Lauf
@@ -77,8 +77,8 @@ class Basis:
 
 @dataclass(frozen=True)
 class Budget:
-    """Ergebnis der Rechnung. Feldnamen wie im Vertrag RunBudget
-    (docs/KI-FELD-SCHNITTSTELLE.md); as_run_budget() liefert genau diese Form."""
+    """Ergebnis der Rechnung. Feldnamen wie im Vertrag RunBudget;
+    as_run_budget() liefert genau diese Form."""
 
     W: int
     W_free: int

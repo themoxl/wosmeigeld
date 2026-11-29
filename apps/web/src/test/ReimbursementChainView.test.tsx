@@ -213,7 +213,9 @@ describe("ReimbursementChainView", () => {
     {
       outcome: "reduced",
       line: {
-        decisions: [decision({ approved_minor: 12000, deductible_minor: 2000, noncovered_minor: 1000 })],
+        decisions: [
+          decision({ approved_minor: 12000, deductible_minor: 2000, noncovered_minor: 1000 }),
+        ],
         approved_minor: 12000,
         difference_minor: 6000,
         deductible_minor: 2000,
@@ -344,7 +346,9 @@ describe("ReimbursementChainView", () => {
     const invoice = screen.getByRole("region", { name: "Rechnung" });
     expect(within(invoice).getByText(euro(18000))).toBeInTheDocument();
     expect(within(invoice).queryByRole("button", { name: /18[.,]/ })).not.toBeInTheDocument();
-    expect(within(invoice).getByText(/keine Fundstelle zum Betrag gespeichert/)).toBeInTheDocument();
+    expect(
+      within(invoice).getByText(/keine Fundstelle zum Betrag gespeichert/),
+    ).toBeInTheDocument();
     const decisionCard = screen.getByRole("region", { name: "Bescheid" });
     expect(within(decisionCard).queryByRole("button", { name: /Genehmigt/ })).toBeNull();
   });

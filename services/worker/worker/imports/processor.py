@@ -1,4 +1,4 @@
-"""Import-Verarbeitungslogik (Architekturplan Abschnitt 7.3).
+"""Import-Verarbeitungslogik.
 
 Kanonische Implementierung von `process_import_run` - laeuft ausschliesslich
 im Worker-Prozess mit eigener Session/Transaktionskontrolle (siehe

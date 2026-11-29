@@ -99,7 +99,7 @@ HOST_REDIS_URL = "redis://localhost:6379/0"
 # "host.docker.internal" ist der zweite, deutlich tueckischere Fall - siehe
 # Punkt 2 im Modul-Docstring. Der Name loest auf dem Host durchaus auf, aber
 # auf die LAN-Adresse, die Docker Desktop beim letzten Netzwechsel in die
-# hosts-Datei geschrieben hat (z. B. 192.168.1.23). Im eigenen WLAN ist das
+# hosts-Datei geschrieben hat (z. B. 192.168.0.10). Im eigenen WLAN ist das
 # zufaellig richtig und alles laeuft; in einem fremden Netz gehoert die
 # Adresse einem anderen Geraet oder niemandem. Dann gibt es keinen sauberen
 # Fehler, sondern einen mehrsekuendigen TCP-Timeout pro Verbindungsversuch:
@@ -265,12 +265,7 @@ def build_services(args: argparse.Namespace) -> list[Service]:
                 argv=[
                     str(venv_python(worker_dir)),
                     "-m",
-                    "dramatiq",
-                    "worker.actors",
-                    "--processes",
-                    "1",
-                    "--threads",
-                    "4",
+                    "worker.launcher",
                 ],
                 cwd=REPO_ROOT,
                 env={"REDIS_URL": HOST_REDIS_URL, **host_env, "PYTHONPATH": pythonpath},
@@ -639,7 +634,9 @@ def stop_all(running: list[Running]) -> None:
     alive = [r for r in running if r.proc.poll() is None]
     for r in alive:
         kill_tree(r.proc.pid, force=False)
-    deadline = time.monotonic() + 6.0
+    # Der Worker-Launcher leitet das Signal an seine eigenen Prozessgruppen
+    # weiter (bis zu 8s Grace), bevor wir notfalls den Stapel hart beenden.
+    deadline = time.monotonic() + (12.0 if any(r.service.name == "worker" for r in alive) else 6.0)
     while time.monotonic() < deadline and any(r.proc.poll() is None for r in alive):
         time.sleep(0.2)
     for r in alive:

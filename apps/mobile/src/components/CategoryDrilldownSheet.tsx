@@ -48,7 +48,7 @@ type Props = {
 /** Anzahl der Buchungen, die im Sheet als Beleg fuer die Zahl stehen. */
 const TRANSACTION_PREVIEW_COUNT = 5;
 
-/** Schnellanpassung des Planbetrags in Cent - Reihenfolge wie im Showcase. */
+/** Schnellanpassung des Planbetrags in Cent, von der groessten Senkung aufsteigend. */
 const QUICK_ADJUST_MINOR = [-5000, -1000, 1000, 5000] as const;
 
 function quickAdjustLabel(deltaMinor: number): string {

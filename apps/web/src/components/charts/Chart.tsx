@@ -16,7 +16,7 @@ import type { EChartsOption } from "echarts";
 import { useDesignId } from "../../styles/design";
 import { resolveCssVars } from "./chartTheme";
 
-// Ein einziger ECharts-Wrapper (docs/ANALYSE-EXPLORER-PLAN.md, D.1).
+// Ein einziger ECharts-Wrapper.
 //
 // Import ueber echarts/core mit ausdruecklicher Registrierung statt des
 // Gesamtpakets: sonst waechst das Bundle um rund 1 MB, von dem der groesste
@@ -175,8 +175,9 @@ export function Chart({
         )}
       </div>
 
+      {/* ECharts leert beim Aufräumen den Canvas-Container. Die Tabelle braucht ihren eigenen Knoten. */}
       {fallbackOnly ? (
-        <div className="chart-table">
+        <div key="table" className="chart-table">
           {tableFallback ?? (
             <p className="placeholder-note">
               Das Diagramm konnte nicht gezeichnet werden. Die Zahlen stehen in der Tabelle
@@ -186,6 +187,7 @@ export function Chart({
         </div>
       ) : (
         <div
+          key="canvas"
           ref={containerRef}
           className="chart-canvas"
           style={{ height }}

@@ -90,9 +90,7 @@ import {
 } from "../../src/utils/reportsPresentation";
 
 /**
- * Berichte, lesend (docs/ANALYSE-EXPLORER-PLAN.md, Baustein E;
- * docs/mobile_redesign_showcase.html, Abschnitt "2. SCREEN: BERICHTE &
- * ANALYTICS").
+ * Berichte, lesend.
  *
  * Seit dem Redesign ein Bottom-Tab statt eines Eintrags unter "Mehr": die
  * Buchungsliste ist im Alltag passiv, Berichte beantworten die Frage, wegen
@@ -126,7 +124,7 @@ const REGISTERS: { key: Register; label: string }[] = [
   { key: "vorhaben", label: "Vorhaben" },
 ];
 
-/** Zeitraeume des Showcase-Umschalters. */
+/** Zeitraeume des Umschalters. */
 type Timeframe = "monat" | "quartal" | "halbjahr" | "jahr";
 
 const TIMEFRAME_OPTIONS: SegmentedControlOption<Timeframe>[] = [
@@ -939,7 +937,7 @@ function CategoryDonutCard({
                     value: slice.id,
                     from_date: range.from,
                     to_date: range.to,
-                    direction: "expense",
+                    cashflowRole: "expense",
                   })
                 }
                 divider={index < visible.length - 1}
@@ -1078,7 +1076,7 @@ function RankedRegister({
               value: row.id,
               from_date: ranked?.months[0]?.from ?? "",
               to_date: ranked?.months.at(-1)?.to ?? "",
-              direction: "expense",
+              cashflowRole: "expense",
             })
           }
         />
@@ -1306,7 +1304,7 @@ function VergleichRegister({
                 value: entry.id,
                 from_date: periods.selectedFrom,
                 to_date: periods.selectedTo,
-                direction: "expense",
+                cashflowRole: "expense",
               })
             }
             divider={index < shown.length - 1}

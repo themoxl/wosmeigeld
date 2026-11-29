@@ -5,7 +5,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { useHousehold } from "../household/HouseholdProvider";
 
 /**
- * Liquiditaetsvorschau (docs/EINNAHMEN-VORSCHAU-SZENARIEN-PLAN.md, Stufe 5).
+ * Liquiditaetsvorschau.
  *
  * Aufbau wie useBudget.ts: Query-Key beginnt mit der Familie, danach der
  * Haushalt, danach die Parameter; `enabled` haengt an Token und Haushalt.
@@ -44,7 +44,7 @@ interface ForecastQueryOptions {
 
 /**
  * `staleTime: 0` ueberschreibt den globalen 30-Sekunden-Default absichtlich:
- * eine Prognose auf veralteten Daten ist eine Luege (Leitsatz 6). Sie wird
+ * eine Prognose auf veralteten Daten ist eine Luege. Sie wird
  * deshalb bei jedem Oeffnen neu gerechnet, statt aus dem Cache zu kommen.
  */
 export function useForecast(options: ForecastQueryOptions = {}) {

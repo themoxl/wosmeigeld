@@ -17,6 +17,7 @@ import { BucketSplit } from "../components/budget/BucketSplit";
 import { BudgetFlow } from "../components/budget/BudgetFlow";
 import { useFormatDate } from "../hooks/useProfile";
 import { monthRange, rowsQuery } from "../lib/analytics";
+import { budgetBucketLabel } from "../lib/categoryTypes";
 import { formatMonthYear } from "../lib/dates";
 import { formatMinorUnitsAsEuro, parseAmountToMinorUnits } from "../lib/money";
 import type { AnnualMatrixResponse, BudgetSummary, CategoryAllocation } from "../lib/types";
@@ -118,9 +119,7 @@ function forecastTitle(cat: CategoryAllocation, formatDate: (value: string) => s
  * waere - genau daran scheiterte die alte Ansicht, die den Einnahmenplan
  * einfach verschwieg.
  *
- * Die Einnahmezeile traegt zusaetzlich den positiven Ton und das Wort
- * "Einnahmen", damit ein geplanter Zufluss nicht als Ausgabenbudget gelesen
- * wird.
+ * In gemischten Gruppen kennzeichnet „Einnahmen“ die zweite Zahl.
  */
 function GroupAmounts({
   expenseMinor,
@@ -153,7 +152,7 @@ function GroupAmounts({
       )}
       {showIncome && (
         <span className="budget-group-amounts__value transaction-amount--positive">
-          <span className="budget-group-amounts__tag">Einnahmen</span>
+          {showExpense && <span className="budget-group-amounts__tag">Einnahmen</span>}
           {formatMinorUnitsAsEuro(incomeMinor)}
         </span>
       )}
@@ -183,16 +182,18 @@ export function BudgetPage() {
   // Ein Ist-Wert ohne Weg zu den Buchungen dahinter laesst sich nicht
   // pruefen - "warum sind das 412 EUR?" ist die haeufigste Frage an eine
   // Budgetzeile.
-  const [drilldown, setDrilldown] = useState<{
-    title: string;
-    categoryId: string | null;
-    year: number;
-    month: number;
-  } | null>(null);
+  const [detail, setDetail] = useState<
+    { title: string; categoryId: string | null; year: number; month: number } | "forecast" | null
+  >(null);
+  const drilldown = detail === "forecast" ? null : detail;
   const initialTab = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState<"monthly" | "reserves" | "matrix">(
     initialTab === "reserves" || initialTab === "matrix" ? initialTab : "monthly",
   );
+  const openReserves = () => {
+    setDetail(null);
+    setActiveTab("reserves");
+  };
   const [editingPlanned, setEditingPlanned] = useState<Record<string, string>>({});
   // Jahresmatrix-Tab: Standardmaessig nur Kategorien mit Bewegung IRGENDWO im
   // Jahr. Zum Anlegen eines neuen Planbetrags braucht man die leeren Zeilen
@@ -396,25 +397,13 @@ export function BudgetPage() {
   };
 
   return (
-    <section className="page" data-testid="page-budget">
+    <section className="page budget-page" data-testid="page-budget">
       {/* Header mit Monatsauswahl */}
       <div className="page-header">
-        <div>
-          <h1 className="page-heading">Budget</h1>
-          <p className="placeholder-note">
-            Von den Einnahmen über Verträge und Rücklagen zu dem, was wirklich frei bleibt – danach
-            die 50/30/20-Verteilung und die Kategorien.
-          </p>
-        </div>
+        <h1 className="page-heading">Budget</h1>
 
-        <div
-          className="budget-header-actions"
-          style={{ display: "flex", alignItems: "center", gap: "var(--space-3)" }}
-        >
-          <div
-            className="budget-month-navigation"
-            style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}
-          >
+        <div className="budget-header-actions">
+          <div className="budget-month-navigation">
             <button
               type="button"
               className="btn-secondary"
@@ -423,9 +412,7 @@ export function BudgetPage() {
             >
               &larr;
             </button>
-            <span
-              style={{ fontWeight: 600, fontSize: "15px", minWidth: "140px", textAlign: "center" }}
-            >
+            <span className="budget-month-navigation__label">
               {formatMonthYear(new Date(year, month - 1, 1))}
             </span>
             <button
@@ -443,6 +430,7 @@ export function BudgetPage() {
               <button
                 type="button"
                 className="btn-secondary"
+                aria-label="Werte aus Vormonat übernehmen"
                 disabled={budget.status === "closed" || copyFromPrevMonthMutation.isPending}
                 title="Übernimmt Planbeträge des Vormonats für Kategorien, die diesen Monat noch leer sind"
                 onClick={() => {
@@ -450,7 +438,7 @@ export function BudgetPage() {
                   copyFromPrevMonthMutation.mutate();
                 }}
               >
-                Werte aus Vormonat übernehmen
+                Vormonat übernehmen
               </button>
               <button
                 type="button"
@@ -471,98 +459,59 @@ export function BudgetPage() {
       )}
 
       {/* Tabs */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          flexWrap: "wrap",
-          gap: "var(--space-3)",
-          marginBottom: "var(--space-4)",
-        }}
-      >
-        <div className="direction-toggle">
+      <div className="budget-view-controls">
+        <div className="direction-toggle" role="group" aria-label="Budgetansicht">
           <button
             type="button"
             className={`direction-btn ${activeTab === "monthly" ? "direction-btn--active" : ""}`}
             onClick={() => setActiveTab("monthly")}
+            aria-pressed={activeTab === "monthly"}
           >
             Monatsbudget
           </button>
           <button
             type="button"
             className={`direction-btn ${activeTab === "reserves" ? "direction-btn--active" : ""}`}
-            onClick={() => setActiveTab("reserves")}
+            onClick={openReserves}
+            aria-pressed={activeTab === "reserves"}
           >
             Rücklagen
           </button>
           <button
             type="button"
             className={`direction-btn ${activeTab === "matrix" ? "direction-btn--active" : ""}`}
-            onClick={() => setActiveTab("matrix")}
+            aria-label={`Jahresmatrix (${year})`}
+            onClick={() => {
+              setDetail(null);
+              setActiveTab("matrix");
+            }}
+            aria-pressed={activeTab === "matrix"}
           >
-            Jahresmatrix ({year})
+            Jahresmatrix<span className="budget-view-controls__matrix-year"> ({year})</span>
           </button>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--space-2)" }}>
-          {activeTab === "matrix" ? (
-            <>
-              <input
-                type="checkbox"
-                id="budget-show-empty"
-                data-testid="budget-show-empty"
-                checked={showEmptyCategories}
-                onChange={(event) => setShowEmptyCategories(event.target.checked)}
-              />
-              <label htmlFor="budget-show-empty" style={{ fontSize: "13px", cursor: "pointer" }}>
-                Kategorien ohne Bewegung anzeigen
-                {!showEmptyCategories && hiddenCount > 0 && (
-                  <span className="txn-note"> ({hiddenCount} ausgeblendet)</span>
-                )}
-              </label>
-            </>
-          ) : activeTab === "monthly" ? (
-            <>
-              <div className="direction-toggle" data-testid="budget-category-filter">
-                <button
-                  type="button"
-                  className={`direction-btn ${categoryFilter === "active" ? "direction-btn--active" : ""}`}
-                  title="Nur Kategorien mit Planbetrag, Buchung oder faelligem Vertrag in diesem Monat"
-                  onClick={() => setCategoryFilter("active")}
-                >
-                  Diesen Monat
-                </button>
-                <button
-                  type="button"
-                  className={`direction-btn ${categoryFilter === "everActive" ? "direction-btn--active" : ""}`}
-                  title="Auch Kategorien, die irgendwann schonmal Bewegung hatten - z. B. eine jaehrliche Versicherung in den ruhigen Monaten"
-                  onClick={() => setCategoryFilter("everActive")}
-                >
-                  Jemals
-                </button>
-                <button
-                  type="button"
-                  className={`direction-btn ${categoryFilter === "all" ? "direction-btn--active" : ""}`}
-                  title="Alle Kategorien, auch nie genutzte"
-                  onClick={() => setCategoryFilter("all")}
-                >
-                  Alle
-                </button>
-              </div>
-              {categoryFilter !== "all" && hiddenCount > 0 && (
-                <span className="txn-note">{hiddenCount} ausgeblendet</span>
+        {activeTab === "matrix" && (
+          <div className="budget-category-controls">
+            <input
+              type="checkbox"
+              id="budget-show-empty"
+              data-testid="budget-show-empty"
+              checked={showEmptyCategories}
+              onChange={(event) => setShowEmptyCategories(event.target.checked)}
+            />
+            <label htmlFor="budget-show-empty" style={{ fontSize: "13px", cursor: "pointer" }}>
+              Kategorien ohne Bewegung anzeigen
+              {!showEmptyCategories && hiddenCount > 0 && (
+                <span className="txn-note"> ({hiddenCount} ausgeblendet)</span>
               )}
-            </>
-          ) : null}
-        </div>
+            </label>
+          </div>
+        )}
       </div>
 
-      {/* Transferkategorien blendet bereits das Backend aus - eine interne
-          Umbuchung ist keine Ausgabe. Welche Kategorie darueber hinaus im
-          Budget erscheint, steuert der Schalter "Im Budget anzeigen" in der
-          Kategorienverwaltung. */}
-
+      {/* Transferkategorien blendet das Backend aus. Die Anzeige weiterer
+          Kategorien folgt dem Schalter "Im Budget anzeigen". */}
       {activeTab === "monthly" && (
         <>
           {isBudgetLoading && <p className="placeholder-note">Lade Monatsbudget...</p>}
@@ -574,65 +523,97 @@ export function BudgetPage() {
           )}
 
           {!isBudgetLoading && budget && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-5)" }}>
-              {/* Roter Faden der Seite, von oben nach unten:
-                  1. BudgetFlow  - wo das Geld herkommt und was davon frei bleibt
-                  2. BucketSplit - wie sich der geplante und der gebuchte Teil verteilt
-                  3. Tabelle     - welche Kategorie das im Einzelnen ist
-                  Die Reihenfolge ist die Aussage; sie geht von der Gesamtsicht in
-                  die Einzelheit und nie zurueck. */}
+            <>
               <BudgetFlow
                 budget={budget}
                 includeReserves={includeGoalReserves}
                 onIncludeReservesChange={setIncludeGoalReserves}
-                // Der Tab liegt im Zustand dieser Seite und wird aus der URL
-                // nur beim ersten Rendern gelesen; ein blosser Link liefe
-                // deshalb ins Leere und der Effekt unten schriebe die Adresse
-                // sofort wieder auf "monthly" zurueck.
-                onOpenReserves={() => setActiveTab("reserves")}
+                forecastOpen={detail === "forecast"}
+                onForecastOpenChange={(open) => setDetail(open ? "forecast" : null)}
+                onOpenReserves={openReserves}
                 year={year}
                 month={month}
               />
 
-              {/* Bewusst ohne onShowCategories: die Kategorietabelle darunter
-                  kann (noch) nicht nach Bucket filtern. Ein Klickziel, das nur
-                  scrollt, waere ein Versprechen ohne Deckung. */}
-              <BucketSplit budget={budget} />
+              <div className="budget-category-controls budget-category-controls--monthly">
+                <div
+                  className="direction-toggle"
+                  role="group"
+                  aria-label="Kategorien"
+                  data-testid="budget-category-filter"
+                >
+                  <button
+                    type="button"
+                    className={`direction-btn ${categoryFilter === "active" ? "direction-btn--active" : ""}`}
+                    title="Nur Kategorien mit Planbetrag, Buchung oder fälligem Vertrag in diesem Monat"
+                    onClick={() => setCategoryFilter("active")}
+                    aria-pressed={categoryFilter === "active"}
+                  >
+                    Diesen Monat
+                  </button>
+                  <button
+                    type="button"
+                    className={`direction-btn ${categoryFilter === "everActive" ? "direction-btn--active" : ""}`}
+                    title="Auch Kategorien mit Bewegung in früheren Monaten"
+                    onClick={() => setCategoryFilter("everActive")}
+                    aria-pressed={categoryFilter === "everActive"}
+                  >
+                    Jemals
+                  </button>
+                  <button
+                    type="button"
+                    className={`direction-btn ${categoryFilter === "all" ? "direction-btn--active" : ""}`}
+                    title="Alle Kategorien, auch nie genutzte"
+                    onClick={() => setCategoryFilter("all")}
+                    aria-pressed={categoryFilter === "all"}
+                  >
+                    Alle
+                  </button>
+                </div>
+                {categoryFilter !== "all" && hiddenCount > 0 && (
+                  <span className="txn-note">{hiddenCount} ausgeblendet</span>
+                )}
+              </div>
 
               {/* Dichte Kategoriegruppen-Tabelle */}
               {visibleGroups.length === 0 ? (
                 <p className="placeholder-note">
-                  In {formatMonthYear(new Date(year, month - 1, 1))} ist noch nichts geplant und
-                  nichts gebucht. Wähle oben "Alle", um alle Kategorien einzublenden und Planbeträge
-                  zu vergeben.
+                  Noch kein Planbetrag oder keine Buchung. Wähle „Alle“, um einen Betrag zu planen.
                 </p>
               ) : (
-                <div className="txn-table-wrapper">
-                  <table className="txn-table">
+                <div
+                  className="txn-table-wrapper budget-category-register"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Budget nach Kategorie"
+                >
+                  <table className="txn-table budget-category-table">
                     <thead>
                       <tr>
                         <th className="txn-th">Kategorie</th>
-                        <th className="txn-th">Bucket</th>
+                        <th className="txn-th txn-th--amount" title="Geplanter Betrag in Euro">
+                          Plan (€)
+                        </th>
+                        <th className="txn-th txn-th--amount" title="Ist (Ausgabe bzw. Einnahme)">
+                          Ist
+                        </th>
+                        <th className="txn-th txn-th--amount">Rest</th>
+                        <th className="txn-th">Topf</th>
                         <th
                           className="txn-th txn-th--amount"
                           title="Vormonat (Ist): Ist des Vormonats, zum Vergleich beim Planen"
                         >
                           Vormonat
                         </th>
-                        <th className="txn-th txn-th--amount">Planbetrag (€)</th>
                         <th
                           className="txn-th txn-th--amount"
                           title="Erwartet (Vertrag): voller erwarteter Betrag aus einem in diesem Monat faelligen Vertrag"
                         >
                           Erwartet
                         </th>
-                        <th className="txn-th txn-th--amount" title="Ist (Ausgabe bzw. Einnahme)">
-                          Ist
-                        </th>
-                        <th className="txn-th txn-th--amount">Rest</th>
                         <th className="txn-th">Fortschritt</th>
                         <th className="txn-th" style={{ textAlign: "right" }}>
-                          Rollover
+                          Übertrag
                         </th>
                       </tr>
                     </thead>
@@ -645,20 +626,15 @@ export function BudgetPage() {
                             }`}
                             data-testid={`budget-group-${group.group_id}`}
                           >
-                            <td colSpan={2} className="txn-td budget-group-row__name">
+                            <td className="txn-td budget-group-row__name">
                               {group.group_name}
-                              {/* Nur bei gemischten Gruppen noetig: eine reine
-                                Einnahmegruppe ist bereits durch die gruene
-                                Kante und das Wort an den Betraegen erkennbar. */}
-                              {group.hasIncome && group.hasExpense && (
+                              {group.hasIncome &&
+                              (group.hasExpense || group.group_name !== "Einnahmen") ? (
                                 <span className="status-badge status-badge--positive">
-                                  auch Einnahmen
+                                  {group.hasExpense ? "auch Einnahmen" : "Einnahmen"}
                                 </span>
-                              )}
+                              ) : null}
                             </td>
-                            {/* Vormonat und Forecast sind reine Kategoriezahlen
-                              ohne Gruppen-Aggregat vom Backend - Zelle bleibt leer. */}
-                            <td className="txn-td txn-td--amount" />
                             <td className="txn-td txn-td--amount">
                               <GroupAmounts
                                 expenseMinor={group.total_planned_minor}
@@ -667,7 +643,6 @@ export function BudgetPage() {
                                 showIncome={group.hasIncome}
                               />
                             </td>
-                            <td className="txn-td txn-td--amount" />
                             <td className="txn-td txn-td--amount">
                               <GroupAmounts
                                 expenseMinor={group.total_spent_minor}
@@ -694,6 +669,7 @@ export function BudgetPage() {
                             </td>
                             {/* Der Uebertrag steckt rechnerisch im Rest, war aber
                               bisher auf Gruppenebene nirgends ablesbar. */}
+                            <td colSpan={3} />
                             <td colSpan={2} className="txn-td budget-group-row__note">
                               {group.total_rollover_minor !== 0 && (
                                 <span className="txn-note">
@@ -725,7 +701,7 @@ export function BudgetPage() {
                             // zwei Stellen, an denen der Titel auseinanderlaeuft.
                             const openPrevMonthDrilldown = () => {
                               const prev = prevMonthOf(year, month);
-                              setDrilldown({
+                              setDetail({
                                 title: `${cat.category_name} · ${formatMonthYear(new Date(prev.year, prev.month - 1, 1))}`,
                                 categoryId: cat.category_id,
                                 year: prev.year,
@@ -733,7 +709,7 @@ export function BudgetPage() {
                               });
                             };
                             const openDrilldown = () => {
-                              setDrilldown({
+                              setDetail({
                                 title: cat.category_name,
                                 categoryId: cat.category_id,
                                 year,
@@ -743,26 +719,65 @@ export function BudgetPage() {
 
                             return (
                               <tr key={cat.category_id} className="txn-tr">
-                                <td className="txn-td" style={{ paddingLeft: "var(--space-4)" }}>
+                                <td className="txn-td budget-category-table__category">
                                   {cat.category_name}
                                 </td>
+                                <td className="txn-td txn-td--amount">
+                                  <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    aria-label={`Planbetrag für ${cat.category_name}`}
+                                    className="cell-input budget-category-table__plan-input"
+                                    value={
+                                      editingPlanned[cat.category_id] ??
+                                      (cat.planned_minor / 100).toFixed(2).replace(".", ",")
+                                    }
+                                    disabled={budget.status === "closed"}
+                                    onChange={(e) =>
+                                      setEditingPlanned({
+                                        ...editingPlanned,
+                                        [cat.category_id]: e.target.value,
+                                      })
+                                    }
+                                    onBlur={() =>
+                                      handlePlannedBlur(
+                                        cat.category_id,
+                                        cat.planned_minor,
+                                        cat.rollover_rule,
+                                      )
+                                    }
+                                  />
+                                </td>
+                                <td
+                                  className={`txn-td txn-td--amount explorer-row ${isIncome ? "transaction-amount--positive" : ""}`}
+                                  style={{ fontFamily: "var(--font-mono)" }}
+                                  role="button"
+                                  tabIndex={0}
+                                  aria-label={`Buchungen zu ${cat.category_name} anzeigen`}
+                                  onClick={openDrilldown}
+                                  onKeyDown={activateOnKey(openDrilldown)}
+                                >
+                                  {formatMinorUnitsAsEuro(actualMinor)}
+                                </td>
+                                <td
+                                  className={`txn-td txn-td--amount ${cat.remaining_minor < 0 ? "transaction-amount--negative" : "transaction-amount--positive"}`}
+                                  style={{ fontFamily: "var(--font-mono)" }}
+                                  title={
+                                    isIncome
+                                      ? "Noch ausstehende Einnahme gegenüber Plan"
+                                      : "Plan plus Übertrag minus Ist"
+                                  }
+                                >
+                                  {formatMinorUnitsAsEuro(cat.remaining_minor)}
+                                </td>
                                 <td className="txn-td">
-                                  {isIncome ? (
+                                  {(isIncome || cat.budget_bucket) && (
                                     <span
-                                      className="status-badge status-badge--positive"
+                                      className={`status-badge status-badge--${isIncome ? "positive" : "neutral"}`}
                                       style={{ fontSize: "10px" }}
                                     >
-                                      Einnahme
+                                      {isIncome ? "Einnahme" : budgetBucketLabel(cat.budget_bucket)}
                                     </span>
-                                  ) : (
-                                    cat.budget_bucket && (
-                                      <span
-                                        className="status-badge status-badge--neutral"
-                                        style={{ fontSize: "10px" }}
-                                      >
-                                        {cat.budget_bucket}
-                                      </span>
-                                    )
                                   )}
                                 </td>
                                 <td
@@ -791,31 +806,6 @@ export function BudgetPage() {
                                     ? formatMinorUnitsAsEuro(cat.prev_month_actual_minor)
                                     : "—"}
                                 </td>
-                                <td className="txn-td txn-td--amount">
-                                  <input
-                                    type="text"
-                                    className="cell-input"
-                                    style={{ textAlign: "right", width: "90px" }}
-                                    value={
-                                      editingPlanned[cat.category_id] ??
-                                      (cat.planned_minor / 100).toFixed(2).replace(".", ",")
-                                    }
-                                    disabled={budget.status === "closed"}
-                                    onChange={(e) =>
-                                      setEditingPlanned({
-                                        ...editingPlanned,
-                                        [cat.category_id]: e.target.value,
-                                      })
-                                    }
-                                    onBlur={() =>
-                                      handlePlannedBlur(
-                                        cat.category_id,
-                                        cat.planned_minor,
-                                        cat.rollover_rule,
-                                      )
-                                    }
-                                  />
-                                </td>
                                 <td
                                   className="txn-td txn-td--amount txn-note"
                                   style={{ fontFamily: "var(--font-mono)" }}
@@ -825,28 +815,6 @@ export function BudgetPage() {
                                   {cat.contract_forecast_minor !== 0
                                     ? formatMinorUnitsAsEuro(cat.contract_forecast_minor)
                                     : "—"}
-                                </td>
-                                <td
-                                  className={`txn-td txn-td--amount explorer-row ${isIncome ? "transaction-amount--positive" : ""}`}
-                                  style={{ fontFamily: "var(--font-mono)" }}
-                                  role="button"
-                                  tabIndex={0}
-                                  aria-label={`Buchungen zu ${cat.category_name} anzeigen`}
-                                  onClick={openDrilldown}
-                                  onKeyDown={activateOnKey(openDrilldown)}
-                                >
-                                  {formatMinorUnitsAsEuro(actualMinor)}
-                                </td>
-                                <td
-                                  className={`txn-td txn-td--amount ${cat.remaining_minor < 0 ? "transaction-amount--negative" : "transaction-amount--positive"}`}
-                                  style={{ fontFamily: "var(--font-mono)" }}
-                                  title={
-                                    isIncome
-                                      ? "Noch ausstehende Einnahme gegenüber Plan"
-                                      : "Plan plus Übertrag minus Ist"
-                                  }
-                                >
-                                  {formatMinorUnitsAsEuro(cat.remaining_minor)}
                                 </td>
                                 <td className="txn-td">
                                   <ProgressBar
@@ -879,6 +847,7 @@ export function BudgetPage() {
                                     <select
                                       className="form-input"
                                       style={{ fontSize: "11px", padding: "2px 4px" }}
+                                      aria-label={`Übertrag für ${cat.category_name}`}
                                       value={cat.rollover_rule}
                                       disabled={budget.status === "closed"}
                                       onChange={(e) =>
@@ -904,13 +873,15 @@ export function BudgetPage() {
                   </table>
                 </div>
               )}
-            </div>
+              <BucketSplit budget={budget} />
+            </>
           )}
         </>
       )}
 
       {activeTab === "reserves" && budget && token && householdId && (
         <ReservesLedger
+          key={`${householdId}:${year}:${month}`}
           token={token}
           householdId={householdId}
           year={year}
@@ -933,7 +904,7 @@ export function BudgetPage() {
               year={year}
               showEmpty={showEmptyCategories}
               onDrilldown={({ categoryId, categoryName, month: cellMonth }) =>
-                setDrilldown({
+                setDetail({
                   title: `${categoryName} · ${String(cellMonth).padStart(2, "0")}/${year}`,
                   categoryId,
                   year,
@@ -955,7 +926,7 @@ export function BudgetPage() {
             from_date: monthRange(drilldown.year, drilldown.month).from,
             to_date: monthRange(drilldown.year, drilldown.month).to,
           })}
-          onClose={() => setDrilldown(null)}
+          onClose={() => setDetail(null)}
         />
       )}
     </section>

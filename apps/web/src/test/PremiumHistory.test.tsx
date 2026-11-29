@@ -288,11 +288,8 @@ describe("PremiumHistory – die Treppe", () => {
     // Sonst saehe eine Umstellung von monatlich auf jaehrlich wie eine
     // Erhoehung aus.
     renderRegister();
-    expect(screen.getByText(/Jede Stufe hält, bis die nächste beginnt/)).toHaveTextContent(
-      "gezeichnet wird der auf ein Jahr umgerechnete Beitrag, damit ein Wechsel der Zahlweise nicht wie eine Erhöhung aussieht.",
-    );
-    expect(screen.getByText(/Jede Stufe hält/)).toHaveTextContent(
-      "Über den gezeigten Zeitraum: +32,0 %.",
+    expect(screen.getByText(/Beiträge aufs Jahr umgerechnet/)).toHaveTextContent(
+      "Gesamtänderung +32,0 %.",
     );
   });
 
@@ -342,8 +339,8 @@ describe("PremiumHistory – die Treppe", () => {
     expect((aenderungen[0] as HTMLElement).querySelector(".insurance-delta")).toHaveClass(
       "insurance-delta--down",
     );
-    expect(screen.getByText(/Senkungen stehen mit in der Tabelle/)).toHaveTextContent(
-      "Sie löst nur kein Sonderkündigungsrecht aus.",
+    expect(screen.getByText(/Die Tabelle enthält auch Senkungen/)).toHaveTextContent(
+      "Eine Kfz-Rückstufung allein löst kein Sonderkündigungsrecht aus.",
     );
   });
 
@@ -414,19 +411,21 @@ describe("PremiumHistory – die Treppe", () => {
     renderRegister({ steps: [], totalIncreaseBp: null });
 
     expect(
-      screen.getByText(/Für diese Police ist noch keine Beitragsstufe bekannt/),
-    ).toHaveTextContent("eine einzelne Stufe ist noch keine Treppe.");
+      screen.getByText(/Keine Beitragsstufen aus Vertrag oder Anpassungsschreiben/),
+    ).toBeVisible();
     // Kein Diagramm, keine leere Tabelle, keine gerechnete Aussage.
     expect(wurzel.querySelector("figure.chart")).toBeNull();
     expect(within(abschnitt("insurance-premium-steps")).queryByRole("table")).toBeNull();
-    expect(screen.queryByText(/Über den gezeigten Zeitraum/)).not.toBeInTheDocument();
-    expect(screen.getByText("Zwischen den bekannten Stufen liegt keine Änderung.")).toBeVisible();
+    expect(screen.queryByText(/Gesamtänderung/)).not.toBeInTheDocument();
+    expect(screen.getByText("Keine Änderung erfasst.")).toBeVisible();
   });
 
   it("unterscheidet 'noch nichts geladen' von 'nichts vorhanden'", () => {
     renderRegister({ steps: [], loading: true, totalIncreaseBp: null });
     expect(screen.getByText("Wird geladen …")).toBeInTheDocument();
-    expect(screen.queryByText(/noch keine Beitragsstufe bekannt/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Keine Beitragsstufen aus Vertrag oder Anpassungsschreiben/),
+    ).not.toBeInTheDocument();
   });
 
   it("stellt eine Stufe ohne Datum in die Tabelle, aber nicht auf die Zeitachse", () => {
@@ -441,15 +440,13 @@ describe("PremiumHistory – die Treppe", () => {
   it("erklaert, warum ein eben erfasstes Schreiben noch keine Stufe ist", () => {
     renderRegister({ notices: [schreiben({ confirmed_at: null })] });
     expect(
-      screen.getByText(
-        "Ein erfasstes Anpassungsschreiben ist noch nicht übernommen und steht deshalb nicht als Stufe in der Treppe.",
-      ),
+      screen.getByText("Ein Schreiben wartet auf Übernahme in den Beitragsverlauf."),
     ).toBeInTheDocument();
   });
 
   it("schweigt darueber, sobald der Betrag uebernommen ist", () => {
     renderRegister({ notices: [schreiben({ confirmed_at: "2026-09-02T09:00:00Z" })] });
-    expect(screen.queryByText(/noch nicht übernommen und steht deshalb nicht/)).toBeNull();
+    expect(screen.queryByText(/wartet auf Übernahme in den Beitragsverlauf/)).toBeNull();
   });
 });
 
@@ -473,11 +470,15 @@ describe("PremiumHistory – die erfassten Schreiben", () => {
     );
   });
 
-  it("uebernimmt den Betrag ueber die Vertragsseite und sagt das auch", () => {
+  it("erklärt die Übernahme im verknüpften Vertrag auf Nachfrage", async () => {
     const data = renderRegister({ notices: [schreiben()] });
-    expect(
-      screen.getByText(/„Betrag übernehmen“ schreibt den neuen Betrag über die Vertragsseite fort/),
-    ).toHaveTextContent("Die Police führt keinen zweiten Betrag.");
+    const quelle = screen.getByText(
+      /„Betrag übernehmen“ setzt eine Preisstufe im verknüpften Vertrag/,
+    );
+    expect(quelle).not.toBeVisible();
+    await userEvent.click(screen.getByText("Beitrag im Vertrag übernehmen"));
+    expect(quelle).toBeVisible();
+    expect(quelle).toHaveTextContent("Die Police zeigt den Betrag aus dem Vertrag.");
     expect(data.onConfirmNotice).not.toHaveBeenCalled();
   });
 
@@ -523,7 +524,7 @@ describe("SpecialTerminationBand", () => {
     expect(datum("Rechtliches Fristende")).toHaveTextContent("30.09.2026");
     expect(datum("Empfohlen absenden bis")).toHaveTextContent("18.09.2026");
     expect(datum("Kündigung wirkt frühestens zum")).toHaveTextContent("01.11.2026");
-    expect(screen.getByText(/Der letzte sichere Zustelltag ist/)).toHaveTextContent("25.09.2026");
+    expect(screen.getByText(/Letzter sicherer Zustelltag/)).toHaveTextContent("25.09.2026");
   });
 
   it("uebernimmt den Countdown des Servers, statt ihn nachzurechnen", () => {
@@ -533,19 +534,21 @@ describe("SpecialTerminationBand", () => {
     expect(datum("Empfohlen absenden bis")).toHaveTextContent("noch 35 Tage");
   });
 
-  it("nennt den Anlass und den Zugang, damit das Band nicht aus dem Nichts kommt", () => {
+  it("nennt Anlass und Zugang und legt die rechtliche Grundlage offen", async () => {
     renderBand(police(), [schreiben()]);
     const band = screen.getByRole("note");
     expect(band).toHaveTextContent("12,00 € → 13,20 € (monatlich) · +10,0 % ohne Mehrleistung");
     expect(band).toHaveTextContent("gestiegene Schadenkosten");
     expect(band).toHaveTextContent("Schreiben zugegangen am 30.08.2026.");
-    expect(band).toHaveTextContent(
-      "Grundlage: § 40 Abs. 1 S. 1 VVG, Zugang 30.08.2026 (gesetzlich)",
-    );
+    const grundlage = screen.getByText(/Grundlage § 40 Abs. 1 S. 1 VVG/);
+    expect(grundlage).not.toBeVisible();
+    await userEvent.click(screen.getByText(/Letzter sicherer Zustelltag/));
+    expect(grundlage).toBeVisible();
+    expect(grundlage).toHaveTextContent("Zugang 30.08.2026 (gesetzlich)");
   });
 
   it("erscheint NICHT bei einer vereinbarten Dynamik", () => {
-    // Leitsatz 3: eine planmaessige Dynamikstufe ist keine Erhoehung im Sinne
+    // Eine planmaessige Dynamikstufe ist keine Erhoehung im Sinne
     // des § 40 VVG. Ein Band waere hier ein Fehlalarm.
     const { container } = renderBand(police({ dynamic_agreed: true }), [schreiben()]);
     expect(container).toBeEmptyDOMElement();
@@ -614,7 +617,7 @@ describe("SpecialTerminationBand", () => {
   it("beendet mit 'Zur Kenntnis genommen' die Erinnerung, nicht die Frist", async () => {
     const { onAck } = renderBand(police(), [schreiben()]);
     expect(screen.getByRole("note")).toHaveTextContent(
-      "beendet die Erinnerungen zu dieser Frist, nicht die Frist selbst.",
+      "Stoppt die Erinnerungen. Die Frist läuft weiter.",
     );
     await userEvent.click(screen.getByRole("button", { name: "Zur Kenntnis genommen" }));
     expect(onAck).toHaveBeenCalledWith("n-1");

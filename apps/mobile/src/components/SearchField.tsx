@@ -16,8 +16,7 @@ type Props = {
 };
 
 /**
- * Gemeinsames, loeschbares Suchfeld (Redesign-Plan Abschnitt 3 und 5, z. B.
- * fuer die Buchungsliste).
+ * Gemeinsames, loeschbares Suchfeld (z. B. fuer die Buchungsliste).
  *
  * Die Eingabe reagiert im Feld selbst sofort, meldet neue Suchtexte an den
  * Aufrufer aber erst 300ms nach der letzten Tastatureingabe - bei
@@ -118,8 +117,8 @@ export function SearchField({
   );
 }
 
-// Optik der Karte, aber ohne Schatten: das Suchfeld sitzt im Showcase direkt
-// unter der Kopfzeile und soll nicht ueber der Liste zu schweben scheinen.
+// Optik der Karte, aber ohne Schatten: das Suchfeld sitzt direkt unter der
+// Kopfzeile und soll nicht ueber der Liste zu schweben scheinen.
 const styles = StyleSheet.create({
   container: {
     flexDirection: "row",

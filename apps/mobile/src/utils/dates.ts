@@ -1,6 +1,5 @@
-// Zentrale Datumsformatierung fuer die mobile App
-// (docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt 3: "Zentrale Formatter statt
-// weiterer ASCII-Labelkopien"). Bisher formatierte jeder Screen Datumswerte
+// Zentrale Datumsformatierung fuer die mobile App: zentrale Formatter statt
+// weiterer ASCII-Labelkopien. Bisher formatierte jeder Screen Datumswerte
 // einzeln; das fuehrt zu abweichenden Formaten ("2026-08-09" roh in
 // vertraege.tsx) und macht Aenderungen muehsam. Alle drei geforderten Faelle
 // - Monatsname, Buchungstag, Faelligkeitsdatum - leben deshalb hier.
@@ -11,8 +10,8 @@
 // wie Intl.DateTimeFormat. mehr/review.tsx weicht mit einer fest codierten
 // Monatsliste bewusst aus ("Hermes bringt je nach Build keine vollstaendigen
 // Locale-Daten mit") - das war eine defensive Einzelentscheidung fuer diese
-// Stelle, kein Befund gegen Intl.DateTimeFormat generell. Der Redesign-Plan
-// (Abschnitt 3) verlangt hier ausdruecklich Intl.DateTimeFormat("de-DE").
+// Stelle, kein Befund gegen Intl.DateTimeFormat generell. Hier wird deshalb bewusst
+// Intl.DateTimeFormat("de-DE") verwendet.
 
 // API-Datumswerte kommen als reine Kalendertag-Strings ohne Uhrzeit
 // ("2026-08-09"). `new Date("2026-08-09")` interpretiert das als
@@ -76,7 +75,7 @@ const monthYearFormatter = new Intl.DateTimeFormat("de-DE", {
 
 /**
  * Monatsname fuer den Monatsnavigator, z. B. "August 2026"
- * (Redesign-Plan Abschnitt 3, gemeinsam fuer Buchungen und Budget).
+ * (gemeinsam fuer Buchungen und Budget).
  */
 export function formatMonthLabel(date: Date | string): string {
   return monthYearFormatter.format(toDate(date));
@@ -120,8 +119,7 @@ export function formatShortDate(date: Date | string): string {
  * `starts_on > today` in services/api/app/services/contract_service.py
  * (build_summary), hier auf lokale ISO-Kalendertag-Strings angewandt. Die
  * Vertragsliste zeigt einen solchen Vertrag weiterhin an, aber mit
- * "Beginnt am ..." statt der naechsten Faelligkeit (Redesign-Plan
- * Abschnitt 7, "Datenkorrektur").
+ * "Beginnt am ..." statt der naechsten Faelligkeit.
  */
 export function isContractNotStarted(
   startsOn: string | null,
@@ -135,7 +133,7 @@ export function isContractNotStarted(
 
 /**
  * Buchungstag fuer Tagessektionen in der Buchungsliste: "Heute", "Gestern",
- * sonst ein lokalisiertes Datum (Redesign-Plan Abschnitt 5). `referenceDate`
+ * sonst ein lokalisiertes Datum. `referenceDate`
  * ist fuer Tests da, damit "Heute"/"Gestern" nicht vom Systemdatum abhaengen.
  */
 export function formatTransactionDayLabel(

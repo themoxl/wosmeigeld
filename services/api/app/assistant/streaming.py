@@ -1,6 +1,6 @@
 """NDJSON-Strom eines KI-Laufs (GET /v1/assistant/runs/{id}/stream).
 
-Ablauf je Verbindung (Vertrag, Abschnitt "Strom"):
+Ablauf je Verbindung:
 
 1. ZUERST den Kanal des Laufs abonnieren, dann aus der Datenbank ab `after`
    nachspielen - so geht zwischen Nachspielen und Live nichts verloren.

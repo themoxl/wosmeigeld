@@ -114,9 +114,8 @@ async def fixed_costs_snapshot(
     `starts_on`, nicht beides der Monatsletzte: ein zum 9. gekuendigter Vertrag
     wird in diesem Monat noch einmal abgebucht und kostet ihn voll. Mit dem
     Monatsletzten als Anker waere er schon am Monatsersten aus Kennzahl,
-    verfuegbarem Rest und Fixkostenquote verschwunden - der Plan
-    (docs/VERTRAEGE-FIXKOSTEN-PLAN.md, Abschnitt 12) verlangt ausdruecklich das
-    Gegenteil, und GET /v1/reports/fixed-costs-trend rechnet ebenso.
+    verfuegbarem Rest und Fixkostenquote verschwunden. Gewollt ist das Gegenteil,
+    und GET /v1/reports/fixed-costs-trend rechnet ebenso.
 
     Genauigkeit fuer die Vergangenheit: ohne gepflegtes `starts_on` gilt ein
     Vertrag als schon immer laufend. `first_seen_date` waere kein besserer
@@ -301,8 +300,7 @@ async def get_budget_summary(
     # On-Budget-Konten - typischerweise eine frisch importierte Buchung, die
     # noch keiner Kategorie zugewiesen wurde. Sie gehoert zu keiner Kategorie
     # und damit auch zu keiner Gruppe und keinem 50/30/20-Bucket, darf den
-    # Budgetrest aber nicht kuenstlich erhoehen (docs/MOBILE-APP-REDESIGN-PLAN.md,
-    # Abschnitt 2 und 6). Sie zaehlt deshalb NUR additiv auf Gesamtebene in
+    # Budgetrest aber nicht kuenstlich erhoehen. Sie zaehlt deshalb NUR additiv auf Gesamtebene in
     # total_spent_minor - derselbe Split zaehlt im Cashflow-/Uebersichtsbericht
     # ueber cashflow_semantics.CASHFLOW_EXPENSE_PREDICATE konsistent mit.
     uncategorized_res = await session.execute(

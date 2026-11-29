@@ -98,6 +98,11 @@ export function theaOffHeadline(view: TheaAvailabilityView): string {
 
 /** Tastenkuerzel der Pille */
 export const THEA_SHORTCUT_LABEL = "Alt+T";
+export const THEA_PANEL_ID = "thea-workspace";
+
+export function isTheaPage(pathname: string): boolean {
+  return pathname === "/assistent" || pathname.startsWith("/assistent/");
+}
 
 type ShortcutEvent = Pick<
   KeyboardEvent,

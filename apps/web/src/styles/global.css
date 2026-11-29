@@ -1,5 +1,5 @@
-/* Abschnitt 10.1 des Architekturplans: dichte, ruhige Arbeitsoberflaeche im
-   Stil von Actual Budget/Kairos - keine Marketing-Hero-Ansicht, keine
+/* Dichte, ruhige Arbeitsoberflaeche im Stil von Actual Budget - keine
+   Marketing-Hero-Ansicht, keine
    verschachtelten Karten. Alle Farb-/Schrift-/Abstandswerte kommen als
    CSS-Custom-Properties aus src/styles/theme.ts (Quelle: @finanzplaner/design-tokens). */
 
@@ -3365,18 +3365,18 @@
 
 /* ---- Designs --------------------------------------------------------------
    Gewaehlt wird am ◐ in der Seitenleiste oder unter Einstellungen > Anzeige
-   (Designkasten aus sia_public, Kopien in public/designkasten/ nie von Hand
-   aendern; gestartet in index.html). Am <html> stehen danach data-design,
+   (Designkasten in public/designkasten/, Dateien mit Pruefsumme in Zeile 1;
+   gestartet in index.html). Am <html> stehen danach data-design,
    data-design-art, data-design-herkunft und - fuer die Regeln, die nur hell
    und dunkel unterscheiden - data-theme="light|dark".
 
    Farben stehen NUR in den Bloecken dieses Abschnitts:
-     - Klassisch (Standard, auch ohne JavaScript) und Klassisch Dunkel sind
+     - Haushaltsbuch (Standard), Klassisch (Fallback ohne JavaScript) und Klassisch Dunkel sind
        die eigenen Designs. Ihre Werte sind die Tokens aus
-       @finanzplaner/design-tokens (lightTheme/darkTheme, Diagrammpaletten);
+       @finanzplaner/design-tokens (householdBookTheme/lightTheme/darkTheme, Diagrammpaletten);
        src/test/designs.test.ts prueft die Gleichheit.
-     - Die Kasten-Designs (Dämmerung, OLED, Warm, Glut, Nacht, Wiese) bringen
-       ihre Rollen --d-* aus designkasten/designs.css mit; die BRUECKE unten
+     - Die Kasten-Designs bringen ihre Rollen --d-* aus designkasten/designs.css
+       mit; die BRUECKE unten
        uebersetzt sie auf die Finanzplaner-Namen.
 
    Akzent ist nicht Positiv: --color-positive ist die Geldfarbe (Einnahmen,
@@ -3452,6 +3452,73 @@
   --color-accent-muted: #1a2b22;
   --color-on-accent: #1b1b1e;
   --color-accent-secondary: #dfc07e;
+}
+
+:root[data-design="haushaltsbuch"] {
+  --color-background: #f6f5ef;
+  --color-surface: #fffefa;
+  --color-surface-raised: #f2f4ee;
+  --color-border: #dce2d8;
+  --color-text-primary: #182b27;
+  --color-text-secondary: #53665d;
+  --color-positive: #176049;
+  --color-positive-muted: #deeee5;
+  --color-warning-muted: #f7e5e0;
+  --color-warning-strong: #9b382e;
+  --color-highlight: #79501a;
+  --color-highlight-muted: #f8ead1;
+  --color-focus-ring: #996721;
+  --color-accent: #176049;
+  --color-accent-muted: #deeee5;
+  --color-on-accent: #fffefa;
+  --color-accent-secondary: #79501a;
+  --color-overlay: rgba(24, 43, 39, 0.45);
+}
+
+:root[data-design="haushaltsbuch"] .sidebar {
+  color-scheme: dark;
+  --color-background: #234338;
+  --color-surface: #17342c;
+  --color-surface-raised: #294b3e;
+  --color-border: #456355;
+  --color-text-primary: #f9fff3;
+  --color-text-secondary: #c6dace;
+  --color-focus-ring: #f0d9a9;
+  --color-accent: #eaf3de;
+  --color-accent-muted: #365b49;
+  --color-on-accent: #17342c;
+  --color-accent-secondary: #f0d9a9;
+  --color-warning: #f4aa9b;
+}
+
+:root[data-design="haushaltsbuch"] .sidebar-search-input::placeholder {
+  color: var(--color-text-secondary);
+  opacity: 1;
+}
+
+:root[data-design="haushaltsbuch"] .sidebar-nav-group-title {
+  border: 0;
+  margin-bottom: 2px;
+}
+
+:root[data-design="haushaltsbuch"] .sidebar-link--active:hover {
+  background-color: var(--color-accent-muted);
+  color: var(--color-accent);
+}
+
+:root[data-design="haushaltsbuch"] .page-heading {
+  font-size: clamp(1.65rem, 2.6vw, 2.6rem);
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+}
+
+:root[data-design="haushaltsbuch"] .direction-btn--active {
+  background-color: var(--color-accent-muted);
+  color: var(--color-accent);
+}
+
+:root[data-design="haushaltsbuch"] .transaction-amount--negative {
+  color: var(--color-warning-strong);
 }
 
 /* ---- BRUECKE fuer Kasten-Designs -------------------------------------------
@@ -3763,17 +3830,24 @@ a {
 }
 
 .sidebar-nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sidebar-nav-scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding-right: 2px;
 }
 
-.sidebar-nav::-webkit-scrollbar {
+.sidebar-nav-scroll::-webkit-scrollbar {
   width: 4px;
 }
 
-.sidebar-nav::-webkit-scrollbar-thumb {
+.sidebar-nav-scroll::-webkit-scrollbar-thumb {
   background-color: var(--color-border);
   border-radius: 4px;
 }
@@ -3785,6 +3859,22 @@ a {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.sidebar-nav > .sidebar-nav-utilities {
+  flex: none;
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.sidebar-nav--filtered {
+  overflow-y: auto;
+}
+
+.sidebar-nav--filtered .sidebar-nav-scroll {
+  flex: none;
+  overflow: visible;
 }
 
 .sidebar-nav-group + .sidebar-nav-group {
@@ -3870,6 +3960,69 @@ a {
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 10px;
+}
+
+.sidebar-item--thea {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px;
+}
+
+.sidebar-thea-pill-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sidebar-thea-pill-switch:hover {
+  background-color: var(--color-background);
+  color: var(--color-text-primary);
+}
+
+.sidebar-thea-pill-switch:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.sidebar-thea-pill-switch__track {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 26px;
+  height: 14px;
+  padding: 0 2px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}
+
+.sidebar-thea-pill-switch__track::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: currentColor;
+  content: "";
+}
+
+.sidebar-thea-pill-switch[aria-checked="true"] .sidebar-thea-pill-switch__track {
+  justify-content: flex-end;
+  background-color: var(--color-accent-muted);
+  color: var(--color-accent);
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .sidebar-thea-pill-switch {
+    min-height: 44px;
+  }
 }
 
 .sidebar-footer {
@@ -4109,7 +4262,7 @@ a {
   font-size: 13px;
 }
 
-/* Phase 1: Auth, Haushalt und Datenbank ------------------------------- */
+/* Auth, Haushalt und Datenbank ---------------------------------------- */
 
 .btn-primary {
   border: 1px solid var(--color-accent);
@@ -4417,7 +4570,7 @@ a {
   color: var(--color-warning);
 }
 
-/* Phase 2: dichtes Buchungsregister (Abschnitt 10.3) ------------------- */
+/* Dichtes Buchungsregister ---------------------------------------------- */
 
 .selection-bar {
   display: flex;
@@ -6086,7 +6239,7 @@ a.review-overview__entry:focus-visible {
   color: var(--color-warning);
 }
 
-/* Phase 2: Konten bearbeiten und Kontoabstimmung ------------------------ */
+/* Konten bearbeiten und Kontoabstimmung --------------------------------- */
 
 .account-row-actions {
   display: flex;
@@ -6133,7 +6286,7 @@ a.review-overview__entry:focus-visible {
   margin-left: auto;
 }
 
-/* Phase 3: Importzentrum ----------------------------------------------- */
+/* Importzentrum -------------------------------------------------------- */
 
 .import-form-grid {
   display: grid;
@@ -6313,8 +6466,8 @@ a.review-overview__entry:focus-visible {
 }
 
 /* ---------------------------------------------------------------------------
-   Kategorienverwaltung und durchsuchbare Kategorieauswahl
-   (docs/KATEGORISIERUNGSPLAN.md). Bewusst dieselbe zurueckhaltende Sprache
+   Kategorienverwaltung und durchsuchbare Kategorieauswahl.
+   Bewusst dieselbe zurueckhaltende Sprache
    wie der Rest: kleine Radien, Flaechen aus --color-surface, Trennung ueber
    --color-border. Farbe ist nirgends die einzige Kennzeichnung - jeder
    Farbpunkt steht neben einem Textpfad bzw. einem Text-Badge.
@@ -7578,8 +7731,8 @@ a.review-overview__entry:focus-visible {
   }
 }
 
-/* Herkunft einer Kategoriezuordnung (docs/ANALYSE-EXPLORER-PLAN.md,
-   Baustein A). Bewusst als eigene Klassen statt Inline-Styles, damit die
+/* Herkunft einer Kategoriezuordnung ("Warum diese Kategorie?"). Bewusst
+   als eigene Klassen statt Inline-Styles, damit die
    Herkunft in Buchungsdetail, Review-Inbox und spaeterem Explorer identisch
    aussieht. */
 
@@ -7694,7 +7847,7 @@ a.review-overview__entry:focus-visible {
 }
 
 /* ---------------------------------------------------------------------------
-   Explorer und Diagramme (docs/ANALYSE-EXPLORER-PLAN.md, Bausteine C und D)
+   Explorer und Diagramme
    --------------------------------------------------------------------------- */
 
 .explorer-filters {
@@ -8365,7 +8518,7 @@ select.grid-grouping-add {
   }
 }
 
-/* ---------------- Vertraege (docs/VERTRAEGE-FIXKOSTEN-PLAN.md) ------------ */
+/* ---------------- Vertraege ---------------------------------------------- */
 
 .contract-form {
   display: flex;
@@ -10679,18 +10832,13 @@ select.grid-grouping-add {
 /* Einstellungen > Anzeige: eingebettete Designliste (designwahl.js) in zwei
    Spalten, sobald Platz ist. */
 .design-card__list .dk-wahl.dk-eingebettet {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  column-gap: var(--space-3);
   font-size: 13px;
 }
 
-.design-card__list .dk-gruppe {
-  grid-column: 1 / -1;
-}
-
-.design-card__list .dk-meldung {
-  grid-column: 1 / -1;
+.design-card__list .dk-optionen {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  column-gap: var(--space-3);
 }
 
 /* ---- Thea: KI-Farbe (docs/THEA.md) -----------------------------------------
@@ -10716,4 +10864,27 @@ select.grid-grouping-add {
   --ki-muted: color-mix(in srgb, #b49ae6 16%, var(--color-surface, #1b1b1e));
   --ki-text: #d2c2f4;
   --ki-on: #1b1b1e;
+}
+
+/* Version und Updates (Einstellungen > System, components/UpdatePanel.tsx) */
+.update-panel__daten {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-4);
+  margin: 0 0 var(--space-3);
+}
+.update-panel__daten dt {
+  color: var(--color-text-secondary);
+}
+.update-panel__daten dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.update-panel__titel {
+  font-size: 1rem;
+  margin: var(--space-4) 0 var(--space-2);
+}
+.update-verlauf {
+  margin: 0;
+  padding-left: var(--space-4);
 }

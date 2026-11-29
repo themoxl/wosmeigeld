@@ -1,5 +1,4 @@
-"""Lasttest fuer ein einzelnes Vorhaben-Szenario (VORHABEN-GROSSINVESTITIONEN-
-PLAN.md, P5-Abnahme): 2.000 Kostenpositionen, 20 Darlehen, 600 Monate
+"""Lasttest fuer ein einzelnes Vorhaben-Szenario: 2.000 Kostenpositionen, 20 Darlehen, 600 Monate
 Cashflow-Horizont. Misst die serverseitige Rechenzeit von `calculate_scenario`
 (Kostenaggregation) und `get_timeline` (600-Monats-Cashflow-Projektion) gegen
 ein dokumentiertes Performanceziel.

@@ -1,12 +1,10 @@
 """Sammeluebernahme sicherer KI-Vorschlaege ("Alle sicheren uebernehmen").
 
-docs/KATEGORISIERUNGSPLAN.md verschiebt diesen Knopf ausdruecklich in den
-KI-Plan: *"'Alle sicheren uebernehmen' fuer heterogene KI-Vorschlaege bleibt
-Teil des KI-Plans. Dieser Kategorienplan liefert dafuer die aktiven
-Zielkategorien, Versionspruefung und sichere Schreiblogik"*. Genau diese drei
-Zusagen werden hier eingeloest - und zwar mit derselben Mechanik wie der
-manuelle Mehrfachpfad in `api/v1/routes/transactions.py`
-(`bulk-category/preview|apply`), nicht mit einer zweiten, eigenen:
+Der Knopf gehoert zur KI-Kategorisierung; die Kategorienverwaltung liefert
+dafuer die aktiven Zielkategorien, die Versionspruefung und die sichere
+Schreiblogik. Genau diese drei Bausteine werden hier genutzt - und zwar mit
+derselben Mechanik wie der manuelle Mehrfachpfad in
+`api/v1/routes/transactions.py` (`bulk-category/preview|apply`), nicht mit einer zweiten, eigenen:
 
 * jede Kategorie-ID laeuft durch `category_service.resolve_category_id()`
   (kanonisiert Merge-Tombstones, erkennt archivierte Kategorien),

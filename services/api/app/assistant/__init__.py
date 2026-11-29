@@ -1,7 +1,7 @@
-"""KI-Feld: Chat zu den eigenen Finanzen (Etappe 2, docs/KI-FELD-SCHNITTSTELLE.md).
+"""KI-Feld: Chat zu den eigenen Finanzen.
 
 Bausteine:
-  loop.py          Agentenschleife (Port von sia_public lauf())
+  loop.py          Agentenschleife
   compaction.py    Verdichtung in drei Stufen
   number_check.py  Zahlenpruefung der Antwort gegen die Werkzeugergebnisse
   tools/           nur lesende Werkzeuge ueber die bestehenden Dienste

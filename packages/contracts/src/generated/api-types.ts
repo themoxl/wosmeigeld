@@ -37,8 +37,7 @@ export interface paths {
      *     DIESER Installation, damit der Nutzer nur die API-Adresse eintippen muss
      *     und nicht auch noch Supabase-URL/Anon-Key von Hand. Unauthentifiziert wie
      *     /system/health - vor dem Login gibt es noch keine Session, und Anon-Key
-     *     plus Supabase-URL sind ohnehin oeffentlich (siehe Secrets-Management in
-     *     docs/BETRIEB.md).
+     *     plus Supabase-URL sind ohnehin oeffentlich.
      */
     get: operations["instance_config_v1_system_instance_config_get"];
     put?: never;
@@ -58,6 +57,49 @@ export interface paths {
     };
     /** System Health */
     get: operations["system_health_v1_system_health_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/system/version": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Version
+     * @description Versionsnummer dieser Installation (Datei VERSION bzw. die im Image
+     *     eingebrannte Nummer). Unauthentifiziert wie /system/health: der
+     *     Update-Dienst prueft damit nach einem Update, ob die neue Version laeuft.
+     */
+    get: operations["version_v1_system_version_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/system/update": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Update
+     * @description Version und Stand des Update-Dienstes (infra/update/) fuer die
+     *     Einstellungen. Nur lesend - eingespielt wird ueber den Dienst selbst.
+     */
+    get: operations["update_v1_system_update_get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -105,8 +147,8 @@ export interface paths {
      *     `owner` moeglich - das prueft schon require_household_owner(). Die
      *     Auswertung des UPDATE-Ergebnisses bleibt als zweite Schicht bestehen:
      *     RLS-Policy `households_owner_update` (supabase/migrations/0001_schema.sql)
-     *     laesst das UPDATE sonst still 0 Zeilen betreffen (Abschnitt 5, Punkt 5:
-     *     API prueft zusaetzlich).
+     *     laesst das UPDATE sonst still 0 Zeilen betreffen (die API
+     *     prueft zusaetzlich).
      */
     patch: operations["rename_current_household_v1_households_patch"];
     trace?: never;
@@ -260,11 +302,11 @@ export interface paths {
     put?: never;
     /**
      * Reconcile Account
-     * @description Kontoabstimmung (Abschnitt 6.2/10.3): vergleicht den vom Nutzer
+     * @description Kontoabstimmung: vergleicht den vom Nutzer
      *     eingegebenen Kontoauszugssaldo mit dem aus den Buchungen berechneten
      *     Saldo zum Stichtag. Bei Uebereinstimmung werden die betroffenen
      *     Buchungen als 'reconciled' markiert (schreibgeschuetzt-Signal fuers UI,
-     *     keine harte DB-Sperre in Phase 2).
+     *     keine harte DB-Sperre).
      */
     post: operations["reconcile_account_v1_accounts__account_id__reconcile_post"];
     delete?: never;
@@ -715,9 +757,8 @@ export interface paths {
     /**
      * List Transactions Page
      * @description Additiver, cursorbasierter Paging-Endpunkt fuer die neue mobile
-     *     Buchungsliste (docs/MOBILE-APP-REDESIGN-PLAN.md, Abschnitt 5). GET
-     *     /v1/transactions oben bleibt fuer Bestandsclients unveraendert - dieser
-     *     Endpunkt darf Filterverhalten und Antwortform eigenstaendig entwickeln.
+     *     Buchungsliste. GET /v1/transactions oben bleibt fuer Bestandsclients
+     *     unveraendert - dieser Endpunkt darf Filterverhalten und Antwortform eigenstaendig entwickeln.
      *
      *     category_id und uncategorized sind exklusiv: eine Buchung landet nur bei
      *     genau einer der beiden Anfragen im Ergebnis. Beide pruefen ueber EXISTS
@@ -802,7 +843,7 @@ export interface paths {
      * Replace Transaction Splits
      * @description Ersetzt Betrag und Splits einer Buchung atomar - die Modellvalidierung
      *     von TransactionSplitsUpdate garantiert bereits sum(splits) == amount_minor
-     *     (Architekturplan Abschnitt 6.4).
+     *     (Summe aller Splits = Betrag der Transaktion).
      */
     put: operations["replace_transaction_splits_v1_transactions__transaction_id__splits_put"];
     post?: never;
@@ -823,8 +864,7 @@ export interface paths {
     put?: never;
     /**
      * Bulk Categorize
-     * @description Bulk-Kategorisierung (Abschnitt 10.3, Buchungsregister:
-     *     'Mehrfachauswahl und Bulk-Kategorisierung'). Wirkt nur auf Buchungen mit
+     * @description Bulk-Kategorisierung (Mehrfachauswahl im Buchungsregister). Wirkt nur auf Buchungen mit
      *     genau einem Split - Split-Buchungen muessen einzeln bearbeitet werden,
      *     da unklar waere, welcher Split die neue Kategorie erhalten soll.
      *
@@ -912,8 +952,8 @@ export interface paths {
     };
     /**
      * List Unassigned Goal Splits
-     * @description Kandidaten fuer die rueckwirkende Sparziel-Zuordnung (Architekturplan
-     *     6.7, Option (c) neben der direkten Zuordnung am Split via PUT .../splits):
+     * @description Kandidaten fuer die rueckwirkende Sparziel-Zuordnung (neben
+     *     der direkten Zuordnung am Split via PUT .../splits):
      *     alle Splits ohne goal_id, damit bereits gebuchte Transaktionen nachtraeglich
      *     einem Sparziel zugeordnet werden koennen.
      */
@@ -958,8 +998,8 @@ export interface paths {
     put?: never;
     /**
      * Link Transfer
-     * @description Verknuepft zwei Buchungen als internen Transfer (Abschnitt 9:
-     *     Transferpaare sind budgetneutral, keine Einnahme/Ausgabe).
+     * @description Verknuepft zwei Buchungen als internen Transfer
+     *     (Transferpaare sind budgetneutral, keine Einnahme/Ausgabe).
      */
     post: operations["link_transfer_v1_transfers_link_post"];
     delete?: never;
@@ -1617,11 +1657,11 @@ export interface paths {
     /**
      * Get Income Summary
      * @description Einnahmen je Person und je Art, dazu ihre Entwicklung gegen die
-     *     Fixkosten (Liquiditaetsplan, Stufe 6).
+     *     Fixkosten.
      *
-     *     Kein eigener `/v1/income`-Zweig: eine Einnahmequelle IST ein Vertrag (Plan
-     *     Abschnitt 3). Was fehlte, war eine Sicht - und genau die liefert dieser
-     *     Endpunkt, ohne eine zweite Verwaltungsstrecke daneben aufzumachen.
+     *     Kein eigener `/v1/income`-Zweig: eine Einnahmequelle IST ein Vertrag.
+     *     Was fehlte, war eine Sicht - und genau die liefert dieser Endpunkt, ohne
+     *     eine zweite Verwaltungsstrecke daneben aufzumachen.
      */
     get: operations["get_income_summary_v1_contracts_income_summary_get"];
     put?: never;
@@ -1891,7 +1931,7 @@ export interface paths {
     /**
      * Merge Undo Preview
      * @description Meldet, ob seit dem Merge etwas hinzugekommen ist, das ein stiller
-     *     Rollback verschlucken wuerde (Abschnitt 19.7). Lesend fuer alle
+     *     Rollback verschlucken wuerde. Lesend fuer alle
      *     Haushaltsmitglieder, wie der uebrige Beleg-Zugriff auf Vertraege.
      */
     get: operations["merge_undo_preview_v1_contracts_merges__merge_id__undo_preview_get"];
@@ -1939,7 +1979,7 @@ export interface paths {
     /**
      * Reassign Preview
      * @description Zeigt Quelle, Ziel und Auswirkung, bevor eine Buchung umgehaengt wird
-     *     (Abschnitt 19.7, "Vorschau zeigt Quelle, Ziel, betroffene Buchungen").
+     *     (Vorschau zeigt Quelle, Ziel, betroffene Buchungen).
      */
     post: operations["reassign_preview_v1_contracts_transactions__transaction_id__reassign_preview_post"];
     delete?: never;
@@ -1981,7 +2021,7 @@ export interface paths {
     /**
      * Duplicate Suggestions
      * @description Duenner Endpunkt ueber die schluesselbewusste Erkennung aus
-     *     `rules_service.get_contract_duplicate_suggestions` (Abschnitt 19.10) - die
+     *     `rules_service.get_contract_duplicate_suggestions` - die
      *     Karte auf der Vertraege-Seite braucht dieselbe Logik wie die Review-Inbox,
      *     aber als eigene Liste statt als Inbox-Eintrag.
      */
@@ -2005,7 +2045,7 @@ export interface paths {
     put?: never;
     /**
      * Ai Crosscheck
-     * @description Laesst das lokale Sprachmodell Vertragspaare gegenpruefen (Abschnitt 19.11).
+     * @description Laesst das lokale Sprachmodell Vertragspaare gegenpruefen.
      *
      *     Gedacht fuer die Restmenge, die deterministisch nicht entscheidbar ist: im
      *     echten Altbestand fehlen `first_seen_date`, `last_seen_date` und
@@ -2166,8 +2206,7 @@ export interface paths {
      * Amount History Evidence
      * @description Welche Buchungen stehen hinter welcher Preisstufe?
      *
-     *     Lesen ist wie bei den uebrigen Belegen fuer jedes Haushaltsmitglied erlaubt
-     *     (Abschnitt 19.10).
+     *     Lesen ist wie bei den uebrigen Belegen fuer jedes Haushaltsmitglied erlaubt.
      */
     get: operations["amount_history_evidence_v1_contracts__contract_id__amount_history_evidence_get"];
     put?: never;
@@ -2241,7 +2280,7 @@ export interface paths {
     /**
      * Assignment Preview
      * @description Vorschau des Zuordnens mehrerer Buchungen: Quelle, Ziel, betroffene
-     *     Buchungen und die Auswirkung auf Zeitraeume und Preisverlauf (19.7).
+     *     Buchungen und die Auswirkung auf Zeitraeume und Preisverlauf.
      *
      *     Schreibt nichts. Der bestehende
      *     `POST /transactions/{id}/reassign/preview` bleibt die Einzelfallvorschau;
@@ -2292,7 +2331,7 @@ export interface paths {
     /**
      * Ai Transaction Check
      * @description Laesst das lokale Sprachmodell die restlichen freien Buchungen zu diesem
-     *     Vertrag beurteilen (Abschnitt 19.11).
+     *     Vertrag beurteilen.
      *
      *     Das Modell schlaegt vor und begruendet; es ordnet nichts zu, schreibt kein
      *     Feld und liefert keine Prozentzahl. Zugeordnet wird ausschliesslich ueber
@@ -2941,8 +2980,8 @@ export interface paths {
      * Simulate
      * @description Basis, Simulation und Differenz aus EINEM Aufruf und derselben Eingabe.
      *
-     *     Ausdruecklich lesend: ein Szenario aendert niemals Echtdaten (Leitsatz 3),
-     *     und es wird nichts gespeichert (Abschnitt 6.1).
+     *     Ausdruecklich lesend: ein Szenario aendert niemals Echtdaten,
+     *     und es wird nichts gespeichert.
      */
     post: operations["simulate_v1_forecast_simulate_post"];
     delete?: never;
@@ -3057,7 +3096,7 @@ export interface paths {
     };
     /**
      * Get Scenario Forecast
-     * @description Ausdruecklich lesend: ein Szenario aendert niemals Echtdaten (Leitsatz 3).
+     * @description Ausdruecklich lesend: ein Szenario aendert niemals Echtdaten.
      */
     get: operations["get_scenario_forecast_v1_scenarios__scenario_id__forecast_get"];
     put?: never;
@@ -3170,6 +3209,60 @@ export interface paths {
     /** Upload Document */
     post: operations["upload_document_v1_reimbursements_documents_post"];
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/reimbursements/document-folders": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Document Folders */
+    get: operations["list_document_folders_v1_reimbursements_document_folders_get"];
+    put?: never;
+    /** Create Document Folder */
+    post: operations["create_document_folder_v1_reimbursements_document_folders_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/reimbursements/document-folders/{folder_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete Document Folder */
+    delete: operations["delete_document_folder_v1_reimbursements_document_folders__folder_id__delete"];
+    options?: never;
+    head?: never;
+    /** Rename Document Folder */
+    patch: operations["rename_document_folder_v1_reimbursements_document_folders__folder_id__patch"];
+    trace?: never;
+  };
+  "/v1/reimbursements/document-folders/{folder_id}/documents/{document_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Add Document To Folder */
+    put: operations["add_document_to_folder_v1_reimbursements_document_folders__folder_id__documents__document_id__put"];
+    post?: never;
+    /** Remove Document From Folder */
+    delete: operations["remove_document_from_folder_v1_reimbursements_document_folders__folder_id__documents__document_id__delete"];
     options?: never;
     head?: never;
     patch?: never;
@@ -3607,6 +3700,333 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/documents/automation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Rules */
+    get: operations["list_rules_v1_documents_automation_get"];
+    put?: never;
+    /** Create Rule */
+    post: operations["create_rule_v1_documents_automation_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/automation/{rule_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Update Rule */
+    put: operations["update_rule_v1_documents_automation__rule_id__put"];
+    post?: never;
+    /** Delete Rule */
+    delete: operations["delete_rule_v1_documents_automation__rule_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/automation/{rule_id}/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Preview Rule */
+    get: operations["preview_rule_v1_documents_automation__rule_id__preview_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/automation/{rule_id}/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Apply Rule */
+    post: operations["apply_rule_v1_documents_automation__rule_id__apply_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/email-import/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Preview Email */
+    post: operations["preview_email_v1_documents_email_import_preview_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/email-import/import": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Import Email */
+    post: operations["import_email_v1_documents_email_import_import_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/export/info": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Export Info */
+    get: operations["export_info_v1_documents_export_info_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/export": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Export Documents */
+    get: operations["export_documents_v1_documents_export_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/history/{document_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Document History */
+    get: operations["document_history_v1_documents_history__document_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/knowledge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Capture Knowledge Document */
+    post: operations["capture_knowledge_document_v1_documents_knowledge_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/passages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Search Passages */
+    get: operations["search_passages_v1_documents_passages_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/passages/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Embedding Status */
+    get: operations["embedding_status_v1_documents_passages_status_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/passages/index": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Index Passages */
+    post: operations["index_passages_v1_documents_passages_index_post"];
+    /** Clear Index */
+    delete: operations["clear_index_v1_documents_passages_index_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/reminders": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Reminders */
+    get: operations["list_reminders_v1_documents_reminders_get"];
+    put?: never;
+    /** Create Reminder */
+    post: operations["create_reminder_v1_documents_reminders_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/reminders/proposals/{document_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Suggest Reminders */
+    get: operations["suggest_reminders_v1_documents_reminders_proposals__document_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/reminders/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirm Reminder */
+    post: operations["confirm_reminder_v1_documents_reminders_confirm_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/reminders/{reminder_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Update Reminder */
+    patch: operations["update_reminder_v1_documents_reminders__reminder_id__patch"];
+    trace?: never;
+  };
+  "/v1/documents/versions/compare": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Compare Versions */
+    get: operations["compare_versions_v1_documents_versions_compare_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/versions/{document_id}/suggestions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Suggest Versions */
+    get: operations["suggest_versions_v1_documents_versions__document_id__suggestions_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/documents": {
     parameters: {
       query?: never;
@@ -3619,6 +4039,111 @@ export interface paths {
     put?: never;
     /** Upload Document */
     post: operations["upload_document_v1_documents_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/tags": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Document Tags */
+    get: operations["list_document_tags_v1_documents_tags_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Document Summary */
+    get: operations["document_summary_v1_documents_summary_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/collections": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Collections */
+    get: operations["list_collections_v1_documents_collections_get"];
+    put?: never;
+    /** Create Collection */
+    post: operations["create_collection_v1_documents_collections_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/collections/{collection_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete Collection */
+    delete: operations["delete_collection_v1_documents_collections__collection_id__delete"];
+    options?: never;
+    head?: never;
+    /** Update Collection */
+    patch: operations["update_collection_v1_documents_collections__collection_id__patch"];
+    trace?: never;
+  };
+  "/v1/documents/collections/{collection_id}/documents/{document_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Add Collection Document */
+    put: operations["add_collection_document_v1_documents_collections__collection_id__documents__document_id__put"];
+    post?: never;
+    /** Remove Collection Document */
+    delete: operations["remove_collection_document_v1_documents_collections__collection_id__documents__document_id__delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/review": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Review Documents */
+    post: operations["review_documents_v1_documents_review_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -3642,6 +4167,43 @@ export interface paths {
     head?: never;
     /** Update Document */
     patch: operations["update_document_v1_documents__document_id__patch"];
+    trace?: never;
+  };
+  "/v1/documents/{document_id}/metadata/suggest": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Suggest Document Metadata
+     * @description Schlaegt Angaben aus dem gelesenen Dokumenttext vor.
+     */
+    post: operations["suggest_document_metadata_v1_documents__document_id__metadata_suggest_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/{document_id}/filing-suggestions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Suggest Filing */
+    get: operations["suggest_filing_v1_documents__document_id__filing_suggestions_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/v1/documents/{document_id}/download": {
@@ -3774,6 +4336,23 @@ export interface paths {
     put?: never;
     /** Reprocess Document */
     post: operations["reprocess_document_v1_documents__document_id__reprocess_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Global Search */
+    get: operations["global_search_v1_search_get"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -4959,7 +5538,7 @@ export interface paths {
     };
     /**
      * List Duplicates
-     * @description Zwei Policen fuer dieselbe Sache (Plan 10.4).
+     * @description Zwei Policen fuer dieselbe Sache.
      *
      *     Erkannt ueber `insurance_lines.covered_by_keys` - "Glasbruch steckt schon in
      *     Hausrat und Gebaeude" ist eine Katalogaussage, keine Sonderlogik. Der Befund
@@ -5905,7 +6484,7 @@ export interface paths {
     put?: never;
     /**
      * Convert Wishlist Item To Project
-     * @description Wunsch -> Vorhaben (Plan 11.2). Idempotent: ein zweiter Aufruf liefert
+     * @description Wunsch -> Vorhaben. Idempotent: ein zweiter Aufruf liefert
      *     dasselbe Projekt statt einen zweiten anzulegen.
      */
     post: operations["convert_wishlist_item_to_project_v1_wishlist__item_id__convert_to_project_post"];
@@ -6094,6 +6673,46 @@ export interface paths {
     put?: never;
     /** Seed Default Dishes */
     post: operations["seed_default_dishes_v1_dishes_seed_defaults_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/dishes/recipe-suggestion": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Suggest Document Recipe
+     * @description Extract an editable suggestion. No dish or ingredient has been created yet.
+     */
+    post: operations["suggest_document_recipe_v1_dishes_recipe_suggestion_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/dishes/from-document": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Create Document Recipe
+     * @description Save the reviewed recipe, ingredients and DMS source link atomically.
+     */
+    post: operations["create_document_recipe_v1_dishes_from_document_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -6563,7 +7182,7 @@ export interface paths {
     /**
      * Link Purchase
      * @description Verknuepft eine Einkaufsliste mit einer ganzen, echten Banktransaktion.
-     *     Keine Artikelaufteilung aus dem Kontoauszug (Abschnitt 6.8) - die
+     *     Keine Artikelaufteilung aus dem Kontoauszug - die
      *     Transaktion wird als Ganzes verknuepft, nie ein Teilbetrag.
      */
     post: operations["link_purchase_v1_shopping_lists__shopping_list_id__purchase_links_post"];
@@ -7960,6 +8579,40 @@ export interface paths {
     };
     /** Get Funding Program */
     get: operations["get_funding_program_v1_funding_programs__program_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/funding/programs/{program_id}/versions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Funding Program Versions */
+    get: operations["list_funding_program_versions_v1_funding_programs__program_id__versions_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/funding/programs/{program_id}/versions/{version_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Funding Program Version */
+    get: operations["get_funding_program_version_v1_funding_programs__program_id__versions__version_id__get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -9529,7 +10182,7 @@ export interface components {
      *     ausdruecklich NICHT uebernommen - sie stehen bereits in der Datenbank, und
      *     ein Client, der sie mitschicken darf, koennte sie auch aendern.
      *
-     *     `action` traegt bewusst nur EINEN Wert, obwohl der Plan zwei vorsieht.
+     *     `action` traegt bewusst nur EINEN Wert, obwohl fachlich zwei denkbar sind.
      *     'wrong_amount' - die zuletzt geoeffnete Preisstufe zuruecknehmen - fehlt
      *     hier absichtlich und nicht aus Versehen:
      *
@@ -9543,7 +10196,8 @@ export interface components {
      *       mehr rekonstruierbar, nur noch geraten.
      *
      *     Ein Rueckweg ohne Journal waere ein zweiter, unbelegter Schreibpfad auf
-     *     zahlenwirksame Felder - genau das, was Abschnitt 19.7 verhindern soll. Ein
+     *     zahlenwirksame Felder - genau das, was die reversible Zusammenfuehrung
+     *     verhindern soll. Ein
      *     Client, der 'wrong_amount' sendet, bekommt deshalb 422 statt eines stillen
      *     Nichtstuns. Bis dahin bleibt der bestehende Weg: Betrag am Vertrag
      *     korrigieren (PATCH /v1/contracts/{id}).
@@ -10248,11 +10902,202 @@ export interface components {
        */
       state: "open" | "accepted" | "dismissed";
     };
+    /** AutomationApply */
+    AutomationApply: {
+      /**
+       * Expected Rule Updated At
+       * Format: date-time
+       */
+      expected_rule_updated_at: string;
+      /** Documents */
+      documents: components["schemas"]["AutomationDocumentVersion"][];
+    };
+    /** AutomationApplyResult */
+    AutomationApplyResult: {
+      /** Document Count */
+      document_count: number;
+      /** Collection Count */
+      collection_count: number;
+      /** Tags Count */
+      tags_count: number;
+    };
+    /** AutomationDocumentVersion */
+    AutomationDocumentVersion: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Add To Collection */
+      add_to_collection: boolean;
+      /** Add Tags */
+      add_tags: string[];
+    };
+    /** AutomationPreview */
+    AutomationPreview: {
+      rule: components["schemas"]["AutomationRule"];
+      /** Documents */
+      documents: components["schemas"]["AutomationPreviewItem"][];
+      /** Has More */
+      has_more: boolean;
+    };
+    /** AutomationPreviewItem */
+    AutomationPreviewItem: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Title */
+      title: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Current Tags */
+      current_tags: string[];
+      /** Add Tags */
+      add_tags: string[];
+      /** Add To Collection */
+      add_to_collection: boolean;
+      /**
+       * Tag Limit Reached
+       * @default false
+       */
+      tag_limit_reached?: boolean;
+    };
+    /** AutomationRule */
+    AutomationRule: {
+      /** Name */
+      name: string;
+      /**
+       * Active
+       * @default true
+       */
+      active?: boolean;
+      /** Match Doc Type */
+      match_doc_type?:
+        | (
+            | "contract"
+            | "price_change"
+            | "policy"
+            | "invoice"
+            | "receipt"
+            | "statement"
+            | "tax"
+            | "payslip"
+            | "utility_bill"
+            | "other"
+          )
+        | null;
+      /** Match Tag */
+      match_tag?: string | null;
+      /** Match Text */
+      match_text?: string | null;
+      /** Collection Id */
+      collection_id?: string | null;
+      /** Add Tags */
+      add_tags?: string[];
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Collection Name */
+      collection_name?: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
+    /** AutomationRuleInput */
+    AutomationRuleInput: {
+      /** Name */
+      name: string;
+      /**
+       * Active
+       * @default true
+       */
+      active?: boolean;
+      /** Match Doc Type */
+      match_doc_type?:
+        | (
+            | "contract"
+            | "price_change"
+            | "policy"
+            | "invoice"
+            | "receipt"
+            | "statement"
+            | "tax"
+            | "payslip"
+            | "utility_bill"
+            | "other"
+          )
+        | null;
+      /** Match Tag */
+      match_tag?: string | null;
+      /** Match Text */
+      match_text?: string | null;
+      /** Collection Id */
+      collection_id?: string | null;
+      /** Add Tags */
+      add_tags?: string[];
+    };
+    /** AutomationRuleUpdate */
+    AutomationRuleUpdate: {
+      /** Name */
+      name: string;
+      /**
+       * Active
+       * @default true
+       */
+      active?: boolean;
+      /** Match Doc Type */
+      match_doc_type?:
+        | (
+            | "contract"
+            | "price_change"
+            | "policy"
+            | "invoice"
+            | "receipt"
+            | "statement"
+            | "tax"
+            | "payslip"
+            | "utility_bill"
+            | "other"
+          )
+        | null;
+      /** Match Tag */
+      match_tag?: string | null;
+      /** Match Text */
+      match_text?: string | null;
+      /** Collection Id */
+      collection_id?: string | null;
+      /** Add Tags */
+      add_tags?: string[];
+      /**
+       * Expected Updated At
+       * Format: date-time
+       */
+      expected_updated_at: string;
+    };
     /**
      * BackfillPreview
      * @description Was die Uebernahme anlegen wuerde - vor dem Anlegen.
      *
-     *     Der Plan verlangt eine Vorschau statt eines stillen Laufs: die Uebernahme
+     *     Eine Vorschau statt eines stillen Laufs: die Uebernahme
      *     beruehrt den Bestand, und der Nutzer soll vorher sehen, was entsteht.
      */
     BackfillPreview: {
@@ -10348,6 +11193,20 @@ export interface components {
       /** Confirm Name */
       confirm_name: string;
     };
+    /** Body_import_email_v1_documents_email_import_import_post */
+    Body_import_email_v1_documents_email_import_import_post: {
+      /**
+       * File
+       * Format: binary
+       */
+      file: string;
+      /** Message Sha256 */
+      message_sha256: string;
+      /** Attachment Indices */
+      attachment_indices: string;
+      /** Collection Id */
+      collection_id?: string | null;
+    };
     /** Body_import_prices_v1_groceries_prices_import_post */
     Body_import_prices_v1_groceries_prices_import_post: {
       /**
@@ -10372,6 +11231,14 @@ export interface components {
        * @default 1
        */
       header_row?: number;
+    };
+    /** Body_preview_email_v1_documents_email_import_preview_post */
+    Body_preview_email_v1_documents_email_import_preview_post: {
+      /**
+       * File
+       * Format: binary
+       */
+      file: string;
     };
     /** Body_preview_import_v1_backup_preview_post */
     Body_preview_import_v1_backup_preview_post: {
@@ -10423,6 +11290,8 @@ export interface components {
             | "asset"
             | "project"
             | "debt"
+            | "dish"
+            | "funding_program_version"
           )
         | null;
       /** Entity Id */
@@ -11469,7 +12338,7 @@ export interface components {
      * CategoryReferenceCounts
      * @description Wie oft eine Kategorie referenziert wird, aufgeschluesselt nach Tabelle.
      *
-     *     Der Plan unterscheidet historische Referenzen (bleiben erhalten) von
+     *     Unterschieden werden historische Referenzen (bleiben erhalten) von
      *     zukunftswirksamen (muessen bei Archivierung ersetzt oder geloest werden) -
      *     deshalb wird derselbe Typ zweimal verwendet statt einer Gesamtzahl.
      */
@@ -13162,7 +14031,7 @@ export interface components {
      * @description Ein Paar, zu dem das Modell eine verwertbare Aussage geliefert hat.
      *
      *     `gehoert_zusammen` ist ein Vorschlag, kein Ergebnis: der Endpunkt schreibt
-     *     nichts und fuehrt nichts zusammen (Leitsatz 8). Es gibt bewusst KEIN
+     *     nichts und fuehrt nichts zusammen. Es gibt bewusst KEIN
      *     Konfidenz- oder Prozentfeld - eine unkalibrierte Zahl waere hier erfundene
      *     Praezision, und genau deshalb kennt schon das Antwortschema des Modells
      *     keins.
@@ -13316,7 +14185,7 @@ export interface components {
     /**
      * ContractAITransactionItem
      * @description Eine beurteilte Buchung. Vorschlag, kein Ergebnis: der Endpunkt ordnet
-     *     nichts zu (Leitsatz 8). Kein Konfidenz- oder Prozentfeld.
+     *     nichts zu. Kein Konfidenz- oder Prozentfeld.
      */
     ContractAITransactionItem: {
       /**
@@ -13514,8 +14383,8 @@ export interface components {
      * ContractAssignmentPreview
      * @description Antwort von POST /v1/contracts/{id}/assignment-preview.
      *
-     *     Deckt die woertliche Forderung aus 19.7 ab - "Quelle, Ziel, betroffene
-     *     Buchungen und die Auswirkung auf Zeitraeume/Preisverlauf" - und zwar fuer
+     *     Zeigt Quelle, Ziel, betroffene Buchungen und die Auswirkung auf
+     *     Zeitraeume/Preisverlauf - und zwar fuer
      *     mehrere Buchungen zugleich: die drei fehlenden Buchungen sind ein
      *     Vorgang, nicht drei.
      *
@@ -13978,7 +14847,7 @@ export interface components {
     };
     /**
      * ContractDuplicateSuggestionsResponse
-     * @description Antwort von GET /v1/contracts/duplicate-suggestions (Abschnitt 19.10).
+     * @description Antwort von GET /v1/contracts/duplicate-suggestions.
      *
      *     `total` und `truncated` stehen bewusst neben `items`: das interne Limit
      *     darf auf der Vertraege-Seite nicht als exakte Gesamtzahl erscheinen.
@@ -14281,7 +15150,7 @@ export interface components {
      *
      *     Alle Betraege sind je Vertrag ueber `contract_service.monthly_minor`
      *     normiert und erst danach summiert - niemals aus einer Tagesreihe
-     *     zurueckgerechnet (Plan 5.2). Sonst weichen diese Zahlen von Budget,
+     *     zurueckgerechnet. Sonst weichen diese Zahlen von Budget,
      *     Berichten und Vorschau um Rundungscent ab.
      */
     ContractIncomeSummary: {
@@ -14392,7 +15261,7 @@ export interface components {
      *     `can_undo=false` bedeutet: seit dem Merge ist etwas hinzugekommen, das ein
      *     stiller Rollback verschlucken wuerde (neue Buchungszuordnung, weitere
      *     Aenderung am Zielvertrag). Der Nutzer sieht dann die Gruende statt eines
-     *     Teil-Rollbacks (Plan Abschnitt 19.7).
+     *     Teil-Rollbacks.
      */
     ContractMergeUndoPreview: {
       /**
@@ -16573,6 +17442,97 @@ export interface components {
       /** Currency */
       currency: string;
     };
+    /** DocumentComparisonSide */
+    DocumentComparisonSide: {
+      document: components["schemas"]["DocumentVersionMeta"];
+      /** Page Number */
+      page_number: number;
+      /** Page Available */
+      page_available: boolean;
+      /** Truncated */
+      truncated: boolean;
+    };
+    /** DocumentEmailImportResult */
+    DocumentEmailImportResult: {
+      /** Attachments */
+      attachments: components["schemas"]["EmailAttachmentResult"][];
+    };
+    /** DocumentEmailPreview */
+    DocumentEmailPreview: {
+      /** Message Sha256 */
+      message_sha256: string;
+      /** Subject */
+      subject?: string | null;
+      /** Message Date */
+      message_date?: string | null;
+      /** Attachments */
+      attachments?: components["schemas"]["EmailAttachmentPreview"][];
+    };
+    /** DocumentEmbeddingIndexRequest */
+    DocumentEmbeddingIndexRequest: {
+      /** Collection Id */
+      collection_id?: string | null;
+      /**
+       * Pages
+       * @default 4
+       */
+      pages?: number;
+    };
+    /** DocumentEmbeddingIndexResult */
+    DocumentEmbeddingIndexResult: {
+      /** Indexed Pages */
+      indexed_pages: number;
+      /** Indexed Passages */
+      indexed_passages: number;
+      /**
+       * Skipped Changed Pages
+       * @default 0
+       */
+      skipped_changed_pages?: number;
+      /** Has More */
+      has_more: boolean;
+    };
+    /** DocumentEmbeddingStatus */
+    DocumentEmbeddingStatus: {
+      /** Configured */
+      configured: boolean;
+      /**
+       * Eligible Pages
+       * @default 0
+       */
+      eligible_pages?: number;
+      /**
+       * Indexed Pages
+       * @default 0
+       */
+      indexed_pages?: number;
+      /**
+       * Oversized Pages
+       * @default 0
+       */
+      oversized_pages?: number;
+    };
+    /** DocumentExportInfo */
+    DocumentExportInfo: {
+      /** Total Documents */
+      total_documents: number;
+      /** Total Size Bytes */
+      total_size_bytes: number;
+      /** Offset */
+      offset: number;
+      /** Limit */
+      limit: number;
+      /** Batch Documents */
+      batch_documents: number;
+      /** Batch Size Bytes */
+      batch_size_bytes: number;
+      /** Max Size Bytes */
+      max_size_bytes: number;
+      /** Exportable */
+      exportable: boolean;
+      /** Selection */
+      selection: string;
+    };
     /** DocumentExtraction */
     DocumentExtraction: {
       /**
@@ -16618,6 +17578,92 @@ export interface components {
       /** Previous Confirmed Data */
       previous_confirmed_data?: Record<string, never> | null;
     };
+    /** DocumentHistoryEvent */
+    DocumentHistoryEvent: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Document Id
+       * Format: uuid
+       */
+      document_id: string;
+      /** Actor User Id */
+      actor_user_id: string | null;
+      /**
+       * Event
+       * @enum {string}
+       */
+      event:
+        | "document_created"
+        | "document_updated"
+        | "document_deleted"
+        | "link_added"
+        | "link_removed"
+        | "link_changed"
+        | "collection_added"
+        | "collection_removed"
+        | "collection_changed"
+        | "reminder_created"
+        | "reminder_updated"
+        | "reminder_deleted";
+      facts: components["schemas"]["DocumentHistoryFacts"];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+    };
+    /** DocumentHistoryFacts */
+    DocumentHistoryFacts: {
+      /** Fields */
+      fields?: string[];
+      /** Status Before */
+      status_before?: string | null;
+      /** Status After */
+      status_after?: string | null;
+      /** Filed Before */
+      filed_before?: boolean | null;
+      /** Filed After */
+      filed_after?: boolean | null;
+      /** Doc Type Before */
+      doc_type_before?: string | null;
+      /** Doc Type After */
+      doc_type_after?: string | null;
+      /** Date Before */
+      date_before?: string | null;
+      /** Date After */
+      date_after?: string | null;
+      /** Target Type */
+      target_type?: string | null;
+      /** Target Id */
+      target_id?: string | null;
+      /** Previous Target Type */
+      previous_target_type?: string | null;
+      /** Previous Target Id */
+      previous_target_id?: string | null;
+      /** Collection Id */
+      collection_id?: string | null;
+      /** Previous Collection Id */
+      previous_collection_id?: string | null;
+      /** Reminder Id */
+      reminder_id?: string | null;
+      /** Reminder Kind */
+      reminder_kind?: string | null;
+    };
+    /** DocumentHistoryList */
+    DocumentHistoryList: {
+      /** Items */
+      items: components["schemas"]["DocumentHistoryEvent"][];
+      /** Total */
+      total: number;
+      /** Limit */
+      limit: number;
+      /** Offset */
+      offset: number;
+    };
     /** DocumentLinkedItem */
     DocumentLinkedItem: {
       /** Item Index */
@@ -16627,6 +17673,304 @@ export interface components {
        * Format: uuid
        */
       case_id: string;
+    };
+    /** DocumentPassageHit */
+    DocumentPassageHit: {
+      /**
+       * Document Id
+       * Format: uuid
+       */
+      document_id: string;
+      /** Title */
+      title: string;
+      /** Page */
+      page: number;
+      /** Snippet */
+      snippet: string;
+      /** Document Date */
+      document_date: string | null;
+      /** Is Superseded */
+      is_superseded: boolean;
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "lexical" | "semantic" | "both";
+    };
+    /** DocumentPassageResults */
+    DocumentPassageResults: {
+      /** Items */
+      items: components["schemas"]["DocumentPassageHit"][];
+      /**
+       * Mode
+       * @enum {string}
+       */
+      mode: "lexical" | "hybrid";
+      /**
+       * Semantic Status
+       * @enum {string}
+       */
+      semantic_status: "not_requested" | "not_configured" | "used" | "empty" | "unavailable";
+      /**
+       * Scan Capped
+       * @default false
+       */
+      scan_capped?: boolean;
+      /**
+       * Offset
+       * @default 0
+       */
+      offset?: number;
+      /**
+       * Has More
+       * @default false
+       */
+      has_more?: boolean;
+    };
+    /** DocumentReminder */
+    DocumentReminder: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Document Id
+       * Format: uuid
+       */
+      document_id: string;
+      /** Document Title */
+      document_title: string;
+      /** Title */
+      title: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "payment" | "cancellation" | "warranty" | "validity" | "submission" | "other";
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "open" | "done" | "dismissed";
+      /**
+       * Due On
+       * Format: date
+       */
+      due_on: string;
+      /** Note */
+      note?: string | null;
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "manual" | "ocr";
+      /** Source Page */
+      source_page?: number | null;
+      /** Source Quote */
+      source_quote?: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
+    /** DocumentReminderConfirm */
+    DocumentReminderConfirm: {
+      /**
+       * Document Id
+       * Format: uuid
+       */
+      document_id: string;
+      /** Proposal Key */
+      proposal_key: string;
+    };
+    /** DocumentReminderCreate */
+    DocumentReminderCreate: {
+      /**
+       * Document Id
+       * Format: uuid
+       */
+      document_id: string;
+      /** Title */
+      title: string;
+      /**
+       * Kind
+       * @default other
+       * @enum {string}
+       */
+      kind?: "payment" | "cancellation" | "warranty" | "validity" | "submission" | "other";
+      /**
+       * Due On
+       * Format: date
+       */
+      due_on: string;
+      /** Note */
+      note?: string | null;
+    };
+    /** DocumentReminderList */
+    DocumentReminderList: {
+      /** Items */
+      items: components["schemas"]["DocumentReminder"][];
+      /** Total */
+      total: number;
+      /** Overdue Count */
+      overdue_count: number;
+      /** Upcoming Count */
+      upcoming_count: number;
+      /**
+       * Today
+       * Format: date
+       */
+      today: string;
+      /** Until */
+      until?: string | null;
+    };
+    /** DocumentReminderProposal */
+    DocumentReminderProposal: {
+      /** Key */
+      key: string;
+      /** Title */
+      title: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "payment" | "cancellation" | "warranty" | "validity" | "submission" | "other";
+      /**
+       * Due On
+       * Format: date
+       */
+      due_on: string;
+      /** Source Page */
+      source_page: number;
+      /** Source Quote */
+      source_quote: string;
+    };
+    /** DocumentReminderProposals */
+    DocumentReminderProposals: {
+      /** Items */
+      items: components["schemas"]["DocumentReminderProposal"][];
+      /**
+       * Truncated
+       * @default false
+       */
+      truncated?: boolean;
+    };
+    /** DocumentReminderUpdate */
+    DocumentReminderUpdate: {
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "open" | "done" | "dismissed";
+      /**
+       * Expected Updated At
+       * Format: date-time
+       */
+      expected_updated_at: string;
+    };
+    /** DocumentTextChange */
+    DocumentTextChange: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "added" | "removed" | "changed";
+      /** Older Start Line */
+      older_start_line: number;
+      /** Newer Start Line */
+      newer_start_line: number;
+      /** Older Lines */
+      older_lines: string[];
+      /** Newer Lines */
+      newer_lines: string[];
+    };
+    /** DocumentVersionComparison */
+    DocumentVersionComparison: {
+      older: components["schemas"]["DocumentComparisonSide"];
+      newer: components["schemas"]["DocumentComparisonSide"];
+      /** Same File Content */
+      same_file_content: boolean;
+      /** Compared Text Identical */
+      compared_text_identical: boolean;
+      /** Unchanged Lines */
+      unchanged_lines: number;
+      /** Changes */
+      changes?: components["schemas"]["DocumentTextChange"][];
+    };
+    /** DocumentVersionMeta */
+    DocumentVersionMeta: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Title */
+      title: string;
+      /** Doc Type */
+      doc_type:
+        | (
+            | "contract"
+            | "price_change"
+            | "policy"
+            | "invoice"
+            | "receipt"
+            | "statement"
+            | "tax"
+            | "payslip"
+            | "utility_bill"
+            | "other"
+          )
+        | null;
+      /** Document Date */
+      document_date: string | null;
+      /** Page Count */
+      page_count: number | null;
+    };
+    /** DocumentVersionSuggestion */
+    DocumentVersionSuggestion: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Title */
+      title: string;
+      /** Doc Type */
+      doc_type:
+        | (
+            | "contract"
+            | "price_change"
+            | "policy"
+            | "invoice"
+            | "receipt"
+            | "statement"
+            | "tax"
+            | "payslip"
+            | "utility_bill"
+            | "other"
+          )
+        | null;
+      /** Document Date */
+      document_date: string | null;
+      /** Page Count */
+      page_count: number | null;
+      /**
+       * Reason
+       * @enum {string}
+       */
+      reason: "verified_identity" | "same_title_type";
+    };
+    /** DocumentVersionSuggestions */
+    DocumentVersionSuggestions: {
+      /** Candidates */
+      candidates?: components["schemas"]["DocumentVersionSuggestion"][];
     };
     /**
      * DoubleInsuranceFinding
@@ -16798,7 +18142,7 @@ export interface components {
     };
     /**
      * EligibilityProfileInput
-     * @description Private Foerderkriterien-Eingaben (Plan 4.10). `facts` deckt die von
+     * @description Private Foerderkriterien-Eingaben. `facts` deckt die von
      *     `funding_matching_service.EligibilityFacts` unterstuetzten Felder ab, wird
      *     aber hier als offenes Dict gefuehrt, damit ein neues Fact-Feld nicht
      *     zwingend eine API-Schema-Aenderung braucht; die Engine validiert beim
@@ -16809,6 +18153,37 @@ export interface components {
       facts?: Record<string, never>;
       /** Manual Confirmations */
       manual_confirmations?: string[];
+    };
+    /** EmailAttachmentPreview */
+    EmailAttachmentPreview: {
+      /** Index */
+      index: number;
+      /** Filename */
+      filename: string;
+      /** Size Bytes */
+      size_bytes: number;
+      /** Mime Type */
+      mime_type?: string | null;
+      /** Supported */
+      supported: boolean;
+      /** Error */
+      error?: string | null;
+    };
+    /** EmailAttachmentResult */
+    EmailAttachmentResult: {
+      /** Index */
+      index: number;
+      /** Filename */
+      filename: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "imported" | "duplicate" | "failed";
+      /** Document Id */
+      document_id?: string | null;
+      /** Error */
+      error?: string | null;
     };
     /** EquityAvailability */
     EquityAvailability: {
@@ -17373,13 +18748,13 @@ export interface components {
     };
     /**
      * ForecastChange
-     * @description Eine Annahme des Was-waere-wenn (Plan Abschnitt 6.2).
+     * @description Eine Annahme des Was-waere-wenn.
      *
      *     `amount_minor` ist vorzeichenbehaftet, damit eine Gehaltssenkung oder eine
      *     Kostenreduktion ausdrueckbar ist. Bei `delta` und `percent` wirkt das
      *     Vorzeichen auf den BETRAG des Zielvertrags, nicht auf seine Richtung: ein
      *     negativer Delta senkt eine Einnahme und ebenso eine Ausgabe. Andernfalls
-     *     liesse sich "Kostenreduktion" (Plan 6.2) gar nicht ausdruecken.
+     *     liesse sich "Kostenreduktion" gar nicht ausdruecken.
      */
     ForecastChange: {
       /**
@@ -17432,7 +18807,7 @@ export interface components {
     };
     /**
      * ForecastComparison
-     * @description Die vier eindeutig definierten Groessen aus Abschnitt 6.3, dazu die
+     * @description Die vier eindeutig definierten Vergleichsgroessen, dazu die
      *     Kontostandsdifferenzen und die Verschiebung des Engpasses.
      */
     ForecastComparison: {
@@ -17478,7 +18853,7 @@ export interface components {
     /**
      * ForecastContribution
      * @description Beitrag genau EINER Aenderung, aus einem eigenen Rechenlauf mit nur
-     *     dieser Aenderung (Abschnitt 8.2). Ohne diesen zweiten Lauf laesst sich
+     *     dieser Aenderung. Ohne diesen zweiten Lauf laesst sich
      *     nicht sagen, welche Annahme den Engpass tatsaechlich beseitigt.
      */
     ForecastContribution: {
@@ -17523,7 +18898,7 @@ export interface components {
      * ForecastDayGroup
      * @description Eine Gruppe von `GET /forecast/upcoming`: alle Posten eines Tages mit
      *     Tagessumme und dem Stand danach. Eine flache Liste beantwortet "wodurch"
-     *     nur halb (Abschnitt 15.1).
+     *     nur halb.
      */
     ForecastDayGroup: {
       /**
@@ -17681,7 +19056,7 @@ export interface components {
      * @description Ergebnis eines Rechenlaufs.
      *
      *     `as_of`, `opening_liquidity_minor` und `safety_buffer_minor` stehen neben
-     *     den im Plan (5.3) genannten Feldern, weil das Diagramm ohne sie weder die
+     *     den uebrigen Feldern, weil das Diagramm ohne sie weder die
      *     Heute-Linie noch die Pufferzone zeichnen kann.
      */
     ForecastResponse: {
@@ -18266,6 +19641,111 @@ export interface components {
        */
       normalization_status: "discovery_only" | "rules_partial" | "rules_complete" | "retired";
     };
+    /**
+     * FundingProgramVersionRef
+     * @description Stored catalog version identity for selection and document links.
+     */
+    FundingProgramVersionRef: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Source Version */
+      source_version: string;
+      /**
+       * Retrieved At
+       * Format: date-time
+       */
+      retrieved_at: string;
+      /** Valid From */
+      valid_from: string | null;
+      /** Valid To */
+      valid_to: string | null;
+    };
+    /** GlobalSearchGroup */
+    GlobalSearchGroup: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind:
+        | "document"
+        | "collection"
+        | "contract"
+        | "transaction"
+        | "insurance_policy"
+        | "insurance_claim"
+        | "project"
+        | "funding_program"
+        | "asset"
+        | "debt_plan"
+        | "dish"
+        | "account"
+        | "goal";
+      /** Items */
+      items?: components["schemas"]["GlobalSearchHit"][];
+      /**
+       * Has More
+       * @default false
+       */
+      has_more?: boolean;
+    };
+    /** GlobalSearchHit */
+    GlobalSearchHit: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind:
+        | "document"
+        | "collection"
+        | "contract"
+        | "transaction"
+        | "insurance_policy"
+        | "insurance_claim"
+        | "project"
+        | "funding_program"
+        | "asset"
+        | "debt_plan"
+        | "dish"
+        | "account"
+        | "goal";
+      /** Title */
+      title: string;
+      /** Subtitle */
+      subtitle?: string | null;
+      /** Path */
+      path: string;
+    };
+    /** GlobalSearchResult */
+    GlobalSearchResult: {
+      /** Query */
+      query: string;
+      /**
+       * Scope
+       * @enum {string}
+       */
+      scope:
+        | "all"
+        | "documents"
+        | "contracts"
+        | "transactions"
+        | "insurance"
+        | "projects"
+        | "funding"
+        | "assets"
+        | "dishes"
+        | "accounts"
+        | "goals";
+      /** Groups */
+      groups?: components["schemas"]["GlobalSearchGroup"][];
+    };
     /** GoalAssumption */
     GoalAssumption: {
       /**
@@ -18445,6 +19925,113 @@ export interface components {
       /** Name */
       name: string;
     };
+    /** HouseholdDocumentCollection */
+    HouseholdDocumentCollection: {
+      /** Description */
+      description?: string | null;
+      /** Tag */
+      tag?: string | null;
+      /** Doc Type */
+      doc_type?:
+        | (
+            | "contract"
+            | "price_change"
+            | "policy"
+            | "invoice"
+            | "receipt"
+            | "statement"
+            | "tax"
+            | "payslip"
+            | "utility_bill"
+            | "other"
+          )
+        | null;
+      /** Query */
+      query?: string | null;
+      /** Name */
+      name: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "manual" | "smart";
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Document Count */
+      document_count: number;
+    };
+    /** HouseholdDocumentCollectionCreate */
+    HouseholdDocumentCollectionCreate: {
+      /** Description */
+      description?: string | null;
+      /** Tag */
+      tag?: string | null;
+      /** Doc Type */
+      doc_type?:
+        | (
+            | "contract"
+            | "price_change"
+            | "policy"
+            | "invoice"
+            | "receipt"
+            | "statement"
+            | "tax"
+            | "payslip"
+            | "utility_bill"
+            | "other"
+          )
+        | null;
+      /** Query */
+      query?: string | null;
+      /** Name */
+      name: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "manual" | "smart";
+    };
+    /** HouseholdDocumentCollectionUpdate */
+    HouseholdDocumentCollectionUpdate: {
+      /** Description */
+      description?: string | null;
+      /** Tag */
+      tag?: string | null;
+      /** Doc Type */
+      doc_type?:
+        | (
+            | "contract"
+            | "price_change"
+            | "policy"
+            | "invoice"
+            | "receipt"
+            | "statement"
+            | "tax"
+            | "payslip"
+            | "utility_bill"
+            | "other"
+          )
+        | null;
+      /** Query */
+      query?: string | null;
+      /** Name */
+      name?: string | null;
+      /** Kind */
+      kind?: ("manual" | "smart") | null;
+    };
     /** HouseholdDocumentDetail */
     HouseholdDocumentDetail: {
       /**
@@ -18492,12 +20079,16 @@ export interface components {
       document_date: string | null;
       /** Notes */
       notes: string | null;
+      /** Tags */
+      tags?: string[];
       /** Supersedes Id */
       supersedes_id: string | null;
       /** Uploaded By */
       uploaded_by: string | null;
       /** Processed At */
       processed_at: string | null;
+      /** Filed At */
+      filed_at?: string | null;
       /**
        * Created At
        * Format: date-time
@@ -18611,6 +20202,54 @@ export interface components {
         | null;
       fields?: components["schemas"]["ContractFields"];
     };
+    /** HouseholdDocumentFilingCollectionSuggestion */
+    HouseholdDocumentFilingCollectionSuggestion: {
+      /**
+       * Collection Id
+       * Format: uuid
+       */
+      collection_id: string;
+      /** Collection Name */
+      collection_name: string;
+      /**
+       * Reason
+       * @enum {string}
+       */
+      reason: "tag" | "title" | "text" | "rule";
+    };
+    /** HouseholdDocumentFilingLinkSuggestion */
+    HouseholdDocumentFilingLinkSuggestion: {
+      /**
+       * Entity Type
+       * @enum {string}
+       */
+      entity_type: "contract" | "insurance_policy" | "transaction";
+      /**
+       * Entity Id
+       * Format: uuid
+       */
+      entity_id: string;
+      /** Entity Label */
+      entity_label: string;
+      /**
+       * Reason
+       * @enum {string}
+       */
+      reason: "policy_number" | "provider" | "invoice_match";
+    };
+    /**
+     * HouseholdDocumentFilingSuggestions
+     * @description Schnelle Vorschlaege aus bereits gelesenen Daten, ohne Modellaufruf.
+     */
+    HouseholdDocumentFilingSuggestions: {
+      /** Title */
+      title?: string | null;
+      /** Tags */
+      tags?: string[];
+      link?: components["schemas"]["HouseholdDocumentFilingLinkSuggestion"] | null;
+      /** Collections */
+      collections?: components["schemas"]["HouseholdDocumentFilingCollectionSuggestion"][];
+    };
     /** HouseholdDocumentLink */
     HouseholdDocumentLink: {
       /**
@@ -18634,7 +20273,9 @@ export interface components {
         | "insurance_claim"
         | "asset"
         | "project"
-        | "debt";
+        | "debt"
+        | "dish"
+        | "funding_program_version";
       /**
        * Entity Id
        * Format: uuid
@@ -18644,6 +20285,8 @@ export interface components {
       role: string | null;
       /** Entity Label */
       entity_label: string | null;
+      /** Entity Parent Id */
+      entity_parent_id?: string | null;
       /** Created By */
       created_by: string | null;
       /**
@@ -18665,7 +20308,9 @@ export interface components {
         | "insurance_claim"
         | "asset"
         | "project"
-        | "debt";
+        | "debt"
+        | "dish"
+        | "funding_program_version";
       /**
        * Entity Id
        * Format: uuid
@@ -18732,12 +20377,16 @@ export interface components {
       document_date: string | null;
       /** Notes */
       notes: string | null;
+      /** Tags */
+      tags?: string[];
       /** Supersedes Id */
       supersedes_id: string | null;
       /** Uploaded By */
       uploaded_by: string | null;
       /** Processed At */
       processed_at: string | null;
+      /** Filed At */
+      filed_at?: string | null;
       /**
        * Created At
        * Format: date-time
@@ -18764,6 +20413,30 @@ export interface components {
       search_snippet?: string | null;
       /** Search Pages */
       search_pages?: number[];
+    };
+    /** HouseholdDocumentMetadataSuggestion */
+    HouseholdDocumentMetadataSuggestion: {
+      /** Title */
+      title?: string | null;
+      /** Doc Type */
+      doc_type?:
+        | (
+            | "contract"
+            | "price_change"
+            | "policy"
+            | "invoice"
+            | "receipt"
+            | "statement"
+            | "tax"
+            | "payslip"
+            | "utility_bill"
+            | "other"
+          )
+        | null;
+      /** Document Date */
+      document_date?: string | null;
+      /** Tags */
+      tags?: string[];
     };
     /** HouseholdDocumentPage */
     HouseholdDocumentPage: {
@@ -18836,9 +20509,77 @@ export interface components {
       created_at: string;
     };
     /**
+     * HouseholdDocumentReviewChanges
+     * @description Explizit ausgewaehlte Vorschlaege, zusammen mit der Ablage gespeichert.
+     */
+    HouseholdDocumentReviewChanges: {
+      /**
+       * Expected Updated At
+       * Format: date-time
+       */
+      expected_updated_at: string;
+      /** Title */
+      title?: string | null;
+      /** Add Tags */
+      add_tags?: string[];
+      link?: components["schemas"]["HouseholdDocumentLinkCreate"] | null;
+      /** Collection Ids */
+      collection_ids?: string[];
+    };
+    /** HouseholdDocumentReviewItem */
+    HouseholdDocumentReviewItem: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Filed At */
+      filed_at: string | null;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Title */
+      title: string;
+      /** Tags */
+      tags: string[];
+    };
+    /** HouseholdDocumentReviewRequest */
+    HouseholdDocumentReviewRequest: {
+      /** Document Ids */
+      document_ids: string[];
+      /**
+       * State
+       * @enum {string}
+       */
+      state: "inbox" | "filed";
+      changes?: components["schemas"]["HouseholdDocumentReviewChanges"] | null;
+    };
+    /** HouseholdDocumentReviewResult */
+    HouseholdDocumentReviewResult: {
+      /** Items */
+      items: components["schemas"]["HouseholdDocumentReviewItem"][];
+    };
+    /** HouseholdDocumentSummary */
+    HouseholdDocumentSummary: {
+      /** Total */
+      total: number;
+      /** Inbox */
+      inbox: number;
+      /** Inbox Ready */
+      inbox_ready: number;
+      /** Inbox Waiting */
+      inbox_waiting: number;
+      /** Inbox Failed */
+      inbox_failed: number;
+      /** Failed */
+      failed: number;
+    };
+    /**
      * HouseholdDocumentUpdate
-     * @description Teilaenderung. Fehlende Felder bleiben; ausdruecklich `null` leert
-     *     document_date, notes und supersedes_id (title und doc_type nicht).
+     * @description Teilaenderung. Fehlende Felder bleiben erhalten. Ein leeres Array
+     *     leert die Tags. Bei document_date, notes und supersedes_id leert null.
      */
     HouseholdDocumentUpdate: {
       /** Title */
@@ -18862,6 +20603,8 @@ export interface components {
       document_date?: string | null;
       /** Notes */
       notes?: string | null;
+      /** Tags */
+      tags?: string[];
       /** Supersedes Id */
       supersedes_id?: string | null;
     };
@@ -21080,6 +22823,28 @@ export interface components {
       /** Linked User Id */
       linked_user_id?: string | null;
     };
+    /** KnowledgeDocumentCreate */
+    KnowledgeDocumentCreate: {
+      /** Title */
+      title: string;
+      /** Text */
+      text: string;
+      /** Source Url */
+      source_url?: string | null;
+      /** Source Date */
+      source_date?: string | null;
+      /** Collection Id */
+      collection_id?: string | null;
+    };
+    /** KnowledgeDocumentResult */
+    KnowledgeDocumentResult: {
+      document: components["schemas"]["HouseholdDocumentDetail"];
+      /**
+       * Reused
+       * @default false
+       */
+      reused?: boolean;
+    };
     /** LinkContract */
     LinkContract: {
       /**
@@ -21802,7 +23567,7 @@ export interface components {
      * NeedsFinding
      * @description Ein einzelner Befund. Traegt seine Regel, seine Angaben, seine Policen.
      *
-     *     `outcome` ist der Ergebniszustand aus Plan 10.2. `unclear` ist ein
+     *     `outcome` ist der Ergebniszustand. `unclear` ist ein
      *     vollwertiges Ergebnis und wird NIE als Luecke gezaehlt: wo Angaben fehlen,
      *     sagt der Abgleich das, statt eine Luecke zu behaupten, die es womoeglich
      *     nicht gibt.
@@ -22611,7 +24376,7 @@ export interface components {
     };
     /**
      * PolicyBundle
-     * @description Buendelzuordnung (Plan 3.9): Kasko unter Kfz-Haftpflicht, Elementar
+     * @description Buendelzuordnung: Kasko unter Kfz-Haftpflicht, Elementar
      *     unter Wohngebaeude.
      *
      *     `parent_policy_id = null` loest das Buendel wieder auf. Genau eine Ebene -
@@ -22896,7 +24661,7 @@ export interface components {
      * PolicyPremium
      * @description Der Geldfall einer Police, als Ausgabeform.
      *
-     *     `kind` macht die drei Faelle aus dem Plan in der Oberflaeche unterscheidbar,
+     *     `kind` macht die drei Faelle in der Oberflaeche unterscheidbar,
      *     ohne dass sie aus dem Vorhandensein von Feldern erraten werden muessen.
      */
     PolicyPremium: {
@@ -22963,7 +24728,7 @@ export interface components {
     };
     /**
      * PolicyReplaceRequest
-     * @description Gesellschaftswechsel mit Historienmitnahme (Plan 4.15).
+     * @description Gesellschaftswechsel mit Historienmitnahme.
      *
      *     Entweder eine bestehende Police wird als Nachfolgerin verknuepft, oder eine
      *     neue wird in derselben Transaktion angelegt - nie beides.
@@ -23003,7 +24768,7 @@ export interface components {
      * @description Statuswechsel mit optionaler Vertragsentscheidung.
      *
      *     Ohne `contract_status` antwortet der Wechsel nach `cancelled`, `ended`,
-     *     `paid_up` oder `dormant` mit einer Vorschau statt zu schreiben (Plan 4.16):
+     *     `paid_up` oder `dormant` mit einer Vorschau statt zu schreiben:
      *     er wuerde sonst die Fixkosten still auseinanderlaufen lassen - Police
      *     gekuendigt, Vertrag aktiv.
      */
@@ -23484,8 +25249,8 @@ export interface components {
      * @description Was auf dem Anschreiben steht.
      *
      *     `received_on` ist bewusst optional deklariert und nicht ueber Pydantic
-     *     erzwungen: der Plan sieht fuer den fehlenden Zugang einen eigenen
-     *     Fehlercode vor (`insurance_notice_missing_received_on`), weil "ohne
+     *     erzwungen: fuer den fehlenden Zugang gibt es einen eigenen
+     *     Fehlercode (`insurance_notice_missing_received_on`), weil "ohne
      *     Zugangsdatum entsteht keine Frist, sondern eine Rueckfrage" eine fachliche
      *     Antwort ist und keine Schemaverletzung. Der Dienst weist sie mit genau
      *     diesem Code ab.
@@ -24099,6 +25864,74 @@ export interface components {
     RatePeriodsReplace: {
       /** Periods */
       periods?: components["schemas"]["RatePeriodInput"][];
+    };
+    /** RecipeDocumentImport */
+    RecipeDocumentImport: {
+      /**
+       * Document Id
+       * Format: uuid
+       */
+      document_id: string;
+      /** Name */
+      name: string;
+      /** Servings */
+      servings: number;
+      /** Preparation */
+      preparation: string | null;
+      /** Ingredients */
+      ingredients: components["schemas"]["RecipeIngredientDraft-Input"][];
+    };
+    /** RecipeDocumentInput */
+    RecipeDocumentInput: {
+      /**
+       * Document Id
+       * Format: uuid
+       */
+      document_id: string;
+    };
+    /** RecipeDocumentSuggestion */
+    RecipeDocumentSuggestion: {
+      /**
+       * Document Id
+       * Format: uuid
+       */
+      document_id: string;
+      /** Document Title */
+      document_title: string;
+      /** Source Pages */
+      source_pages: number[];
+      /** Partial Source */
+      partial_source: boolean;
+      recipe: components["schemas"]["RecipeDraft"] | null;
+    };
+    /** RecipeDraft */
+    RecipeDraft: {
+      /** Name */
+      name: string;
+      /** Servings */
+      servings: number | null;
+      /** Preparation */
+      preparation: string | null;
+      /** Ingredients */
+      ingredients: components["schemas"]["RecipeIngredientDraft-Output"][];
+    };
+    /** RecipeIngredientDraft */
+    "RecipeIngredientDraft-Input": {
+      /** Name */
+      name: string;
+      /** Quantity */
+      quantity: number | string | null;
+      /** Unit */
+      unit: string | null;
+    };
+    /** RecipeIngredientDraft */
+    "RecipeIngredientDraft-Output": {
+      /** Name */
+      name: string;
+      /** Quantity */
+      quantity: string | null;
+      /** Unit */
+      unit: string | null;
     };
     /** ReconcileInput */
     ReconcileInput: {
@@ -24776,6 +26609,75 @@ export interface components {
       duplicate?: boolean;
       /** Task Id */
       task_id?: string | null;
+    };
+    /** ReimbursementFolder */
+    ReimbursementFolder: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Insured Person Id
+       * Format: uuid
+       */
+      insured_person_id: string;
+      /** Name */
+      name: string;
+      /**
+       * Kind
+       * @default manual
+       * @enum {string}
+       */
+      kind?: "manual" | "smart";
+      /** Payer Name */
+      payer_name?: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Document Ids */
+      document_ids?: string[];
+      /** Document Count */
+      readonly document_count: number;
+    };
+    /** ReimbursementFolderCreate */
+    ReimbursementFolderCreate: {
+      /** Name */
+      name: string;
+      /**
+       * Insured Person Id
+       * Format: uuid
+       */
+      insured_person_id: string;
+      /**
+       * Kind
+       * @default manual
+       * @enum {string}
+       */
+      kind?: "manual" | "smart";
+      /** Payer Name */
+      payer_name?: string | null;
+    };
+    /** ReimbursementFolderList */
+    ReimbursementFolderList: {
+      /** Folders */
+      folders: components["schemas"]["ReimbursementFolder"][];
+      /** Manageable Person Ids */
+      manageable_person_ids: string[];
+    };
+    /** ReimbursementFolderRename */
+    ReimbursementFolderRename: {
+      /** Name */
+      name: string;
+      /** Payer Name */
+      payer_name?: string | null;
     };
     /** ReimbursementMark */
     ReimbursementMark: {
@@ -27754,7 +29656,7 @@ export interface components {
     };
     /**
      * TransactionConflict
-     * @description Antwortkoerper bei 409 (Phase 9: Konflikterkennung). Der Client
+     * @description Antwortkoerper bei 409 (Konflikterkennung). Der Client
      *     vergleicht seinen lokalen Stand mit 'current' und laesst die Nutzerin
      *     entscheiden - es wird bewusst nicht automatisch zusammengefuehrt.
      *
@@ -27976,8 +29878,7 @@ export interface components {
     /**
      * UnassignedGoalSplitCandidate
      * @description Split ohne Sparziel-Zuordnung - Kandidat fuer die rueckwirkende
-     *     Zuordnungsliste (Architekturplan 6.7, Option (c) neben der direkten
-     *     Zuordnung am Split).
+     *     Zuordnungsliste (neben der direkten Zuordnung am Split).
      */
     UnassignedGoalSplitCandidate: {
       /**
@@ -28766,6 +30667,59 @@ export interface operations {
         };
         content: {
           "application/json": Record<string, never>;
+        };
+      };
+    };
+  };
+  version_v1_system_version_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            [key: string]: string;
+          };
+        };
+      };
+    };
+  };
+  update_v1_system_update_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": Record<string, never>;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
         };
       };
     };
@@ -35400,6 +37354,210 @@ export interface operations {
       };
     };
   };
+  list_document_folders_v1_reimbursements_document_folders_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReimbursementFolderList"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_document_folder_v1_reimbursements_document_folders_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReimbursementFolderCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReimbursementFolder"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_document_folder_v1_reimbursements_document_folders__folder_id__delete: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        folder_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  rename_document_folder_v1_reimbursements_document_folders__folder_id__patch: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        folder_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReimbursementFolderRename"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReimbursementFolder"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  add_document_to_folder_v1_reimbursements_document_folders__folder_id__documents__document_id__put: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        folder_id: string;
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remove_document_from_folder_v1_reimbursements_document_folders__folder_id__documents__document_id__delete: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        folder_id: string;
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   reprocess_all_documents_v1_reimbursements_documents_reprocess_all_post: {
     parameters: {
       query?: never;
@@ -36319,6 +38477,825 @@ export interface operations {
       };
     };
   };
+  list_rules_v1_documents_automation_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AutomationRule"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_rule_v1_documents_automation_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AutomationRuleInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AutomationRule"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_rule_v1_documents_automation__rule_id__put: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        rule_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AutomationRuleUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AutomationRule"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_rule_v1_documents_automation__rule_id__delete: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        rule_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preview_rule_v1_documents_automation__rule_id__preview_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        rule_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AutomationPreview"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  apply_rule_v1_documents_automation__rule_id__apply_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        rule_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AutomationApply"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AutomationApplyResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  preview_email_v1_documents_email_import_preview_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_preview_email_v1_documents_email_import_preview_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentEmailPreview"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  import_email_v1_documents_email_import_import_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "multipart/form-data": components["schemas"]["Body_import_email_v1_documents_email_import_import_post"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentEmailImportResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  export_info_v1_documents_export_info_get: {
+    parameters: {
+      query?: {
+        collection_id?: string | null;
+        offset?: number;
+        limit?: number;
+      };
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentExportInfo"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  export_documents_v1_documents_export_get: {
+    parameters: {
+      query: {
+        selection: string;
+        collection_id?: string | null;
+        offset?: number;
+        limit?: number;
+      };
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  document_history_v1_documents_history__document_id__get: {
+    parameters: {
+      query?: {
+        limit?: number;
+        offset?: number;
+      };
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentHistoryList"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  capture_knowledge_document_v1_documents_knowledge_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["KnowledgeDocumentCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["KnowledgeDocumentResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  search_passages_v1_documents_passages_get: {
+    parameters: {
+      query: {
+        q: string;
+        collection_id?: string | null;
+        mode?: "lexical" | "hybrid";
+        limit?: number;
+        offset?: number;
+      };
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentPassageResults"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  embedding_status_v1_documents_passages_status_get: {
+    parameters: {
+      query?: {
+        collection_id?: string | null;
+      };
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentEmbeddingStatus"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  index_passages_v1_documents_passages_index_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentEmbeddingIndexRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentEmbeddingIndexResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  clear_index_v1_documents_passages_index_delete: {
+    parameters: {
+      query?: {
+        collection_id?: string | null;
+      };
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_reminders_v1_documents_reminders_get: {
+    parameters: {
+      query?: {
+        document_id?: string | null;
+        status?: ("open" | "done" | "dismissed") | null;
+        until?: string | null;
+        limit?: number;
+        offset?: number;
+      };
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentReminderList"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_reminder_v1_documents_reminders_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentReminderCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentReminder"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  suggest_reminders_v1_documents_reminders_proposals__document_id__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentReminderProposals"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  confirm_reminder_v1_documents_reminders_confirm_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentReminderConfirm"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentReminder"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_reminder_v1_documents_reminders__reminder_id__patch: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        reminder_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentReminderUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentReminder"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  compare_versions_v1_documents_versions_compare_get: {
+    parameters: {
+      query: {
+        older_id: string;
+        newer_id: string;
+        older_page?: number;
+        newer_page?: number;
+      };
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentVersionComparison"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  suggest_versions_v1_documents_versions__document_id__suggestions_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentVersionSuggestions"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   list_documents_v1_documents_get: {
     parameters: {
       query?: {
@@ -36331,6 +39308,8 @@ export interface operations {
               | "asset"
               | "project"
               | "debt"
+              | "dish"
+              | "funding_program_version"
             )
           | null;
         entity_id?: string | null;
@@ -36350,6 +39329,20 @@ export interface operations {
           | null;
         status?: ("pending" | "processing" | "ready" | "failed") | null;
         q?: string | null;
+        tag?: string | null;
+        sort?:
+          | (
+              | "uploaded_desc"
+              | "uploaded_asc"
+              | "document_date_desc"
+              | "document_date_asc"
+              | "title_asc"
+              | "title_desc"
+            )
+          | null;
+        link_state?: ("linked" | "unlinked") | null;
+        review_state?: ("inbox" | "filed") | null;
+        collection_id?: string | null;
         limit?: number;
         offset?: number;
       };
@@ -36405,6 +39398,312 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HouseholdDocumentUpload"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_document_tags_v1_documents_tags_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": string[];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  document_summary_v1_documents_summary_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HouseholdDocumentSummary"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_collections_v1_documents_collections_get: {
+    parameters: {
+      query?: {
+        document_id?: string | null;
+      };
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HouseholdDocumentCollection"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_collection_v1_documents_collections_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HouseholdDocumentCollectionCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HouseholdDocumentCollection"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_collection_v1_documents_collections__collection_id__delete: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        collection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_collection_v1_documents_collections__collection_id__patch: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        collection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HouseholdDocumentCollectionUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HouseholdDocumentCollection"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  add_collection_document_v1_documents_collections__collection_id__documents__document_id__put: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        collection_id: string;
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  remove_collection_document_v1_documents_collections__collection_id__documents__document_id__delete: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        collection_id: string;
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  review_documents_v1_documents_review_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HouseholdDocumentReviewRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HouseholdDocumentReviewResult"];
         };
       };
       /** @description Validation Error */
@@ -36522,6 +39821,74 @@ export interface operations {
       };
     };
   };
+  suggest_document_metadata_v1_documents__document_id__metadata_suggest_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HouseholdDocumentMetadataSuggestion"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  suggest_filing_v1_documents__document_id__filing_suggestions_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HouseholdDocumentFilingSuggestions"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   download_document_v1_documents__document_id__download_get: {
     parameters: {
       query?: {
@@ -36560,7 +39927,9 @@ export interface operations {
   };
   document_page_v1_documents__document_id__pages__page_number__get: {
     parameters: {
-      query?: never;
+      query?: {
+        max_edge?: number;
+      };
       header?: {
         "X-Household-Id"?: string | null;
         authorization?: string | null;
@@ -36792,6 +40161,53 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HouseholdDocumentDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  global_search_v1_search_get: {
+    parameters: {
+      query: {
+        q: string;
+        scope?:
+          | "all"
+          | "documents"
+          | "contracts"
+          | "transactions"
+          | "insurance"
+          | "projects"
+          | "funding"
+          | "assets"
+          | "dishes"
+          | "accounts"
+          | "goals";
+        per_domain?: number;
+      };
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GlobalSearchResult"];
         };
       };
       /** @description Validation Error */
@@ -41566,6 +44982,78 @@ export interface operations {
           "application/json": {
             [key: string]: number;
           };
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  suggest_document_recipe_v1_dishes_recipe_suggestion_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RecipeDocumentInput"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RecipeDocumentSuggestion"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_document_recipe_v1_dishes_from_document_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RecipeDocumentImport"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["app__schemas__grocery__DishResponse"];
         };
       };
       /** @description Validation Error */
@@ -46716,6 +50204,75 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["FundingProgramDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_funding_program_versions_v1_funding_programs__program_id__versions_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        program_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FundingProgramVersionRef"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_funding_program_version_v1_funding_programs__program_id__versions__version_id__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        program_id: string;
+        version_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FundingProgramVersionDetail"];
         };
       };
       /** @description Validation Error */

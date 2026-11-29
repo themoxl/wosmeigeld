@@ -7,7 +7,7 @@ import { AuthProvider } from "../auth/AuthProvider";
 import { HouseholdProvider } from "../household/HouseholdProvider";
 import { ExplorerPage } from "../pages/ExplorerPage";
 
-// Buchungs-Explorer (docs/ANALYSE-EXPLORER-PLAN.md, Baustein C).
+// Buchungs-Explorer.
 //
 // Geprueft wird das, was die Seite gegenueber dem Register ausmacht: Filter
 // je Spalte gegen den Server, mehrstufige Gruppierung mit aufklappbaren
@@ -206,6 +206,32 @@ describe("Explorer", () => {
     // Spalte bleiben.
     expect(screen.getByRole("columnheader", { name: "Betrag" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Kategorie" })).toBeInTheDocument();
+  });
+
+  it("zeigt aktive Zusatzfilter und behält den Suchentwurf beim Umschalten", async () => {
+    renderExplorer();
+    await screen.findByText("Nordlicht Bäckerei");
+
+    const search = screen.getByRole("searchbox", { name: "Volltextsuche" });
+    await userEvent.type(search, "Bäckerei");
+    const summary = screen.getByText("Weitere Filter", { selector: "summary" });
+    const details = summary.closest("details");
+    expect(details).not.toHaveAttribute("open");
+    await userEvent.click(summary);
+    await userEvent.click(screen.getByRole("checkbox", { name: "Umbuchungen einbeziehen" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Nur On-Budget-Konten" }));
+
+    await waitFor(() => {
+      expect(analyticsBodies.at(-1)).toMatchObject({
+        include_transfers: true,
+        only_on_budget: true,
+      });
+    });
+    expect(analyticsBodies.at(-1)?.search).toBeFalsy();
+    expect(search).toHaveValue("Bäckerei");
+    expect(summary).toHaveTextContent("Weitere Filter (2)");
+    await userEvent.click(summary);
+    expect(details).not.toHaveAttribute("open");
   });
 
   it("schickt einen Spaltenfilter als Bedingung an den Server", async () => {

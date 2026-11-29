@@ -1,4 +1,4 @@
-"""Importpipeline fuer den dynamischen Foerderkatalog (Plan 6.5/6.6):
+"""Importpipeline fuer den dynamischen Foerderkatalog:
 Adapter-Schnittstelle, sichere XML-Normalisierung und transaktionale
 Veroeffentlichung neuer Programmversionen. Ein einzelner fehlerhafter
 Datensatz haelt den gesamten Lauf an (`failed`), statt einen Katalog halb zu
@@ -7,8 +7,8 @@ neue Versionen erst am Ende einer einzigen Transaktion geschrieben werden.
 
 `FoerderdatenbankXmlAdapter.fetch()` ist bewusst NICHT gegen einen echten
 Endpunkt verdrahtet: der offizielle Open-Data-Feed wurde in dieser
-Implementierung nicht gegen die tatsaechliche Quelle verifiziert (Plan 6.5
-verlangt genau das vor Produktivbetrieb). `parse()` ist dagegen vollstaendig
+Implementierung nicht gegen die tatsaechliche Quelle verifiziert (genau das ist vor dem
+Produktivbetrieb noetig). `parse()` ist dagegen vollstaendig
 implementiert und getestet (`tests/test_funding_import_service.py`) -- gegen
 ein dokumentiertes, plausibles XML-Format, das vor dem produktiven Einsatz
 gegen die echte Quelle zu pruefen ist."""
@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 _MAX_PAYLOAD_BYTES = 20 * 1024 * 1024
 _FETCH_TIMEOUT_SECONDS = 30.0
-_USER_AGENT = "FinanzplanerFoerderkatalog/1.0 (lokale Haushaltsplanung, siehe Plan 6.6)"
+_USER_AGENT = "FinanzplanerFoerderkatalog/1.0 (lokale Haushaltsplanung)"
 
 
 class FundingImportError(Exception):
@@ -94,8 +94,8 @@ class FundingCatalogAdapter(Protocol):
 
 
 class FoerderdatenbankXmlAdapter:
-    """Adapter fuer den offiziellen Foerderdatenbank.de-Open-Data-Export
-    (Plan 6.5). `fetch()` ruft absichtlich `NotImplementedError` -- siehe
+    """Adapter fuer den offiziellen Foerderdatenbank.de-Open-Data-Export.
+    `fetch()` ruft absichtlich `NotImplementedError` -- siehe
     Moduldokstring. Erwartetes, aber nicht gegen die echte Quelle
     verifiziertes XML-Format je Programm-Element:
 
@@ -119,8 +119,8 @@ class FoerderdatenbankXmlAdapter:
 
     Nur die Kopfdaten (Identifikation, Traeger, Region, Gueltigkeit) kommen
     aus dem XML; `criteria_json`/`benefit_json` bleiben `discovery_only`, bis
-    ein kuratiertes Overlay (Plan 6.5) sie mit echten Rechenregeln anreichert
-    -- das XML selbst enthaelt laut Planbeschreibung keine maschinenlesbare
+    ein kuratiertes Overlay sie mit echten Rechenregeln anreichert
+    -- das XML selbst enthaelt keine maschinenlesbare
     Regel-DSL."""
 
     provider_key = "foerderdatenbank_de"
@@ -131,7 +131,7 @@ class FoerderdatenbankXmlAdapter:
     async def fetch(self, previous_etag: str | None) -> CatalogPayload:
         raise NotImplementedError(
             "FoerderdatenbankXmlAdapter.fetch() ist ein vorbereiteter, aber "
-            "nicht produktiv geschalteter Endpunkt-Aufruf (Plan 6.5: "
+            "nicht produktiv geschalteter Endpunkt-Aufruf ("
             "Programmstaende muessen vor Produktivbetrieb gegen die "
             "offizielle Quelle verifiziert werden). Fuer echten Netzzugriff "
             "diese Methode mit dem verifizierten Feed-URL/-Format ersetzen."
@@ -239,8 +239,8 @@ async def run_catalog_import(
         content_hash = hashlib.sha256(payload.content).hexdigest()
 
         if last_success is not None and last_success.source_content_hash == content_hash:
-            # Identische Payload wie beim letzten erfolgreichen Lauf (Plan
-            # 6.6.2): idempotent uebersprungen, kein Programm einzeln
+            # Identische Payload wie beim letzten erfolgreichen Lauf:
+            # idempotent uebersprungen, kein Programm einzeln
             # gegengeprueft, daher bleiben die Zaehlspalten bei ihrem
             # DB-Default 0 statt eine (falsche) Einzelpruefung vorzutaeuschen.
             await session.execute(
@@ -274,7 +274,7 @@ async def run_catalog_import(
             programs_unchanged=summary.programs_unchanged,
         )
     except Exception as exc:
-        # Plan 6.6.5: ein fehlerhafter Lauf haelt den gesamten Release an; da
+        # Ein fehlerhafter Lauf haelt den gesamten Release an; da
         # neue Programmversionen nur am Ende von _publish_drafts() (eigene,
         # bereits committete Arbeit je Programm) entstehen, bleibt der zuletzt
         # gute Katalog unveraendert erreichbar.
@@ -411,7 +411,7 @@ async def _publish_drafts(
 
 
 async def fetch_via_http(feed_url: str, previous_etag: str | None) -> CatalogPayload:
-    """Gemeinsamer, sicherer HTTP-Abruf fuer echte Adapter (Plan 6.6.1):
+    """Gemeinsamer, sicherer HTTP-Abruf fuer echte Adapter:
     Timeout, Groessenlimit, ETag-Weiterreichung und eindeutige User-Agent-
     Kennung. Wird bewusst NICHT von `FoerderdatenbankXmlAdapter.fetch()`
     aufgerufen, solange der reale Feed-URL/-Format nicht verifiziert ist

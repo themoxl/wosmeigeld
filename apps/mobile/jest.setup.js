@@ -7,7 +7,7 @@
 // 15 Sekunden spaeter. (package.json erlaubt keinen Kommentar, deshalb hier.)
 //
 // Jest-Setup fuer die Expo-App. Die drei nativen Module, die der
-// Offline-Kern aus Phase 9 verwendet (AsyncStorage, NetInfo, expo-crypto),
+// Offline-Kern verwendet (AsyncStorage, NetInfo, expo-crypto),
 // haben in der Node-Testumgebung keine native Gegenseite und werden hier
 // zentral durch die offiziellen bzw. minimale eigene Mocks ersetzt.
 

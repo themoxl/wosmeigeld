@@ -1,8 +1,8 @@
-"""Reine Kostenformel-Tests fuer project_calculation_service (Plan 4.4/5.6).
+"""Reine Kostenformel-Tests fuer project_calculation_service.
 
-Die vollen Doppelzaehlungs-Referenzfaelle aus Plan 15.2 (Konto+Sparziel, zwei
-Projekte, Foerderkredit vs. Zuschuss, ...) brauchen die Finanzierungs-Services
-aus P2 und werden dort ergaenzt. Hier: die reinen Kostenformeln selbst.
+Die vollen Doppelzaehlungs-Referenzfaelle (Konto+Sparziel, zwei Projekte,
+Foerderkredit vs. Zuschuss, ...) brauchen die Finanzierungs-Services und stehen
+dort. Hier: die reinen Kostenformeln selbst.
 """
 
 import pytest

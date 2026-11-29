@@ -1,6 +1,6 @@
 import type { ServiceStatus } from "@finanzplaner/contracts";
 
-// Farbzuordnung laut Aufgabenstellung / Abschnitt 16:
+// Farbzuordnung:
 // ok -> positive (Waldgruen), degraded -> highlight (Gold),
 // down -> warning (Koralle), unknown -> neutrale Border-/Textfarbe.
 const STATUS_LABEL: Record<ServiceStatus, string> = {

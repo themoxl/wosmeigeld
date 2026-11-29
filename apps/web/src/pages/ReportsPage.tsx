@@ -25,24 +25,23 @@ import { VariableCostsReport } from "./reports/VariableCostsReport";
 import { YearComparisonReport } from "./reports/YearComparisonReport";
 import {
   categoryMonthlyQuery,
+  expenseReconciliationQuery,
   groupMonthlyQuery,
   payeeMonthlyQuery,
 } from "./reports/reportQueries";
 
-// Berichte (docs/ANALYSE-EXPLORER-PLAN.md, Baustein E).
+// Berichte.
 //
 // Vorher: zwei Tabellen ohne Filter und ohne Drilldown. Jetzt Register mit
-// gemeinsamem Kopf, Diagrammen und der Zusage aus Leitplanke 1 - von jeder
+// gemeinsamem Kopf, Diagrammen und einer festen Zusage - von jeder
 // Zahl fuehrt hoechstens ein Klick zu den Buchungen dahinter.
 //
-// Ausnahme ist das Register "Fixkosten" (docs/VERTRAEGE-FIXKOSTEN-PLAN.md,
-// Abschnitt 12): seine Zeitreihe stammt aus contract_amount_history, also aus
+// Ausnahme ist das Register "Fixkosten": seine Zeitreihe stammt aus contract_amount_history, also aus
 // VEREINBARTEN Betraegen. Dahinter liegen keine Buchungen, zu denen ein
 // Drilldown fuehren koennte - eine Jahrespraemie ist in allen zwoelf Monaten
 // vereinbart und in genau einem gebucht.
 //
-// Aus demselben Grund ist "Vorhaben" (docs/VORHABEN-GROSSINVESTITIONEN-
-// PLAN.md, Abschnitt 11.7) ein eigenes Register mit eigenem Datenpfad: eine
+// Aus demselben Grund ist "Vorhaben" ein eigenes Register mit eigenem Datenpfad: eine
 // Bausumme haengt an Kostenpositionen/Tilgungsplaenen, nicht an
 // transaction_splits (siehe Modul-Docstring von analytics_service.py - der
 // Explorer ist an dieses Koerungsgrain gebunden, ein Join ueber
@@ -79,6 +78,7 @@ export function ReportsPage() {
   const categoryQuery = useMemo(() => categoryMonthlyQuery(months), [months]);
   const payeeQuery = useMemo(() => payeeMonthlyQuery(months), [months]);
   const groupQuery = useMemo(() => groupMonthlyQuery(months), [months]);
+  const reconciliationQuery = useMemo(() => expenseReconciliationQuery(months), [months]);
 
   const trend = useQuery({
     queryKey: ["cashflow-trend", householdId, months],
@@ -101,6 +101,7 @@ export function ReportsPage() {
   const categories = useAnalyticsQuery(categoryQuery, register === "kategorien");
   const payees = useAnalyticsQuery(payeeQuery, register === "empfaenger");
   const groups = useAnalyticsQuery(groupQuery, register === "ueberblick");
+  const reconciliation = useAnalyticsQuery(reconciliationQuery, register === "ueberblick");
 
   const activeResult =
     register === "kategorien"
@@ -137,31 +138,33 @@ export function ReportsPage() {
     new Intl.DateTimeFormat("de-DE").format(new Date(`${value}T12:00:00`));
 
   return (
-    <section className="page">
+    <section className="page reports-page">
       <div className="page-header">
-        <div>
-          <h1 className="page-heading">Berichte</h1>
-          <p className="placeholder-note">
-            Jede Zahl lässt sich anklicken und führt zu den Buchungen dahinter.
-          </p>
-        </div>
-        <div className="direction-toggle">
-          {MONTH_COUNTS.map((count) => (
-            <button
-              key={count}
-              type="button"
-              className={`direction-btn ${months === count ? "direction-btn--active" : ""}`}
-              onClick={() => setMonths(count)}
-            >
-              {count} Monate
-            </button>
-          ))}
-        </div>
+        <h1 className="page-heading">Berichte</h1>
+        {register !== "vergleich" && register !== "vorhaben" && (
+          <div className="direction-toggle" role="group" aria-label="Zeitraum">
+            {MONTH_COUNTS.map((count) => (
+              <button
+                key={count}
+                type="button"
+                className={`direction-btn ${months === count ? "direction-btn--active" : ""}`}
+                aria-pressed={months === count}
+                onClick={() => {
+                  if (months === count) return;
+                  setMonths(count);
+                  setDrilldown(null);
+                }}
+              >
+                {count} Monate
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <p className="report-scope" data-testid="report-scope">
         {register === "vergleich"
-          ? "Like-for-like Jahresvergleich · nur vollständige Monate · Transfers aus · nur Budgetkonten"
+          ? "Gleicher Zeitraum · nur vollständige Monate · Budgetkonten · ohne Umbuchungen"
           : register === "fixkosten"
             ? `Letzte ${months} Monate · vereinbarte Vertragsbeträge`
             : register === "variabel"
@@ -170,12 +173,16 @@ export function ReportsPage() {
                 `Letzte ${months} vollständige Monate · ohne vertragsgedeckte Kategorien`
               : register === "vorhaben"
                 ? "Aktive Vorhaben · ausgewähltes Szenario"
-                : `Letzte ${months} Monate · Transfers aus · nur Budgetkonten`}
+                : "Budgetkonten · ohne Umbuchungen"}
         {scopeFrom && scopeTo ? ` · ${dateLabel(scopeFrom)}–${dateLabel(scopeTo)}` : ""}
-        {activePeriodIsPartial ? " · letzter Monat laufend/unvollständig" : ""}
+        {activePeriodIsPartial ? " · letzter Monat läuft" : ""}
       </p>
 
-      <div className="filter-tabs" role="tablist">
+      <div
+        className="filter-tabs reports-page__registers"
+        role="tablist"
+        aria-label="Berichtsbereiche"
+      >
         {REGISTERS.map((entry) => (
           <button
             key={entry.key}
@@ -183,7 +190,11 @@ export function ReportsPage() {
             role="tab"
             aria-selected={register === entry.key}
             className={`filter-tab ${register === entry.key ? "filter-tab--active" : ""}`}
-            onClick={() => setRegister(entry.key)}
+            onClick={() => {
+              if (register === entry.key) return;
+              setRegister(entry.key);
+              setDrilldown(null);
+            }}
           >
             {entry.label}
           </button>
@@ -198,6 +209,9 @@ export function ReportsPage() {
           groups={groups.data}
           groupsLoading={groups.isLoading}
           groupsError={groups.isError}
+          reconciliation={reconciliation.data}
+          reconciliationLoading={reconciliation.isLoading}
+          reconciliationError={reconciliation.isError}
           rowsQuery={rowsQuery}
           onOpen={(title, query) => setDrilldown({ title, query })}
         />
@@ -247,7 +261,7 @@ export function ReportsPage() {
       {drilldown && (
         <TransactionDrilldown
           title={drilldown.title}
-          subtitle="Buchungen hinter dieser Zahl"
+          subtitle="Buchungen zum Betrag"
           query={drilldown.query}
           onClose={() => setDrilldown(null)}
         />
@@ -405,7 +419,7 @@ function FixedCostsRegister({
         </p>
         <Chart
           option={stackedBarOption(chartResult, "date:month", "contract_type", "sum_amount")}
-          height={320}
+          height={360}
           description="Vereinbarte Fixkosten je Monat, gestapelt nach Vertragsart."
           tableFallback={<FixedCostsTable months={months} />}
         />
@@ -495,7 +509,7 @@ function FixedCostsTable({ months }: { months: FixedCostsMonthData[] }) {
 }
 
 /**
- * Register "Vorhaben" (docs/VORHABEN-GROSSINVESTITIONEN-PLAN.md, 11.7):
+ * Register "Vorhaben":
  * Forecast/Ist/Abweichung und Finanzierungskosten je aktivem Vorhaben mit
  * ausgewaehltem Szenario.
  *

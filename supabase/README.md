@@ -52,10 +52,9 @@ Zwei frueher hier stehende Regeln gelten **nicht mehr**:
   angehaengt, sonst entsteht dieselbe Chronologie nur ohne Dateinamen.
 - **Additiv und idempotent** schreiben (`create table if not exists`,
   `alter table ... add column if not exists`, `drop policy if exists` vor
-  `create policy`, `drop constraint if exists` vor `add constraint`). Das
-  bleibt noetig: die bestehende Entwicklungsdatenbank wird nicht bei jeder
-  Aenderung neu aufgebaut, die Datei muss also gegen eine bereits migrierte
-  Datenbank erneut laufen koennen.
+  `create policy`, `drop constraint if exists` vor `add constraint`).
+  Wiederholbare Teilabschnitte helfen dem Schemaabgleich; die gesamte
+  Baseline wird fuer die Zieldatenbank jedoch nicht erneut ausgefuehrt.
 - Kopfkommentar am Abschnitt: welches Problem, und warum so geloest.
 - Neue haushaltsgebundene Tabellen brauchen `household_id`, aktivierte
   Row-Level-Security und Policies analog zum Bestand (Lesen ueber
@@ -70,15 +69,15 @@ Zwei frueher hier stehende Regeln gelten **nicht mehr**:
 
 ### Aktueller Stand
 
-| Datei             | Inhalt                                      |
-| ----------------- | ------------------------------------------- |
-| `0001_schema.sql` | das vollstaendige Datenmodell, ~4050 Zeilen |
+| Datei             | Inhalt                        |
+| ----------------- | ----------------------------- |
+| `0001_schema.sql` | das vollstaendige Datenmodell |
 
 Entstanden in drei Zusammenfuehrungen: zuerst aus elf Einzelmigrationen
 (`0001_init.sql` .. `0011_classification_runs.sql`), dann am 2026-08-03 aus
 den inzwischen erneut angewachsenen `0002_audit_log.sql` ..
 `0014_contracts.sql`, zuletzt am 2026-08-04 aus
-`0015_contract_intelligence.sql` (Phase 4 der Vertragsverwaltung). Jedes Mal in
+`0015_contract_intelligence.sql` (Vertragsintelligenz). Jedes Mal in
 unveraenderter Anwendungsreihenfolge.
 
 Die zweite Zusammenfuehrung wurde gegen zwei frisch aufgesetzte Datenbanken
@@ -95,18 +94,25 @@ also exakt der Weg aus `infra/backup/restore_test.sh` - ergaben dieselben
 ### Anwenden
 
 `supabase start` / `supabase db reset` wenden alles in
-`supabase/migrations/` in Dateinamensreihenfolge an (feste CLI-Vorgabe, kein
-konfigurierbarer Pfad). Deshalb bleibt der Ordner bestehen, auch wenn nur
-eine Datei darin liegt. `supabase db reset` ist damit jederzeit ein sauberer
-Weg, die lokale DB auf den aktuellen Schema-Stand zu bringen.
+`supabase/migrations/` in Dateinamensreihenfolge auf eine frische Datenbank an.
+`supabase db reset` loescht bestehende lokale Daten und ist nur fuer eine
+entbehrliche Testdatenbank gedacht. Die Baseline ist nicht insgesamt zur
+wiederholten Ausfuehrung gegen eine befuellte Datenbank geeignet.
 
-Ohne installierte Supabase CLI laesst sich das Schema auch direkt gegen die
-lokale Postgres-Instanz anwenden (dank Idempotenz auch gegen eine bereits
-befuellte Datenbank):
+Fuer vorhandene Installationen wird der datenerhaltende Soll-/Ist-Abgleich
+aus dem Repo-Root verwendet. Zuerst den Aenderungsplan pruefen, erst danach
+mit Sicherung anwenden:
 
 ```bash
-python -c "import psycopg; c=psycopg.connect('postgresql://postgres:postgres@127.0.0.1:55322/postgres'); c.execute(open('supabase/migrations/0001_schema.sql',encoding='utf-8').read()); c.commit()"
+python scripts/schema_sync.py --target local
+python scripts/schema_sync.py --target local --apply
 ```
 
+Bei der Aufteilung der KI-Warteschlange wird der bisherige gemeinsame
+Unique-Index `ai_tasks_one_running_uniq` durch je einen Index fuer Thea und
+Hintergrundaufgaben ersetzt. Das erfordert einen geprueften Schemaabgleich
+vor dem Start der neuen Worker-Version. Der automatische Update-Modus
+`--nur-erweitern` laesst diesen Index-Umbau bewusst nicht ungeprueft zu.
+
 `seed/` enthaelt spaeter ausschliesslich synthetische Demodaten fuer einen
-Demohaushalt (Phase 10), niemals produktive Bankdaten (Abschnitt 5, Punkt 10).
+Demohaushalt, niemals produktive Bankdaten.

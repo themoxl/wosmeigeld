@@ -21,7 +21,7 @@ import type {
 } from "../lib/types";
 
 /**
- * Gespeicherte Haushaltsszenarien (Plan Stufe 7).
+ * Gespeicherte Haushaltsszenarien.
  *
  * `household_scenarios` ist ab jetzt das kanonische Szenariosystem; die
  * Fixkostenszenarien sind darin aufgegangen. Ein gespeichertes Szenario ist
@@ -148,12 +148,7 @@ export function useScenarioComparison(scenarioIds: string[], includeSavings: boo
   return useQuery<ScenarioComparisonResponse>({
     queryKey: [SCENARIO_QUERY_KEY, selectedHouseholdId, "compare", ids.join(","), includeSavings],
     queryFn: () =>
-      compareScenarios(
-        accessToken as string,
-        selectedHouseholdId as string,
-        ids,
-        includeSavings,
-      ),
+      compareScenarios(accessToken as string, selectedHouseholdId as string, ids, includeSavings),
     enabled: Boolean(accessToken && selectedHouseholdId && ids.length > 0),
   });
 }

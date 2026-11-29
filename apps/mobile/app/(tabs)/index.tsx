@@ -42,7 +42,7 @@ const HEADER_DATE_FORMATTER = new Intl.DateTimeFormat("de-DE", {
   month: "long",
 });
 
-/** Tageszeit-Gruss wie im Showcase. */
+/** Tageszeit-Gruss im Kopf des Bildschirms. */
 function greetingFor(date: Date): string {
   const hour = date.getHours();
   if (hour < 11) return "Guten Morgen";
@@ -51,7 +51,7 @@ function greetingFor(date: Date): string {
 }
 
 /**
- * Bildschirm "Heute" (docs/mobile_redesign_showcase.html, Abschnitt 1).
+ * Bildschirm "Heute".
  *
  * Reihenfolge ist hier die Aussage: erst "wie viel kann ich heute ausgeben",
  * dann "worauf steht es", dann "was kommt", zuletzt "was war". Alles, was

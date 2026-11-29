@@ -1,4 +1,4 @@
-"""Erste Push-Benachrichtigungsart (Phase 9): "Fixkosten in Kuerze faellig".
+"""Erste Push-Benachrichtigungsart: "Fixkosten in Kuerze faellig".
 
 Ausgewaehlt statt "offene Importpruefung", weil die Faelligkeit eines Vertrags
 eine eindeutige, einfache Grenze mit einem natuerlichen Dedup-Schluessel
@@ -45,8 +45,8 @@ async def check_due_recurring() -> None:
     """Sucht faellige Vertraege ohne bereits gesendete Benachrichtigung fuer
     dieses Vorkommen, sendet eine Push-Nachricht je registriertem
     Geraet der aktiven Haushaltsmitglieder und markiert den Vertrag
-    anschliessend als benachrichtigt (Architekturplan Abschnitt 13: keine
-    konkreten Betraege im Push-Inhalt)."""
+    anschliessend als benachrichtigt (Architekturregel: keine konkreten
+    Betraege im Push-Inhalt)."""
     session_factory = get_session_factory()
     async with session_factory() as session:
         result = await session.execute(_DUE_QUERY)

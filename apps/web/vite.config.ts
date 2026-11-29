@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
-// Siehe apps/web/README.md und FINANZ_APP_ARCHITEKTURPLAN.md Abschnitt 10.
+// Siehe apps/web/README.md.
 export default defineConfig({
   // Die einzige .env des Projekts liegt im Monorepo-Root (siehe .env.example).
   // Ohne envDir sucht Vite sie im Projektstammverzeichnis (apps/web/) - dort

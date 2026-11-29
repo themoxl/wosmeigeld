@@ -9,7 +9,7 @@ import { InlineQueryState } from "./InlineQueryState";
 import { Badge, Card, CardLabel, Money, PacingBar } from "./ui";
 
 /**
- * Leitkarte von "Heute" (Showcase, Abschnitt 1): beantwortet die eine Frage,
+ * Leitkarte von "Heute": beantwortet die eine Frage,
  * wegen der man die App im Alltag oeffnet - "wie viel kann ich heute noch
  * ausgeben?".
  *
