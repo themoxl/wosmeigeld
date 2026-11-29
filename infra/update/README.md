@@ -24,13 +24,13 @@ nichts.
    1. Images holen – die laufende Version bleibt dabei ungestört.
    2. Schema prüfen (`scripts/schema_sync.py --nur-erweitern`). Automatisch
       läuft nur, was nichts löscht oder umbaut: neue Tabellen, Spalten,
-      Indizes, Funktionen, Zugriffsregeln. Dazu kommen die Rechte
-      (`grant`/`revoke`): Jede Tabelle, Spalte, Sequenz und Funktion bekommt
-      genau die Rechte, die eine frisch aus dem Schema aufgebaute Datenbank
-      hätte. Neue Tabellen erben sonst die breiten Vorgaberechte der
-      Datenbank. Entzogen wird nur, was das Schema nicht vergibt. Rollen, die
-      das Schema nicht kennt, bleiben unberührt. Vorher wird das Schema
-      `public` samt Daten nach `update-daten/sicherungen/` gesichert.
+      Indizes, Funktionen, Zugriffsregeln. Dazu kommen die Rechte, aber nur
+      in eine Richtung: Was eine frisch aus dem Schema aufgebaute Datenbank
+      nicht vergibt, wird entzogen (etwa Schreibrechte auf dem nur lesbaren
+      Dokumentverlauf). Erweitert werden Rechte nie – eine sparsamer
+      eingerichtete Installation bleibt sparsam. Rollen, die das Schema nicht
+      kennt, bleiben unberührt. Vorher wird das Schema `public` samt Daten
+      nach `update-daten/sicherungen/` gesichert.
    3. Stack-Dateien des Release übernehmen (`docker-compose.yml`,
       `infra/caddy/`, …; die vorigen liegen in `update-daten/stack-vorher/`).
    4. `WOSMEIGELD_VERSION` in der `.env` umstellen und neu starten.

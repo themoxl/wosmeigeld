@@ -52,7 +52,7 @@ def test_rechteabgleich_entzieht_nur_was_der_sollstand_nicht_vergibt() -> None:
     """Eine Tabelle mit den zu breiten Vorgaberechten einer neuen Tabelle.
 
     Der Abgleich entzieht anon/authenticated, was das Schema nicht vergibt,
-    vergibt das Fehlende, laesst eine im Sollstand nicht vorkommende Rolle
+    vergibt nichts dazu, laesst eine im Sollstand nicht vorkommende Rolle
     (service_role) unberuehrt und vergibt Spaltenrechte nach einem Entzug
     auf der Tabelle neu (ein solcher Entzug nimmt sie mit). Ein zweiter
     Durchlauf findet nichts mehr.

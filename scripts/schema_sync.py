@@ -49,7 +49,14 @@ Datenbank und erzeugt ausschliesslich grant/revoke:
 
   - entzogen wird nur, was der Sollstand NICHT vergibt, und nur Rollen, die im
     Sollstand vorkommen (plus PUBLIC). Andere Rollen bleiben unberuehrt;
-  - vergeben wird, was fehlt.
+  - vergeben wird nichts: der Abgleich erweitert nie Rechte. Ausnahme sind
+    Spaltenrechte, die ein Entzug auf der Tabelle mitnimmt - die kommen
+    wieder dazu. Der Sollstand entsteht im Supabase-Abbild und traegt dessen
+    breite Vorgaberechte (alles fuer anon, authenticated und service_role);
+    eine Installation, die sparsamer eingerichtet ist, soll das bleiben.
+    Was die App braucht, vergibt die Schemadatei ohnehin ueber ihre eigenen
+    Vorgaberechte (authenticated: lesen, schreiben, ausfuehren) - neue
+    Tabellen und Funktionen bekommen es beim Anlegen.
 
 Die Vorschau entsteht auf der Kopie des Iststands, nachdem dort der
 Strukturunterschied eingespielt wurde (neue Tabellen bekommen dabei dieselben
@@ -254,6 +261,19 @@ def _verbindung(name: str, port: int) -> str:
     return f"postgresql+psycopg2://postgres:postgres@127.0.0.1:{port}/postgres"
 
 
+def _einrichtung_fertig(name: str) -> bool:
+    """Hat der Einstiegspunkt des Postgres-Abbilds die Ersteinrichtung beendet?
+
+    Der offizielle Einstiegspunkt (auch im Supabase-Abbild) schreibt nach dem
+    letzten Einrichtungsskript "PostgreSQL init process complete" ins Log und
+    startet erst danach den endgueltigen Server.
+    """
+    protokoll = subprocess.run(
+        ["docker", "logs", name], capture_output=True, encoding="utf-8", errors="replace"
+    )
+    return "init process complete" in (protokoll.stdout or "") + (protokoll.stderr or "")
+
+
 def _starte_wegwerf(name: str, port: int) -> None:
     docker("rm", "-f", name, check=False)
     erreichbar = ["--network", _NETZ] if _NETZ else ["-p", f"{port}:5432"]
@@ -268,9 +288,19 @@ def _starte_wegwerf(name: str, port: int) -> None:
     # reichten nicht immer - der Neustart kam gelegentlich erst danach. Deshalb:
     # der Server gilt erst als bereit, wenn seine Startzeit ueber mehrere
     # Abfragen hinweg gleich bleibt, er also nicht gerade neu gestartet wurde.
+    #
+    # Das allein reicht auf langsamen Geraeten nicht: die Einrichtungsskripte
+    # laufen in einem vorlaeufigen Server, der auf einer Zwei-Kern-NAS gut eine
+    # halbe Minute mit gleicher Startzeit laeuft, bevor er fuer den endgueltigen
+    # Start herunterfaehrt. Deshalb zaehlt die Startzeit erst, wenn der
+    # Einstiegspunkt des Abbilds das Ende der Einrichtung gemeldet hat.
     startzeit = ""
     gleich = 0
-    for _ in range(120):
+    for _ in range(300):
+        if not _einrichtung_fertig(name):
+            gleich = 0
+            time.sleep(1.5)
+            continue
         abfrage = _psql(name, "-t", "-A", "-c", "select pg_postmaster_start_time()")
         if abfrage.returncode == 0 and abfrage.stdout.strip():
             jetzt = abfrage.stdout.strip()
@@ -515,8 +545,10 @@ def rechte_abfrage(soll: Sollrechte) -> str:
     Spaltenrechte einer so entzogenen Art vollstaendig neu vergeben.
 
     Entzogen wird nur, was nicht im Sollstand steht, und nur bei Rollen, die
-    im Sollstand vorkommen (plus PUBLIC). Objekte, die es auf der Datenbank
-    (noch) nicht gibt, bleiben aussen vor - die meldet der Strukturvergleich.
+    im Sollstand vorkommen (plus PUBLIC). Vergeben werden nur die
+    Spaltenrechte, die ein solcher Entzug auf der Tabelle mitnimmt - sonst
+    nichts (siehe DIE RECHTE). Objekte, die es auf der Datenbank (noch) nicht
+    gibt, bleiben aussen vor - die meldet der Strukturvergleich.
     """
     soll_werte = _werte(
         soll.eintraege,
@@ -554,16 +586,13 @@ tabelle_weg as (
   union
   select objekt, empfaenger, recht from weitergabe_weg where art = 'table'
 ),
+-- Nur das: der Entzug auf der Tabelle nimmt diese Spaltenrechte mit - neu
+-- vergeben. Sonst erweitert der Abgleich keine Rechte.
 dazu as (
   select z.art, z.objekt, z.spalte, z.empfaenger, z.recht, z.weitergabe from ziel z
-   where not exists (select 1 from ist i
-                      where (i.art, i.objekt, i.spalte, i.empfaenger, i.recht)
-                          = (z.art, z.objekt, z.spalte, z.empfaenger, z.recht)
-                        and (i.weitergabe or not z.weitergabe))
-      -- Der Entzug auf der Tabelle nimmt diese Spaltenrechte mit: neu vergeben.
-      or (z.art = 'column' and exists (
+   where z.art = 'column' and exists (
             select 1 from tabelle_weg t
-             where (t.objekt, t.empfaenger, t.recht) = (z.objekt, z.empfaenger, z.recht)))
+             where (t.objekt, t.empfaenger, t.recht) = (z.objekt, z.empfaenger, z.recht))
 ),
 anweisungen(stufe, text) as (
   select 1, format('revoke %s on %s %s from %s',
@@ -582,12 +611,7 @@ anweisungen(stufe, text) as (
                    recht, string_agg(spalte, ', ' order by spalte), objekt, empfaenger)
     from weitergabe_weg where art = 'column' group by objekt, empfaenger, recht
   union all
-  select 5, format('grant %s on %s %s to %s%s',
-                   string_agg(recht, ', ' order by recht), art, objekt, empfaenger,
-                   case when weitergabe then ' with grant option' else '' end)
-    from dazu where art <> 'column' group by art, objekt, empfaenger, weitergabe
-  union all
-  select 6, format('grant %s (%s) on table %s to %s%s',
+  select 5, format('grant %s (%s) on table %s to %s%s',
                    recht, string_agg(spalte, ', ' order by spalte), objekt, empfaenger,
                    case when weitergabe then ' with grant option' else '' end)
     from dazu where art = 'column' group by objekt, empfaenger, recht, weitergabe
