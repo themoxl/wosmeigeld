@@ -59,6 +59,7 @@ _CALL_SITES: Final[tuple[str, ...]] = (
     "services/api/app/services/grocery_ai_service.py",
     "services/api/app/services/insights_service.py",
     "services/api/app/services/project_cost_ai_suggestion_service.py",
+    "services/api/app/services/recipe_document_service.py",
     "services/worker/worker/health_documents/processor.py",
 )
 

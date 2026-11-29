@@ -7,6 +7,7 @@ um den Weg dorthin: welche Konten zaehlen, welcher Saldo gilt zum Stichtag,
 welche Faelligkeit entfaellt zugunsten einer bereits vorgemerkten Buchung.
 """
 
+import calendar
 import uuid
 from datetime import date, timedelta
 from typing import Any
@@ -291,16 +292,20 @@ def test_budget_plan_of_a_category_with_a_contract_is_not_counted_as_variable(
     _create_account(household_headers, opening_balance_minor=1_000_000)
     category = _category_id(household_headers)
     next_month = date(TODAY.year + (TODAY.month // 12), TODAY.month % 12 + 1, 1)
-    _set_budget(household_headers, next_month, category, 60_000)
+    # Der Rechenkern setzt je Tag einen gerundeten Gleichbetrag an. Ein fester
+    # Planbetrag wie 60.000 ergaebe nur in 30-Tage-Monaten genau die Monatssumme
+    # (31 Tage: 31 x 1.935 = 59.985) - der Test hinge am Ausfuehrungsdatum.
+    planned = 2_000 * calendar.monthrange(next_month.year, next_month.month)[1]
+    _set_budget(household_headers, next_month, category, planned)
 
     before = _forecast(household_headers, horizon_months=2, granularity="month")
-    assert before["monthly"][1]["variable_minor"] == 60_000
+    assert before["monthly"][1]["variable_minor"] == planned
 
     due = TODAY + timedelta(days=5)
     _create_contract(
         household_headers,
         name="Lieferdienst-Abo",
-        amount_minor=60_000,
+        amount_minor=planned,
         category_id=category,
         next_due_date=due.isoformat(),
         due_day=due.day,
@@ -451,7 +456,12 @@ def test_income_contract_counts_as_an_inflow(household_headers: dict[str, str]) 
     assert result["metrics"]["income_monthly_minor"] == 300_000
     assert result["quality"]["income_count"] == 1
     assert "no_income_sources" not in {warning["code"] for warning in result["warnings"]}
-    assert result["monthly"][0]["income_minor"] == 300_000
+    # In den letzten Tagen eines Monats faellt die erste Zahlung schon in den
+    # Folgemonat - massgeblich ist die Monatszeile der Faelligkeit, nicht Zeile 0.
+    due_month = next(
+        row for row in result["monthly"] if (row["year"], row["month"]) == (due.year, due.month)
+    )
+    assert due_month["income_minor"] == 300_000
 
 
 def test_contract_ending_in_the_horizon_is_reported(

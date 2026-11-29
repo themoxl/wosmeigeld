@@ -19,9 +19,10 @@ from app.services import ai_answers, household_document_queries
 
 STAGE = "grocery_recipe_document"
 PROMPT_VERSION = "recipe-document-v1"
-# A recipe normally fits a few pages. No indiscriminate transmission of books.
+# Datensparsamkeit: ein Rezept steht auf wenigen Seiten, ganze Buecher gehen
+# nicht an das Modell. Wie viel Text dieser Seiten mitgeht, bestimmt das
+# geladene Fenster (_fit_pages) - keine feste Zeichenzahl.
 MAX_SOURCE_PAGES = 24
-MAX_SOURCE_CHARS = 16_000
 
 _SYSTEM_PROMPT = (
     "Du liest ein vorhandenes Rezept fuer einen deutschsprachigen Haushalt aus. "
@@ -73,7 +74,7 @@ _RESPONSE_FORMAT = answers.json_schema_format(
 )
 _SOURCE = text(
     "select d.title, d.status, d.page_count, p.page_number, "
-    "left(p.text, :char_limit) as page_text from household_documents d "
+    "p.text as page_text from household_documents d "
     "left join household_document_pages p "
     "on p.household_id = d.household_id and p.document_id = d.id "
     "where d.household_id = :household_id and d.id = :document_id "
@@ -113,7 +114,6 @@ async def _read_source(
             {
                 "household_id": str(household_id),
                 "document_id": str(document_id),
-                "char_limit": MAX_SOURCE_CHARS + 1,
                 "page_limit": MAX_SOURCE_PAGES + 1,
             },
         )
@@ -125,24 +125,70 @@ async def _read_source(
             status_code=status.HTTP_409_CONFLICT, detail="household_document_not_ready"
         )
     partial = len(rows) > MAX_SOURCE_PAGES or (rows[0].page_count or 0) > MAX_SOURCE_PAGES
-    remaining = MAX_SOURCE_CHARS
     pages: list[tuple[int, str]] = []
     for row in rows[:MAX_SOURCE_PAGES]:
         content = (row.page_text or "").strip()
-        if row.page_number is None or not content:
-            continue
-        if len(content) > remaining:
-            partial = True
-        if remaining > 0:
-            snippet = content[:remaining]
-            pages.append((row.page_number, snippet))
-            remaining -= len(snippet)
+        if row.page_number is not None and content:
+            pages.append((row.page_number, content))
     if not pages:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="household_document_no_readable_text",
         )
     return rows[0].title, pages, partial
+
+
+def _messages(pages: list[tuple[int, str]], partial: bool) -> list[dict[str, Any]]:
+    return [
+        {"role": "system", "content": _SYSTEM_PROMPT},
+        {
+            "role": "user",
+            "content": json.dumps(
+                {
+                    "nur_ausschnitt": partial,
+                    "seiten": [{"seite": n, "text": value} for n, value in pages],
+                },
+                ensure_ascii=False,
+            ),
+        },
+    ]
+
+
+def _fit_pages(
+    pages: list[tuple[int, str]],
+    partial: bool,
+    *,
+    ready: answers.Ready,
+    measurement: llm.Measurement,
+) -> tuple[list[dict[str, Any]], list[tuple[int, str]], bool]:
+    """(Nachrichten, gesendete Seiten, nur Ausschnitt?) nach Passung statt
+    nach fester Zeichenzahl.
+
+    Passt der Text samt Antwortreserve nicht ins geladene Fenster, fallen
+    Seiten von hinten weg (gesucht ist das erste Rezept) und das Modell
+    erfaehrt, dass es nur einen Ausschnitt sieht. Die erste Seite geht immer
+    mit: passt schon sie nicht, lehnt der Gateway mit model_input_too_large
+    und Aufschluesselung ab, statt dass hier still gekuerzt wird. Fehlt eine
+    Groesse der Rechnung, bleibt alles drin - der Gateway nennt den Grund
+    (model_settings_invalid)."""
+    used = list(pages)
+    while True:
+        cut = partial or len(used) < len(pages)
+        messages = _messages(used, cut)
+        if len(used) <= 1:
+            return messages, used, cut
+        try:
+            fits = llm.plan_budget(
+                messages,
+                window=ready.target.window,
+                settings=ready.settings,
+                measurement=measurement,
+            ).fits
+        except llm.BudgetInputError:
+            return messages, used, cut
+        if fits:
+            return messages, used, cut
+        used.pop()
 
 
 async def suggest_recipe(
@@ -156,30 +202,17 @@ async def suggest_recipe(
         raise ai_answers.AIStepError(prepared.reason_code, reasons.describe(prepared.reason_code))
     # Provider errors sometimes echo document content; never persist that detail.
     ready = replace(prepared, scope=replace(prepared.scope, log_error_details=False))
-    request = llm.ChatRequest(
-        messages=[
-            {"role": "system", "content": _SYSTEM_PROMPT},
-            {
-                "role": "user",
-                "content": json.dumps(
-                    {
-                        "nur_ausschnitt": partial,
-                        "seiten": [{"seite": n, "text": value} for n, value in pages],
-                    },
-                    ensure_ascii=False,
-                ),
-            },
-        ],
-        response_format=_RESPONSE_FORMAT,
-    )
-    result = await answers.ask(ready, request, accept=_accept)
+    measurement = await llm.measurement_for(ready.target, ready.settings, ready.scope)
+    messages, sent, partial = _fit_pages(pages, partial, ready=ready, measurement=measurement)
+    request = llm.ChatRequest(messages=messages, response_format=_RESPONSE_FORMAT)
+    result = await answers.ask(ready, request, accept=_accept, measurement=measurement)
     if result.value is None:
         reason = result.reason_code or reasons.MODEL_OUTPUT_UNUSABLE
         raise ai_answers.AIStepError(reason, reasons.describe(reason))
     return RecipeDocumentSuggestion(
         document_id=document_id,
         document_title=title,
-        source_pages=[n for n, _ in pages],
+        source_pages=[n for n, _ in sent],
         partial_source=partial,
         recipe=result.value.recipe,
     )

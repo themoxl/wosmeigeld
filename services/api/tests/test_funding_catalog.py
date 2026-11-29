@@ -13,6 +13,14 @@ from tests.test_household_isolation import _auth_headers, _signup
 
 client = TestClient(app)
 
+# Fester Antragsstichtag innerhalb des Recherchestands der kuratierten
+# Programme (gueltig ab 2026-01-01, Pruefstichtag 2026-11-01). Ohne ihn rechnet
+# der Matchlauf mit dem Szenariostichtag, also dem heutigen Datum. Ist der
+# Pruefstichtag verstrichen, stuft die Engine jeden Treffer absichtlich auf
+# `unknown` (`funding_data_stale`) zurueck -- Tests, die Status oder Betraege
+# pruefen, hingen dann vom Kalenderdatum des Testlaufs ab.
+_APPLICATION_DATE = "2026-08-10"
+
 
 @pytest.fixture()
 def household_headers() -> dict[str, str]:
@@ -110,7 +118,7 @@ def test_funding_check_finds_eligible_national_loan_program(
     scenario = _baseline_scenario(household_headers, project["id"])
     client.put(
         f"/v1/projects/{project['id']}/eligibility-profile",
-        json={"facts": {"self_occupied": True, "application_date": "2026-08-10"},
+        json={"facts": {"self_occupied": True, "application_date": _APPLICATION_DATE},
               "manual_confirmations": []},
         headers=household_headers,
     )
@@ -172,6 +180,7 @@ def test_funding_check_requires_manual_confirmation_for_kfw_300(
                 "self_occupied": True,
                 "children_count": 2,
                 "household_income_year_minor": 9_500_000,
+                "application_date": _APPLICATION_DATE,
             },
             "manual_confirmations": [],
         },
@@ -210,7 +219,10 @@ def test_adopt_match_creates_financing_source(household_headers: dict[str, str])
     scenario = _baseline_scenario(household_headers, project["id"])
     client.put(
         f"/v1/projects/{project['id']}/eligibility-profile",
-        json={"facts": {"self_occupied": True}, "manual_confirmations": []},
+        json={
+            "facts": {"self_occupied": True, "application_date": _APPLICATION_DATE},
+            "manual_confirmations": [],
+        },
         headers=household_headers,
     )
     run = client.post(
@@ -252,7 +264,10 @@ def test_adopt_match_carries_loan_terms_without_inventing_an_interest_rate(
     scenario = _baseline_scenario(household_headers, project["id"])
     client.put(
         f"/v1/projects/{project['id']}/eligibility-profile",
-        json={"facts": {"self_occupied": True}, "manual_confirmations": []},
+        json={
+            "facts": {"self_occupied": True, "application_date": _APPLICATION_DATE},
+            "manual_confirmations": [],
+        },
         headers=household_headers,
     )
     run = client.post(

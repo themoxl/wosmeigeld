@@ -24,8 +24,13 @@ nichts.
    1. Images holen – die laufende Version bleibt dabei ungestört.
    2. Schema prüfen (`scripts/schema_sync.py --nur-erweitern`). Automatisch
       läuft nur, was nichts löscht oder umbaut: neue Tabellen, Spalten,
-      Indizes, Funktionen, Zugriffsregeln. Vorher wird das Schema `public`
-      samt Daten nach `update-daten/sicherungen/` gesichert.
+      Indizes, Funktionen, Zugriffsregeln. Dazu kommen die Rechte
+      (`grant`/`revoke`): Jede Tabelle, Spalte, Sequenz und Funktion bekommt
+      genau die Rechte, die eine frisch aus dem Schema aufgebaute Datenbank
+      hätte. Neue Tabellen erben sonst die breiten Vorgaberechte der
+      Datenbank. Entzogen wird nur, was das Schema nicht vergibt. Rollen, die
+      das Schema nicht kennt, bleiben unberührt. Vorher wird das Schema
+      `public` samt Daten nach `update-daten/sicherungen/` gesichert.
    3. Stack-Dateien des Release übernehmen (`docker-compose.yml`,
       `infra/caddy/`, …; die vorigen liegen in `update-daten/stack-vorher/`).
    4. `WOSMEIGELD_VERSION` in der `.env` umstellen und neu starten.
@@ -49,7 +54,9 @@ docker compose exec updater wosmeigeld-update jetzt --mit-umbau
 ```
 
 Auch dann bricht der Abgleich ab, wenn er Daten löschen müsste
-(`drop table`, `drop column`); das bleibt Handarbeit.
+(`drop table`, `drop column`); das bleibt Handarbeit. Ein `delete` oder
+`update` im Rumpf einer neuen Funktion zählt dabei nicht – der läuft erst
+beim Aufruf, nicht beim Abgleich.
 
 ## Einrichtung
 

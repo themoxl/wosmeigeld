@@ -170,8 +170,9 @@ def _image_tokens(messages: Sequence[Message]) -> int:
             width = height = 0
             if isinstance(url, str) and url.startswith("data:image/png;base64,"):
                 try:
+                    # fest: PNG-Kopf (Signatur, IHDR mit Breite/Hoehe) - Binaerformat, kein Text
                     header = base64.b64decode(url.split(",", 1)[1][:44], validate=True)
-                    if header[:8] == b"\x89PNG\r\n\x1a\n" and len(header) >= 24:
+                    if header.startswith(b"\x89PNG\r\n\x1a\n") and len(header) >= 24:
                         width = int.from_bytes(header[16:20], "big")
                         height = int.from_bytes(header[20:24], "big")
                 except (ValueError, binascii.Error):

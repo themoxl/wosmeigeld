@@ -1,6 +1,7 @@
 """Metadatenvorschläge mit synthetischem OCR-Text und Modellantworten."""
 
 import json
+import math
 from datetime import date
 from types import SimpleNamespace
 from typing import NamedTuple
@@ -152,8 +153,13 @@ def test_accepts_partial_values_and_bounds_normalized_tags() -> None:
 def test_uses_the_loaded_window_to_fit_a_prefix_of_text_pages() -> None:
     pages = [(1, "Rechnung"), (2, "Enthalten"), (3, "Bedingungen " * 300)]
     reserve_share = 0.2
+    # Fenster aus dem Auftrag mit den ersten beiden Seiten ableiten statt fest
+    # beziffern: der Systemauftrag wächst mit jeder Formulierungshilfe.
+    # Genau diese zwei Seiten passen dann neben die Reserve, die dritte nicht.
+    two_pages = llm.chars_of(metadata._messages(pages[:2], len(pages)))
+    window = math.ceil(two_pages / (1 - reserve_share))
     budget = llm.compute(
-        window=1800,
+        window=window,
         messages=metadata._messages(pages, len(pages)),
         chars_per_token=1,
         estimate_error=0,

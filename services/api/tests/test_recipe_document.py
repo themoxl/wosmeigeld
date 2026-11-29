@@ -1,6 +1,7 @@
 """Recipe extraction from synthetic OCR; no model or database service required."""
 
 import json
+import math
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -76,16 +77,69 @@ async def test_unavailable_or_unreadable_documents_never_reach_the_model(
 
 async def test_source_is_household_scoped_and_bounded() -> None:
     household_id, document_id = uuid4(), uuid4()
-    session = _session([_page("x" * (service.MAX_SOURCE_CHARS + 1), count=100)])
+    long_page = "Linsen 200 g. " * 2_000
+    session = _session([_page(long_page, count=100)])
     title, pages, partial = await service._read_source(session, household_id, document_id)
     assert title == "Mein Rezept" and partial
-    assert len(pages[0][1]) == service.MAX_SOURCE_CHARS
+    # Begrenzt wird nach Seiten (Datensparsamkeit), nicht nach fester Zeichenzahl.
+    assert pages == [(1, long_page.strip())]
     statement, params = session.execute.await_args.args
     assert "d.household_id = :household_id" in str(statement)
     assert "p.household_id = d.household_id" in str(statement)
     assert params["household_id"] == str(household_id)
     assert params["document_id"] == str(document_id)
     assert params["page_limit"] == service.MAX_SOURCE_PAGES + 1
+
+
+def test_pages_fit_the_loaded_window_instead_of_a_fixed_char_count() -> None:
+    from app import llm
+
+    settings = llm.LLMSettings(
+        is_enabled=True,
+        min_confidence=0.7,
+        custom_base_url=None,
+        model_name="test-model",
+        temperature=0,
+        request_timeout_seconds=10,
+        answer_reserve_share=0.2,
+        start_chars_per_token=4.0,
+        start_estimate_error=0.0,
+    )
+    measurement = llm.start_measurement(settings)
+    pages = [(n, f"Seite {n}: " + "Zwiebeln fein schneiden. " * 80) for n in (1, 2, 3)]
+
+    def window(size: int) -> llm.WindowInfo:
+        return llm.WindowInfo(size, None, size, "test")
+
+    def fit(size: int) -> tuple[list[dict], list[tuple[int, str]], bool]:
+        ready = ai_answers.Ready(
+            settings,
+            llm.Target("http://model.invalid/v1", "test-model", window(size)),
+            llm.CallScope(AsyncMock(spec=AsyncSession), uuid4(), service.STAGE, "test"),
+        )
+        return service._fit_pages(pages, False, ready=ready, measurement=measurement)
+
+    # Grosses Fenster: alle Seiten gehen mit, kein Ausschnitt.
+    messages, sent, partial = fit(1_000_000)
+    assert sent == pages and not partial
+    assert json.loads(messages[-1]["content"])["nur_ausschnitt"] is False
+
+    # Fenster fuer genau zwei Seiten samt Antwortreserve: die dritte faellt weg,
+    # und das Modell erfaehrt, dass es nur einen Ausschnitt sieht.
+    two = llm.plan_budget(
+        service._messages(pages[:2], True),
+        window=window(1_000_000),
+        settings=settings,
+        measurement=measurement,
+    )
+    messages, sent, partial = fit(math.ceil(two.E / (1 - 0.2)) + 1)
+    assert sent == pages[:2] and partial
+    assert json.loads(messages[-1]["content"])["nur_ausschnitt"] is True
+
+    # Passt nicht einmal die erste Seite, geht sie trotzdem: der Gateway lehnt
+    # dann mit model_input_too_large ab, statt dass hier still gekuerzt wird.
+    messages, sent, partial = fit(16)
+    assert sent == pages[:1] and partial
 
 
 async def test_model_input_is_document_data_and_does_not_write(
@@ -113,6 +167,9 @@ async def test_model_input_is_document_data_and_does_not_write(
         llm.CallScope(session, household_id, service.STAGE, service.PROMPT_VERSION),
     )
     monkeypatch.setattr(ai_answers, "prepare", AsyncMock(return_value=ready))
+    monkeypatch.setattr(
+        llm, "measurement_for", AsyncMock(return_value=llm.start_measurement(ready.settings))
+    )
     model = AsyncMock(
         return_value=llm.ChatResult(
             reason_code=None,

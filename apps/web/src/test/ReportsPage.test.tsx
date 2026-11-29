@@ -503,6 +503,16 @@ describe("ReportsPage", () => {
             json: () => Promise.resolve(mockCashflowTrend),
           });
         }
+        // Auswertungen der anderen Register laufen je nach Timing mit; sie
+        // brauchen ein leeres Ergebnis statt einer Liste, sonst stuerzt die
+        // Seite ab, bevor das Register Vorhaben erscheint.
+        if (url.includes("/v1/analytics")) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () => Promise.resolve({ ...mockCategoryResult, rows: [] }),
+          });
+        }
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
       }),
     );

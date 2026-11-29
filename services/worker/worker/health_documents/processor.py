@@ -210,6 +210,12 @@ _SUM_LINE = re.compile(
 _PAYOUT_LINE = re.compile(rf"Auszahlungsbetrag\s+({_MONEY})", re.IGNORECASE)
 
 
+def _patient_name(match: re.Match[str]) -> str:
+    """Patientenname aus einer Treffer-Zeile von _PATIENT_LINE."""
+    # fest: Feldlaenge der Regelschicht (Name), kein Promptmaterial
+    return match.group(1).strip()[:120]
+
+
 def _benefit_statement_fields(content: str) -> dict[str, Any]:
     """Zusatzfelder, die nur eine Leistungsabrechnung hergibt.
 
@@ -219,8 +225,7 @@ def _benefit_statement_fields(content: str) -> dict[str, Any]:
     result: dict[str, Any] = {}
     patient = _PATIENT_LINE.search(content)
     if patient:
-        # fest: Feldlaenge der Regelschicht (Name), kein Promptmaterial
-        result["person_name"] = patient.group(1).strip()[:120]
+        result["person_name"] = _patient_name(patient)
 
     summe = _SUM_LINE.search(content)
     if summe:
@@ -268,7 +273,7 @@ def _statement_items(content: str, person_name: str | None) -> list[dict[str, An
         page_matches = re.findall(r"--- Seite (\d+) ---", before)
         patients = list(_PATIENT_LINE.finditer(before))
         items.append({
-            "person_name": patients[-1].group(1).strip()[:120] if patients else person_name,
+            "person_name": _patient_name(patients[-1]) if patients else person_name,
             "provider_name": None,
             "invoice_number": _normalized_number(match.group(1)),
             "invoice_date": _parse_date(match.group(2)),
@@ -331,10 +336,11 @@ def _deterministic_fields(content: str) -> dict[str, Any]:
     )
     invoice_number = _document_number(content)
     lines = [re.sub(r"\s+", " ", line).strip() for line in content.splitlines()]
+    letterhead = lines[:14]  # fest: Briefkopf der Regelschicht, kein Promptmaterial
     provider = next(
         (
             line[:240]  # fest: Feldlaenge der Regelschicht, kein Promptmaterial
-            for line in lines[:14]  # fest: Briefkopf der Regelschicht, kein Promptmaterial
+            for line in letterhead
             if 3 <= len(line) <= 240
             and not re.search(r"rechnung|patient|datum|seite|versichert", line, re.IGNORECASE)
             # "Einreichung: 10000042", "Vertrag: 09111222X00": Kopfdaten der
@@ -402,7 +408,7 @@ def _deterministic_fields(content: str) -> dict[str, Any]:
             fields["statement_date"] = _first_plausible_date(header)
         fields["payer_type"] = "beihilfe" if "beihilfe" in lowered else "pkv"
         fields["payer_name"] = next(
-            (line for line in lines[:14] if re.search(r"versicherung|beihilfe", line, re.I)
+            (line for line in letterhead if re.search(r"versicherung|beihilfe", line, re.I)
              and not re.search(r"nummer|leistungsabrechnung", line, re.I)), None,
         )
         fields["items"] = _statement_items(content, fields["person_name"])

@@ -48,7 +48,7 @@ def hit_row(*, document_id: Any = None, page: int = 1, snippet: str = "Quelle") 
         "http://127.0.0.1:1234/v1",
         "http://host.docker.internal:1234/v1",
         "http://ollama:11434/v1",
-        "http://192.168.2.3:8080/v1",
+        "http://192.168.0.30:8080/v1",
     ],
 )
 def test_embedding_endpoint_accepts_only_operator_configured_local_urls(url: str) -> None:

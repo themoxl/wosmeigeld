@@ -105,8 +105,12 @@ mit Sicherung anwenden:
 
 ```bash
 python scripts/schema_sync.py --target local
-python scripts/schema_sync.py --target local --apply
+python scripts/schema_sync.py --target local --apply --backup-dir /pfad/ausserhalb/des/repos
 ```
+
+Gesichert wird nur mit `--backup-dir` (Schema `public` samt Daten, vor dem
+Anwenden; der Ordner gehoert nicht ins Repo). Ohne die Angabe wendet `--apply`
+den Abgleich ohne Sicherung an.
 
 Bei der Aufteilung der KI-Warteschlange wird der bisherige gemeinsame
 Unique-Index `ai_tasks_one_running_uniq` durch je einen Index fuer Thea und

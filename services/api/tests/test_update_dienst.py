@@ -166,7 +166,7 @@ def schema_sync() -> ModuleType:
 
 
 def _haelt_an(modul: ModuleType, sql: str) -> bool:
-    return any(m.search(sql) for m in (*modul.GEFAEHRLICH, *modul.UMBAU))
+    return bool(modul.treffende_muster(sql, (*modul.GEFAEHRLICH, *modul.UMBAU)))
 
 
 @pytest.mark.parametrize(
@@ -179,6 +179,15 @@ def _haelt_an(modul: ModuleType, sql: str) -> bool:
         " to authenticated using (true);",
         "drop policy \"alt\" on \"public\".\"konten\";",
         'create or replace function public.f() returns void language sql as $$ select 1 $$;',
+        # Ein Funktionsrumpf laeuft erst beim Aufruf, nicht beim Abgleich.
+        "CREATE OR REPLACE FUNCTION public.aufraeumen()\n RETURNS trigger\n"
+        " LANGUAGE plpgsql\nAS $function$\nbegin\n  delete from public.links l\n"
+        "  using removed r where l.id = r.id;\n  update public.konten set x = 1;\n"
+        "  truncate public.tmp;\n  return null;\nend\n$function$;",
+        # Rechte laufen auch bei --nur-erweitern mit.
+        "revoke DELETE, INSERT, UPDATE on table public.historie from authenticated;",
+        "revoke EXECUTE on routine public.erfassen() from public;",
+        "grant UPDATE (status) on table public.llm_calls to authenticated;",
     ],
 )
 def test_erweiterungen_laufen_durch(schema_sync: ModuleType, sql: str) -> None:
@@ -196,7 +205,59 @@ def test_erweiterungen_laufen_durch(schema_sync: ModuleType, sql: str) -> None:
         'alter table "public"."konten" rename column "a" to "b";',
         'drop sequence "public"."zaehler";',
         "truncate public.konten;",
+        "delete from public.konten where true;",
+        "update public.konten set farbe = null;",
+        # Ausserhalb des Rumpfs zaehlt die Anweisung weiter.
+        "create function public.f() returns void language sql as $$ select 1 $$;\n"
+        'drop table "public"."alt";',
     ],
 )
 def test_umbau_haelt_an(schema_sync: ModuleType, sql: str) -> None:
     assert _haelt_an(schema_sync, sql)
+
+
+# --- Schemaabgleich: Rechte ---------------------------------------------------
+
+
+def test_sollrechte_werden_aus_der_abfrageausgabe_gelesen(schema_sync: ModuleType) -> None:
+    ausgabe = "\n".join(
+        [
+            '["o", "table", "public.historie"]',
+            '["o", "routine", "public.erfassen()"]',
+            '["e", "table", "public.historie", "", "authenticated", "SELECT", false]',
+            '["e", "column", "public.llm_calls", "status", "authenticated", "UPDATE", false]',
+            '["e", "table", "public.historie", "", "authenticated", "SELECT", false]',
+            "",
+        ]
+    )
+    soll = schema_sync.lies_sollrechte(ausgabe)
+    assert soll.objekte == (("routine", "public.erfassen()"), ("table", "public.historie"))
+    assert soll.eintraege == (
+        ("column", "public.llm_calls", "status", "authenticated", "UPDATE", False),
+        ("table", "public.historie", "", "authenticated", "SELECT", False),
+    )
+
+
+def test_rechteabfrage_traegt_den_sollstand_als_literale(schema_sync: ModuleType) -> None:
+    soll = schema_sync.Sollrechte(
+        objekte=(("table", "public.\"o'hara\""),),
+        eintraege=(("table", "public.\"o'hara\"", "", "authenticated", "SELECT", False),),
+    )
+    abfrage = schema_sync.rechte_abfrage(soll)
+    assert "('table', 'public.\"o''hara\"', '', 'authenticated', 'SELECT', false)" in abfrage
+    leer = schema_sync.rechte_abfrage(schema_sync.Sollrechte((), ()))
+    assert "where false" in leer
+
+
+def test_rechteabgleich_liefert_nur_grant_und_revoke(schema_sync: ModuleType) -> None:
+    gut = [
+        "revoke SELECT on table public.a from anon;",
+        "grant UPDATE (status) on table public.llm_calls to authenticated;",
+    ]
+    assert schema_sync._pruefe_rechte_anweisungen(gut) == gut
+    with pytest.raises(SystemExit):
+        schema_sync._pruefe_rechte_anweisungen(["drop table public.a;"])
+    with pytest.raises(SystemExit):
+        schema_sync._pruefe_rechte_anweisungen(
+            ["revoke SELECT on table public.a from anon; drop table b;"]
+        )

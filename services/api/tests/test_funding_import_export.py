@@ -90,6 +90,24 @@ def _package(**overrides: Any) -> dict[str, Any]:
     return package
 
 
+def _builtin_package(headers: dict[str, str], package_id: str) -> dict[str, Any]:
+    """Mitgeliefertes Paket mit Pruefstichtag in ferner Zukunft.
+
+    Die mitgelieferten Pakete tragen ihren Recherchestand samt `review_due_on`.
+    Ist dieser Stichtag verstrichen, stuft die Vorschau jedes Programm
+    absichtlich als `invalid` ein (`validate_freshness`), und der Test hinge vom
+    Kalenderdatum des Testlaufs ab. `review_due_on` gehoert nicht zum
+    Inhaltshash: die Kopie gilt fachlich als derselbe Stand wie das
+    ausgelieferte Paket, Installations- und Aktualitaetsstand bleiben gleich.
+    """
+    response = client.get(f"/v1/funding/packages/{package_id}", headers=headers)
+    assert response.status_code == 200, response.text
+    package: dict[str, Any] = response.json()
+    for program in package["programs"]:
+        program["review_due_on"] = "2099-01-01"
+    return package
+
+
 def _create_project(headers: dict[str, str], **overrides: Any) -> dict[str, Any]:
     body: dict[str, Any] = {"name": "Hausbau Import", "project_type": "home_build"}
     body.update(overrides)
@@ -219,9 +237,7 @@ def test_legacy_installed_kfw_308_is_offered_and_applied_as_variant_update(
     Anwendung liefert genau der Programmpfad, den der Projekt-Dialog abfragt,
     alle vier Varianten samt veröffentlichten Zinsen.
     """
-    current = client.get(
-        "/v1/funding/packages/kfw_jung_kauft_alt", headers=household_headers
-    ).json()
+    current = _builtin_package(household_headers, "kfw_jung_kauft_alt")
     legacy = copy.deepcopy(current)
     legacy["package_version"] = "2026-08-08"
     legacy_program = legacy["programs"][0]
@@ -356,9 +372,7 @@ def test_legacy_installed_kfw_308_is_offered_and_applied_as_variant_update(
 def test_builtin_bayernlabo_package_recommends_curated_overlay(
     household_headers: dict[str, str],
 ) -> None:
-    package = client.get(
-        "/v1/funding/packages/bayernlabo_eigenwohnraum", headers=household_headers
-    ).json()
+    package = _builtin_package(household_headers, "bayernlabo_eigenwohnraum")
     preview = client.post(
         "/v1/funding/import/preview",
         json={"package": package},

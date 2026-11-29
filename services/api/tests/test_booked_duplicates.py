@@ -81,28 +81,20 @@ class Result:
 
 async def test_scan_is_read_only_idempotent_and_suppresses_reviewed_versions():
     rows = [booking(), booking(id=UUID(int=2)), booking(id=UUID(int=3), version=2)]
-    dismissed = SimpleNamespace(
-        first_transaction_id=UUID(int=1),
-        second_transaction_id=UUID(int=2),
-        first_version=1,
-        second_version=1,
-    )
-    # The third row's previous version was reviewed; its changed version is shown again.
-    old = SimpleNamespace(
-        first_transaction_id=UUID(int=1),
-        second_transaction_id=UUID(int=3),
-        first_version=1,
-        second_version=1,
-    )
+    dismissed = SimpleNamespace(first_transaction_id=UUID(int=1), second_transaction_id=UUID(int=2))
+    # "Beide behalten" gilt fuer das Paar, nicht fuer eine Version: die dritte
+    # Buchung wurde nach der Pruefung bearbeitet (Version 2), das Paar (1, 3)
+    # bleibt trotzdem erledigt. Nur das nie gepruefte Paar (2, 3) erscheint.
+    edited = SimpleNamespace(first_transaction_id=UUID(int=1), second_transaction_id=UUID(int=3))
     session = SimpleNamespace(
         execute=AsyncMock(
             side_effect=[
                 Result(count=3),
                 Result(rows),
-                Result([dismissed, old]),
+                Result([dismissed, edited]),
                 Result(count=3),
                 Result(rows),
-                Result([dismissed, old]),
+                Result([dismissed, edited]),
             ]
         )
     )
@@ -111,9 +103,8 @@ async def test_scan_is_read_only_idempotent_and_suppresses_reviewed_versions():
     second = await scan_booked_duplicates(session, household_id)
     assert first == second
     assert first.scanned_count == 3
-    assert first.total_count == 2
+    assert first.total_count == 1
     assert [(i.first.transaction_id.int, i.second.transaction_id.int) for i in first.items] == [
-        (1, 3),
         (2, 3),
     ]
     assert all(

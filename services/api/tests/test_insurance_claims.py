@@ -28,10 +28,13 @@ einem Silvester rot werden. Die Monatsaddition ist hier eigens nachgebaut
 der die zu pruefende Formel aufruft, prueft nichts.
 """
 
+import importlib.util
 import os
 import uuid
 from calendar import monthrange
 from datetime import date, timedelta
+from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import psycopg
@@ -628,6 +631,50 @@ def test_haftpflicht_rechnet_ab_anerkennung_kasko_ab_verhandlungsschluss(
     # angenommenes Vertragsende.
     assert a_fertig["latest_effect_on"] == date(date.today().year, 12, 31).isoformat()
     assert b_fertig["latest_effect_on"] is None
+
+
+def _schema_sync() -> ModuleType:
+    pfad = Path(__file__).resolve().parents[3] / "scripts" / "schema_sync.py"
+    spec = importlib.util.spec_from_file_location("wosmeigeld_schema_sync_claims", pfad)
+    assert spec and spec.loader
+    modul = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modul)
+    return modul
+
+
+def test_der_stammdatenabgleich_haelt_die_norm_der_sparte() -> None:
+    """Der Schemaabgleich darf die Norm der Kfz-Haftpflicht nicht zuruecksetzen.
+
+    scripts/schema_sync.py spielt bei jedem Abgleich die Seeds erneut ein,
+    spaetere UPDATE-Anweisungen der Schemadatei aber nicht. Stuende die Norm
+    nur in einer nachtraeglichen Korrektur, fiele eine bestehende Installation
+    nach dem naechsten Abgleich auf den Seedwert zurueck - und Haftpflicht und
+    Kasko lieferten wieder denselben Anker. Geprueft wird der Stand nach genau
+    diesem Nachziehen, in einer Transaktion, die danach verworfen wird.
+    """
+    schema_sync = _schema_sync()
+    seeds = [
+        anweisung
+        for anweisung in schema_sync.top_level_inserts(
+            schema_sync.SCHEMA.read_text(encoding="utf-8")
+        )
+        if anweisung.startswith("insert into insurance_lines ")
+    ]
+    assert seeds, "Seed des Spartenkatalogs nicht gefunden"
+    with psycopg.connect(_DSN) as connection:
+        try:
+            for anweisung in seeds:
+                connection.execute(anweisung)
+            norm = dict(
+                connection.execute(
+                    "select line_key, default_claim_termination_basis from insurance_lines "
+                    "where line_key = any(%s)",
+                    ([KFZ_HAFTPFLICHT, KASKO, HAUSRAT],),
+                ).fetchall()
+            )
+        finally:
+            connection.rollback()
+    assert norm == {KFZ_HAFTPFLICHT: "vvg_111", KASKO: "vvg_92", HAUSRAT: "vvg_92"}
 
 
 def test_ohne_eigene_police_gibt_es_nichts_zu_kuendigen(kopf: dict[str, str]) -> None:

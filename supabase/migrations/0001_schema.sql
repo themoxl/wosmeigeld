@@ -4245,6 +4245,25 @@ on conflict (taxonomy_version, semantic_key) do update
       icon = excluded.icon,
       synonyms = excluded.synonyms;
 
+-- Der Kategoriename beschreibt den Zweck, die Beschreibung die typischen
+-- Einkaufsorte. So steht unter "Lebensmittel & Gastronomie" nicht noch einmal
+-- eine konkurrierende Obergruppe, sondern der klare Einzelposten
+-- "Lebensmittel" fuer Supermaerkte und Discounter. Bewusst als wiederholbare
+-- Stammdatenanweisung und nicht als UPDATE: scripts/schema_sync.py spielt bei
+-- jedem Abgleich nur die `insert into` erneut ein - ein UPDATE erreichte eine
+-- bestehende Installation nie. v2 uebernimmt die Beschreibung mit der Kopie.
+insert into category_templates (
+  taxonomy_version, group_semantic_key, semantic_key, name,
+  default_type, budget_bucket, is_budgeted, sort_order, icon, synonyms, description
+)
+select taxonomy_version, group_semantic_key, semantic_key, name,
+       default_type, budget_bucket, is_budgeted, sort_order, icon, synonyms,
+       'Lebensmitteleinkäufe in Supermärkten, Discountern und Lebensmittelgeschäften, zum Beispiel Aldi, Lidl, Rewe, Edeka, Penny, Netto oder Kaufland.'
+from category_templates
+where taxonomy_version = 1 and semantic_key = 'groceries'
+on conflict (taxonomy_version, semantic_key) do update
+  set description = excluded.description;
+
 -- Sicherung der Planzusage "genau 9 Gruppen und 50 Kategorien".
 do $$
 declare
@@ -4800,8 +4819,14 @@ on conflict (version) do update
   set label = excluded.label,
       is_released = excluded.is_released;
 
+-- In v2 steht die neue Gruppe "work" auf Position 7 zwischen Freizeit und
+-- Finanzen; die nachfolgenden Gruppen (Finanzen, Transfers) ruecken dafuer
+-- schon in der Kopie eine Position weiter. Nicht als spaeteres UPDATE:
+-- scripts/schema_sync.py spielt bei jedem Abgleich nur die `insert into` erneut
+-- ein, und diese Kopie setzte die Reihenfolge dann wieder auf die von v1.
 insert into category_group_templates (taxonomy_version, semantic_key, name, sort_order, icon, color)
-select 2, semantic_key, name, sort_order, icon, color
+select 2, semantic_key, name,
+       case when sort_order >= 7 then sort_order + 1 else sort_order end, icon, color
 from category_group_templates
 where taxonomy_version = 1
 on conflict (taxonomy_version, semantic_key) do update
@@ -4810,8 +4835,6 @@ on conflict (taxonomy_version, semantic_key) do update
       icon = excluded.icon,
       color = excluded.color;
 
--- Neue Gruppe zwischen Freizeit und Finanzen; die beiden nachfolgenden
--- Gruppen ruecken in v2 eine Position weiter.
 insert into category_group_templates (taxonomy_version, semantic_key, name, sort_order, icon, color)
 values (2, 'work', 'Beruf & Arbeitsmittel', 7, '💼', '#3E4A59')
 on conflict (taxonomy_version, semantic_key) do update
@@ -4819,11 +4842,6 @@ on conflict (taxonomy_version, semantic_key) do update
       sort_order = excluded.sort_order,
       icon = excluded.icon,
       color = excluded.color;
-
-update category_group_templates set sort_order = 8
-  where taxonomy_version = 2 and semantic_key = 'finance';
-update category_group_templates set sort_order = 9
-  where taxonomy_version = 2 and semantic_key = 'transfers';
 
 insert into category_templates (
   taxonomy_version, group_semantic_key, semantic_key, name,
@@ -4843,17 +4861,9 @@ on conflict (taxonomy_version, semantic_key) do update
       is_budgeted = excluded.is_budgeted,
       sort_order = excluded.sort_order,
       icon = excluded.icon,
+      description = excluded.description,
       synonyms = excluded.synonyms,
       is_tax_deductible = excluded.is_tax_deductible;
-
--- Der Kategoriename beschreibt den Zweck, die Beschreibung die typischen
--- Einkaufsorte. So steht unter "Lebensmittel & Gastronomie" nicht noch einmal
--- eine konkurrierende Obergruppe, sondern der klare Einzelposten
--- "Lebensmittel" fuer Supermaerkte und Discounter.
-update category_templates
-set name = 'Lebensmittel',
-    description = 'Lebensmitteleinkäufe in Supermärkten, Discountern und Lebensmittelgeschäften, zum Beispiel Aldi, Lidl, Rewe, Edeka, Penny, Netto oder Kaufland.'
-where semantic_key = 'groceries';
 
 insert into category_templates (
   taxonomy_version, group_semantic_key, semantic_key, name,
@@ -8907,13 +8917,19 @@ insert into insurance_lines (
    '{glass,elemental,gross_negligence}', 'property', 110),
 
   -- --- Mobilitaet ---------------------------------------------------------
+  -- Kfz-Haftpflicht ist Haftpflicht: Sonderkuendigung nach dem Schaden ueber
+  -- Paragraph 111 VVG, nicht ueber Paragraph 92 VVG (Sachversicherung, Kasko).
+  -- Sonst lieferten Kfz-Haftpflicht und Kasko aus demselben Unfall denselben
+  -- Anker. Der Wert steht bewusst hier im Seed und nicht in einem spaeteren
+  -- UPDATE: scripts/schema_sync.py spielt die Seeds bei jedem Abgleich erneut
+  -- ein, spaetere UPDATEs nicht - eine Korrektur dort ginge wieder verloren.
   ('motor_liability', 'mobility', '051', 'Kfz-Haftpflichtversicherung',
    'Deckt Schaeden, die mit dem Fahrzeug Dritten zugefuegt werden; fuer zugelassene Fahrzeuge ist sie vorgeschrieben.',
    'Die Kfz-Haftpflichtversicherung ist nach Paragraph 1 PflVG Voraussetzung fuer den Betrieb eines Fahrzeugs auf oeffentlichen Wegen. Teil- und Vollkasko sind freiwillige Ergaenzungen fuer Schaeden am eigenen Fahrzeug. Die Kuendigungsfrist betraegt nach Paragraph 11 Abs. 3 VVG einen Monat zum Ablauf der Versicherungsperiode; der oft genannte 30. November ergibt sich nur, wenn das Versicherungsjahr dem Kalenderjahr entspricht.',
    '{Personenschaeden,Sachschaeden_Dritter}', '{Schaeden_am_eigenen_Fahrzeug_ohne_Kasko}',
    false, 'S0', 'Nach Paragraph 1 PflVG Voraussetzung fuer den Betrieb eines zugelassenen Fahrzeugs.',
    'https://www.gesetze-im-internet.de/pflvg/__1.html', date '2026-08-14',
-   'term_end', 'statute', 1, '01-01', null, 'kuendigungsfrist', 'vvg_92', 'vvg40',
+   'term_end', 'statute', 1, '01-01', null, 'kuendigungsfrist', 'vvg_111', 'vvg40',
    '{policy_number,main_due_on,deductible_minor}',
    '{partial_casco,full_casco,gross_negligence}', 'vehicle', 120),
 
@@ -10643,18 +10659,6 @@ alter table reimbursement_payers add constraint reimbursement_payers_policy_fk
   on delete set null (policy_id);
 create index if not exists reimbursement_payers_policy_idx
   on reimbursement_payers (household_id, policy_id) where policy_id is not null;
-
--- ---------- 25. Katalogkorrektur: Kfz-Haftpflicht ist Paragraph 111 ---------
--- Der Seed der Welle K traegt fuer motor_liability 'vvg_92'. Das ist falsch:
--- Paragraph 92 VVG steht in der Sachversicherung, fuer die Haftpflicht gilt
--- Paragraph 111 VVG mit anderem Anker (ausdruecklich auch fuer
--- motor_liability). Ohne die Korrektur lieferten Kfz-Haftpflicht und Kasko aus
--- demselben Unfall denselben Anker - der Referenzfall "zwei Fristen aus einem
--- Unfall" waere nicht erreichbar. Als UPDATE und nicht im Seed, weil
--- Schemaaenderungen ans Ende der Datei gehoeren; der Lauf konvergiert dadurch
--- auch bei wiederholtem Einspielen.
-update insurance_lines set default_claim_termination_basis = 'vvg_111', updated_at = now()
- where line_key = 'motor_liability' and default_claim_termination_basis <> 'vvg_111';
 
 -- ---------- 26. Kommentare ---------------------------------------------------
 comment on table insurance_claims is

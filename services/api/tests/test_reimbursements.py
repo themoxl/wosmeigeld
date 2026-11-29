@@ -288,6 +288,22 @@ def test_case_candidates_rank_by_amount_number_and_person(
             headers=reimbursement_headers,
         )
     document_id = upload.json()["document"]["id"]
+    abrechnung = {
+        "document_type": "benefit_statement",
+        "person_name": "Testperson",
+        "provider_name": None,
+        "invoice_number": "250000002",
+        "invoice_date": "2025-12-04",
+        "due_date": None,
+        "billed_minor": 7500,
+        "expected_minor": 7500,
+        "reimbursed_minor": 7500,
+        "currency": "EUR",
+        "external_reference": None,
+        # Ohne Kostentraeger wird keine Entscheidung uebernommen.
+        "payer_name": "Muster PKV",
+        "payer_type": "pkv",
+    }
     with psycopg.connect(_DSN) as connection:
         connection.execute(
             "update reimbursement_documents set processing_status = 'needs_review', "
@@ -300,24 +316,7 @@ def test_case_candidates_rank_by_amount_number_and_person(
             "status, confidence, structured_data) select household_id, insured_person_id, id, "
             "'test', 'test', 'needs_review', 0.9, %(data)s::jsonb from reimbursement_documents "
             "where id = %(document_id)s",
-            {
-                "document_id": document_id,
-                "data": json.dumps(
-                    {
-                        "document_type": "benefit_statement",
-                        "person_name": "Testperson",
-                        "provider_name": None,
-                        "invoice_number": "250000002",
-                        "invoice_date": "2025-12-04",
-                        "due_date": None,
-                        "billed_minor": 7500,
-                        "expected_minor": 7500,
-                        "reimbursed_minor": 7500,
-                        "currency": "EUR",
-                        "external_reference": None,
-                    }
-                ),
-            },
+            {"document_id": document_id, "data": json.dumps(abrechnung)},
         )
         connection.commit()
 
@@ -334,6 +333,23 @@ def test_case_candidates_rank_by_amount_number_and_person(
     # Der unpassende Vorgang darf gar nicht erst auftauchen.
     assert all(item["provider_name"] != "Praxis Irgendwo" for item in ranked)
 
+    # Ein nur vorgeschlagener Auslesestand traegt keine Entscheidung ein: die
+    # Abrechnung muss erst bestaetigt sein.
+    unbestaetigt = client.post(
+        f"/v1/reimbursements/documents/{document_id}/case",
+        json={"case_id": ranked[0]["case_id"], "apply_decision": True},
+        headers=reimbursement_headers,
+    )
+    assert unbestaetigt.status_code == 422, unbestaetigt.text
+    assert unbestaetigt.json()["detail"] == "statement_confirmation_required"
+
+    bestaetigt = client.post(
+        f"/v1/reimbursements/documents/{document_id}/confirm-extraction",
+        json={"structured_data": abrechnung, "create_case": False},
+        headers=reimbursement_headers,
+    )
+    assert bestaetigt.status_code == 200, bestaetigt.text
+
     linked = client.post(
         f"/v1/reimbursements/documents/{document_id}/case",
         json={"case_id": ranked[0]["case_id"], "apply_decision": True},
@@ -341,8 +357,11 @@ def test_case_candidates_rank_by_amount_number_and_person(
     )
     assert linked.status_code == 200, linked.text
     assert linked.json()["document"]["case_id"] == ranked[0]["case_id"]
-    # Die Abrechnung ist die Entscheidung des Versicherers: sie traegt sie ein.
-    assert linked.json()["case"]["reimbursed_minor"] == 7500
+    # Die Abrechnung ist die Entscheidung des Versicherers: sie traegt den
+    # bewilligten Betrag als erwartete Erstattung ein. Ein Bankeingang ist sie
+    # nicht - der kommt erst ueber die Buchungszuordnung.
+    assert linked.json()["case"]["expected_minor"] == 7500
+    assert linked.json()["case"]["reimbursed_minor"] == 0
     assert linked.json()["case"]["decision_status"] == "received"
 
 

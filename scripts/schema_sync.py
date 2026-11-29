@@ -23,12 +23,42 @@ Vergleichen statt nochmal anlegen:
   2. Den Iststand der Zieldatenbank als Schema-Abzug holen und in eine zweite
      Wegwerf-Datenbank laden.
   3. Die beiden vergleichen (migra) - das Ergebnis ist genau die Differenz.
-  4. Sie anzeigen und auf Datenverlust pruefen.
-  5. Erst mit --apply: sichern, anwenden, Stammdaten nachziehen, gegenpruefen.
+  4. Die Rechte vergleichen (grant/revoke, siehe DIE RECHTE).
+  5. Beides anzeigen und auf Datenverlust pruefen.
+  6. Erst mit --apply: sichern, anwenden, Stammdaten nachziehen, gegenpruefen.
 
 Der Vergleich erwischt fehlende Tabellen, fehlende Spalten, geaenderte Indizes,
-Bedingungen und Zugriffsregeln gleichermassen. Die Schemadatei selbst muss dafuer
-nichts koennen ausser eine leere Datenbank aufbauen - was sie ohnehin tut.
+Bedingungen, Zugriffsregeln und Rechte gleichermassen. Die Schemadatei selbst muss
+dafuer nichts koennen ausser eine leere Datenbank aufbauen - was sie ohnehin tut.
+
+DIE RECHTE
+----------
+migra vergleicht keine Rechte. Eine Tabelle, die der Abgleich neu anlegt, bekaeme
+sonst die Vorgaberechte der Zieldatenbank (bei Supabase: alles fuer anon und
+authenticated) statt der Rechte, die die Schemadatei nach ihrem `create table`
+per grant/revoke setzt - eine nur lesbare Historie waere dann beschreibbar.
+`migra --with-privileges` taugt dafuer nicht: der Iststand wird als Abzug in eine
+Wegwerf-Datenbank geladen, und deren Vorgaberechte haengen an jedes Objekt
+Rechte an, die es auf dem Ziel nicht gibt (falsche Unterschiede, und echte
+fehlende Rechte fielen nicht auf).
+
+Deshalb ein eigener Abgleich. Der Sollstand liefert fuer jede Tabelle, Sicht,
+Sequenz, Spalte und Funktion in public die Rechte - ohne die des Besitzers und
+ohne Objekte von Erweiterungen. Eine Abfrage vergleicht sie mit dem Stand einer
+Datenbank und erzeugt ausschliesslich grant/revoke:
+
+  - entzogen wird nur, was der Sollstand NICHT vergibt, und nur Rollen, die im
+    Sollstand vorkommen (plus PUBLIC). Andere Rollen bleiben unberuehrt;
+  - vergeben wird, was fehlt.
+
+Die Vorschau entsteht auf der Kopie des Iststands, nachdem dort der
+Strukturunterschied eingespielt wurde (neue Tabellen bekommen dabei dieselben
+Vorgaberechte wie auf dem Ziel - der Abzug bringt sie mit). Beim Anwenden
+rechnet dieselbe Abfrage in DERSELBEN Transaktion nach dem Strukturunterschied
+auf der Zieldatenbank selbst noch einmal und fuehrt das Ergebnis aus: massgeblich
+ist der echte Stand, nicht die Kopie. Die Gegenpruefung fragt das Ziel direkt.
+Auch bei --nur-erweitern laufen die Rechte mit - ein Entzug nimmt nur zurueck,
+was die Schemadatei gar nicht vergibt.
 
 DIE STAMMDATEN
 --------------
@@ -57,7 +87,7 @@ die Datenbank unveraendert.
 NUR ERWEITERN (fuer den Update-Dienst)
 --------------------------------------
 Mit --nur-erweitern laeuft nur, was keine Daten anfassen kann: neue Tabellen,
-Spalten, Indizes, Funktionen, Zugriffsregeln. Sobald der Unterschied (vor den
+Spalten, Indizes, Funktionen, Zugriffsregeln, Rechte. Sobald der Unterschied (vor den
 Vorstufen betrachtet) etwas loeschen, umbenennen oder einen Spaltentyp aendern
 wuerde, endet der Lauf mit Exitcode 3 und aendert nichts - dann muss ein Mensch
 entscheiden. Genau so ruft infra/update/ den Abgleich bei automatischen Updates
@@ -83,12 +113,14 @@ Ohne --apply wird nichts geaendert. Exitcodes: 0 = auf Stand bzw. angewendet,
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
 import subprocess
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 REPO = Path(__file__).resolve().parents[1]
 SCHEMA = Path(
@@ -127,6 +159,23 @@ UMBAU = (
     re.compile(r"^\s*(delete\s+from|update)\s", re.I | re.M),
 )
 
+# Ein Funktionsrumpf in Dollar-Quotes ($$ ... $$, $function$ ... $function$).
+_FUNKTIONSRUMPF = re.compile(r"\$(\w*)\$.*?\$\1\$", re.S)
+
+
+def treffende_muster(sql: str, muster: tuple[re.Pattern[str], ...]) -> list[str]:
+    """Die Muster, die im Unterschied ausserhalb von Funktionsruempfen greifen.
+
+    Ein Rumpf laeuft erst beim Aufruf der Funktion, nicht beim Einspielen: ein
+    `delete from` in einer neuen Aufraeum-Triggerfunktion loescht beim Abgleich
+    nichts und darf --nur-erweitern nicht anhalten. Nur fuer den Unterschied
+    von migra - der enthaelt keine DO-Bloecke. Vorstufen werden ungekuerzt
+    geprueft, ihre DO-Bloecke laufen sofort.
+    """
+    sichtbar = _FUNKTIONSRUMPF.sub("$$", sql)
+    return [m.pattern for m in muster if m.search(sichtbar)]
+
+
 EXIT_ENTSCHEIDUNG = 3
 
 
@@ -162,7 +211,7 @@ class Ziel:
             raise SystemExit(f"Abzug von {self.name} fehlgeschlagen:\n{ergebnis.stderr[-2000:]}")
         nach.write_text(ergebnis.stdout, encoding="utf-8")
 
-    def anwenden(self, sql: str) -> None:
+    def anwenden(self, sql: str) -> str:
         ergebnis = subprocess.run(
             ["docker", "exec", "-i", self.container, "psql", "-U", "postgres",
              "-d", "postgres", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-q"],
@@ -170,6 +219,7 @@ class Ziel:
         )
         if ergebnis.returncode != 0:
             raise SystemExit(f"Anwenden fehlgeschlagen:\n{ergebnis.stderr[-2000:]}")
+        return ergebnis.stdout
 
     def sichern(self, verzeichnis: Path) -> Path:
         """Vollstaendiger Abzug des Schemas public (Struktur und Daten).
@@ -341,6 +391,255 @@ def _tabellenzahl(container: str) -> int:
 
 
 # ---------------------------------------------------------------------------
+# Rechte (siehe DIE RECHTE im Kopf)
+# ---------------------------------------------------------------------------
+
+
+# Die Objekte in public und ihre Rechte, eine Zeile je (Objekt, Rolle, Recht).
+# Dieselbe Beschreibung dient dem Sollstand und jeder Vergleichsdatenbank;
+# nur so sind die Namen auf beiden Seiten gleich geschrieben. Funktionen
+# heissen nach regprocedure - mit search_path = pg_catalog voll qualifiziert.
+_RECHTE_OBJEKTE = """
+objekte as (
+  select case when c.relkind = 'S' then 'sequence' else 'table' end as art,
+         format('%I.%I', n.nspname, c.relname) as objekt, '' as spalte,
+         c.relowner as besitzer,
+         coalesce(c.relacl, acldefault(
+           (case when c.relkind = 'S' then 's' else 'r' end)::"char", c.relowner)) as acl
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
+     and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass
+                       and d.objid = c.oid and d.deptype = 'e')
+  union all
+  select 'column', format('%I.%I', n.nspname, c.relname), quote_ident(a.attname),
+         c.relowner, a.attacl
+    from pg_attribute a
+    join pg_class c on c.oid = a.attrelid
+    join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f')
+     and a.attnum > 0 and not a.attisdropped
+     and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass
+                       and d.objid = c.oid and d.deptype = 'e')
+  union all
+  select 'routine', p.oid::regprocedure::text, '', p.proowner,
+         coalesce(p.proacl, acldefault('f'::"char", p.proowner))
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass
+                       and d.objid = p.oid and d.deptype = 'e')
+),
+eintraege as (
+  select o.art, o.objekt, o.spalte,
+         case when e.grantee = 0 then 'public' else e.grantee::regrole::text end as empfaenger,
+         e.privilege_type as recht, e.is_grantable as weitergabe
+    from objekte o cross join lateral aclexplode(o.acl) e
+   where e.grantee <> o.besitzer
+)"""
+
+_SOLLRECHTE_ABFRAGE = (
+    "set search_path = pg_catalog;\n"
+    f"with {_RECHTE_OBJEKTE}\n"
+    "select json_build_array('o', art, objekt)::text from objekte where art <> 'column'\n"
+    "union all\n"
+    "select json_build_array('e', art, objekt, spalte, empfaenger, recht, weitergabe)::text\n"
+    "  from eintraege;\n"
+)
+
+# Mehr als grant/revoke erzeugt der Rechteabgleich nie; alles andere bricht ab.
+RECHTE_ANWEISUNG = re.compile(r"^(grant|revoke) [^;]*;$")
+
+
+class Sollrechte(NamedTuple):
+    """Die Rechte des Sollstands.
+
+    `objekte`: (Art, Objekt) jeder verwalteten Tabelle, Sequenz und Funktion -
+    auch ohne ein einziges Recht, damit Ueberzaehliges dort auffaellt.
+    `eintraege`: (Art, Objekt, Spalte, Rolle, Recht, mit Weitergabe); Spalte ist
+    nur bei Art 'column' gesetzt, sonst ''. Ein NamedTuple statt einer
+    dataclass: Tests laden dieses Skript per importlib, ohne es in
+    sys.modules einzutragen - daran scheitert @dataclass.
+    """
+
+    objekte: tuple[tuple[str, str], ...]
+    eintraege: tuple[tuple[str, str, str, str, str, bool], ...]
+
+
+def lies_sollrechte(ausgabe: str) -> Sollrechte:
+    """Die Ausgabe von _SOLLRECHTE_ABFRAGE (eine JSON-Zeile je Objekt/Recht)."""
+    objekte: list[tuple[str, str]] = []
+    eintraege: list[tuple[str, str, str, str, str, bool]] = []
+    for zeile in ausgabe.splitlines():
+        if not zeile.strip():
+            continue
+        werte = json.loads(zeile)
+        if werte[0] == "o":
+            objekte.append((werte[1], werte[2]))
+        else:
+            art, objekt, spalte, empfaenger, recht, weitergabe = werte[1:]
+            eintraege.append((art, objekt, spalte, empfaenger, recht, bool(weitergabe)))
+    return Sollrechte(tuple(sorted(set(objekte))), tuple(sorted(set(eintraege))))
+
+
+def sollrechte(container: str) -> Sollrechte:
+    ergebnis = _psql(container, "-v", "ON_ERROR_STOP=1", "-q", "-t", "-A",
+                     eingabe=_SOLLRECHTE_ABFRAGE)
+    if ergebnis.returncode != 0:
+        raise SystemExit(f"Sollrechte nicht lesbar:\n{ergebnis.stderr[-2000:]}")
+    soll = lies_sollrechte(ergebnis.stdout)
+    if not soll.objekte:
+        raise SystemExit("Der Sollstand meldet keine Objekte in public - kein Rechteabgleich.")
+    return soll
+
+
+def _literal(wert: str | bool) -> str:
+    if isinstance(wert, bool):
+        return "true" if wert else "false"
+    return "'" + wert.replace("'", "''") + "'"
+
+
+def _werte(zeilen: tuple[tuple[str | bool, ...], ...], spalten: str, leer: str) -> str:
+    if not zeilen:
+        return f"{spalten} as (select {leer} where false)"
+    werte = ",\n  ".join("(" + ", ".join(_literal(w) for w in zeile) + ")" for zeile in zeilen)
+    return f"{spalten} as (values\n  {werte})"
+
+
+def rechte_abfrage(soll: Sollrechte) -> str:
+    """Abfrage, die auf einer Datenbank die noetigen grant/revoke liefert.
+
+    Spalten des Ergebnisses: nr, anweisung. Voraussetzung: search_path =
+    pg_catalog (Namen der Funktionen). Die Reihenfolge zaehlt: erst entziehen,
+    dann vergeben, jeweils Tabelle vor Spalte - ein Entzug auf der Tabelle
+    nimmt die Spaltenrechte derselben Art mit (llm_calls: UPDATE auf der
+    Tabelle weg, dann UPDATE auf drei Spalten). Deshalb werden die
+    Spaltenrechte einer so entzogenen Art vollstaendig neu vergeben.
+
+    Entzogen wird nur, was nicht im Sollstand steht, und nur bei Rollen, die
+    im Sollstand vorkommen (plus PUBLIC). Objekte, die es auf der Datenbank
+    (noch) nicht gibt, bleiben aussen vor - die meldet der Strukturvergleich.
+    """
+    soll_werte = _werte(
+        soll.eintraege,
+        "soll(art, objekt, spalte, empfaenger, recht, weitergabe)",
+        "''::text, ''::text, ''::text, ''::text, ''::text, false",
+    )
+    bekannt_werte = _werte(soll.objekte, "bekannt(art, objekt)", "''::text, ''::text")
+    return f"""with {soll_werte},
+{bekannt_werte},
+verwaltet as (select empfaenger from soll union select 'public'),
+{_RECHTE_OBJEKTE},
+vorhanden as (
+  select o.art, o.objekt, o.spalte from objekte o
+    join bekannt b on b.objekt = o.objekt
+     and b.art = case when o.art = 'column' then 'table' else o.art end
+),
+ist as (
+  select e.* from eintraege e join vorhanden using (art, objekt, spalte)
+   where e.empfaenger in (select empfaenger from verwaltet)
+),
+ziel as (select s.* from soll s join vorhanden using (art, objekt, spalte)),
+weg as (
+  select i.art, i.objekt, i.spalte, i.empfaenger, i.recht from ist i
+   where not exists (select 1 from ziel z
+                      where (z.art, z.objekt, z.spalte, z.empfaenger, z.recht)
+                          = (i.art, i.objekt, i.spalte, i.empfaenger, i.recht))
+),
+weitergabe_weg as (
+  select i.art, i.objekt, i.spalte, i.empfaenger, i.recht
+    from ist i join ziel z using (art, objekt, spalte, empfaenger, recht)
+   where i.weitergabe and not z.weitergabe
+),
+tabelle_weg as (
+  select objekt, empfaenger, recht from weg where art = 'table'
+  union
+  select objekt, empfaenger, recht from weitergabe_weg where art = 'table'
+),
+dazu as (
+  select z.art, z.objekt, z.spalte, z.empfaenger, z.recht, z.weitergabe from ziel z
+   where not exists (select 1 from ist i
+                      where (i.art, i.objekt, i.spalte, i.empfaenger, i.recht)
+                          = (z.art, z.objekt, z.spalte, z.empfaenger, z.recht)
+                        and (i.weitergabe or not z.weitergabe))
+      -- Der Entzug auf der Tabelle nimmt diese Spaltenrechte mit: neu vergeben.
+      or (z.art = 'column' and exists (
+            select 1 from tabelle_weg t
+             where (t.objekt, t.empfaenger, t.recht) = (z.objekt, z.empfaenger, z.recht)))
+),
+anweisungen(stufe, text) as (
+  select 1, format('revoke %s on %s %s from %s',
+                   string_agg(recht, ', ' order by recht), art, objekt, empfaenger)
+    from weg where art <> 'column' group by art, objekt, empfaenger
+  union all
+  select 2, format('revoke grant option for %s on %s %s from %s',
+                   string_agg(recht, ', ' order by recht), art, objekt, empfaenger)
+    from weitergabe_weg where art <> 'column' group by art, objekt, empfaenger
+  union all
+  select 3, format('revoke %s (%s) on table %s from %s',
+                   recht, string_agg(spalte, ', ' order by spalte), objekt, empfaenger)
+    from weg where art = 'column' group by objekt, empfaenger, recht
+  union all
+  select 4, format('revoke grant option for %s (%s) on table %s from %s',
+                   recht, string_agg(spalte, ', ' order by spalte), objekt, empfaenger)
+    from weitergabe_weg where art = 'column' group by objekt, empfaenger, recht
+  union all
+  select 5, format('grant %s on %s %s to %s%s',
+                   string_agg(recht, ', ' order by recht), art, objekt, empfaenger,
+                   case when weitergabe then ' with grant option' else '' end)
+    from dazu where art <> 'column' group by art, objekt, empfaenger, weitergabe
+  union all
+  select 6, format('grant %s (%s) on table %s to %s%s',
+                   recht, string_agg(spalte, ', ' order by spalte), objekt, empfaenger,
+                   case when weitergabe then ' with grant option' else '' end)
+    from dazu where art = 'column' group by objekt, empfaenger, recht, weitergabe
+)
+select row_number() over (order by stufe, text collate "C") as nr, text || ';' as anweisung
+  from anweisungen"""
+
+
+def _pruefe_rechte_anweisungen(anweisungen: list[str]) -> list[str]:
+    fremd = [a for a in anweisungen if not RECHTE_ANWEISUNG.match(a)]
+    if fremd:
+        raise SystemExit(
+            "Der Rechteabgleich lieferte etwas anderes als grant/revoke:\n  "
+            + "\n  ".join(fremd[:10])
+        )
+    return anweisungen
+
+
+def rechte_anweisungen(container: str, soll: Sollrechte) -> list[str]:
+    """Die grant/revoke, die `container` auf die Sollrechte braechten (nur lesend)."""
+    abfrage = (
+        "set search_path = pg_catalog;\n"
+        f"select anweisung from ({rechte_abfrage(soll)}) rechte order by nr;\n"
+    )
+    ergebnis = _psql(container, "-v", "ON_ERROR_STOP=1", "-q", "-t", "-A", eingabe=abfrage)
+    if ergebnis.returncode != 0:
+        raise SystemExit(f"Rechtevergleich auf {container} gescheitert:\n{ergebnis.stderr[-2000:]}")
+    return _pruefe_rechte_anweisungen(
+        [zeile for zeile in ergebnis.stdout.splitlines() if zeile.strip()]
+    )
+
+
+def rechte_block(soll: Sollrechte) -> str:
+    """SQL fuer die Anwende-Transaktion, nach dem Strukturunterschied.
+
+    Rechnet auf dem dann aktuellen Stand der Zieldatenbank, gibt die
+    Anweisungen aus (fuer das Protokoll) und fuehrt sie aus (psql \\gexec).
+    Laeuft in derselben Transaktion wie der Unterschied: scheitert eine
+    Anweisung, bleibt alles beim Alten.
+    """
+    return (
+        "set local search_path = pg_catalog;\n"
+        "create temp table schema_sync_rechte on commit drop as\n"
+        f"{rechte_abfrage(soll)};\n"
+        "\\pset tuples_only on\n"
+        "\\pset format unaligned\n"
+        "select anweisung from schema_sync_rechte order by nr;\n"
+        "select anweisung from schema_sync_rechte order by nr \\gexec\n"
+    )
+
+
+# ---------------------------------------------------------------------------
 # Stammdaten
 # ---------------------------------------------------------------------------
 
@@ -425,6 +724,18 @@ def _pruefe_stammdaten_wiederholbar(anweisungen: list[str]) -> None:
         )
 
 
+def stammdaten_sql(anweisungen: list[str]) -> str:
+    """Die Stammdatenanweisungen so, wie --apply sie in einem Lauf einspielt.
+
+    Auf einer Datenbank im Stand der Schemadatei duerfen sie nichts aendern
+    (Test: test_schema_sync_abgleich.py). Werte, die erst ein spaeteres UPDATE
+    der Schemadatei setzt, gehoeren deshalb in die Stammdatenanweisung selbst -
+    sonst setzt jeder Abgleich sie zurueck, und bestehende Installationen
+    bekommen sie nie (UPDATEs laufen nicht erneut).
+    """
+    return ";\n".join(a.rstrip(";\n") for a in anweisungen) + ";"
+
+
 # ---------------------------------------------------------------------------
 # Ablauf
 # ---------------------------------------------------------------------------
@@ -465,7 +776,47 @@ def _lade_iststand(ziel: Ziel, ist_datei: Path) -> None:
     # sie aber (gin_trgm_ops). Ohne diesen Schritt fehlten sie im Iststand
     # und der Vergleich meldete Unterschiede, die es nicht gibt.
     _erweiterungen_fuer_abzug(IST_CONTAINER)
+    _vorgaberechte_leeren(IST_CONTAINER)
     _lade_datei(IST_CONTAINER, ist_datei, stop_bei_fehler=False)
+
+
+# Vorgaberechte der ladenden Rolle im Schema public, je Objektart entzogen.
+_VORGABERECHTE_LEEREN = """
+do $$
+declare
+  r record;
+begin
+  for r in
+    select d.defaclobjtype as art, e.grantee
+      from pg_default_acl d cross join lateral aclexplode(d.defaclacl) e
+     where d.defaclrole = current_user::regrole and d.defaclnamespace = 'public'::regnamespace
+  loop
+    execute format('alter default privileges in schema public revoke all on %s from %s',
+      case r.art when 'r' then 'tables' when 'S' then 'sequences' when 'f' then 'functions'
+                 when 'T' then 'types' when 'n' then 'schemas' end,
+      case when r.grantee = 0 then 'public' else r.grantee::regrole::text end);
+  end loop;
+end
+$$;
+"""
+
+
+def _vorgaberechte_leeren(container: str) -> None:
+    """Die Wegwerf-Datenbank vor dem Laden des Abzugs ohne eigene Vorgaberechte.
+
+    pg_dump schreibt die Rechte eines Objekts als Unterschied zu dessen
+    eingebauter Vorgabe (nur der Besitzer). Haengt die Wegwerf-Datenbank beim
+    `create table` ihre eigenen Vorgaberechte an (Supabase: alles fuer anon,
+    authenticated, service_role), haette die Kopie mehr Rechte als das Ziel -
+    der Rechteabgleich saehe falsche Unterschiede. Ohne sie entsteht jedes
+    Objekt mit genau den Rechten aus dem Abzug; dessen eigene "alter default
+    privileges" am Ende stellen danach die Vorgaben des Ziels her.
+    """
+    ergebnis = _psql(container, "-v", "ON_ERROR_STOP=1", "-q", eingabe=_VORGABERECHTE_LEEREN)
+    if ergebnis.returncode != 0:
+        raise SystemExit(
+            f"Vorgaberechte in {container} liessen sich nicht leeren:\n{ergebnis.stderr[-2000:]}"
+        )
 
 
 def _bereite_netz_vor(netz: str) -> None:
@@ -555,6 +906,7 @@ def main() -> int:
         _starte_wegwerf(REF_CONTAINER, REF_PORT)
         _lade_datei(REF_CONTAINER, SCHEMA, stop_bei_fehler=True)
         soll_tabellen = _tabellenzahl(REF_CONTAINER)
+        soll_rechte = sollrechte(REF_CONTAINER)
 
         print(f"Iststand von '{ziel.name}' holen ...")
         _lade_iststand(ziel, ist_datei)
@@ -564,7 +916,7 @@ def main() -> int:
             # Braeuchte es eine Vorstufe (Umbenennung, Umbau), steht genau das
             # hier als drop/rename/type - und das soll ein Mensch sehen.
             roh = _vergleiche(migra)
-            umbau = [m.pattern for m in (*GEFAEHRLICH, *UMBAU) if m.search(roh)]
+            umbau = treffende_muster(roh, (*GEFAEHRLICH, *UMBAU))
             if umbau:
                 delta_datei.write_text(roh, encoding="utf-8")
                 print(
@@ -591,17 +943,27 @@ def main() -> int:
 
         print("Vergleichen ...")
         delta = _vergleiche(migra)
-        delta_datei.write_text(delta, encoding="utf-8")
+        rechte = _rechte_vorschau(delta, soll_rechte)
+        delta_datei.write_text(
+            delta + (
+                "\n-- Rechte (Vorschau; beim Anwenden auf dem Ziel neu berechnet)\n"
+                + "\n".join(rechte) + "\n" if rechte else ""
+            ),
+            encoding="utf-8",
+        )
 
-        if not delta.strip():
-            print("\nKein Strukturunterschied - die Datenbank ist auf Stand.")
+        if not delta.strip() and not rechte:
+            print("\nKein Unterschied in Struktur und Rechten - die Datenbank ist auf Stand.")
             if not args.apply:
                 return 0
         else:
-            print(f"\nUnterschied: {len(delta.splitlines())} Zeilen ({delta_datei})")
-            _zeige_zusammenfassung(delta)
+            if delta.strip():
+                print(f"\nUnterschied: {len(delta.splitlines())} Zeilen ({delta_datei})")
+            else:
+                print(f"\nKein Strukturunterschied, aber Rechte weichen ab ({delta_datei})")
+            _zeige_zusammenfassung(delta, rechte)
 
-        gefunden = [m.pattern for m in GEFAEHRLICH if m.search(delta)]
+        gefunden = treffende_muster(delta, GEFAEHRLICH)
         if gefunden:
             print(
                 "\nABBRUCH: Der Unterschied enthaelt Anweisungen, die Daten "
@@ -615,28 +977,37 @@ def main() -> int:
             print("\nProbelauf - es wurde nichts geaendert. Mit --apply ausfuehren.")
             return 0
 
-        if args.backup_dir and (delta.strip() or vorab_sql):
+        if args.backup_dir and (delta.strip() or vorab_sql or rechte):
             print("\nSichern ...")
             print(f"  {ziel.sichern(args.backup_dir)}")
 
-        if delta.strip() or vorab_sql:
-            # Vorstufen und Unterschied in EINER Transaktion: eine umbenannte
-            # Spalte ohne den Rest des Schemas waere ein Zwischenstand, mit dem
-            # weder der alte noch der neue Code laeuft.
-            print("Struktur angleichen ...")
-            ziel.anwenden(vorab_sql + "\n\n" + delta)
+        if delta.strip() or vorab_sql or rechte:
+            # Vorstufen, Unterschied und Rechte in EINER Transaktion: eine
+            # umbenannte Spalte ohne den Rest des Schemas waere ein
+            # Zwischenstand, mit dem weder der alte noch der neue Code laeuft -
+            # und eine neue Tabelle haette kurz die Vorgaberechte des Ziels.
+            print("Struktur und Rechte angleichen ...")
+            ausgabe = ziel.anwenden(vorab_sql + "\n\n" + delta + "\n\n" + rechte_block(soll_rechte))
+            ausgefuehrt = _pruefe_rechte_anweisungen(
+                [z.strip() for z in ausgabe.splitlines() if RECHTE_ANWEISUNG.match(z.strip())]
+            )
+            print(f"  Rechte: {len(ausgefuehrt)} Anweisungen ausgefuehrt.")
 
         print(f"Stammdaten nachziehen ({len(stammdaten)} Anweisungen) ...")
-        ziel.anwenden(";\n".join(a.rstrip(";\n") for a in stammdaten) + ";")
+        ziel.anwenden(stammdaten_sql(stammdaten))
 
         print("Gegenpruefen ...")
         _lade_iststand(ziel, ist_datei)
         nachher = _vergleiche(migra)
-        if nachher.strip():
+        rest = rechte_anweisungen(ziel.container, soll_rechte)
+        if nachher.strip() or rest:
             print("\nWARNUNG: Es bleibt ein Unterschied:")
-            print(nachher[:2000])
+            if nachher.strip():
+                print(nachher[:2000])
+            if rest:
+                print("Rechte:\n  " + "\n  ".join(rest[:40]))
             return 1
-        print(f"\nFertig. {ziel.name} ist auf dem Stand von {SCHEMA.name}.")
+        print(f"\nFertig. {ziel.name} ist auf dem Stand von {SCHEMA.name} (Struktur und Rechte).")
         return 0
     finally:
         if not args.keep_containers:
@@ -644,7 +1015,29 @@ def main() -> int:
             docker("rm", "-f", IST_CONTAINER, check=False)
 
 
-def _zeige_zusammenfassung(delta: str) -> None:
+def _rechte_vorschau(delta: str, soll: Sollrechte) -> list[str]:
+    """Die grant/revoke fuer den Stand NACH dem Strukturunterschied.
+
+    Dafuer wird der Unterschied in die Kopie des Iststands eingespielt (die
+    Vorstufen liegen dort schon). Neue Objekte bekommen so die Vorgaberechte,
+    die sie auch auf dem Ziel bekaemen. Laeuft der Unterschied auf der Kopie
+    nicht durch, entfaellt nur die Vorschau: beim Anwenden rechnet der
+    Rechteabgleich ohnehin auf dem Ziel selbst.
+    """
+    if delta.strip():
+        kopie = _psql(
+            IST_CONTAINER, "-v", "ON_ERROR_STOP=1", "--single-transaction", "-q", eingabe=delta
+        )
+        if kopie.returncode != 0:
+            print(
+                "\nHINWEIS: Der Unterschied laeuft auf der Kopie des Iststands nicht durch "
+                "- keine Rechtevorschau:\n" + kopie.stderr[-1500:]
+            )
+            return []
+    return rechte_anweisungen(IST_CONTAINER, soll)
+
+
+def _zeige_zusammenfassung(delta: str, rechte: list[str]) -> None:
     neue_tabellen = sorted(set(re.findall(r'create table "public"\."(\w+)"', delta)))
     neue_spalten = re.findall(r'alter table "public"\."(\w+)" add column "(\w+)"', delta)
     arten: dict[str, int] = {}
@@ -653,11 +1046,24 @@ def _zeige_zusammenfassung(delta: str) -> None:
         if treffer:
             schluessel = f"{treffer.group(1).lower()} {treffer.group(2).lower()}"
             arten[schluessel] = arten.get(schluessel, 0) + 1
+    for anweisung in rechte:
+        art = anweisung.split(" ", 1)[0]
+        arten[art] = arten.get(art, 0) + 1
     print("  Anweisungen: " + ", ".join(f"{v}x {k}" for k, v in sorted(arten.items(), key=lambda x: -x[1])))
     if neue_tabellen:
         print(f"  Neue Tabellen ({len(neue_tabellen)}): " + ", ".join(neue_tabellen))
     if neue_spalten:
         print("  Neue Spalten: " + ", ".join(f"{t}.{s}" for t, s in neue_spalten))
+    if rechte:
+        # Wenige, aber sicherheitsrelevante Zeilen - deshalb einzeln.
+        print(f"  Rechte ({len(rechte)}):")
+        for anweisung in rechte[:_RECHTE_ZEIGEN]:
+            print(f"    {anweisung}")
+        if len(rechte) > _RECHTE_ZEIGEN:
+            print(f"    ... und {len(rechte) - _RECHTE_ZEIGEN} weitere (siehe Unterschiedsdatei)")
+
+
+_RECHTE_ZEIGEN = 40
 
 
 if __name__ == "__main__":

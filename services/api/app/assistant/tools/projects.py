@@ -23,6 +23,7 @@ from app.assistant.tools.base import (
     records,
     table_of,
 )
+from app.assistant.tools.reimbursements import LINK_ROWS_MAX
 from app.schemas.funding import FundingMatch, FundingProgramSummary
 from app.schemas.projects import MajorProject, ProjectScenario
 from app.services import funding_catalog_service, household_document_queries, project_service
@@ -313,11 +314,17 @@ async def _funding_program_versions(ctx: ToolContext, args: ToolArgs) -> ToolRep
                 "Mit program_id und version_id genau diesen Stand samt verknüpften Dokumenten "
                 "lesen; weitere Versionen mit offset."
             ),
-            links=tuple(
-                links.funding_program(program_id, defuse(item.source_version), version_id=item.id)
-                for item in shown[:5]
-            )
-            or (links.funding_program(program_id, "Förderprogramm"),),
+            # Zu lange Liste: Verweis auf das Programm statt auf jeden Stand.
+            links=(
+                tuple(
+                    links.funding_program(
+                        program_id, defuse(item.source_version), version_id=item.id
+                    )
+                    for item in shown
+                )
+                if 0 < len(shown) <= LINK_ROWS_MAX
+                else (links.funding_program(program_id, "Förderprogramm"),)
+            ),
         )
     try:
         version = await funding_catalog_service.get_funding_program_version(
@@ -378,9 +385,11 @@ async def _funding_program_versions(ctx: ToolContext, args: ToolArgs) -> ToolRep
             links.funding_program(
                 program_id, defuse(version.source_version), version_id=version_id
             ),
+            # Zu viele Unterlagen: der Stand selbst ist die Uebersicht.
             *(
-                links.household_document(item.id, defuse(item.title))
-                for item in documents.items[:5]
+                (links.household_document(item.id, defuse(item.title)) for item in documents.items)
+                if len(documents.items) <= LINK_ROWS_MAX
+                else ()
             ),
         ),
     )
