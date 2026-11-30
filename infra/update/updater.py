@@ -356,6 +356,57 @@ def setze_env_version(version: str) -> None:
     tmp.replace(pfad)
 
 
+def _startzeit(text: str) -> dt.datetime:
+    """Startzeit aus `docker inspect` (RFC 3339 mit Nanosekunden)."""
+    text = re.sub(r"(\.\d{6})\d+", r"\1", text.strip()).replace("Z", "+00:00")
+    return dt.datetime.fromisoformat(text)
+
+
+def muss_nachziehen(eigener_start: str, ziel_start: str) -> bool:
+    """Wurde der Container, dessen Netz ein anderer mitbenutzt, nach diesem
+    gestartet? Dann haengt der Mitbenutzer noch am alten, toten Netz."""
+    return _startzeit(ziel_start) > _startzeit(eigener_start)
+
+
+def netz_mitbenutzer_nachziehen(version: str) -> list[str]:
+    """Container, die das Netz eines anderen mitbenutzen, wieder anbinden.
+
+    `network_mode: service:caddy` - etwa Tailscale aus infra/local - haengt am
+    Netz, das der andere Container beim eigenen Start hatte. Startet Compose
+    den anderen beim Update neu, steht der Mitbenutzer ohne Netz da, und
+    Compose zieht ihn nicht von selbst nach: Die Installation laeuft, ist aber
+    ueber Tailscale nicht mehr erreichbar. Hier werden solche Container neu
+    gestartet (oder, wenn es den anderen so nicht mehr gibt, neu angelegt).
+
+    Scheitert das, bleibt das Update trotzdem stehen - die Dienste selbst
+    laufen ja; der Name kommt ins Protokoll.
+    """
+    erledigt: list[str] = []
+    for kennung in compose_lauf(version, "ps", "-q").split():
+        try:
+            modus, eigener_start, name, dienstname = muss(
+                ["docker", "inspect", "-f",
+                 '{{.HostConfig.NetworkMode}}|{{.State.StartedAt}}|{{.Name}}'
+                 '|{{index .Config.Labels "com.docker.compose.service"}}', kennung]
+            ).strip().split("|")
+            if not modus.startswith("container:"):
+                continue
+            ziel_kennung = modus.split(":", 1)[1]
+            ziel = lauf(["docker", "inspect", "-f", "{{.State.StartedAt}}", ziel_kennung])
+            if ziel.returncode != 0:
+                compose_lauf(version, "up", "-d", "--no-deps", "--force-recreate", dienstname)
+            elif muss_nachziehen(eigener_start, ziel.stdout):
+                muss(["docker", "restart", kennung])
+            else:
+                continue
+            erledigt.append(name.lstrip("/"))
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired) as fehler:
+            log(f"Netz von {kennung[:12]} nicht nachgezogen: {fehler}")
+    if erledigt:
+        log("Wieder angebunden: " + ", ".join(erledigt))
+    return erledigt
+
+
 def installierte_version() -> str:
     return lies_env_datei(stack_verzeichnis() / ".env").get("WOSMEIGELD_VERSION", "") or EIGENE_VERSION
 
@@ -628,6 +679,7 @@ def ausfuehren(nach: str, *, mit_umbau: bool) -> int:
             eintrag["stack_dateien"] = getauscht
         setze_env_version(nach)
         compose_lauf(nach, "up", "-d", "--no-build", "--remove-orphans")
+        netz_mitbenutzer_nachziehen(nach)
         schritt("Pruefe, ob alles laeuft")
         warte_auf_gesundheit(nach, frist)
         gemeldet = api_meldet_version(nach)
@@ -665,6 +717,7 @@ def _rueckweg(von: str, db_container: str, sicherung: Path | None, getauscht: li
                   "stop", "api", "worker", "periodiq"], env={"WOSMEIGELD_VERSION": von})
             stelle_sicherung_wieder_her(db_container, sicherung)
         compose_lauf(von, "up", "-d", "--no-build", "--remove-orphans")
+        netz_mitbenutzer_nachziehen(von)
         warte_auf_gesundheit(von, frist)
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as fehler:
         return f"ACHTUNG: Auch der Rueckweg auf {von} ist gescheitert: {str(fehler)[-400:]}"

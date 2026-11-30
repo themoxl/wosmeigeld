@@ -101,6 +101,67 @@ def test_android_apk_nur_eindeutig_und_nur_aus_dem_repo(updater: ModuleType) -> 
     assert ohne is not None and ohne["groesse"] is None and ohne["sha256"] is None
 
 
+def test_netz_mitbenutzer_nur_nach_neustart_des_anderen(updater: ModuleType) -> None:
+    # Docker liefert Nanosekunden; der Vergleich darf daran nicht scheitern.
+    assert updater.muss_nachziehen("2026-11-30T08:43:12.5Z", "2026-11-30T12:43:48.121871986Z")
+    assert not updater.muss_nachziehen("2026-11-30T12:44:00.000000001Z", "2026-11-30T12:43:48Z")
+
+
+class _Ergebnis:
+    def __init__(self, returncode: int, stdout: str = "") -> None:
+        self.returncode, self.stdout, self.stderr = returncode, stdout, ""
+
+
+def test_netz_mitbenutzer_werden_nachgezogen(
+    updater: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # So stand es nach dem Update auf 0.3.1: caddy neu gestartet, Tailscale
+    # haengt mit network_mode service:caddy noch am alten Netz.
+    inspect = {
+        "caddy": "bridge|2026-11-30T12:43:48.1Z|/finanzplaner-caddy-1|caddy",
+        "tailscale": "container:caddy|2026-11-30T08:40:00Z|/finanzplaner-tailscale|tailscale",
+        "vpn": "container:weg|2026-11-30T08:40:00Z|/finanzplaner-vpn|vpn",
+        "api": "finanzplaner_default|2026-11-30T12:43:50Z|/finanzplaner-api-1|api",
+    }
+    aufrufe: list[list[str]] = []
+
+    def compose(version: str, *args: str, timeout: int = 900) -> str:
+        aufrufe.append(["compose", *args])
+        return "caddy\ntailscale\nvpn\napi\n" if args[:2] == ("ps", "-q") else ""
+
+    def muss(cmd: list[str], **_: object) -> str:
+        aufrufe.append(cmd)
+        return inspect[cmd[-1]] if cmd[1] == "inspect" else ""
+
+    def lauf(cmd: list[str], **_: object) -> _Ergebnis:
+        # "weg" gibt es nicht mehr (neu angelegt statt neu gestartet).
+        return _Ergebnis(1) if cmd[-1] == "weg" else _Ergebnis(0, "2026-11-30T12:43:48.1Z\n")
+
+    monkeypatch.setattr(updater, "compose_lauf", compose)
+    monkeypatch.setattr(updater, "muss", muss)
+    monkeypatch.setattr(updater, "lauf", lauf)
+
+    assert updater.netz_mitbenutzer_nachziehen("0.3.1") == [
+        "finanzplaner-tailscale",
+        "finanzplaner-vpn",
+    ]
+    assert ["docker", "restart", "tailscale"] in aufrufe
+    assert ["compose", "up", "-d", "--no-deps", "--force-recreate", "vpn"] in aufrufe
+    assert not any(a[:2] == ["docker", "restart"] and a[-1] in ("caddy", "api") for a in aufrufe)
+
+
+def test_netz_mitbenutzer_fehler_bricht_das_update_nicht_ab(
+    updater: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(updater, "compose_lauf", lambda *a, **k: "tailscale\n")
+
+    def muss(cmd: list[str], **_: object) -> str:
+        raise RuntimeError("docker inspect ...: kaputt")
+
+    monkeypatch.setattr(updater, "muss", muss)
+    assert updater.netz_mitbenutzer_nachziehen("0.3.1") == []
+
+
 def test_zeitfenster(updater: ModuleType) -> None:
     um = lambda h, m: dt.datetime(2026, 1, 1, h, m)  # noqa: E731
     assert updater.im_fenster("03:00-05:00", um(3, 0))

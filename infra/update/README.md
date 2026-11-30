@@ -33,7 +33,11 @@ nichts.
       nach `update-daten/sicherungen/` gesichert.
    3. Stack-Dateien des Release übernehmen (`docker-compose.yml`,
       `infra/caddy/`, …; die vorigen liegen in `update-daten/stack-vorher/`).
-   4. `WOSMEIGELD_VERSION` in der `.env` umstellen und neu starten.
+   4. `WOSMEIGELD_VERSION` in der `.env` umstellen und neu starten. Container,
+      die das Netz eines anderen mitbenutzen (`network_mode: service:caddy`,
+      etwa Tailscale in `infra/local/`), werden danach neu angebunden –
+      Compose zieht sie nicht von selbst nach, und die Installation wäre sonst
+      über Tailscale nicht mehr erreichbar.
    5. Prüfen: alle Dienste laufen und sind gesund, die API meldet die neue
       Versionsnummer.
    6. Geht etwas schief: zurück auf die vorige Version, die vorigen
