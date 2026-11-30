@@ -239,7 +239,10 @@ type AuthorizedRequestOptions = {
   ifMatch?: number | string;
 };
 
-async function authorizedFetch<T>(path: string, options: AuthorizedRequestOptions): Promise<T> {
+export async function authorizedFetch<T>(
+  path: string,
+  options: AuthorizedRequestOptions,
+): Promise<T> {
   const { method = "GET", accessToken, householdId, body, signal, ifMatch } = options;
 
   const headers: Record<string, string> = {
@@ -272,15 +275,19 @@ async function authorizedFetch<T>(path: string, options: AuthorizedRequestOption
 
   if (!response.ok) {
     let detail = "";
+    let assistantMessage: string | undefined;
     let conflict: TransactionConflict | null = null;
     try {
       const payload: unknown = await response.json();
-      if (
-        payload &&
-        typeof payload === "object" &&
-        typeof (payload as { detail?: unknown }).detail === "string"
-      ) {
-        detail = (payload as { detail: string }).detail;
+      if (payload && typeof payload === "object" && "detail" in payload) {
+        const value = payload.detail;
+        if (typeof value === "string") {
+          detail = value;
+        } else if (path.startsWith("/v1/assistant/") && value && typeof value === "object") {
+          if ("code" in value && typeof value.code === "string") detail = value.code;
+          if ("message" in value && typeof value.message === "string")
+            assistantMessage = value.message;
+        }
       }
       if (response.status === 409) {
         conflict = parseTransactionConflict(payload);
@@ -318,7 +325,10 @@ async function authorizedFetch<T>(path: string, options: AuthorizedRequestOption
       );
     }
     throw new ApiError(
-      DETAIL_MESSAGES[detail] || detail || `Anfrage fehlgeschlagen (HTTP ${response.status}).`,
+      assistantMessage ||
+        DETAIL_MESSAGES[detail] ||
+        detail ||
+        `Anfrage fehlgeschlagen (HTTP ${response.status}).`,
       response.status,
       options,
     );

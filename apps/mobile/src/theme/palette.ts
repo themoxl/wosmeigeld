@@ -1,46 +1,8 @@
-// Mobile-Designsystem: Farbwelt der Handy-App.
-//
-// Warum eigene Palette statt @finanzplaner/design-tokens?
-// Die Web-Tokens (gedecktes Waldgruen #1F6D4C auf hellem Papier, 2-6px Radien)
-// sind auf eine Desktop-Arbeitsflaeche mit Maus und viel Platz gebaut. Der
-// Entwurf fuer die Handy-App ist bewusst das Gegenteil: dunkler Grund,
-// leuchtende Statusfarben, grosse Radien, kraeftige Zahlen. Beides in EINEN
-// Tokensatz zu pressen wuerde die Web-App mitverbiegen (Web ist fachlich
-// fertig und soll optisch stabil bleiben). Deshalb liegt die Handy-Palette hier, und nur hier.
-//
-// Aufbau je Akzentfarbe drei Stufen:
-//   *Strong  - Flaechenfarbe (Fuellung, Button, Balken)
-//   *        - Textfarbe auf dem jeweiligen Grund (kontraststark)
-//   *Muted   - transparente Hinterlegung fuer Badges/Banner
+import { brand, householdBookTheme } from "@finanzplaner/design-tokens";
 
-/** Rohfarben des Handy-Designsystems (Tailwind-nahe Skala). */
-export const raw = {
-  forest500: "#22C55E",
-  forest400: "#4ADE80",
-  forest600: "#16A34A",
-  forest700: "#15803D",
-  forest800: "#0F5C2E",
-  coral500: "#EF4444",
-  coral400: "#F87171",
-  coral600: "#DC2626",
-  coral700: "#B91C1C",
-  amber500: "#F59E0B",
-  amber400: "#FBBF24",
-  amber600: "#D97706",
-  amber700: "#B45309",
-  blue500: "#3B82F6",
-  blue400: "#60A5FA",
-  blue600: "#2563EB",
-  blue700: "#1D4ED8",
-  purple500: "#A855F7",
-  purple400: "#C084FC",
-  purple600: "#9333EA",
-  purple700: "#7E22CE",
-  cyan500: "#06B6D4",
-  cyan400: "#22D3EE",
-  cyan600: "#0891B2",
-  cyan700: "#0E7490",
-} as const;
+// Die helle Papierpalette kommt aus dem Haushaltsbuch der Web-App.
+// Mobile-Tokens ergänzen Flächen für antippbare Elemente und Statusfarben.
+// *Strong dient Flächen/Balken, *Muted dem Hintergrund und der Grundton Text.
 
 export interface MobileThemeTokens {
   // --- Flaechen -----------------------------------------------------------
@@ -73,12 +35,7 @@ export interface MobileThemeTokens {
   /** Aktionsfarbe (FAB, Primaerbutton, aktiver Tab). */
   primary: string;
   primaryStrong: string;
-  /**
-   * Traegerflaeche fuer WEISSEN Text: erster Gradientenstop von
-   * FAB/Primaerbutton, Fuellung der gewaehlten Pille. Ueber `primaryStrong`
-   * erreicht Weiss nur 2,3:1 (dunkel) bzw. 3,3:1 (hell) - deshalb liegt jede
-   * Flaeche mit weisser Beschriftung hier und nicht auf `primaryStrong`.
-   */
+  /** Dunkle Aktionsfläche für weiße Beschriftung. */
   primaryDeep: string;
   /** Zweiter, dunklerer Gradientenstop fuer FAB/Primaerbutton. */
   primaryDeeper: string;
@@ -91,11 +48,7 @@ export interface MobileThemeTokens {
   warning: string;
   warningStrong: string;
   warningMuted: string;
-  /**
-   * Warnflaeche, auf der WEISSER Text 4,5:1 erreicht (Gefahrenknopf,
-   * Wischaktion "Löschen"). `warningStrong` ist dafuer im dunklen Theme zu
-   * hell (3,8:1).
-   */
+  /** Dunkle Warnfläche für weiße Beschriftung. */
   warningDeep: string;
   /** Zweiter, dunklerer Gradientenstop des Gefahrenknopfs. */
   warningDeeper: string;
@@ -127,118 +80,109 @@ export interface MobileThemeTokens {
 }
 
 export const darkTheme: MobileThemeTokens = {
-  background: "#0B0D0E",
-  chrome: "#141719",
-  surface: "#1C2124",
-  surfaceRaised: "#242B2F",
-  surfaceHover: "#2B3338",
-  overlay: "rgba(0, 0, 0, 0.72)",
+  background: "#121B19",
+  chrome: "#17221F",
+  surface: "#1D2925",
+  surfaceRaised: "#24332D",
+  surfaceHover: "#2D3D35",
+  overlay: "rgba(9, 16, 13, 0.74)",
 
-  border: "rgba(255, 255, 255, 0.08)",
-  borderStrong: "rgba(255, 255, 255, 0.16)",
+  border: "#34483E",
+  borderStrong: "#708779",
 
-  // Drei Textstufen mit echtem Abstand UND mindestens 4,5:1 auf jedem der
-  // vier Gruende (background/chrome/surface/surfaceRaised). Die frueheren
-  // Werte (#9AA5AC / #64717A) verfehlten das in der dritten Stufe deutlich
-  // (2,9:1 auf surfaceRaised), obwohl dort echte Information steht.
-  textPrimary: "#F0F3F4",
-  textSecondary: "#B4BEC5",
-  textMuted: "#8A96A0",
+  textPrimary: "#F0F3EC",
+  textSecondary: "#C0CFC4",
+  textMuted: "#9EAEA2",
   onAccent: "#FFFFFF",
 
-  primary: raw.forest500,
-  primaryStrong: raw.forest500,
-  primaryDeep: raw.forest700,
-  primaryDeeper: raw.forest800,
+  primary: "#A3D3BA",
+  primaryStrong: "#2F755A",
+  primaryDeep: "#23664D",
+  primaryDeeper: "#1A523E",
 
-  positive: raw.forest400,
-  positiveStrong: raw.forest500,
-  positiveMuted: "rgba(34, 197, 94, 0.15)",
+  positive: "#A3D3BA",
+  positiveStrong: "#67B692",
+  positiveMuted: "#263D33",
 
-  warning: raw.coral400,
-  warningStrong: raw.coral500,
-  warningMuted: "rgba(239, 68, 68, 0.15)",
-  warningDeep: raw.coral600,
-  warningDeeper: raw.coral700,
+  warning: "#F5AB9C",
+  warningStrong: "#CF7968",
+  warningMuted: "#432E29",
+  warningDeep: "#A83B2C",
+  warningDeeper: "#862E23",
 
-  highlight: raw.amber400,
-  highlightStrong: raw.amber500,
-  highlightMuted: "rgba(245, 158, 11, 0.15)",
-  highlightDeep: raw.amber700,
+  highlight: "#E7C687",
+  highlightStrong: "#C69B53",
+  highlightMuted: "#423723",
+  highlightDeep: "#79501A",
 
-  info: raw.blue400,
-  infoStrong: raw.blue500,
-  infoMuted: "rgba(59, 130, 246, 0.15)",
+  info: "#A4C8E7",
+  infoStrong: "#649FCB",
+  infoMuted: "#263946",
 
-  purple: raw.purple400,
-  purpleStrong: raw.purple500,
-  purpleMuted: "rgba(168, 85, 247, 0.15)",
+  purple: "#DDC8F6",
+  purpleStrong: "#B89AD9",
+  purpleMuted: "#3A304A",
 
-  cyan: raw.cyan400,
-  cyanStrong: raw.cyan500,
-  cyanMuted: "rgba(6, 182, 212, 0.15)",
+  cyan: "#9CD7D2",
+  cyanStrong: "#64B4AF",
+  cyanMuted: "#283F3D",
 
-  surfaceElevated: "#1C2124",
-  accent: raw.amber400,
-  focusRing: raw.forest500,
+  surfaceElevated: "#1D2925",
+  accent: "#E7C687",
+  focusRing: "#A3D3BA",
 };
 
-// Hellmodus: der Designentwurf setzt Karten (#f8f9fa) auf einen grauen Grund
-// (#f1f3f5). Auf einem Handydisplay bei Sonnenlicht traegt dieser Unterschied
-// nicht - deshalb hier weisse Karten auf grauem Grund und eine leicht graue
-// Innenkachel. Die Rollenverteilung (Grund < Karte < Innenkachel unterscheidbar)
-// bleibt damit erhalten, nur die Richtung dreht sich gegenueber Dunkel um.
 export const lightTheme: MobileThemeTokens = {
-  background: "#F1F3F5",
-  chrome: "#FFFFFF",
-  surface: "#FFFFFF",
-  surfaceRaised: "#F3F5F7",
-  surfaceHover: "#E7EBEE",
-  overlay: "rgba(15, 23, 28, 0.45)",
+  background: householdBookTheme.background,
+  chrome: householdBookTheme.surface,
+  surface: householdBookTheme.surface,
+  surfaceRaised: householdBookTheme.surfaceRaised,
+  surfaceHover: "#E7EBE3",
+  overlay: householdBookTheme.overlay,
 
-  border: "rgba(0, 0, 0, 0.09)",
-  borderStrong: "rgba(0, 0, 0, 0.16)",
+  border: householdBookTheme.border,
+  borderStrong: "#75877B",
 
-  textPrimary: "#1A2024",
-  textSecondary: "#46545C",
-  textMuted: "#5F6E77",
-  onAccent: "#FFFFFF",
+  textPrimary: householdBookTheme.textPrimary,
+  textSecondary: householdBookTheme.textSecondary,
+  textMuted: "#59685F",
+  onAccent: householdBookTheme.onAccent,
 
-  primary: raw.forest600,
-  primaryStrong: raw.forest600,
-  primaryDeep: raw.forest700,
-  primaryDeeper: raw.forest800,
+  primary: householdBookTheme.accent,
+  primaryStrong: brand.forest[500],
+  primaryDeep: householdBookTheme.accent,
+  primaryDeeper: brand.forest[700],
 
-  positive: raw.forest700,
-  positiveStrong: raw.forest600,
-  positiveMuted: "rgba(22, 163, 74, 0.12)",
+  positive: householdBookTheme.positive,
+  positiveStrong: brand.forest[500],
+  positiveMuted: householdBookTheme.positiveMuted,
 
-  warning: raw.coral700,
-  warningStrong: raw.coral600,
-  warningMuted: "rgba(220, 38, 38, 0.12)",
-  warningDeep: raw.coral600,
-  warningDeeper: raw.coral700,
+  warning: householdBookTheme.warningStrong,
+  warningStrong: brand.coral[700],
+  warningMuted: householdBookTheme.warningMuted,
+  warningDeep: brand.coral[700],
+  warningDeeper: "#862E23",
 
-  highlight: raw.amber700,
-  highlightStrong: raw.amber600,
-  highlightMuted: "rgba(217, 119, 6, 0.12)",
-  highlightDeep: raw.amber700,
+  highlight: householdBookTheme.highlight,
+  highlightStrong: "#A47535",
+  highlightMuted: householdBookTheme.highlightMuted,
+  highlightDeep: householdBookTheme.highlight,
 
-  info: raw.blue700,
-  infoStrong: raw.blue600,
-  infoMuted: "rgba(37, 99, 235, 0.12)",
+  info: "#29577A",
+  infoStrong: "#3F7298",
+  infoMuted: "#E4EEF7",
 
-  purple: raw.purple700,
-  purpleStrong: raw.purple600,
-  purpleMuted: "rgba(147, 51, 234, 0.12)",
+  purple: "#5A3796",
+  purpleStrong: "#6E48B5",
+  purpleMuted: "#F1ECFA",
 
-  cyan: raw.cyan700,
-  cyanStrong: raw.cyan600,
-  cyanMuted: "rgba(8, 145, 178, 0.12)",
+  cyan: "#195E5C",
+  cyanStrong: "#317D78",
+  cyanMuted: "#E0EFEC",
 
-  surfaceElevated: "#FFFFFF",
-  accent: raw.amber700,
-  focusRing: raw.forest600,
+  surfaceElevated: householdBookTheme.surface,
+  accent: householdBookTheme.highlight,
+  focusRing: householdBookTheme.accent,
 };
 
 /**

@@ -20,6 +20,7 @@ import { useMealWeeks, useMeals } from "../../hooks/useLebensmittel";
 import { useReviewInbox } from "../../hooks/useReview";
 import { useCreateTransaction } from "../../hooks/useTransactionMutations";
 import { useTransactions } from "../../hooks/useTransactions";
+import { toIsoDate } from "../../utils/dates";
 import { AFTER_FIXED_COSTS_LABEL } from "../../utils/financeLabels";
 import HeuteScreen from "../../../app/(tabs)/index";
 
@@ -78,8 +79,8 @@ const mockUseMeals = useMeals as jest.Mock;
 // today/tomorrow exakt wie in app/(tabs)/index.tsx berechnet, damit die
 // Essensplan-Fixtures unabhaengig vom tatsaechlichen Testlaufdatum treffen.
 const now = new Date();
-const TODAY = now.toISOString().slice(0, 10);
-const TOMORROW = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+const TODAY = toIsoDate(now);
+const TOMORROW = toIsoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
 
 function queryResult<T>(
   overrides: Partial<{
@@ -321,6 +322,19 @@ describe("HeuteScreen", () => {
     expect(allText).not.toMatch(/^Verfügbar$/m);
     expect(allText).not.toContain("Aktuelles Budget");
     expect(allText).not.toContain("Noch möglich");
+  });
+
+  it("bietet ohne Ausgabenplan an, ein Budget zu planen", () => {
+    mockUseBudgetSummary.mockReturnValue(
+      queryResult({
+        data: { total_planned_minor: 0, total_rollover_minor: 0, total_remaining_minor: 0 },
+      }),
+    );
+    const tree = renderScreen();
+    const allText = textsOf(tree);
+
+    expect(allText).toContain("Budget planen");
+    expect(allText).not.toContain("Budget knapp");
   });
 
   it("traegt genau eine Finanzbotschaft: die Vorschau, nicht mehr die Fixkostenquote", () => {

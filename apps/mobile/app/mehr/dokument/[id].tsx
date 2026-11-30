@@ -1,25 +1,50 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
-import { DOCUMENT_STATUS_LABEL, DOCUMENT_TYPE_LABEL } from "../../../src/api/documents";
+import {
+  DOCUMENT_STATUS_LABEL,
+  DOCUMENT_TYPE_LABEL,
+  reprocessDocument,
+} from "../../../src/api/documents";
+import { DetailTheaLink } from "../../../src/components/DetailTheaLink";
+import { DocumentPagePreview } from "../../../src/components/DocumentPagePreview";
 import { InlineQueryState } from "../../../src/components/InlineQueryState";
 import { PrimaryButton } from "../../../src/components/PrimaryButton";
 import { ScreenContainer } from "../../../src/components/ScreenContainer";
-import { Badge, Card, DataRow, ScreenHeader } from "../../../src/components/ui";
+import { SegmentedControl } from "../../../src/components/SegmentedControl";
+import {
+  Avatar,
+  Badge,
+  Card,
+  CardLabel,
+  DataRow,
+  IconButton,
+  Money,
+} from "../../../src/components/ui";
 import { useConnectivity } from "../../../src/hooks/useConnectivity";
 import {
+  documentQueryPrefix,
   useDocumentDetail,
+  useDocumentExtraction,
+  useDocumentPageImage,
   useDocumentPageText,
   useHouseholdDocumentContext,
 } from "../../../src/hooks/useHouseholdDocuments";
-import { space, typeScale, useTheme } from "../../../src/theme";
+import { leading, space, typeScale, useTheme } from "../../../src/theme";
 import { formatDueDate } from "../../../src/utils/dates";
+import {
+  documentExtractionFields,
+  type ExtractionField,
+} from "../../../src/utils/documentEvidence";
 import {
   DOCUMENT_LINK_LABEL,
   DOCUMENT_STATUS_TONE,
   documentEntityHref,
 } from "../../../src/utils/documentPresentation";
 import { formatFileSize } from "../../../src/utils/importHelpers";
+
+const TYPE_SOURCE_LABEL = { user: "Manuell", rule: "Automatisch", model: "Von der KI erkannt" };
 
 export default function DokumentDetailScreen() {
   const params = useLocalSearchParams<{ id?: string; page?: string }>();
@@ -29,7 +54,7 @@ export default function DokumentDetailScreen() {
   const showInitialText = Number.isSafeInteger(requestedPage) && requestedPage > 0;
   const initialPage = showInitialText ? requestedPage : 1;
   return (
-    <ScreenContainer>
+    <ScreenContainer edges={["left", "right", "bottom"]}>
       <Stack.Screen options={{ title: "Dokument" }} />
       <DocumentDetail
         key={`${context.userId}:${context.householdId}:${id}:${initialPage}:${showInitialText}`}
@@ -55,15 +80,32 @@ function DocumentDetail({
 }) {
   const theme = useTheme();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const online = useConnectivity();
   const detail = useDocumentDetail(context, id, online);
   const doc = detail.data;
+  const scrollRef = useRef<ScrollView>(null);
+  const viewerTop = useRef(0);
   const [requestedPage, setRequestedPage] = useState(initialPage);
   const [showText, setShowText] = useState(showInitialText);
-  const pageCount = doc?.page_count ?? 0;
-  const page = Math.max(1, Math.min(requestedPage, pageCount || 1));
-  const canRead = context.enabled && online && doc?.status === "ready" && pageCount > 0;
-  const text = useDocumentPageText(context, id, page, canRead && showText);
+  const [selectedField, setSelectedField] = useState<ExtractionField | null>(null);
+  const pageCount = doc?.page_count ?? 1;
+  const page = Math.max(1, Math.min(requestedPage, pageCount));
+  const canPreview =
+    context.enabled && online && (doc?.status === "ready" || doc?.status === "failed");
+  const canReadText = canPreview && doc?.status === "ready" && !!doc.page_count;
+  const showingText = canReadText && showText;
+  const text = useDocumentPageText(context, id, page, showingText);
+  const image = useDocumentPageImage(context, id, page, canPreview && !showingText);
+  const extraction = useDocumentExtraction(context, id, canPreview);
+  const retryProcessing = useMutation({
+    mutationFn: () => reprocessDocument(context, id),
+    onSuccess: (updated) => {
+      const prefix = documentQueryPrefix(context);
+      queryClient.setQueryData([...prefix, "detail", id], updated);
+      void queryClient.invalidateQueries({ queryKey: prefix });
+    },
+  });
 
   if (!online || !context.enabled || !id) {
     return (
@@ -95,31 +137,219 @@ function DocumentDetail({
     );
   }
 
+  const fields = extraction.data ? documentExtractionFields(extraction.data, pageCount) : [];
+  const rotation = doc.pages?.find((item) => item.page_number === page)?.rotation ?? 0;
+
+  const openDocument = (id: string) =>
+    router.push({ pathname: "/mehr/dokument/[id]", params: { id } });
+
+  const changePage = (page: number) => {
+    setRequestedPage(page);
+    setSelectedField(null);
+  };
+
+  function openField(field: ExtractionField) {
+    if (!field.location) return;
+    setRequestedPage(field.location.page);
+    setSelectedField(field);
+    setShowText(false);
+    scrollRef.current?.scrollTo({ y: viewerTop.current, animated: true });
+  }
+
   return (
     <ScrollView
+      ref={scrollRef}
       contentContainerStyle={styles.content}
       refreshControl={
         <RefreshControl refreshing={detail.isRefetching} onRefresh={() => void detail.refetch()} />
       }
     >
-      <ScreenHeader title={doc.title} subtitle={doc.original_filename} />
-      <Card density="compact" style={styles.details}>
+      <Card style={styles.details}>
+        <View style={styles.titleRow}>
+          <Avatar label="Dokument" icon="document-text-outline" tone="info" size={48} />
+          <View style={styles.flex}>
+            <Text accessibilityRole="header" style={[styles.title, { color: theme.textPrimary }]}>
+              {doc.title}
+            </Text>
+            <Text selectable style={[styles.body, { color: theme.textSecondary }]}>
+              {doc.original_filename}
+            </Text>
+          </View>
+        </View>
         <View style={styles.badges}>
           <Badge
             label={DOCUMENT_STATUS_LABEL[doc.status]}
             tone={DOCUMENT_STATUS_TONE[doc.status]}
           />
           <Badge label={doc.doc_type ? DOCUMENT_TYPE_LABEL[doc.doc_type] : "Dokument"} />
-          {doc.is_superseded ? <Badge label="Ältere Version" tone="warning" /> : null}
+          {doc.is_superseded ? <Badge label="Ältere Version" tone="highlight" /> : null}
         </View>
         <Text style={[styles.body, { color: theme.textSecondary }]}>
-          {doc.document_date ? formatDueDate(doc.document_date) : "Ohne Dokumentdatum"}
-          {` · ${formatFileSize(doc.size_bytes)}`}
-          {pageCount > 0 ? ` · ${pageCount} ${pageCount === 1 ? "Seite" : "Seiten"}` : ""}
-        </Text>
-        <Text style={[styles.body, { color: theme.textSecondary }]}>
           {doc.filed_at ? "Abgelegt" : "Eingang"}
+          {doc.document_date ? ` · ${formatDueDate(doc.document_date)}` : ""}
+          {doc.page_count
+            ? ` · ${doc.page_count} ${doc.page_count === 1 ? "Seite" : "Seiten"}`
+            : ""}
         </Text>
+        {doc.status === "ready" ? <DetailTheaLink entityType="document" entityId={doc.id} /> : null}
+      </Card>
+
+      {doc.status === "failed" ? (
+        <Card tone="warning" density="compact">
+          <CardLabel>Verarbeitung fehlgeschlagen</CardLabel>
+          {context.canEdit ? (
+            <PrimaryButton
+              label="Verarbeitung erneut starten"
+              variant="secondary"
+              loading={retryProcessing.isPending}
+              onPress={() => retryProcessing.mutate()}
+            />
+          ) : null}
+          {retryProcessing.error ? (
+            <Text accessibilityRole="alert" style={[styles.body, { color: theme.warning }]}>
+              {retryProcessing.error.message}
+            </Text>
+          ) : null}
+        </Card>
+      ) : null}
+
+      {canPreview ? (
+        <View
+          onLayout={({ nativeEvent }) => {
+            viewerTop.current = nativeEvent.layout.y;
+          }}
+        >
+          <Card density="compact" style={styles.details}>
+            <CardLabel>{showingText ? "Erkannter Text" : "Seitenvorschau"}</CardLabel>
+            {pageCount > 1 ? (
+              <View style={styles.toolbar}>
+                <IconButton
+                  icon="chevron-back"
+                  accessibilityLabel="Vorherige Seite"
+                  onPress={() => changePage(page - 1)}
+                  disabled={page <= 1}
+                  size={44}
+                />
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={[styles.pageLabel, { color: theme.textPrimary }]}
+                >
+                  Seite {page} von {pageCount}
+                </Text>
+                <IconButton
+                  icon="chevron-forward"
+                  accessibilityLabel="Nächste Seite"
+                  onPress={() => changePage(page + 1)}
+                  disabled={page >= pageCount}
+                  size={44}
+                />
+              </View>
+            ) : null}
+            {canReadText ? (
+              <SegmentedControl
+                accessibilityLabel="Darstellung der Seite"
+                options={[
+                  { value: "image", label: "Seitenbild" },
+                  { value: "text", label: "Erkannter Text" },
+                ]}
+                value={showingText ? "text" : "image"}
+                onChange={(next) => setShowText(next === "text")}
+              />
+            ) : null}
+            {showingText ? (
+              <>
+                <Text style={[styles.body, { color: theme.textSecondary }]}>
+                  Erkannter Text kann vom Original abweichen.
+                </Text>
+                {text.isLoading ? <InlineQueryState status="loading" /> : null}
+                {text.isError ? (
+                  <InlineQueryState
+                    status="error"
+                    title="Seitentext nicht verfügbar"
+                    onRetry={() => void text.refetch()}
+                  />
+                ) : null}
+                {!text.isError && text.data ? (
+                  <Text selectable style={[styles.ocrText, { color: theme.textPrimary }]}>
+                    {text.data.text.trim() || "Auf dieser Seite wurde kein Text erkannt."}
+                  </Text>
+                ) : null}
+              </>
+            ) : image.isError ? (
+              <InlineQueryState
+                status="error"
+                title="Seitenbild nicht verfügbar"
+                onRetry={() => void image.refetch()}
+              />
+            ) : image.data ? (
+              <DocumentPagePreview
+                key={page}
+                uri={image.data}
+                page={page}
+                rotation={rotation}
+                field={selectedField}
+              />
+            ) : (
+              <InlineQueryState status="loading" skeletonRows={1} skeletonRowHeight={160} />
+            )}
+          </Card>
+        </View>
+      ) : null}
+
+      {canPreview && (extraction.isError || fields.length > 0) ? (
+        <Card density="compact" style={styles.details}>
+          <CardLabel>Ausgelesene Vertragsdaten</CardLabel>
+          {extraction.isError ? (
+            <InlineQueryState
+              status="error"
+              title="Erkannte Felder nicht verfügbar"
+              onRetry={() => void extraction.refetch()}
+            />
+          ) : (
+            <>
+              <Badge
+                label={
+                  extraction.data?.status === "confirmed" ? "Bestätigt" : "Bitte am Original prüfen"
+                }
+                tone={extraction.data?.status === "confirmed" ? "positive" : "highlight"}
+              />
+              {fields.map((field, index) => (
+                <DataRow
+                  key={field.key}
+                  title={field.label}
+                  subtitle={field.key !== "amount_minor" ? String(field.value) : undefined}
+                  leading={<View />}
+                  trailing={
+                    field.key === "amount_minor" && typeof field.value === "number" ? (
+                      <Money minorUnits={field.value} tone="plain" />
+                    ) : undefined
+                  }
+                  trailingCaption={field.location ? `Seite ${field.location.page}` : undefined}
+                  accessibilityLabel={
+                    field.location
+                      ? `Fundstelle für ${field.label} auf Seite ${field.location.page} anzeigen`
+                      : undefined
+                  }
+                  onPress={field.location ? () => openField(field) : undefined}
+                  showChevron={!!field.location}
+                  divider={index < fields.length - 1}
+                />
+              ))}
+            </>
+          )}
+        </Card>
+      ) : null}
+
+      <Card density="compact" style={styles.details}>
+        <CardLabel>Datei-Informationen</CardLabel>
+        <DetailFact label="Dateigröße" value={formatFileSize(doc.size_bytes)} />
+        <DetailFact label="Hochgeladen" value={formatDueDate(new Date(doc.created_at))} />
+        {doc.processed_at ? (
+          <DetailFact label="Verarbeitet" value={formatDueDate(new Date(doc.processed_at))} />
+        ) : null}
+        {doc.doc_type_source ? (
+          <DetailFact label="Einordnung" value={TYPE_SOURCE_LABEL[doc.doc_type_source]} />
+        ) : null}
         {doc.tags?.length ? (
           <View style={styles.badges}>
             {doc.tags.map((tag) => (
@@ -132,82 +362,10 @@ function DocumentDetail({
             {doc.notes}
           </Text>
         ) : null}
-        {doc.status === "failed" ? (
-          <Text style={[styles.body, { color: theme.warning }]}>
-            Die Verarbeitung ist fehlgeschlagen. Bitte prüfe das Dokument im Web-DMS.
-          </Text>
-        ) : null}
-        {doc.status === "pending" || doc.status === "processing" ? (
-          <Text style={[styles.body, { color: theme.textSecondary }]}>
-            Der Status wird automatisch aktualisiert.
-          </Text>
-        ) : null}
       </Card>
 
-      {canRead ? (
-        <Card style={styles.details}>
-          <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Textvorschau</Text>
-          <Text style={[styles.body, { color: theme.textSecondary }]}>
-            Erkannter Text kann vom Original abweichen. Die Originaldatei bleibt im Web-DMS
-            verfügbar.
-          </Text>
-          {!showText ? (
-            <PrimaryButton
-              label="Dokumenttext anzeigen"
-              variant="secondary"
-              onPress={() => setShowText(true)}
-            />
-          ) : (
-            <>
-              <View style={styles.toolbar}>
-                <View style={styles.flex}>
-                  <PrimaryButton
-                    label="Zurück"
-                    variant="secondary"
-                    size="compact"
-                    onPress={() => setRequestedPage(page - 1)}
-                    disabled={page <= 1}
-                  />
-                </View>
-                <Text style={[styles.body, { color: theme.textPrimary }]}>
-                  Seite {page} / {pageCount}
-                </Text>
-                <View style={styles.flex}>
-                  <PrimaryButton
-                    label="Weiter"
-                    variant="secondary"
-                    size="compact"
-                    onPress={() => setRequestedPage(page + 1)}
-                    disabled={page >= pageCount}
-                  />
-                </View>
-              </View>
-              {text.isLoading ? <InlineQueryState status="loading" /> : null}
-              {text.isError ? (
-                <InlineQueryState
-                  status="error"
-                  title="Seitentext nicht verfügbar"
-                  onRetry={() => void text.refetch()}
-                />
-              ) : null}
-              {text.data ? (
-                <Text selectable style={[styles.ocrText, { color: theme.textPrimary }]}>
-                  {text.data.text.trim() || "Auf dieser Seite wurde kein Text erkannt."}
-                </Text>
-              ) : null}
-              <PrimaryButton
-                label="Text ausblenden"
-                variant="secondary"
-                size="compact"
-                onPress={() => setShowText(false)}
-              />
-            </>
-          )}
-        </Card>
-      ) : null}
-
       <Card density="compact" style={styles.details}>
-        <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Verknüpfungen</Text>
+        <CardLabel>Verknüpfungen</CardLabel>
         {!doc.links?.length ? (
           <Text style={[styles.body, { color: theme.textSecondary }]}>
             Keine Verknüpfungen vorhanden.
@@ -232,21 +390,46 @@ function DocumentDetail({
         )}
       </Card>
 
+      {doc.supersedes_id || doc.superseded_by?.length ? (
+        <Card density="compact" style={styles.details}>
+          <CardLabel>Versionen</CardLabel>
+          {doc.supersedes_id ? (
+            <DataRow
+              title="Vorherige Version öffnen"
+              avatarIcon="time-outline"
+              accessibilityRole="link"
+              onPress={() => doc.supersedes_id && openDocument(doc.supersedes_id)}
+              showChevron
+              divider={!!doc.superseded_by?.length}
+            />
+          ) : null}
+          {doc.superseded_by?.map((item, index) => (
+            <DataRow
+              key={item.id}
+              title={item.title}
+              subtitle="Neuere Version"
+              avatarIcon="document-text-outline"
+              accessibilityRole="link"
+              showChevron
+              divider={index < (doc.superseded_by?.length ?? 0) - 1}
+              onPress={() => openDocument(item.id)}
+            />
+          ))}
+        </Card>
+      ) : null}
+
       {doc.duplicates?.length ? (
         <Card density="compact" style={styles.details}>
-          <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
-            Gleicher Dateiinhalt
-          </Text>
-          {doc.duplicates.map((item) => (
+          <CardLabel>Gleicher Dateiinhalt</CardLabel>
+          {doc.duplicates.map((item, index) => (
             <DataRow
               key={item.id}
               title={item.title}
               avatarIcon="documents-outline"
               accessibilityRole="link"
               showChevron
-              onPress={() =>
-                router.push({ pathname: "/mehr/dokument/[id]", params: { id: item.id } })
-              }
+              divider={index < (doc.duplicates?.length ?? 0) - 1}
+              onPress={() => openDocument(item.id)}
             />
           ))}
         </Card>
@@ -255,13 +438,33 @@ function DocumentDetail({
   );
 }
 
+function DetailFact({ label, value }: { label: string; value: string }) {
+  const theme = useTheme();
+  return (
+    <View style={styles.fact}>
+      <Text style={[styles.body, { color: theme.textSecondary }]}>{label}</Text>
+      <Text selectable style={[styles.body, { color: theme.textPrimary }]}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   content: { padding: space.lg, paddingBottom: space.xxl, gap: space.md },
   details: { gap: space.sm },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: space.md },
+  title: { fontSize: typeScale.title, fontWeight: "800", letterSpacing: -0.4 },
   badges: { flexDirection: "row", flexWrap: "wrap", gap: space.xs },
-  toolbar: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  toolbar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.sm,
+  },
   flex: { flex: 1 },
-  body: { fontSize: typeScale.body },
-  sectionTitle: { fontSize: typeScale.base, fontWeight: "700" },
-  ocrText: { fontSize: typeScale.body, lineHeight: 23 },
+  pageLabel: { flex: 1, textAlign: "center", fontSize: typeScale.body, fontWeight: "700" },
+  fact: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: space.sm },
+  body: { fontSize: typeScale.body, lineHeight: leading(typeScale.body) },
+  ocrText: { fontSize: typeScale.base, lineHeight: leading(typeScale.base) },
 });

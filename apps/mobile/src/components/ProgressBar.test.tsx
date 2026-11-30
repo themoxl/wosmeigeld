@@ -1,10 +1,7 @@
 import type { ComponentProps } from "react";
 import { StyleSheet } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-// Die Handy-App hat seit dem Redesign eine EIGENE Palette (src/theme/palette.ts)
-// und nicht mehr die Web-Tokens aus @finanzplaner/design-tokens - siehe die
-// Begruendung oben in palette.ts. Ohne ThemeProvider gilt der Vorgabewert des
-// Kontexts, also darkTheme.
+// Ohne ThemeProvider gilt der Vorgabewert des Kontexts, also darkTheme.
 import { darkTheme } from "../theme";
 import { ProgressBar } from "./ProgressBar";
 import { isHostElementOfType } from "./testUtils";

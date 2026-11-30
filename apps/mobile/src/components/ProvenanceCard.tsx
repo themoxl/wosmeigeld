@@ -29,7 +29,7 @@ function formatDate(value: string | null): string | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed.toLocaleDateString("de-DE");
 }
 
-function SplitBlock({ split }: { split: SplitProvenance }) {
+function SplitBlock({ split, currency }: { split: SplitProvenance; currency?: string }) {
   const theme = useTheme();
   const explanation = provenanceExplanation(split);
   const when = formatDate(split.categorized_at);
@@ -41,7 +41,7 @@ function SplitBlock({ split }: { split: SplitProvenance }) {
           {split.category_name ?? "Ohne Kategorie"}
           {split.category_is_archived ? " (archiviert)" : ""}
         </Text>
-        <Money minorUnits={split.amount_minor} />
+        <Money minorUnits={split.amount_minor} currency={currency} />
       </View>
 
       <Badge
@@ -66,19 +66,38 @@ function RawRow({ label, value }: { label: string; value: string | null }) {
   return (
     <View style={styles.rawRow}>
       <Text style={[styles.rawLabel, { color: theme.textSecondary }]}>{label}</Text>
-      <Text style={[styles.rawValue, { color: theme.textPrimary }]}>{value}</Text>
+      <Text selectable style={[styles.rawValue, { color: theme.textPrimary }]}>
+        {value}
+      </Text>
     </View>
   );
 }
 
-export function ProvenanceCard({ transactionId }: { transactionId: string }) {
+export function ProvenanceCard({
+  transactionId,
+  currency,
+}: {
+  transactionId: string;
+  currency?: string;
+}) {
   const theme = useTheme();
-  const { data, isPending, isError, refetch } = useTransactionProvenance(transactionId);
+  const { data, isPaused, isPending, isError, refetch } = useTransactionProvenance(transactionId);
+
+  if (isPaused && !data) {
+    return (
+      <Card density="compact">
+        <CardLabel>Buchungsherkunft</CardLabel>
+        <Text style={[styles.meta, { color: theme.textSecondary }]}>
+          Die Herkunft wird geladen, sobald wieder eine Verbindung besteht.
+        </Text>
+      </Card>
+    );
+  }
 
   if (isPending) {
     return (
       <Card>
-        <CardLabel>Warum ist diese Buchung hier?</CardLabel>
+        <CardLabel>Buchungsherkunft</CardLabel>
         <InlineQueryState status="loading" skeletonRows={3} skeletonRowHeight={16} />
       </Card>
     );
@@ -87,7 +106,7 @@ export function ProvenanceCard({ transactionId }: { transactionId: string }) {
   if (isError || !data) {
     return (
       <Card>
-        <CardLabel>Warum ist diese Buchung hier?</CardLabel>
+        <CardLabel>Buchungsherkunft</CardLabel>
         <InlineQueryState
           status="error"
           title="Herkunft konnte nicht geladen werden"
@@ -102,10 +121,10 @@ export function ProvenanceCard({ transactionId }: { transactionId: string }) {
 
   return (
     <Card>
-      <CardLabel>Warum ist diese Buchung hier?</CardLabel>
+      <CardLabel>Buchungsherkunft</CardLabel>
 
       {data.splits.map((split) => (
-        <SplitBlock key={split.split_id} split={split} />
+        <SplitBlock key={split.split_id} split={split} currency={currency} />
       ))}
 
       {hasRawData ? (

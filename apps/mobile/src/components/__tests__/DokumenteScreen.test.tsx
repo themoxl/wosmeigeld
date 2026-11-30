@@ -1,8 +1,6 @@
 /// <reference types="jest" />
 import * as DocumentPicker from "expo-document-picker";
 import { Text as MockRNText, Text } from "react-native";
-// Jest-Expo liefert den Renderer als Testabhängigkeit; der ESLint-Resolver sieht diesen Pfad nicht.
-// eslint-disable-next-line import/no-unresolved
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import DokumenteScreen from "../../../app/mehr/dokumente";
 import DokumentDetailScreen from "../../../app/mehr/dokument/[id]";
@@ -11,7 +9,9 @@ import { useConnectivity } from "../../hooks/useConnectivity";
 import {
   useDocumentCollections,
   useDocumentDetail,
+  useDocumentExtraction,
   useDocumentList,
+  useDocumentPageImage,
   useDocumentPageText,
   useHouseholdDocumentContext,
 } from "../../hooks/useHouseholdDocuments";
@@ -36,6 +36,7 @@ jest.mock("@expo/vector-icons", () => ({
 }));
 jest.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ invalidateQueries: mockInvalidate }),
+  useMutation: () => ({ mutate: jest.fn(), isPending: false, error: null }),
 }));
 jest.mock("expo-document-picker", () => ({ getDocumentAsync: jest.fn() }));
 jest.mock("../../hooks/useConnectivity", () => ({ useConnectivity: jest.fn() }));
@@ -43,7 +44,9 @@ jest.mock("../../hooks/useHouseholdDocuments", () => ({
   documentQueryPrefix: () => ["household-documents", "user", "household"],
   useDocumentCollections: jest.fn(),
   useDocumentDetail: jest.fn(),
+  useDocumentExtraction: jest.fn(),
   useDocumentList: jest.fn(),
+  useDocumentPageImage: jest.fn(),
   useDocumentPageText: jest.fn(),
   useHouseholdDocumentContext: jest.fn(),
 }));
@@ -110,6 +113,8 @@ beforeEach(() => {
   (useDocumentCollections as jest.Mock).mockReturnValue(query([]));
   (useDocumentList as jest.Mock).mockReturnValue(query({ pages: [{ items: [doc], total: 1 }] }));
   (useDocumentDetail as jest.Mock).mockReturnValue(query(doc));
+  (useDocumentExtraction as jest.Mock).mockReturnValue(query(null));
+  (useDocumentPageImage as jest.Mock).mockReturnValue(query(undefined));
   (useDocumentPageText as jest.Mock).mockReturnValue(query({ text: "Text der zweiten Seite" }));
   (DocumentPicker.getDocumentAsync as jest.Mock).mockResolvedValue({
     canceled: false,
@@ -174,6 +179,7 @@ describe("mobile Dokumente", () => {
   it("öffnet die autorisierte OCR-Seite und springt direkt zur verknüpften Vertragsansicht", () => {
     const screen = render(<DokumentDetailScreen />);
     expect(useDocumentPageText).toHaveBeenCalledWith(owner, "document-1", 2, true);
+    expect(useDocumentPageImage).toHaveBeenCalledWith(owner, "document-1", 2, false);
     expect(texts(screen)).toContain("Text der zweiten Seite");
     const row = screen.root
       .findAllByType(DataRow)

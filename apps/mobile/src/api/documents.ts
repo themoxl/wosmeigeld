@@ -10,6 +10,8 @@ export type HouseholdDocumentCollection = Schemas["HouseholdDocumentCollection"]
 export type HouseholdDocumentUpload = Schemas["HouseholdDocumentUpload"];
 export type HouseholdDocumentPageText = Schemas["HouseholdDocumentPageText"];
 export type HouseholdDocumentLink = NonNullable<HouseholdDocumentDetail["links"]>[number];
+export type HouseholdDocumentExtraction = Schemas["HouseholdDocumentExtraction"];
+export type DocumentEntity = { type: HouseholdDocumentLink["entity_type"]; id: string };
 
 export const DOCUMENT_QUERY_KEY = "household-documents";
 export const DOCUMENT_PAGE_SIZE = 50;
@@ -43,11 +45,13 @@ const DETAIL_MESSAGES: Record<string, string> = {
   household_role_readonly: "Diese Rolle darf im Haushalt nur lesen.",
   household_document_not_found: "Dieses Dokument ist nicht mehr verfügbar.",
   household_document_collection_not_found: "Diese Akte ist nicht mehr verfügbar.",
+  household_document_page_not_found: "Diese Seite ist nicht mehr verfügbar.",
   household_document_too_large: "Die Datei überschreitet die erlaubte Upload-Größe.",
   household_document_not_ready: "Das Dokument wird noch verarbeitet.",
+  household_document_processing: "Das Dokument wird bereits verarbeitet.",
 };
 
-async function request<T>(path: string, options: Request): Promise<T> {
+async function requestResponse(path: string, options: Request): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`${getApiBaseUrl()}${path}`, {
@@ -84,13 +88,24 @@ async function request<T>(path: string, options: Request): Promise<T> {
             : `Dokumenten-Anfrage fehlgeschlagen (${response.status}).`);
     throw new ApiError(message, response.status, { detail });
   }
+  return response;
+}
+
+async function request<T>(path: string, options: Request): Promise<T> {
+  const response = await requestResponse(path, options);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
 export function listDocuments(
   context: Context,
-  options: { query?: string; collectionId?: string; offset?: number; signal?: AbortSignal } = {},
+  options: {
+    query?: string;
+    collectionId?: string;
+    entity?: DocumentEntity;
+    offset?: number;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<HouseholdDocumentList> {
   const params = new URLSearchParams({
     limit: String(DOCUMENT_PAGE_SIZE),
@@ -99,6 +114,10 @@ export function listDocuments(
   const query = options.query?.trim().slice(0, 200);
   if (query) params.set("q", query);
   if (options.collectionId) params.set("collection_id", options.collectionId);
+  if (options.entity) {
+    params.set("entity_type", options.entity.type);
+    params.set("entity_id", options.entity.id);
+  }
   return request(`/v1/documents?${params.toString()}`, { ...context, signal: options.signal });
 }
 
@@ -127,6 +146,65 @@ export function getDocumentPageText(
     `/v1/documents/${encodeURIComponent(id)}/pages/${page}/text`,
     { ...context, signal },
   );
+}
+
+/** Authentifizierte Seitenvorschau als Bild im Arbeitsspeicher. */
+export async function getDocumentPageImage(
+  context: Context,
+  id: string,
+  page: number,
+  signal?: AbortSignal,
+): Promise<string> {
+  const response = await requestResponse(
+    `/v1/documents/${encodeURIComponent(id)}/pages/${page}?max_edge=1400`,
+    { ...context, signal },
+  );
+  if (response.headers.get("Content-Type")?.split(";")[0]?.trim() !== "image/png") {
+    throw new Error("Der Server hat kein Seitenbild geliefert.");
+  }
+  const blob = (await response.blob()) as Blob & { close?: () => void };
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      const fail = () => reject(new Error("Das Seitenbild konnte nicht gelesen werden."));
+      reader.onerror = fail;
+      reader.onload = () => {
+        // Androids Blob-Bridge liefert den MIME-Typ nicht an den FileReader.
+        const marker = ";base64,";
+        const value = typeof reader.result === "string" ? reader.result : "";
+        const markerIndex = value.indexOf(marker);
+        const data = markerIndex >= 0 ? value.slice(markerIndex + marker.length) : "";
+        if (data) resolve(`data:image/png;base64,${data}`);
+        else fail();
+      };
+      reader.readAsDataURL(blob);
+    });
+  } finally {
+    blob.close?.();
+  }
+}
+
+export async function getDocumentExtraction(
+  context: Context,
+  id: string,
+  signal?: AbortSignal,
+): Promise<HouseholdDocumentExtraction | null> {
+  try {
+    return await request<HouseholdDocumentExtraction>(
+      `/v1/documents/${encodeURIComponent(id)}/extraction`,
+      { ...context, signal },
+    );
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+export function reprocessDocument(context: Context, id: string) {
+  return request<HouseholdDocumentDetail>(`/v1/documents/${encodeURIComponent(id)}/reprocess`, {
+    ...context,
+    method: "POST",
+  });
 }
 
 export function uploadDocument(context: Context, file: PickedDocument, signal?: AbortSignal) {

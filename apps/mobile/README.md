@@ -77,9 +77,9 @@ Geraet selbst, nicht auf den Entwicklungsrechner. In dem Fall
 Netz setzen, z. B. `http://192.168.0.10:8882`, und die lokale API mit
 `docker compose -f docker-compose.yml -f docker-compose.dev.yml --profile local-db up` aus dem Repo-Root starten.
 
-Der "Heute"-Tab zeigt den Systemstatus (`GET /v1/system/health`) fuer `api`,
-`database`, `redis`, `worker`, `storage` und `lm_studio` an - das ist die
-sichtbare Demonstration, dass sich die App mit der lokalen API verbindet.
+Mehr → Status zeigt den Zustand der API, Datenbank, Warteschlange und Ablage.
+Mehr → KI & Thea zeigt den Anbieter, das Modell und den tatsächlichen
+Verbindungsstatus des aktiven Haushalts.
 
 ## Auth und Haushalt
 
@@ -184,12 +184,10 @@ src/
 
 ## Designsystem
 
-Die App hat seit dem Redesign ein **eigenes**, mobil
-gedachtes Designsystem in `src/theme/` (dunkel als Gestaltungsabsicht, hell
-gleichwertig unterstuetzt, grosse Radien, leuchtende Statusfarben, Inter und
-JetBrains Mono). `@finanzplaner/design-tokens` bleibt der Web-App vorbehalten -
-die dortigen Werte sind auf eine helle Desktop-Arbeitsflaeche gebaut und
-wuerden auf einem Handy flach und fremd wirken.
+Die App übernimmt die helle Farbpalette des Webdesigns „Haushaltsbuch“ aus
+`@finanzplaner/design-tokens` und ergänzt eine dunkle Variante für Android und
+iOS. Das native Designsystem in `src/theme/` definiert Abstände, Tippziele und
+Typografie. Inter wird für die Oberfläche verwendet, JetBrains Mono für Beträge.
 
 - `src/theme/palette.ts` - Farben (`useTheme()`), `toneColors()`, `toneForLabel()`
 - `src/theme/layout.ts` - `space`, `radii`, `typeScale`, `elevation`, `MIN_TOUCH`
@@ -203,22 +201,28 @@ wuerden auf einem Handy flach und fremd wirken.
 Das Erscheinungsbild (System/Hell/Dunkel) und der Privat-Modus lassen sich
 unter Mehr -> Einstellungen -> Darstellung umstellen.
 
-### APK bauen nach dem Redesign
+## Thea und Detailansichten
 
-Das Redesign hat mit `react-native-svg`, `expo-linear-gradient` und
-`expo-haptics` neue Abhaengigkeiten mit nativem Code hinzugefuegt. Der naechste
-Bau muss deshalb einmal das Android-Projekt neu erzeugen:
+Thea ist über Heute und Mehr erreichbar. Buchungs- und Dokumentdetails
+öffnen einen Entwurf mit dem jeweiligen Kontext. Der Chat verwendet dieselben
+Server-Endpunkte und Rechte wie die Web-App. Chatdaten und Dokumentvorschauen
+werden aus dem Arbeitsspeicher gelesen und liegen außerhalb des Offline-Caches.
+
+Buchungsdetails zeigen Herkunft und verknüpfte Dokumente. In Dokumentdetails
+lassen sich Seitenbilder, gelesener Text, erkannte Felder und Versionen öffnen.
+
+### Signierte Android-APK bauen
 
 ```powershell
-apps/mobile/scripts/build-apk.ps1 -Clean
+apps/mobile/scripts/build-apk.ps1 -Abi 'arm64-v8a,x86_64'
 ```
 
-Danach genuegt wieder der Lauf ohne `-Clean`.
+Die APK liegt anschließend unter `apps/mobile/build`. Ohne ABI-Angabe baut
+das Skript für ARM64. Ohne Servervorgabe erfragt die App beim ersten Start die
+Adresse. Aktualisierungen verwenden denselben lokalen Signaturschlüssel wie
+der vorherige Build.
 
 ## Offene Punkte
 
 - `expo-secure-store` (`src/auth/tokenStore.ts`) bleibt bewusst ungenutzt,
   siehe Abschnitt "Auth und Haushalt" oben.
-- Kein automatisierter Emulator-/Simulator-Durchlauf in dieser Umgebung
-  durchgefuehrt (kein laufendes Android-/iOS-Geraet verfuegbar) - stattdessen
-  `npx expo export` als statischer Bundling-/Importfehler-Check.

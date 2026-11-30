@@ -1,12 +1,7 @@
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
-import { elevation, MIN_TOUCH, radii, space, typeScale, useTheme } from "../theme";
+import { MIN_TOUCH, radii, space, typeScale, useTheme } from "../theme";
 
-// Gemeinsamer Segmented Control im Handy-Designsystem: eine gerahmte
-// Schiene, in der nur das GEWAEHLTE Segment als erhabene Flaeche sitzt.
-// Anders als bei einzelnen Umschaltknoepfen sieht man dadurch auf einen Blick,
-// dass sich die Optionen gegenseitig ausschliessen. Der umschliessende
-// Container traegt die Rolle "tablist", damit Screenreader die Gruppe als
-// zusammengehoerige Tabs statt einzelner Buttons ansagen.
+// Die gerahmte Schiene und der farbige Hintergrund markieren die aktive Auswahl.
 
 export type SegmentedControlOption<TValue extends string> = {
   value: TValue;
@@ -54,18 +49,15 @@ export function SegmentedControl<TValue extends string>({
             onPress={() => onChange(option.value)}
             style={({ pressed }) => [
               styles.segment,
-              selected
-                ? [styles.segmentSelected, elevation.card, { backgroundColor: theme.surfaceRaised }]
-                : null,
+              selected && { backgroundColor: theme.positiveMuted },
               { opacity: pressed ? 0.7 : 1 },
             ]}
           >
             <Text
-              numberOfLines={1}
               style={[
                 styles.label,
                 {
-                  color: selected ? theme.textPrimary : theme.textSecondary,
+                  color: selected ? theme.positive : theme.textSecondary,
                   fontWeight: selected ? "700" : "600",
                 },
               ]}
@@ -98,10 +90,8 @@ const styles = StyleSheet.create({
     borderRadius: radii.sm,
     paddingHorizontal: space.xs,
   },
-  segmentSelected: {
-    borderRadius: radii.sm,
-  },
   label: {
     fontSize: typeScale.caption,
+    textAlign: "center",
   },
 });

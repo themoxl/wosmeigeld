@@ -1,6 +1,7 @@
 import {
   addDocumentToCollection,
   getDocument,
+  getDocumentPageImage,
   getDocumentPageText,
   listDocumentCollections,
   listDocuments,
@@ -56,6 +57,45 @@ describe("mobile DMS API", () => {
       "https://instance.example/v1/documents/document-1/pages/2/text",
     ]);
     for (const [, init] of calls) expect(init.headers).toEqual(headers);
+  });
+
+  it("liest ein authentifiziertes Seitenbild mit Androids generischem Blob-MIME-Typ", async () => {
+    const originalFileReader = globalThis.FileReader;
+    const close = jest.fn();
+    globalThis.FileReader = class {
+      result = "data:application/octet-stream;base64,aW1hZ2U=";
+      onload?: () => void;
+      readAsDataURL() {
+        this.onload?.();
+      }
+    } as unknown as typeof FileReader;
+    globalThis.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      headers: new Headers({ "Content-Type": "image/png" }),
+      blob: async () => ({ close }),
+    });
+
+    try {
+      await expect(getDocumentPageImage(context, "document-1", 3)).resolves.toBe(
+        "data:image/png;base64,aW1hZ2U=",
+      );
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        "https://instance.example/v1/documents/document-1/pages/3?max_edge=1400",
+        expect.objectContaining({ headers }),
+      );
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      globalThis.FileReader = originalFileReader;
+    }
+  });
+
+  it("fragt die Dokumente einer Buchung mit deren Entity-Typ und ID ab", async () => {
+    mockResponse({ items: [], total: 0, offset: 0, limit: 50 });
+    await listDocuments(context, { entity: { type: "transaction", id: "book-1" } });
+    const [url] = (globalThis.fetch as jest.Mock).mock.calls[0] as [string];
+    const params = new URL(url).searchParams;
+    expect(params.get("entity_type")).toBe("transaction");
+    expect(params.get("entity_id")).toBe("book-1");
   });
 
   it("sendet den Upload als authentifizierten Multipart-Request ohne manuelle Boundary", async () => {

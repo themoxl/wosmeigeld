@@ -1,9 +1,17 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { focusManager, useQueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { Redirect, Stack, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  AppState,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { clearPersistedQueryCache, persistOptions, queryClient } from "../src/api/queryClient";
 import { AuthProvider, useAuth, type AuthStatus } from "../src/auth/AuthProvider";
 import { ClassificationRunBanner } from "../src/components/ClassificationRunBanner";
@@ -30,6 +38,16 @@ import {
 } from "../src/theme";
 
 export default function RootLayout() {
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+
+    focusManager.setFocused(AppState.currentState === "active");
+    const subscription = AppState.addEventListener("change", (state) => {
+      focusManager.setFocused(state === "active");
+    });
+    return () => subscription.remove();
+  }, []);
+
   // PersistQueryClientProvider statt QueryClientProvider - er stellt
   // den minimierten Lesecache beim Start wieder her, bevor die Screens
   // rendern (siehe src/api/queryClient.ts zur Wahl des Persisters und zur
@@ -37,6 +55,7 @@ export default function RootLayout() {
   return (
     <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
       <ThemeProvider>
+        <ThemedStatusBar />
         <PrivacyProvider>
           <ServerConfigProvider>
             <ServerGate />
@@ -45,6 +64,11 @@ export default function RootLayout() {
       </ThemeProvider>
     </PersistQueryClientProvider>
   );
+}
+
+function ThemedStatusBar() {
+  const { resolved } = useThemeMode();
+  return <StatusBar style={resolved === "dark" ? "light" : "dark"} />;
 }
 
 // Sitzt VOR AuthProvider: Supabase-URL/Anon-Key sind erst bekannt, sobald der
@@ -88,7 +112,7 @@ function ServerGate() {
 
 function RootNavigator() {
   const theme = useTheme();
-  const { resolved: colorScheme } = useThemeMode();
+  const [currentScreen] = useSegments();
   const { status: authStatus } = useAuth();
   const household = useHousehold();
   const appLock = useAppLock();
@@ -131,6 +155,7 @@ function RootNavigator() {
       >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="mehr" />
+        <Stack.Screen name="assistent" options={{ title: "Thea" }} />
         <Stack.Screen name="login" options={{ headerShown: false }} />
         <Stack.Screen
           name="onboarding"
@@ -200,7 +225,8 @@ function RootNavigator() {
       {!isBlockingLoading &&
       authStatus === "signedIn" &&
       household.state === "ready" &&
-      !appLock.isLocked ? (
+      !appLock.isLocked &&
+      (currentScreen as string) !== "assistent" ? (
         <ClassificationRunBanner />
       ) : null}
 
@@ -241,8 +267,6 @@ function RootNavigator() {
       {!isBlockingLoading && authStatus === "signedIn" && appLock.isLocked ? (
         <AppLockScreen />
       ) : null}
-
-      <StatusBar style={colorScheme === "dark" ? "light" : "dark"} />
     </>
   );
 }

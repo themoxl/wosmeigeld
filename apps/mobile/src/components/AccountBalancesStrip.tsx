@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import type { Account } from "../api/types";
 import { useAccounts } from "../hooks/useAccounts";
 import { space, typeScale, usePrivacy, useTheme } from "../theme";
@@ -21,6 +21,8 @@ export function AccountBalancesStrip() {
   const theme = useTheme();
   const router = useRouter();
   const privacy = usePrivacy();
+  const { width, fontScale } = useWindowDimensions();
+  const cardWidth = Math.min(width - 2 * space.lg, 168 * Math.max(1, fontScale));
   const { data: accounts, isLoading, isError, error, refetch } = useAccounts();
 
   const header = (
@@ -94,6 +96,7 @@ export function AccountBalancesStrip() {
           <AccountMiniCard
             key={account.id}
             account={account}
+            width={cardWidth}
             isPrivacyMode={privacy.isPrivacyMode}
             onPress={() => router.push(`/buchungen?accountId=${account.id}`)}
           />
@@ -105,10 +108,12 @@ export function AccountBalancesStrip() {
 
 function AccountMiniCard({
   account,
+  width,
   isPrivacyMode,
   onPress,
 }: {
   account: Account;
+  width: number;
   isPrivacyMode: boolean;
   onPress: () => void;
 }) {
@@ -133,7 +138,7 @@ function AccountMiniCard({
   return (
     <Card
       density="compact"
-      style={styles.miniCard}
+      style={{ width }}
       onPress={onPress}
       accessibilityLabel={`${account.name}, ${caption}, Startsaldo: ${balanceForLabel}`}
     >
@@ -183,9 +188,6 @@ const styles = StyleSheet.create({
     gap: space.md,
     // Der Kartenschatten wird sonst vom ScrollView-Rand abgeschnitten.
     paddingVertical: space.xs,
-  },
-  miniCard: {
-    width: 168,
   },
   miniHeader: {
     flexDirection: "row",

@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "../../src/auth/AuthProvider";
 import { ScreenContainer, SCREEN_EDGES_WITH_TOP } from "../../src/components/ScreenContainer";
 import { SectionHeader } from "../../src/components/SectionHeader";
+import { TheaEntry } from "../../src/components/TheaEntry";
 import { Badge, Card, DataRow, ScreenHeader } from "../../src/components/ui";
 import { useReviewInbox } from "../../src/hooks/useReview";
 import { useQueueConflicts } from "../../src/hooks/useTransactionQueue";
@@ -34,6 +35,7 @@ const ROW_DETAILS: Record<string, { description: string; tone: AccentTone }> = {
   vermoegen: { description: "Nettovermögen und Schulden", tone: "purple" },
   essensplan: { description: "Wochenplan für Mahlzeiten", tone: "highlight" },
   einkaufsliste: { description: "Was noch eingekauft werden muss", tone: "cyan" },
+  ki: { description: "Modellverbindung und Datenschutz", tone: "purple" },
   einstellungen: { description: "Erscheinungsbild, Benachrichtigungen", tone: "info" },
   status: { description: "Dienste und Verbindungen prüfen", tone: "neutral" },
 };
@@ -69,7 +71,11 @@ export default function MehrScreen() {
   return (
     <ScreenContainer edges={SCREEN_EDGES_WITH_TOP}>
       <ScrollView contentContainerStyle={styles.content}>
-        <ScreenHeader title="Mehr & Funktionen" />
+        <ScreenHeader title="Mehr" />
+
+        <View style={styles.assistant}>
+          <TheaEntry />
+        </View>
 
         {conflictCount > 0 ? (
           <Card
@@ -171,6 +177,9 @@ export default function MehrScreen() {
 const styles = StyleSheet.create({
   content: {
     paddingBottom: space.xxxl + space.xl,
+  },
+  assistant: {
+    marginTop: space.sm,
   },
   banner: {
     marginHorizontal: space.lg,

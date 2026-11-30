@@ -19,16 +19,13 @@ export const space = {
   xxxl: 32,
 } as const;
 
-/**
- * Grosse Radien sind das auffaelligste Merkmal des Handy-Designsystems: Karten 20,
- * Innenkacheln/Buttons 14, Bottom-Sheets 28.
- */
+/** Karten und Felder haben einen kleinen Radius, Sheets eine weichere Kante. */
 export const radii = {
   xs: 6,
   sm: 8,
-  md: 14,
-  lg: 20,
-  xl: 28,
+  md: 10,
+  lg: 12,
+  xl: 20,
   pill: 999,
 } as const;
 
@@ -113,8 +110,6 @@ function shadow(opacity: number, radius: number, offsetY: number, elevation: num
 }
 
 export const elevation = {
-  /** Karten. */
-  card: shadow(0.16, 12, 4, 2),
   /** Bottom-Sheets und Ueberlagerungen. */
   sheet: shadow(0.32, 24, -6, 16),
   /** FAB. */

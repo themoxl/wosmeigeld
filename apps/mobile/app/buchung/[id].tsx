@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import type { PropsWithChildren } from "react";
@@ -8,14 +9,17 @@ import type { PutTransactionSplitInput, Transaction, TransactionDetail } from ".
 import { useAuth } from "../../src/auth/AuthProvider";
 import { CategoryPicker } from "../../src/components/CategoryPicker";
 import { CategoryPickerModal } from "../../src/components/CategoryPickerModal";
+import { DetailTheaLink } from "../../src/components/DetailTheaLink";
 import { GoalPickerModal } from "../../src/components/GoalPickerModal";
 import { InlineQueryState } from "../../src/components/InlineQueryState";
+import { IsoDatePickerField } from "../../src/components/IsoDatePickerField";
 import { OptionList } from "../../src/components/OptionList";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
 import { ProvenanceCard } from "../../src/components/ProvenanceCard";
 import { ScreenContainer } from "../../src/components/ScreenContainer";
 import { TextField } from "../../src/components/TextField";
-import { Badge, Card, CardLabel, DataRow, Money } from "../../src/components/ui";
+import { TransactionDocumentsCard } from "../../src/components/TransactionDocumentsCard";
+import { Avatar, Badge, Card, DataRow, Money } from "../../src/components/ui";
 import { useHousehold } from "../../src/household/HouseholdProvider";
 import { useAccounts } from "../../src/hooks/useAccounts";
 import { useAssignTransactionCategory } from "../../src/hooks/useCategoryCatalog";
@@ -35,6 +39,7 @@ import { useTransactions } from "../../src/hooks/useTransactions";
 import { isPendingTransaction } from "../../src/offline/pendingTransactions";
 import { radii, space, typeScale, useTheme, type AccentTone } from "../../src/theme";
 import { categoryPathById } from "../../src/utils/categorySearch";
+import { formatDueDate } from "../../src/utils/dates";
 import {
   formatMinorUnits,
   formatMinorUnitsForInput,
@@ -104,14 +109,36 @@ function splitsFromDetail(detail: TransactionDetail): EditableSplit[] {
 }
 
 /** Abschnitt des Formulars: eine <Card> mit Ueberschrift. */
-function FormSection({ title, children }: PropsWithChildren<{ title: string }>) {
+function FormSection({
+  title,
+  expanded,
+  onToggle,
+  children,
+}: PropsWithChildren<{ title: string; expanded?: boolean; onToggle?: () => void }>) {
   const theme = useTheme();
+  const titleStyle = [styles.sectionTitle, { color: theme.textPrimary }];
   return (
-    <Card>
-      <Text accessibilityRole="header" style={[styles.sectionTitle, { color: theme.textPrimary }]}>
-        {title}
-      </Text>
-      {children}
+    <Card density={onToggle ? "compact" : "default"}>
+      {onToggle ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          onPress={onToggle}
+          style={({ pressed }) => [styles.disclosure, pressed && { opacity: 0.7 }]}
+        >
+          <Text style={titleStyle}>{title}</Text>
+          <Ionicons
+            name={expanded ? "chevron-up" : "chevron-down"}
+            size={18}
+            color={theme.textSecondary}
+          />
+        </Pressable>
+      ) : (
+        <Text accessibilityRole="header" style={titleStyle}>
+          {title}
+        </Text>
+      )}
+      {!onToggle || expanded ? children : null}
     </Card>
   );
 }
@@ -131,7 +158,8 @@ export default function BuchungDetailScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { accessToken } = useAuth();
-  const { selectedHouseholdId } = useHousehold();
+  const { selectedHouseholdId, selectedHousehold } = useHousehold();
+  const canEdit = selectedHousehold?.role === "owner" || selectedHousehold?.role === "editor";
   const { data: accounts } = useAccounts();
   const { data: categoryGroups } = useCategories();
   const { data: goals } = useSavingsGoals();
@@ -147,6 +175,9 @@ export default function BuchungDetailScreen() {
   const deleteTransactionMutation = useDeleteTransaction();
   const assignCategory = useAssignTransactionCategory();
   const isConnected = useConnectivity();
+  const [showDetails, setShowDetails] = useState(false);
+  const [showSplits, setShowSplits] = useState(false);
+  const [showTransfers, setShowTransfers] = useState(false);
 
   // ---- Allgemeine Felder (PATCH) ----
   const [bookedDate, setBookedDate] = useState("");
@@ -160,6 +191,7 @@ export default function BuchungDetailScreen() {
   // Server-Antwort mehr, an der die Nutzerin den Erfolg ablesen koennte -
   // dieser Hinweis ersetzt sie.
   const [queuedHint, setQueuedHint] = useState<string | null>(null);
+  const [splitHint, setSplitHint] = useState<string | null>(null);
   /** Rueckmeldung des eigenen Kategorieabschnitts (eigener Schreibpfad). */
   const [categoryHint, setCategoryHint] = useState<string | null>(null);
 
@@ -201,6 +233,13 @@ export default function BuchungDetailScreen() {
     setStatus(detail.status === "pending" ? "pending" : "booked");
     setTotalAmountText(formatMinorUnitsForInput(detail.amount_minor));
     setSplits(splitsFromDetail(detail));
+    setShowDetails(false);
+    setShowSplits(false);
+    setShowTransfers(false);
+    setGeneralError(null);
+    setQueuedHint(null);
+    setSplitHint(null);
+    setCategoryHint(null);
   }
 
   // "Bereits fuer diese Buchung im Cache nachgeschaut?" - rein abgeleitet,
@@ -379,6 +418,7 @@ export default function BuchungDetailScreen() {
 
   async function handleSaveSplits() {
     if (!detail) return;
+    setSplitHint(null);
     const totalMinor = tryParseAmount(totalAmountText);
     if (totalMinor === null) {
       Alert.alert("Ungültiger Betrag", "Bitte den Buchungsbetrag prüfen.");
@@ -421,10 +461,10 @@ export default function BuchungDetailScreen() {
         expectedVersion: detail.version,
         splits: { amount_minor: totalMinor, splits: parsedSplits },
       });
-      setQueuedHint(
+      setSplitHint(
         isConnected
           ? "Betrag und Kategorien gespeichert und werden übertragen."
-          : "Offline gespeichert - wird uebertragen, sobald wieder eine Verbindung besteht.",
+          : "Offline gespeichert. Wird mit der nächsten Verbindung übertragen.",
       );
     } catch (cause) {
       Alert.alert(
@@ -451,7 +491,8 @@ export default function BuchungDetailScreen() {
     try {
       await deleteTransactionMutation.mutateAsync(detail.id);
       await forgetTransferLink(detail.id);
-      router.back();
+      if (router.canGoBack()) router.back();
+      else router.replace("/buchungen");
     } catch (cause) {
       Alert.alert(
         "Buchung konnte nicht gelöscht werden",
@@ -523,12 +564,12 @@ export default function BuchungDetailScreen() {
     }
   }
 
+  const title = detail?.payee_label?.trim() || "Buchung";
+
   return (
     <>
-      <Stack.Screen
-        options={{ title: detail?.payee_label || detail?.note || "Buchung", headerShown: true }}
-      />
-      <ScreenContainer>
+      <Stack.Screen options={{ title: "Buchung", headerShown: true }} />
+      <ScreenContainer edges={["left", "right", "bottom"]}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {isLoading ? (
             <InlineQueryState status="loading" skeletonRows={4} skeletonRowHeight={20} />
@@ -546,43 +587,64 @@ export default function BuchungDetailScreen() {
           {detail ? (
             <>
               <Card accentEdge={detail.amount_minor > 0 ? "positive" : "neutral"}>
-                <CardLabel>BUCHUNG</CardLabel>
+                <View style={styles.summaryMeta}>
+                  <Avatar
+                    label={title}
+                    icon={detail.is_transfer ? "swap-horizontal-outline" : undefined}
+                    size={48}
+                  />
+                  <View style={styles.summaryHeading}>
+                    <Text
+                      accessibilityRole="header"
+                      style={[styles.title, { color: theme.textPrimary }]}
+                    >
+                      {title}
+                    </Text>
+                    <Text style={[styles.metaText, { color: theme.textSecondary }]}>
+                      {formatDueDate(detail.booked_date)}
+                    </Text>
+                  </View>
+                </View>
                 <Money
                   minorUnits={detail.amount_minor}
                   currency={detail.currency}
-                  size="display"
+                  size="hero"
                   showPlusSign
                 />
-                <View style={styles.summaryMeta}>
-                  <Text style={[styles.metaText, { color: theme.textSecondary }]} numberOfLines={1}>
-                    {accountNameById.get(detail.account_id) ?? "Unbekanntes Konto"}
-                  </Text>
+                <View style={styles.summaryBadges}>
+                  <Badge label={accountNameById.get(detail.account_id) ?? "Unbekanntes Konto"} />
                   <Badge label={statusLabel(detail.status)} tone={statusTone(detail.status)} />
+                  {detail.is_transfer ? <Badge label="Umbuchung" tone="purple" /> : null}
                 </View>
+                {detail.value_date && detail.value_date !== detail.booked_date ? (
+                  <Text style={[styles.metaText, { color: theme.textSecondary }]}>
+                    Wertstellung am {formatDueDate(detail.value_date)}
+                  </Text>
+                ) : null}
+                {detail.note ? (
+                  <Text selectable style={[styles.hintText, { color: theme.textPrimary }]}>
+                    {detail.note}
+                  </Text>
+                ) : null}
+                {isConnected && !isPendingTransaction(detail) ? (
+                  <DetailTheaLink entityType="transaction" entityId={detail.id} />
+                ) : null}
               </Card>
 
-              {/* Kategorie als eigener, sofort sichtbarer Abschnitt. Bis
-                  hierher lag die Zuordnung nur im Splitbereich weiter unten
-                  und wurde deshalb regelmaessig gar nicht gefunden. */}
               <FormSection title="Kategorie">
-                {splits.length > 1 ? (
-                  <>
-                    <Text style={[styles.strongText, { color: theme.textPrimary }]}>
-                      {`${splits.length} Kategorien`}
-                    </Text>
-                    <Text style={[styles.hintText, { color: theme.textSecondary }]}>
-                      Diese Buchung ist aufgeteilt. Eine Gesamtkategorie würde die Aufteilung
-                      überschreiben - bitte die Splits weiter unten einzeln zuordnen.
-                    </Text>
-                    <PrimaryButton
-                      label="Splits bearbeiten"
-                      variant="secondary"
-                      onPress={() => {
-                        const firstSplit = splits[0];
-                        if (firstSplit) setEditingSplitKey(firstSplit.key);
-                      }}
+                {!canEdit || detail.splits.length > 1 ? (
+                  detail.splits.map((split, index) => (
+                    <DataRow
+                      key={split.id}
+                      title={categoryPathById(categoryGroups ?? [], split.category_id)}
+                      subtitle={split.note ?? undefined}
+                      leading={<View />}
+                      trailing={
+                        <Money minorUnits={split.amount_minor} currency={detail.currency} />
+                      }
+                      divider={index < detail.splits.length - 1}
                     />
-                  </>
+                  ))
                 ) : (
                   <>
                     <CategoryPicker
@@ -592,7 +654,7 @@ export default function BuchungDetailScreen() {
                       onChange={(categoryId) => void handleAssignCategory(categoryId)}
                     />
                     <Text style={[styles.hintText, { color: theme.textSecondary }]}>
-                      Wird sofort gespeichert - der Betrag bleibt unverändert.
+                      Änderungen werden sofort gespeichert.
                     </Text>
                     {categoryHint ? (
                       <Text style={[styles.hintText, { color: theme.textSecondary }]}>
@@ -603,269 +665,313 @@ export default function BuchungDetailScreen() {
                 )}
               </FormSection>
 
-              <FormSection title="Details">
-                <TextField
-                  label="Buchungsdatum (JJJJ-MM-TT)"
-                  value={bookedDate}
-                  onChangeText={setBookedDate}
-                />
-                <TextField
-                  label="Wertstellungsdatum (JJJJ-MM-TT, optional)"
-                  value={valueDateText}
-                  onChangeText={setValueDateText}
-                  placeholder="Leer lassen für kein Wertstellungsdatum"
-                />
-                <View style={styles.field}>
-                  <FieldLabel>Konto</FieldLabel>
-                  <OptionList
-                    options={accountOptions}
-                    value={accountId}
-                    onChange={setAccountId}
-                    accessibilityLabel="Konto"
-                  />
-                </View>
-                <TextField
-                  label="Empfänger/Notiz-Kurztext"
-                  value={payeeLabel}
-                  onChangeText={setPayeeLabel}
-                  placeholder="z. B. Lidl"
-                />
-                <TextField label="Notiz" value={note} onChangeText={setNote} multiline />
-                {detail.status === "reconciled" ? (
-                  <Text style={[styles.hintText, { color: theme.textSecondary }]}>
-                    Diese Buchung ist abgestimmt und der Status kann hier nicht mehr geändert
-                    werden.
-                  </Text>
-                ) : (
-                  <View style={styles.field}>
-                    <FieldLabel>Status</FieldLabel>
-                    <OptionList
-                      options={STATUS_OPTIONS}
-                      value={status}
-                      onChange={setStatus}
-                      accessibilityLabel="Status"
+              {!isPendingTransaction(detail) ? (
+                <>
+                  <ProvenanceCard transactionId={detail.id} currency={detail.currency} />
+                  <TransactionDocumentsCard id={detail.id} online={isConnected} />
+                </>
+              ) : null}
+
+              {canEdit ? (
+                <>
+                  <FormSection
+                    title="Buchungsdaten bearbeiten"
+                    expanded={showDetails}
+                    onToggle={() => setShowDetails((open) => !open)}
+                  >
+                    <IsoDatePickerField
+                      label="Buchungsdatum"
+                      value={bookedDate}
+                      onChange={setBookedDate}
                     />
-                  </View>
-                )}
-                {generalError ? (
-                  <Text
-                    accessibilityRole="alert"
-                    style={[styles.hintText, { color: theme.warning }]}
-                  >
-                    {generalError}
-                  </Text>
-                ) : null}
-                {queuedHint ? (
-                  <Text style={[styles.hintText, { color: theme.textSecondary }]}>
-                    {queuedHint}
-                  </Text>
-                ) : null}
-                <PrimaryButton
-                  label="Details speichern"
-                  onPress={() => void handleSaveGeneral()}
-                  loading={updateTransaction.isPending}
-                />
-              </FormSection>
-
-              <FormSection title="Betrag & Kategorien">
-                <TextField
-                  label={`Betrag in ${detail.currency}`}
-                  value={totalAmountText}
-                  onChangeText={setTotalAmountText}
-                  keyboardType="numbers-and-punctuation"
-                />
-
-                {splits.map((split, index) => (
-                  <View
-                    key={split.key}
-                    style={[
-                      styles.splitTile,
-                      { borderColor: theme.borderStrong, backgroundColor: theme.surface },
-                    ]}
-                  >
-                    <View style={styles.splitHeaderRow}>
-                      <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
-                        {`Split ${index + 1}`}
-                      </Text>
-                      {splits.length > 1 ? (
-                        <Pressable
-                          onPress={() => removeSplit(split.key)}
-                          hitSlop={8}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Split ${index + 1} entfernen`}
-                          style={styles.removeButton}
-                        >
-                          <Text style={[styles.removeLabel, { color: theme.warning }]}>
-                            Entfernen
-                          </Text>
-                        </Pressable>
-                      ) : null}
+                    <IsoDatePickerField
+                      label="Wertstellungsdatum (optional)"
+                      value={valueDateText}
+                      onChange={setValueDateText}
+                    />
+                    {valueDateText ? (
+                      <PrimaryButton
+                        label="Wertstellungsdatum entfernen"
+                        variant="secondary"
+                        size="compact"
+                        onPress={() => setValueDateText("")}
+                      />
+                    ) : null}
+                    <View style={styles.field}>
+                      <FieldLabel>Konto</FieldLabel>
+                      <OptionList
+                        options={accountOptions}
+                        value={accountId}
+                        onChange={setAccountId}
+                        accessibilityLabel="Konto"
+                      />
                     </View>
-
-                    <Pressable
-                      onPress={() => setEditingSplitKey(split.key)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Kategorie: ${categoryPathById(categoryGroups ?? [], split.category_id)}`}
-                      accessibilityHint="Oeffnet die durchsuchbare Kategorieauswahl."
-                      style={({ pressed }) => [
-                        styles.pickerField,
-                        {
-                          borderColor: split.category_id ? theme.primaryStrong : theme.border,
-                          backgroundColor: theme.surfaceRaised,
-                          opacity: pressed ? 0.7 : 1,
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.pickerValue, { color: theme.textPrimary }]}>
-                        {/* Immer der vollstaendige Pfad `Gruppe · Kategorie`:
-                            derselbe Name darf in mehreren Gruppen vorkommen. */}
-                        {categoryPathById(categoryGroups ?? [], split.category_id)}
-                      </Text>
-                    </Pressable>
-
-                    <Pressable
-                      onPress={() => setEditingGoalSplitKey(split.key)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Sparziel: ${
-                        split.goal_id
-                          ? (goalNameById.get(split.goal_id) ?? "Unbekanntes Sparziel")
-                          : "Kein Sparziel"
-                      }`}
-                      style={({ pressed }) => [
-                        styles.pickerField,
-                        {
-                          borderColor: split.goal_id ? theme.primaryStrong : theme.border,
-                          backgroundColor: theme.surfaceRaised,
-                          opacity: pressed ? 0.7 : 1,
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.pickerValue, { color: theme.textSecondary }]}>
-                        {split.goal_id
-                          ? (goalNameById.get(split.goal_id) ?? "Unbekanntes Sparziel")
-                          : "Kein Sparziel"}
-                      </Text>
-                    </Pressable>
-
                     <TextField
-                      label={`Betrag Split ${index + 1}`}
-                      value={split.amountText}
-                      onChangeText={(text) => updateSplit(split.key, { amountText: text })}
+                      label="Empfänger"
+                      value={payeeLabel}
+                      onChangeText={setPayeeLabel}
+                      placeholder="z. B. Lidl"
+                    />
+                    <TextField label="Notiz" value={note} onChangeText={setNote} multiline />
+                    {detail.status === "reconciled" ? (
+                      <Text style={[styles.hintText, { color: theme.textSecondary }]}>
+                        Diese Buchung ist abgestimmt und der Status kann hier nicht mehr geändert
+                        werden.
+                      </Text>
+                    ) : (
+                      <View style={styles.field}>
+                        <FieldLabel>Status</FieldLabel>
+                        <OptionList
+                          options={STATUS_OPTIONS}
+                          value={status}
+                          onChange={setStatus}
+                          accessibilityLabel="Status"
+                        />
+                      </View>
+                    )}
+                    {generalError ? (
+                      <Text
+                        accessibilityRole="alert"
+                        style={[styles.hintText, { color: theme.warning }]}
+                      >
+                        {generalError}
+                      </Text>
+                    ) : null}
+                    {queuedHint ? (
+                      <Text style={[styles.hintText, { color: theme.textSecondary }]}>
+                        {queuedHint}
+                      </Text>
+                    ) : null}
+                    <PrimaryButton
+                      label="Details speichern"
+                      onPress={() => void handleSaveGeneral()}
+                      loading={updateTransaction.isPending}
+                    />
+                    <PrimaryButton
+                      label="Buchung löschen"
+                      variant="danger"
+                      onPress={handleDelete}
+                      loading={deleteTransactionMutation.isPending}
+                    />
+                  </FormSection>
+
+                  <FormSection
+                    title="Betrag & Aufteilung bearbeiten"
+                    expanded={showSplits}
+                    onToggle={() => setShowSplits((open) => !open)}
+                  >
+                    <TextField
+                      label={`Betrag in ${detail.currency}`}
+                      value={totalAmountText}
+                      onChangeText={setTotalAmountText}
                       keyboardType="numbers-and-punctuation"
                     />
-                    <TextField
-                      label="Notiz (optional)"
-                      value={split.note}
-                      onChangeText={(text) => updateSplit(split.key, { note: text })}
+
+                    {splits.map((split, index) => (
+                      <View
+                        key={split.key}
+                        style={[
+                          styles.splitTile,
+                          { borderColor: theme.borderStrong, backgroundColor: theme.surface },
+                        ]}
+                      >
+                        <View style={styles.splitHeaderRow}>
+                          <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
+                            {`Split ${index + 1}`}
+                          </Text>
+                          {splits.length > 1 ? (
+                            <Pressable
+                              onPress={() => removeSplit(split.key)}
+                              hitSlop={8}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Split ${index + 1} entfernen`}
+                              style={styles.removeButton}
+                            >
+                              <Text style={[styles.removeLabel, { color: theme.warning }]}>
+                                Entfernen
+                              </Text>
+                            </Pressable>
+                          ) : null}
+                        </View>
+
+                        <Pressable
+                          onPress={() => setEditingSplitKey(split.key)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Kategorie: ${categoryPathById(categoryGroups ?? [], split.category_id)}`}
+                          accessibilityHint="Oeffnet die durchsuchbare Kategorieauswahl."
+                          style={({ pressed }) => [
+                            styles.pickerField,
+                            {
+                              borderColor: split.category_id ? theme.primaryStrong : theme.border,
+                              backgroundColor: theme.surfaceRaised,
+                              opacity: pressed ? 0.7 : 1,
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.pickerValue, { color: theme.textPrimary }]}>
+                            {/* Immer der vollstaendige Pfad `Gruppe · Kategorie`:
+                            derselbe Name darf in mehreren Gruppen vorkommen. */}
+                            {categoryPathById(categoryGroups ?? [], split.category_id)}
+                          </Text>
+                        </Pressable>
+
+                        <Pressable
+                          onPress={() => setEditingGoalSplitKey(split.key)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Sparziel: ${
+                            split.goal_id
+                              ? (goalNameById.get(split.goal_id) ?? "Unbekanntes Sparziel")
+                              : "Kein Sparziel"
+                          }`}
+                          style={({ pressed }) => [
+                            styles.pickerField,
+                            {
+                              borderColor: split.goal_id ? theme.primaryStrong : theme.border,
+                              backgroundColor: theme.surfaceRaised,
+                              opacity: pressed ? 0.7 : 1,
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.pickerValue, { color: theme.textSecondary }]}>
+                            {split.goal_id
+                              ? (goalNameById.get(split.goal_id) ?? "Unbekanntes Sparziel")
+                              : "Kein Sparziel"}
+                          </Text>
+                        </Pressable>
+
+                        <TextField
+                          label={`Betrag Split ${index + 1}`}
+                          value={split.amountText}
+                          onChangeText={(text) => updateSplit(split.key, { amountText: text })}
+                          keyboardType="numbers-and-punctuation"
+                        />
+                        <TextField
+                          label="Notiz (optional)"
+                          value={split.note}
+                          onChangeText={(text) => updateSplit(split.key, { note: text })}
+                        />
+                      </View>
+                    ))}
+
+                    <PrimaryButton
+                      label="+ Split hinzufügen"
+                      variant="secondary"
+                      onPress={addSplit}
                     />
-                  </View>
-                ))}
 
-                <PrimaryButton label="+ Split hinzufügen" variant="secondary" onPress={addSplit} />
-
-                {/* Die Invariante sum(splits) === amount_minor als Zahl UND
+                    {/* Die Invariante sum(splits) === amount_minor als Zahl UND
                     als ausgeschriebene Pille - die Farbe allein saehe man
                     hier sonst als einziges Signal. */}
-                <View style={styles.remainderRow}>
-                  <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Rest</Text>
-                  {remainingMinor === null ? (
-                    <Text style={[styles.hintText, { color: theme.warning }]}>
-                      Bitte gültige Beträge eingeben.
-                    </Text>
-                  ) : (
-                    <View style={styles.remainderValue}>
-                      <Money
-                        minorUnits={remainingMinor}
-                        currency={detail.currency}
-                        tone={remainingMinor === 0 ? "positive" : "warning"}
-                      />
-                      <Badge
-                        label={remainingMinor === 0 ? "Summe stimmt" : "Summe weicht ab"}
-                        tone={remainingMinor === 0 ? "positive" : "warning"}
-                      />
+                    <View style={styles.remainderRow}>
+                      <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Rest</Text>
+                      {remainingMinor === null ? (
+                        <Text style={[styles.hintText, { color: theme.warning }]}>
+                          Bitte gültige Beträge eingeben.
+                        </Text>
+                      ) : (
+                        <View style={styles.remainderValue}>
+                          <Money
+                            minorUnits={remainingMinor}
+                            currency={detail.currency}
+                            tone={remainingMinor === 0 ? "positive" : "warning"}
+                          />
+                          <Badge
+                            label={remainingMinor === 0 ? "Summe stimmt" : "Summe weicht ab"}
+                            tone={remainingMinor === 0 ? "positive" : "warning"}
+                          />
+                        </View>
+                      )}
                     </View>
-                  )}
-                </View>
 
-                <PrimaryButton
-                  label="Splits speichern"
-                  onPress={() => void handleSaveSplits()}
-                  loading={updateTransactionSplits.isPending}
-                  disabled={!canSaveSplits}
-                />
-              </FormSection>
-
-              {/* Direkt nach den Kategorien: die Herkunft erklaert genau die
-                  Zuordnung, die darueber steht. */}
-              <ProvenanceCard transactionId={detail.id} />
-
-              <FormSection title="Transfer">
-                {!isConnected ? (
-                  <Text style={[styles.hintText, { color: theme.textSecondary }]}>
-                    Transferverknüpfungen lassen sich nur online ändern.
-                  </Text>
-                ) : null}
-                {detail.is_transfer ? (
-                  !transferLinkChecked ? (
-                    <InlineQueryState status="loading" skeletonRows={1} skeletonRowHeight={20} />
-                  ) : transferLinkId ? (
                     <PrimaryButton
-                      label="Verknüpfung aufheben"
-                      variant="danger"
-                      onPress={handleUnlinkTransfer}
-                      disabled={!isConnected}
-                      loading={transferActionSaving}
+                      label="Splits speichern"
+                      onPress={() => void handleSaveSplits()}
+                      loading={updateTransactionSplits.isPending}
+                      disabled={!canSaveSplits}
                     />
-                  ) : (
-                    <Text style={[styles.hintText, { color: theme.textSecondary }]}>
-                      Diese Buchung ist Teil eines Transfers. Die Verknüpfungs-ID ist auf diesem
-                      Gerät nicht bekannt (z. B. weil der Transfer über die Web-App oder ein anderes
-                      Gerät verknüpft wurde) - ein Aufheben ist von hier aus daher nicht möglich.
-                    </Text>
-                  )
-                ) : (
-                  <>
-                    <Text style={[styles.hintText, { color: theme.textSecondary }]}>
-                      Nicht verknüpft. Mit einer Buchung eines anderen Kontos verknüpfen:
-                    </Text>
-                    {transferCandidates.length === 0 ? (
-                      <InlineQueryState
-                        status="empty"
-                        title="Keine passenden Buchungen"
-                        message="Aus anderen Konten liegt nichts vor, das sich verknüpfen ließe."
-                      />
-                    ) : (
-                      transferCandidates.map((candidate, index) => (
-                        <DataRow
-                          key={candidate.id}
-                          title={candidate.payee_label || candidate.note || candidate.booked_date}
-                          subtitle={`${accountNameById.get(candidate.account_id) ?? "Unbekanntes Konto"} · ${candidate.booked_date}`}
-                          trailing={
-                            <Money
-                              minorUnits={candidate.amount_minor}
-                              currency={candidate.currency}
-                            />
-                          }
-                          onPress={
-                            canLinkTransfer ? () => handleLinkTransfer(candidate) : undefined
-                          }
-                          accessibilityLabel={`Mit ${
-                            candidate.payee_label || candidate.note || candidate.booked_date
-                          } als Transfer verknüpfen`}
-                          divider={index < transferCandidates.length - 1}
-                        />
-                      ))
-                    )}
-                  </>
-                )}
-              </FormSection>
+                    {splitHint ? (
+                      <Text
+                        accessibilityLiveRegion="polite"
+                        style={[styles.hintText, { color: theme.textSecondary }]}
+                      >
+                        {splitHint}
+                      </Text>
+                    ) : null}
+                  </FormSection>
 
-              <PrimaryButton
-                label="Buchung löschen"
-                variant="danger"
-                onPress={handleDelete}
-                loading={deleteTransactionMutation.isPending}
-              />
+                  <FormSection
+                    title={detail.is_transfer ? "Umbuchung verwalten" : "Als Umbuchung verknüpfen"}
+                    expanded={showTransfers}
+                    onToggle={() => setShowTransfers((open) => !open)}
+                  >
+                    {!isConnected ? (
+                      <Text style={[styles.hintText, { color: theme.textSecondary }]}>
+                        Transferverknüpfungen lassen sich nur online ändern.
+                      </Text>
+                    ) : null}
+                    {detail.is_transfer ? (
+                      !transferLinkChecked ? (
+                        <InlineQueryState
+                          status="loading"
+                          skeletonRows={1}
+                          skeletonRowHeight={20}
+                        />
+                      ) : transferLinkId ? (
+                        <PrimaryButton
+                          label="Verknüpfung aufheben"
+                          variant="danger"
+                          onPress={handleUnlinkTransfer}
+                          disabled={!isConnected}
+                          loading={transferActionSaving}
+                        />
+                      ) : (
+                        <Text style={[styles.hintText, { color: theme.textSecondary }]}>
+                          Diese Buchung ist Teil eines Transfers. Die Verknüpfungs-ID ist auf diesem
+                          Gerät nicht bekannt (z. B. weil der Transfer über die Web-App oder ein
+                          anderes Gerät verknüpft wurde) - ein Aufheben ist von hier aus daher nicht
+                          möglich.
+                        </Text>
+                      )
+                    ) : (
+                      <>
+                        <Text style={[styles.hintText, { color: theme.textSecondary }]}>
+                          Nicht verknüpft. Mit einer Buchung eines anderen Kontos verknüpfen:
+                        </Text>
+                        {transferCandidates.length === 0 ? (
+                          <InlineQueryState
+                            status="empty"
+                            title="Keine passenden Buchungen"
+                            message="Aus anderen Konten liegt nichts vor, das sich verknüpfen ließe."
+                          />
+                        ) : (
+                          transferCandidates.map((candidate, index) => (
+                            <DataRow
+                              key={candidate.id}
+                              title={
+                                candidate.payee_label || candidate.note || candidate.booked_date
+                              }
+                              subtitle={`${accountNameById.get(candidate.account_id) ?? "Unbekanntes Konto"} · ${formatDueDate(candidate.booked_date)}`}
+                              trailing={
+                                <Money
+                                  minorUnits={candidate.amount_minor}
+                                  currency={candidate.currency}
+                                />
+                              }
+                              onPress={
+                                canLinkTransfer ? () => handleLinkTransfer(candidate) : undefined
+                              }
+                              accessibilityLabel={`Mit ${
+                                candidate.payee_label || candidate.note || candidate.booked_date
+                              } als Transfer verknüpfen`}
+                              divider={index < transferCandidates.length - 1}
+                            />
+                          ))
+                        )}
+                      </>
+                    )}
+                  </FormSection>
+                </>
+              ) : null}
             </>
           ) : null}
         </ScrollView>
@@ -912,23 +1018,29 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: typeScale.medium,
     fontWeight: "700",
+    flexShrink: 1,
   },
-  summaryMeta: {
+  disclosure: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: space.sm,
   },
+  summaryMeta: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+  },
+  summaryHeading: { flex: 1, gap: space.hair },
+  summaryBadges: { flexDirection: "row", flexWrap: "wrap", gap: space.xs },
+  title: { fontSize: typeScale.title, fontWeight: "800", letterSpacing: -0.4 },
   metaText: {
     flexShrink: 1,
     fontSize: typeScale.body,
   },
   hintText: {
     fontSize: typeScale.body,
-  },
-  strongText: {
-    fontSize: typeScale.base,
-    fontWeight: "700",
   },
   field: {
     gap: space.sm,

@@ -120,6 +120,7 @@ export const MEHR_SECTIONS: MehrSection[] = [
     key: "app",
     label: "App",
     data: [
+      { key: "ki", label: "KI & Thea", href: "/mehr/ki", icon: "sparkles-outline" },
       {
         key: "einstellungen",
         label: "Einstellungen",

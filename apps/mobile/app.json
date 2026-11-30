@@ -2,7 +2,7 @@
   "expo": {
     "name": "Finanzplaner",
     "slug": "finanzplaner-mobile",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "finanzplaner",
@@ -13,10 +13,10 @@
     },
     "android": {
       "package": "com.finanzplaner.app",
+      "versionCode": 4,
       "adaptiveIcon": {
-        "backgroundColor": "#EAF3EE",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
+        "backgroundColor": "#100E20",
+        "foregroundImage": "./assets/images/icon.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false
@@ -32,11 +32,12 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-icon.png",
+          "image": "./assets/images/icon.png",
           "resizeMode": "contain",
-          "backgroundColor": "#F1F3F5",
+          "imageWidth": 156,
+          "backgroundColor": "#100E20",
           "dark": {
-            "backgroundColor": "#0B0D0E"
+            "backgroundColor": "#100E20"
           }
         }
       ],
@@ -49,8 +50,8 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/images/icon.png",
-          "color": "#22C55E"
+          "icon": "./assets/images/android-notification-icon.png",
+          "color": "#5B4B81"
         }
       ],
       "expo-font",

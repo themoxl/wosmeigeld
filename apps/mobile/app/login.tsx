@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import { useAuth } from "../src/auth/AuthProvider";
+import { EntryScreen } from "../src/components/EntryScreen";
 import { PrimaryButton } from "../src/components/PrimaryButton";
-import { ScreenContainer, SCREEN_EDGES_WITH_TOP } from "../src/components/ScreenContainer";
 import { SegmentedControl } from "../src/components/SegmentedControl";
 import { TextField } from "../src/components/TextField";
 import { Card } from "../src/components/ui";
@@ -69,107 +69,62 @@ export default function LoginScreen() {
   }
 
   return (
-    // Erster Bildschirm der App und ohne native Kopfzeile registriert -
-    // deshalb haelt er den oberen Rand selbst frei.
-    <ScreenContainer edges={SCREEN_EDGES_WITH_TOP}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <View style={styles.header}>
-            <Text style={[styles.eyebrow, { color: theme.positive }]}>FINANZPLANER</Text>
-            <Text style={[styles.title, { color: theme.textPrimary }]}>
-              {mode === "signIn" ? "Willkommen zurück" : "Konto erstellen"}
+    <EntryScreen
+      title={mode === "signIn" ? "Willkommen zurück" : "Konto erstellen"}
+      subtitle={mode === "signUp" ? "Erstelle ein neues Konto für deinen Haushalt." : undefined}
+    >
+      <Card style={styles.form}>
+        <SegmentedControl
+          options={MODE_OPTIONS}
+          value={mode}
+          onChange={setMode}
+          accessibilityLabel="Anmelden oder registrieren"
+        />
+        <TextField
+          label="E-Mail"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          autoComplete="email"
+          keyboardType="email-address"
+          placeholder="name@beispiel.de"
+          testID="login-email"
+        />
+        <TextField
+          label="Passwort"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry
+          autoCapitalize="none"
+          autoComplete={mode === "signUp" ? "new-password" : "current-password"}
+          placeholder={mode === "signUp" ? "Mindestens 6 Zeichen" : undefined}
+          testID="login-password"
+        />
+
+        {error ? (
+          <Card tone="warning" density="compact">
+            <Text style={[styles.message, { color: theme.warning }]} accessibilityRole="alert">
+              {error}
             </Text>
-            <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-              {mode === "signIn"
-                ? "Melde dich an, um fortzufahren."
-                : "Erstelle ein neues Konto für deinen Haushalt."}
-            </Text>
-          </View>
+          </Card>
+        ) : null}
+        {info ? (
+          <Card tone="highlight" density="compact">
+            <Text style={[styles.message, { color: theme.highlight }]}>{info}</Text>
+          </Card>
+        ) : null}
 
-          <SegmentedControl
-            options={MODE_OPTIONS}
-            value={mode}
-            onChange={setMode}
-            accessibilityLabel="Anmelden oder registrieren"
-          />
-
-          <View style={styles.form}>
-            <TextField
-              label="E-Mail"
-              value={email}
-              onChangeText={setEmail}
-              autoCapitalize="none"
-              autoComplete="email"
-              keyboardType="email-address"
-              placeholder="name@beispiel.de"
-              testID="login-email"
-            />
-            <TextField
-              label="Passwort"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-              autoCapitalize="none"
-              autoComplete="password"
-              placeholder="Mindestens 6 Zeichen"
-              testID="login-password"
-            />
-
-            {error ? (
-              <Card tone="warning" density="compact">
-                <Text style={[styles.message, { color: theme.warning }]} accessibilityRole="alert">
-                  {error}
-                </Text>
-              </Card>
-            ) : null}
-            {info ? (
-              <Card tone="highlight" density="compact">
-                <Text style={[styles.message, { color: theme.highlight }]}>{info}</Text>
-              </Card>
-            ) : null}
-
-            <PrimaryButton
-              label={mode === "signIn" ? "Anmelden" : "Registrieren"}
-              onPress={() => void handleSubmit()}
-              loading={submitting}
-            />
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </ScreenContainer>
+        <PrimaryButton
+          label={mode === "signIn" ? "Anmelden" : "Registrieren"}
+          onPress={() => void handleSubmit()}
+          loading={submitting}
+        />
+      </Card>
+    </EntryScreen>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: {
-    flex: 1,
-  },
-  content: {
-    flexGrow: 1,
-    justifyContent: "center",
-    paddingHorizontal: space.xxl,
-    paddingVertical: space.xxxl,
-    gap: space.xxl,
-  },
-  header: {
-    gap: space.xs,
-  },
-  eyebrow: {
-    fontSize: typeScale.micro,
-    fontWeight: "700",
-    letterSpacing: 1.2,
-  },
-  title: {
-    fontSize: typeScale.hero,
-    fontWeight: "800",
-    letterSpacing: -0.8,
-  },
-  subtitle: {
-    fontSize: typeScale.base,
-  },
   form: {
     gap: space.lg,
   },

@@ -123,6 +123,7 @@ const EXPECTED_HREFS = [
   "/mehr/vermoegen",
   "/mehr/essensplan",
   "/mehr/einkaufsliste",
+  "/mehr/ki",
   "/mehr/einstellungen",
   "/mehr/status",
 ];
@@ -143,7 +144,7 @@ describe("MehrScreen", () => {
     jest.resetAllMocks();
   });
 
-  it("zeigt genau vier verstaendliche Gruppen ueber accessibilityRole='header'", () => {
+  it("hat eine Überschrift und vier Gruppen für die Vorlesehilfe", () => {
     const tree = renderScreen();
     // Nur Host-Text-Knoten zaehlen: die zusammengesetzte <Text>-Komponente
     // reicht accessibilityRole/children unveraendert an ihr Host-Element
@@ -156,11 +157,22 @@ describe("MehrScreen", () => {
         typeof node.props.children === "string",
     );
     expect(headers.map((node) => node.props.children)).toEqual([
+      "Mehr",
       "Finanzen verwalten",
       "Ziele & Vermögen",
       "Alltag",
       "App",
     ]);
+  });
+
+  it("öffnet Thea direkt aus dem Menü", () => {
+    const tree = renderScreen();
+    const entry = tree.root
+      .findAllByType(Card)
+      .find((card) => card.props.accessibilityLabel === "Thea öffnen");
+
+    act(() => entry?.props.onPress());
+    expect(mockPush).toHaveBeenCalledWith("/assistent");
   });
 
   it("zeigt jeden Eintrag genau einmal, ohne doppelte oder verwaiste Routen", () => {
@@ -240,7 +252,7 @@ describe("MehrScreen", () => {
       .filter((card) => card.findAllByType(DataRow).length > 0);
 
     expect(groups).toHaveLength(4);
-    expect(groups.map((group) => group.findAllByType(DataRow).length)).toEqual([8, 3, 2, 2]);
+    expect(groups.map((group) => group.findAllByType(DataRow).length)).toEqual([8, 3, 2, 3]);
 
     // n Zeilen ergeben n-1 Trennlinien: die letzte Zeile einer Gruppe traegt
     // keine, damit am Kartenrand keine doppelte Kante steht.

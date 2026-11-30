@@ -8,6 +8,7 @@ import { InlineQueryState } from "../../src/components/InlineQueryState";
 import { QuickAddSheet } from "../../src/components/QuickAddSheet";
 import { SafeToSpendHeroCard } from "../../src/components/SafeToSpendHeroCard";
 import { ScreenContainer, SCREEN_EDGES_WITH_TOP } from "../../src/components/ScreenContainer";
+import { TheaEntry } from "../../src/components/TheaEntry";
 import { UpcomingBillsCard } from "../../src/components/UpcomingBillsCard";
 import {
   Badge,
@@ -28,7 +29,7 @@ import { useReviewInbox } from "../../src/hooks/useReview";
 import { useTransactions } from "../../src/hooks/useTransactions";
 import { isPendingTransaction } from "../../src/offline/pendingTransactions";
 import { MIN_TOUCH, space, typeScale, usePrivacy, useTheme } from "../../src/theme";
-import { formatTransactionDayLabel } from "../../src/utils/dates";
+import { formatTransactionDayLabel, toIsoDate } from "../../src/utils/dates";
 import { useWeekSelection } from "../../src/utils/useWeekSelection";
 
 const LINK_HIT_SLOP = { top: 12, bottom: 12, left: 12, right: 12 };
@@ -41,14 +42,6 @@ const HEADER_DATE_FORMATTER = new Intl.DateTimeFormat("de-DE", {
   day: "numeric",
   month: "long",
 });
-
-/** Tageszeit-Gruss im Kopf des Bildschirms. */
-function greetingFor(date: Date): string {
-  const hour = date.getHours();
-  if (hour < 11) return "Guten Morgen";
-  if (hour < 18) return "Guten Tag";
-  return "Guten Abend";
-}
 
 /**
  * Bildschirm "Heute".
@@ -65,8 +58,8 @@ export default function HeuteScreen() {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
 
   const now = new Date();
-  const today = now.toISOString().slice(0, 10);
-  const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const today = toIsoDate(now);
+  const tomorrow = toIsoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
 
   const { isFetching: isForecastFetching, refetch: refetchForecast } = useForecast({
     horizonMonths: FORECAST_CARD_HORIZON_MONTHS,
@@ -176,7 +169,7 @@ export default function HeuteScreen() {
         >
           <ScreenHeader
             eyebrow={HEADER_DATE_FORMATTER.format(now)}
-            title={greetingFor(now)}
+            title="Übersicht"
             actions={
               <>
                 <IconButton
@@ -194,7 +187,7 @@ export default function HeuteScreen() {
                 />
                 <View style={styles.inboxAction}>
                   <IconButton
-                    icon="sparkles-outline"
+                    icon="file-tray-full-outline"
                     accessibilityLabel={inboxLabel}
                     onPress={() => router.push("/mehr/review")}
                   />
@@ -203,7 +196,7 @@ export default function HeuteScreen() {
                       pointerEvents="none"
                       style={[
                         styles.inboxBadge,
-                        { backgroundColor: theme.warningStrong, borderColor: theme.background },
+                        { backgroundColor: theme.warningDeep, borderColor: theme.background },
                       ]}
                     >
                       <Text style={[styles.inboxBadgeText, { color: theme.onAccent }]}>
@@ -222,8 +215,12 @@ export default function HeuteScreen() {
           {/* 2. Worauf steht es gerade? */}
           <AccountBalancesStrip />
 
+          <TheaEntry />
+
           {/* 3. Die eine Finanzbotschaft: Liquiditaetsvorschau */}
-          <ForecastCard />
+          <View style={styles.card}>
+            <ForecastCard />
+          </View>
 
           {/* 4. Was kommt in den naechsten 14 Tagen? */}
           <UpcomingBillsCard />
@@ -255,7 +252,7 @@ export default function HeuteScreen() {
               accessibilityLabel={reviewActionLabel}
             >
               <View style={styles.reviewRow}>
-                <Ionicons name="sparkles" size={18} color={theme.warning} />
+                <Ionicons name="file-tray-full-outline" size={18} color={theme.warning} />
                 <Text style={[styles.reviewLabel, { color: theme.warning }]}>
                   {reviewActionLabel}
                 </Text>

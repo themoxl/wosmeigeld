@@ -7,7 +7,7 @@ import {
   type ViewStyle,
   type AccessibilityRole,
 } from "react-native";
-import { elevation, radii, space, toneColors, useTheme, type AccentTone } from "../../theme";
+import { radii, space, toneColors, useTheme, type AccentTone } from "../../theme";
 
 type Props = PropsWithChildren<{
   /** Farbiger Streifen links - markiert die Leitkarte eines Bildschirms. */
@@ -28,15 +28,7 @@ type Props = PropsWithChildren<{
   children?: ReactNode;
 }>;
 
-/**
- * Karte des Handy-Designsystems: 20px Radius, 1px Rand, weicher Schatten.
- *
- * Sie ersetzt die flache Web-Karte (4px Radius, kein Schatten) auf allen
- * Bildschirmen. Der Schatten ist der Grund, warum hier nicht einfach eine
- * <View> mit Style genuegt: er braucht auf Android elevation und auf iOS
- * shadow*, und beides an ueber dreissig Stellen einzeln zu wiederholen waere
- * genau die Art Abweichung, die ein Designsystem verhindern soll.
- */
+/** Gerahmte Fläche für Kennzahlen, Listen und Statusmeldungen. */
 export function Card({
   accentEdge,
   accentTop,
@@ -63,7 +55,6 @@ export function Card({
     },
     accentEdge ? { borderLeftWidth: 4, borderLeftColor: toneColors(theme, accentEdge).fill } : null,
     accentTop ? { borderTopWidth: 3, borderTopColor: toneColors(theme, accentTop).fill } : null,
-    elevation.card,
     style,
   ];
 
@@ -100,7 +91,6 @@ const styles = StyleSheet.create({
     gap: space.sm,
   },
   pressed: {
-    opacity: 0.88,
-    transform: [{ scale: 0.995 }],
+    opacity: 0.82,
   },
 });

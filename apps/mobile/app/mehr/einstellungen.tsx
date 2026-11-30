@@ -37,7 +37,6 @@ import {
   useHouseholdMembers,
   useRevokeHouseholdInvite,
 } from "../../src/hooks/useHouseholdInvites";
-import { useAIHealth } from "../../src/hooks/useAI";
 import { useSystemHealth } from "../../src/hooks/useSystemHealth";
 
 // Einstellungen: zeigt Profil/Anmeldeinfos und erlaubt bei
@@ -265,12 +264,10 @@ function HouseholdList({
 }
 
 function SystemHealthCard() {
-  const theme = useTheme();
+  const router = useRouter();
   const { data: systemHealth, isLoading: isSystemLoading } = useSystemHealth();
-  const { data: aiHealth, isLoading: isAILoading } = useAIHealth();
 
   const systemOk = systemHealth?.status === "ok";
-  const aiOk = !!aiHealth?.is_connected;
 
   return (
     <Card>
@@ -292,25 +289,15 @@ function SystemHealthCard() {
       />
 
       <DataRow
-        title="LM Studio KI"
-        subtitle={aiOk && aiHealth?.active_model ? `Modell: ${aiHealth.active_model}` : undefined}
+        title="KI & Thea"
+        subtitle="Verbindung, Anbieter und Datenschutz"
         avatarIcon="sparkles-outline"
+        avatarTone="purple"
+        accessibilityRole="link"
+        showChevron
+        onPress={() => router.push("/mehr/ki")}
         divider={false}
-        trailing={
-          isAILoading ? (
-            <Badge tone="neutral" label="Lädt…" />
-          ) : (
-            <Badge
-              tone={aiOk ? "positive" : "warning"}
-              label={aiOk ? "Verbunden" : "Nicht verbunden"}
-            />
-          )
-        }
       />
-
-      <Text style={[styles.rowHint, { color: theme.textMuted }]}>
-        Ohne KI-Verbindung bleiben Kategorievorschläge aus; alles andere funktioniert weiter.
-      </Text>
     </Card>
   );
 }

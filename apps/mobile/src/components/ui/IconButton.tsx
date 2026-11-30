@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Pressable, StyleSheet, type StyleProp, type ViewStyle } from "react-native";
-import { HIT_SLOP, radii, toneColors, useTheme, type AccentTone } from "../../theme";
+import { HIT_SLOP, MIN_TOUCH, radii, toneColors, useTheme, type AccentTone } from "../../theme";
 
 type Props = {
   icon: React.ComponentProps<typeof Ionicons>["name"];
@@ -26,7 +26,7 @@ export function IconButton({
   accessibilityLabel,
   tone,
   disabled = false,
-  size = 40,
+  size = MIN_TOUCH,
   style,
   testID,
 }: Props) {

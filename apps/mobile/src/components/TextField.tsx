@@ -20,7 +20,7 @@ export function TextField({ label, error, style, onFocus, onBlur, ...inputProps 
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
 
-  const borderColor = error ? theme.warning : focused ? theme.focusRing : theme.border;
+  const borderColor = error ? theme.warning : focused ? theme.focusRing : theme.borderStrong;
 
   return (
     <View style={styles.container}>

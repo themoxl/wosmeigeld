@@ -10,9 +10,8 @@ mit -Clean stellt es aus app.json neu her, damit keine handgepflegten
 Aenderungen darin unbemerkt mitwandern.
 
 Die Signierung laeuft ueber die von Gradle vorgesehenen
-android.injected.signing.*-Eigenschaften statt ueber eine Bearbeitung von
-android/app/build.gradle: diese Datei wird von prebuild ohnehin jedes Mal neu
-geschrieben, jede Aenderung darin waere beim naechsten Lauf wieder fort.
+android.injected.signing.*-Eigenschaften aus der Prozessumgebung. Dadurch
+stehen die Passwoerter weder im Gradle-Aufruf noch im Build-Protokoll.
 
 .PARAMETER ApiBaseUrl
 Adresse, die als "Finanzplaner Cloud" fest in die App gebaut wird. Bleibt sie
@@ -147,11 +146,11 @@ try {
         Remove-Item $androidDir -Recurse -Force
     }
 
-    if (-not (Test-Path $androidDir)) {
-        Write-Host "== expo prebuild =="
-        & npx --yes expo prebuild --platform android --no-install
-        if ($LASTEXITCODE -ne 0) { throw "expo prebuild fehlgeschlagen" }
-    }
+    # Auch beim Wiederverwenden von android/ muss die APK den aktuellen Stand
+    # von app.json (insbesondere Versionscode, Icon und Splash) erhalten.
+    Write-Host "== expo prebuild =="
+    & npx --yes expo prebuild --platform android --no-install
+    if ($LASTEXITCODE -ne 0) { throw "expo prebuild fehlgeschlagen" }
 
     # Den JavaScript-Bundle immer neu erzeugen.
     #
@@ -168,17 +167,27 @@ try {
     }
 
     Write-Host "== Gradle: assembleRelease ($Abi) =="
+    $signingEnvironment = @{
+        'ORG_GRADLE_PROJECT_android.injected.signing.store.file' = $keystore
+        'ORG_GRADLE_PROJECT_android.injected.signing.store.password' = $props['storePassword']
+        'ORG_GRADLE_PROJECT_android.injected.signing.key.alias' = $props['keyAlias']
+        'ORG_GRADLE_PROJECT_android.injected.signing.key.password' = $props['keyPassword']
+    }
+    $previousSigningEnvironment = @{}
     Push-Location $androidDir
     try {
+        foreach ($entry in $signingEnvironment.GetEnumerator()) {
+            $previousSigningEnvironment[$entry.Key] = [Environment]::GetEnvironmentVariable($entry.Key)
+            [Environment]::SetEnvironmentVariable($entry.Key, $entry.Value)
+        }
         & .\gradlew.bat assembleRelease --no-daemon `
             --init-script (Join-Path $PSScriptRoot 'short-cxx-paths.init.gradle') `
-            "-PreactNativeArchitectures=$Abi" `
-            "-Pandroid.injected.signing.store.file=$keystore" `
-            "-Pandroid.injected.signing.store.password=$($props['storePassword'])" `
-            "-Pandroid.injected.signing.key.alias=$($props['keyAlias'])" `
-            "-Pandroid.injected.signing.key.password=$($props['keyPassword'])"
+            "-PreactNativeArchitectures=$Abi"
         if ($LASTEXITCODE -ne 0) { throw "Gradle-Build fehlgeschlagen" }
     } finally {
+        foreach ($entry in $previousSigningEnvironment.GetEnumerator()) {
+            [Environment]::SetEnvironmentVariable($entry.Key, $entry.Value)
+        }
         Pop-Location
     }
 

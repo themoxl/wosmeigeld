@@ -5,18 +5,16 @@ import { useTheme } from "../theme";
 
 type Props = PropsWithChildren<{
   /**
-   * Vorgabe ist NUR links/rechts: die allermeisten Bildschirme liegen in
-   * einem Stack mit nativer Kopfzeile, die den oberen Rand bereits
-   * freihaelt - ein zweites Mal freihalten ergaebe einen leeren Streifen.
+   * Die native Kopfzeile deckt den oberen Rand ab. Der untere Rand bleibt
+   * für die Android-Systemnavigation und den iOS-Home-Indikator frei.
    *
-   * Die fuenf Tab-Bildschirme haben seit dem Redesign keine native Kopfzeile
-   * mehr (siehe app/(tabs)/_layout.tsx) und geben deshalb ausdruecklich
-   * `edges={SCREEN_EDGES_WITH_TOP}` an.
+   * Tabs ohne native Kopfzeile verwenden SCREEN_EDGES_WITH_TOP. Dort
+   * berücksichtigt die Tableiste den unteren Rand.
    */
   edges?: readonly Edge[];
 }>;
 
-const DEFAULT_EDGES: readonly Edge[] = ["left", "right"];
+const DEFAULT_EDGES: readonly Edge[] = ["bottom", "left", "right"];
 
 /** Fuer Bildschirme ohne native Kopfzeile (Tab-Wurzeln). */
 export const SCREEN_EDGES_WITH_TOP: readonly Edge[] = ["top", "left", "right"];

@@ -17,11 +17,8 @@ import { useAppFonts } from "./useAppFonts";
 // Die Farbwerte stehen in palette.ts, Masse in layout.ts, Schriften in
 // fonts.ts. Hier wird nur entschieden, WELCHES der beiden Themes gilt.
 //
-// Gegenueber der frueheren Fassung kommt eine ausdrueckliche Wahl dazu: der
-// Designentwurf hat einen Umschalter in der Kopfzeile, und der dunkle Entwurf ist
-// die eigentliche Gestaltungsabsicht. "System" bleibt die Vorgabe, aber wer
-// sein Telefon hell betreibt und die App trotzdem dunkel will, kann das jetzt
-// festlegen (Einstellungen -> Erscheinungsbild).
+// Die Vorgabe folgt Android/iOS. In den Einstellungen lässt sich das
+// Erscheinungsbild unabhängig vom Betriebssystem festlegen.
 
 export type ThemeTokens = MobileThemeTokens;
 export type ThemeMode = "system" | "light" | "dark";
@@ -84,7 +81,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
   }, []);
 
   const resolved: "light" | "dark" =
-    mode === "system" ? (colorScheme === "light" ? "light" : "dark") : mode;
+    mode === "system" ? (colorScheme === "dark" ? "dark" : "light") : mode;
 
   const theme = useMemo<ThemeTokens>(
     () => (resolved === "light" ? lightTheme : darkTheme),
