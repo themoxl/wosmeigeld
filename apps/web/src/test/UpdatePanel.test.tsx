@@ -83,4 +83,36 @@ describe("UpdatePanel", () => {
     );
     expect(screen.getByText("automatisch, nachts 03:00-05:00")).toBeInTheDocument();
   });
+
+  it("bietet die Android-App zur laufenden Version an", async () => {
+    getUpdateStatus.mockResolvedValueOnce({
+      version: "0.3.0",
+      dienst: true,
+      zustand: "aktuell",
+      android_app: {
+        version: "0.3.0",
+        url: "https://github.com/beispiel/wosmeigeld/releases/download/v0.3.0/finanzplaner-0.3.0.apk",
+        groesse: 57_145_179,
+        sha256: null,
+      },
+    });
+    renderPanel();
+    expect(await screen.findByTestId("update-android-app")).toHaveTextContent("(57 MB)");
+    expect(screen.getByRole("link", { name: "Version 0.3.0 laden" })).toHaveAttribute(
+      "href",
+      "https://github.com/beispiel/wosmeigeld/releases/download/v0.3.0/finanzplaner-0.3.0.apk",
+    );
+  });
+
+  it("zeigt ohne App am Release keinen Download", async () => {
+    getUpdateStatus.mockResolvedValueOnce({
+      version: "0.3.0",
+      dienst: true,
+      zustand: "aktuell",
+      android_app: null,
+    });
+    renderPanel();
+    expect(await screen.findByTestId("update-zustand")).toHaveTextContent("Aktuell");
+    expect(screen.queryByTestId("update-android-app")).not.toBeInTheDocument();
+  });
 });

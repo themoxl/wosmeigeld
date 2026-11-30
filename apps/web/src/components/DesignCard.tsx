@@ -29,7 +29,8 @@ export function DesignCard() {
         <div ref={listRef} className="design-card__list" data-testid="design-list" />
       ) : (
         <p className="form-error">
-          Die Designwahl ist nicht geladen (designkasten/designs.js fehlt). Es gilt Klassisch.
+          Die Designwahl ist nicht geladen. Die Seite einmal ohne Zwischenspeicher neu laden
+          (Strg+F5); bis dahin gilt Klassisch.
         </p>
       )}
     </div>

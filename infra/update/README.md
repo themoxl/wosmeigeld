@@ -42,6 +42,21 @@ nichts.
 5. **In den Einstellungen** (Bereich „System“) stehen Version, Update-Stand und
    Verlauf.
 
+### Android-App
+
+Die App wird nicht auf GitHub gebaut – ihr Signaturschlüssel bleibt auf dem
+Rechner, der sie baut. Nach dem Veröffentlichen hängt
+`apps/mobile/scripts/release-apk.ps1` sie als `finanzplaner-X.Y.Z.apk` an das
+Release. Das Skript prüft vorher Paketname, Version und das
+Signaturzertifikat (`certSha256` in `apps/mobile/keystore.properties`).
+
+Der Update-Dienst merkt sich den Download-Link der APK aus dem Release. Die API
+gibt ihn erst weiter, wenn der Server genau diese Version schon eingespielt
+hat: Eine neuere App erwartet sonst Endpunkte, die der Server noch nicht hat.
+Die Einstellungen im Web zeigen ihn dann unter „Android-App“. Eine APK mit
+einem anderen Schlüssel lehnt Android als Update ab, auch wenn sie am Release
+hängt.
+
 ### Wann ein Update auf dich wartet
 
 Ändert eine neue Version bestehende Strukturen – eine Spalte entfällt, wird
@@ -129,6 +144,8 @@ gescheiterten Version auf.
   sparsam vergeben.
 - Wer das nicht möchte, lässt `UPDATE_MODUS=melden` und spielt Updates mit
   `jetzt` bewusst ein.
+- Den Link zur Android-App übernimmt der Dienst nur, wenn GitHub die Datei
+  unter den Downloads genau dieses Repos ausliefert.
 
 ## Grenzen
 

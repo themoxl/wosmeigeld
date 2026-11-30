@@ -1,9 +1,28 @@
 :80 {
 	root * /usr/share/caddy
 	encode zstd gzip
-	# SPA-Fallback fuer client-seitiges Routing (react-router-dom).
-	try_files {path} /index.html
-	# Laufzeit-Einstellungen aendern sich mit der Installation, nie cachen.
-	header /runtime-config.js Cache-Control "no-store"
-	file_server
+
+	# Gebaute Dateien tragen einen Hash im Namen und aendern sich nie - der
+	# Browser darf sie dauerhaft behalten. Fehlt eine (ein alter Stand im
+	# Browser nach einem Update), gibt es ehrlich 404 statt index.html: sonst
+	# liest der Browser HTML als Skript.
+	@gebaut path /assets/*
+	handle @gebaut {
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	handle {
+		# index.html und alles ohne Hash im Namen (designkasten/, Symbole) bei
+		# jedem Laden nachfragen - kostet nur eine kurze Rueckfrage. Ohne diese
+		# Angabe behielt der Browser nach einem Update alte Designdateien zur
+		# neuen Seite, und die Designwahl brach ab.
+		@nachfragen not path /runtime-config.js
+		header @nachfragen Cache-Control "no-cache"
+		# Laufzeit-Einstellungen aendern sich mit der Installation, nie cachen.
+		header /runtime-config.js Cache-Control "no-store"
+		# SPA-Fallback fuer client-seitiges Routing (react-router-dom).
+		try_files {path} /index.html
+		file_server
+	}
 }

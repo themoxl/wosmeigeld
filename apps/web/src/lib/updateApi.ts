@@ -37,9 +37,19 @@ export interface UpdateVerlaufEintrag {
   meldung: string | null;
 }
 
+// Die Android-App zur laufenden Server-Version - nur wenn sie am Release
+// haengt und der Server genau diese Version schon eingespielt hat.
+export interface AndroidApp {
+  version: string;
+  url: string;
+  groesse: number | null;
+  sha256: string | null;
+}
+
 export interface UpdateStatus {
   version: string;
   dienst: boolean;
+  android_app?: AndroidApp | null;
   zustand?: UpdateZustand | null;
   meldung?: string | null;
   modus?: "aus" | "melden" | "automatisch" | null;

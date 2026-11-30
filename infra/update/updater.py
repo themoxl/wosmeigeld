@@ -205,11 +205,54 @@ def neuestes_release(cfg: dict[str, str]) -> dict[str, Any]:
     tag = str(daten.get("tag_name", ""))
     if version_tupel(tag) is None:
         raise ValueError(f"Release-Tag {tag!r} ist keine Version der Form vX.Y.Z")
+    version = tag.lstrip("v")
     return {
-        "version": tag.lstrip("v"),
+        "version": version,
         "url": daten.get("html_url"),
         "veroeffentlicht_am": daten.get("published_at"),
         "notizen": (daten.get("body") or "")[:4000],
+        "android_apk": android_apk(daten.get("assets"), repo, version),
+    }
+
+
+_APK_NAME = re.compile(r"^[A-Za-z0-9._-]+\.apk$")
+_ASSET_DIGEST = re.compile(r"^sha256:([0-9a-f]{64})$")
+
+
+def android_apk(assets: Any, repo: str, version: str) -> dict[str, Any] | None:
+    """Die Android-App, die am Release haengt - oder None.
+
+    Die App fragt ihren Server, ob es eine neue Version gibt; der Server kennt
+    den Link von hier. Genommen wird nur eine Datei, die GitHub unter den
+    Downloads genau dieses Repos ausliefert. Bei mehreren APKs gewinnt die mit
+    der Versionsnummer im Namen (finanzplaner-0.3.0.apk); ist das nicht
+    eindeutig, gibt es keinen Link statt eines geratenen.
+
+    Die Pruefsumme meldet GitHub selbst ("digest"). Ob die Datei wirklich von
+    hier stammt, entscheidet am Ende Android: eine Aktualisierung mit einem
+    anderen Signaturschluessel als dem der installierten App lehnt es ab.
+    """
+    praefix = f"https://github.com/{repo}/releases/download/".lower()
+    kandidaten: list[dict[str, Any]] = []
+    for asset in assets if isinstance(assets, list) else []:
+        if not isinstance(asset, dict) or asset.get("state", "uploaded") != "uploaded":
+            continue
+        name = str(asset.get("name") or "")
+        url = str(asset.get("browser_download_url") or "")
+        if _APK_NAME.match(name) and url.lower().startswith(praefix):
+            kandidaten.append(asset)
+    passend = [a for a in kandidaten if str(a["name"]).endswith(f"-{version}.apk")]
+    wahl = passend or kandidaten
+    if len(wahl) != 1:
+        return None
+    asset = wahl[0]
+    groesse = asset.get("size")
+    pruefsumme = _ASSET_DIGEST.match(str(asset.get("digest") or ""))
+    return {
+        "name": asset["name"],
+        "url": asset["browser_download_url"],
+        "groesse": groesse if isinstance(groesse, int) and groesse > 0 else None,
+        "sha256": pruefsumme.group(1) if pruefsumme else None,
     }
 
 

@@ -66,6 +66,13 @@ export function useDesignId(): string | null {
   return useSyncExternalStore(subscribe, currentDesignId, () => null);
 }
 
+/**
+ * Das Designfenster - nur, wenn der Kasten wirklich gestartet ist. Scheitert
+ * Designkasten.start() in index.html (etwa weil der Browser nach einem Update
+ * noch eine alte designs.js behalten hat, die ein Design der neuen Liste nicht
+ * kennt), ist `aktuell` leer, und jeder Aufruf ins Fenster wuerde werfen. Dann
+ * gibt es hier null: Knoepfe gesperrt, Hinweis statt weisser Seite.
+ */
 export function designwahl(): DesignwahlApi | null {
-  return window.Designkasten && window.Designwahl ? window.Designwahl : null;
+  return window.Designkasten?.aktuell && window.Designwahl ? window.Designwahl : null;
 }

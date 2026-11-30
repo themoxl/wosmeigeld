@@ -37,6 +37,10 @@ function formatZeit(iso: string | null | undefined): string {
   return datum.toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" });
 }
 
+function formatGroesse(bytes: number): string {
+  return `${(bytes / 1_000_000).toLocaleString("de-DE", { maximumFractionDigits: 0 })} MB`;
+}
+
 function modusText(status: UpdateStatus): string {
   const modus = status.modus ? (MODUS_TEXT[status.modus] ?? status.modus) : "–";
   if (status.modus === "automatisch" && status.fenster) {
@@ -93,6 +97,17 @@ export function UpdatePanel() {
             )}
             <dt>Zuletzt nachgesehen</dt>
             <dd>{formatZeit(data.geprueft_am)}</dd>
+          </>
+        )}
+        {data.android_app && (
+          <>
+            <dt>Android-App</dt>
+            <dd data-testid="update-android-app">
+              <a href={data.android_app.url} rel="noreferrer">
+                Version {data.android_app.version} laden
+              </a>
+              {data.android_app.groesse ? ` (${formatGroesse(data.android_app.groesse)})` : ""}
+            </dd>
           </>
         )}
       </dl>

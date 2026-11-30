@@ -13,6 +13,7 @@ import { AssistantPanel } from "./assistant/AssistantPanel";
 import { TheaPill } from "./thea/TheaPill";
 import { TheaDraftContext } from "./thea/theaDraftContext";
 import { GlobalSearch, GlobalSearchButton } from "./GlobalSearch";
+import { PageErrorBoundary } from "./PageErrorBoundary";
 
 /** ?assistent=<chatId> oeffnet Thea (leer = neuer Chat). */
 const ASSISTANT_PARAM = "assistent";
@@ -211,7 +212,9 @@ export function Layout() {
         />
         <main className="app-content" data-testid="app-content" onClick={closeSidebar}>
           <TheaDraftContext.Provider value={canAsk ? openAssistantDraft : null}>
-            <Outlet />
+            <PageErrorBoundary resetKey={pathname}>
+              <Outlet />
+            </PageErrorBoundary>
           </TheaDraftContext.Provider>
         </main>
         <div id="workspace-detail-panel" className="app-detail-slot" />

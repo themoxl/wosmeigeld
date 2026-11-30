@@ -4,8 +4,10 @@ import { BrowserRouter } from "react-router-dom";
 import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./App";
 import { AuthProvider } from "./auth/AuthProvider";
+import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { HouseholdProvider } from "./household/HouseholdProvider";
 import { applyLayoutTokens } from "./styles/theme";
+import "./assets/fonts/fonts.css";
 import "./styles/global.css";
 
 // Die Liquiditaetsvorschau leitet sich aus Buchungen, Konten, Vertraegen,
@@ -45,11 +47,13 @@ createRoot(container).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <AuthProvider>
-          <HouseholdProvider>
-            <App />
-          </HouseholdProvider>
-        </AuthProvider>
+        <PageErrorBoundary>
+          <AuthProvider>
+            <HouseholdProvider>
+              <App />
+            </HouseholdProvider>
+          </AuthProvider>
+        </PageErrorBoundary>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

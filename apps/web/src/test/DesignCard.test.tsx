@@ -23,6 +23,18 @@ describe("DesignCard", () => {
     expect(screen.getByText(/Designwahl ist nicht geladen/)).toBeInTheDocument();
   });
 
+  it("bleibt stehen, wenn der Kasten geladen, aber nicht gestartet ist", () => {
+    // So sah es nach einem Update mit einer alten designs.js im Browser aus:
+    // start() in index.html warf, weil die alte Datei ein neues Design nicht
+    // kannte - jeder Griff ins Designfenster warf danach ebenfalls, und die
+    // ganze Seite wurde weiss.
+    run("public/designkasten/designs.js");
+    run("public/designkasten/designwahl.js");
+    render(<DesignCard />);
+    expect(screen.getByText(/Designwahl ist nicht geladen/)).toBeInTheDocument();
+    expect(screen.queryByTestId("design-list")).not.toBeInTheDocument();
+  });
+
   describe("mit geladenem Designkasten", () => {
     beforeEach(() => {
       run("public/designkasten/designs.js");

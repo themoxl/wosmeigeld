@@ -54,6 +54,53 @@ def test_versionen_vergleichen(updater: ModuleType) -> None:
     assert not updater.ist_neuer("0.2.0-rc1", "0.1.0")
 
 
+def _asset(name: str, *, repo: str = "beispiel/wosmeigeld", **mehr: object) -> dict[str, object]:
+    return {
+        "name": name,
+        "state": "uploaded",
+        "size": 1234,
+        "browser_download_url": f"https://github.com/{repo}/releases/download/v0.3.0/{name}",
+        **mehr,
+    }
+
+
+def test_android_apk_aus_dem_release(updater: ModuleType) -> None:
+    digest = "sha256:" + "ab" * 32
+    apk = updater.android_apk(
+        [_asset("checksums.txt"), _asset("finanzplaner-0.3.0.apk", digest=digest)],
+        "beispiel/wosmeigeld",
+        "0.3.0",
+    )
+    assert apk == {
+        "name": "finanzplaner-0.3.0.apk",
+        "url": "https://github.com/beispiel/wosmeigeld/releases/download/v0.3.0/finanzplaner-0.3.0.apk",
+        "groesse": 1234,
+        "sha256": "ab" * 32,
+    }
+    # Gross-/Kleinschreibung des Repos spielt bei GitHub keine Rolle.
+    assert updater.android_apk([_asset("app.apk")], "Beispiel/Wosmeigeld", "0.3.0") is not None
+
+
+def test_android_apk_nur_eindeutig_und_nur_aus_dem_repo(updater: ModuleType) -> None:
+    repo = "beispiel/wosmeigeld"
+    assert updater.android_apk(None, repo, "0.3.0") is None
+    assert updater.android_apk([], repo, "0.3.0") is None
+    # Fremdes Repo, unfertiger Upload, kein APK-Name: nichts.
+    assert updater.android_apk([_asset("app.apk", repo="fremd/repo")], repo, "0.3.0") is None
+    assert updater.android_apk([_asset("app.apk", state="starter")], repo, "0.3.0") is None
+    assert updater.android_apk([_asset("app.apk.zip")], repo, "0.3.0") is None
+    # Zwei APKs ohne passende Versionsnummer: nicht raten.
+    assert updater.android_apk([_asset("a.apk"), _asset("b.apk")], repo, "0.3.0") is None
+    # Mit Versionsnummer im Namen ist es eindeutig.
+    wahl = updater.android_apk(
+        [_asset("finanzplaner-0.2.0.apk"), _asset("finanzplaner-0.3.0.apk")], repo, "0.3.0"
+    )
+    assert wahl is not None and wahl["name"] == "finanzplaner-0.3.0.apk"
+    # Ohne gueltige Pruefsumme und Groesse bleibt der Link, die Angaben fehlen.
+    ohne = updater.android_apk([_asset("app.apk", size=0, digest="md5:abc")], repo, "0.3.0")
+    assert ohne is not None and ohne["groesse"] is None and ohne["sha256"] is None
+
+
 def test_zeitfenster(updater: ModuleType) -> None:
     um = lambda h, m: dt.datetime(2026, 1, 1, h, m)  # noqa: E731
     assert updater.im_fenster("03:00-05:00", um(3, 0))

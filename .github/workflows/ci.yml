@@ -100,6 +100,33 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      # Das Startskript des Web-Images schreibt runtime-config.js. Es laeuft
+      # hier im selben Basis-Image wie im Release (BusyBox-sed, nicht das
+      # GNU-sed des Runners), und die Werte muessen samt Anfuehrungszeichen
+      # und Backslash unveraendert in der Oberflaeche ankommen. Scheitert das,
+      # bleibt die Weboberflaeche ohne Fehlermeldung weiss.
+      - name: Web-Startskript im Release-Basis-Image
+        env:
+          PROBE_URL: http://beispiel.test:8000
+          PROBE_KEY: 'schl"uessel\mit/zeichen'
+        run: |
+          docker run --rm \
+            -v "$PWD/apps/web/docker-entrypoint.sh:/startskript.sh:ro" \
+            -e WOSMEIGELD_SUPABASE_URL="$PROBE_URL" \
+            -e WOSMEIGELD_SUPABASE_ANON_KEY="$PROBE_KEY" \
+            -e WOSMEIGELD_API_BASE_URL=/ \
+            -e WOSMEIGELD_RUNTIME_CONFIG=/tmp/runtime-config.js \
+            caddy:2-alpine sh /startskript.sh cat /tmp/runtime-config.js > runtime-config.js
+          node -e '
+            const vm = require("node:vm");
+            const kontext = { window: {} };
+            vm.runInNewContext(require("node:fs").readFileSync("runtime-config.js", "utf8"), kontext);
+            const ist = kontext.window.__WOSMEIGELD_CONFIG__;
+            const soll = { supabaseUrl: process.env.PROBE_URL, supabaseAnonKey: process.env.PROBE_KEY, apiBaseUrl: "/" };
+            if (JSON.stringify(ist) !== JSON.stringify(soll)) {
+              console.error("runtime-config.js stimmt nicht:", ist);
+              process.exit(1);
+            }'
 
   e2e-web:
     name: apps/web E2E (Playwright)

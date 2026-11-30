@@ -34,7 +34,13 @@ param(
     # einem Intel-Rechner zusaetzlich "x86_64" angeben.
     [string]$Abi = 'arm64-v8a',
 
-    [switch]$Clean
+    [switch]$Clean,
+
+    # Nur fuer die allererste App: legt einen neuen Signaturschluessel an,
+    # wenn keiner da ist. Ohne den Schalter bricht der Build ab - eine mit
+    # neuem Schluessel signierte APK laesst sich nicht ueber eine installierte
+    # App installieren, und auch das Update aus der App heraus scheitert.
+    [switch]$NeuerSchluessel
 )
 
 Set-StrictMode -Version Latest
@@ -68,6 +74,12 @@ Write-Host "SDK: $env:ANDROID_HOME"
 # --------------------------------------------------------------------------
 
 if (-not (Test-Path $keystore)) {
+    if (-not $NeuerSchluessel) {
+        throw ("Kein Signaturschluessel unter $keystore. Fuer Updates einer installierten " +
+            "App muss es derselbe Schluessel sein wie bisher: release.keystore und " +
+            "keystore.properties aus der Sicherung nach apps/mobile kopieren. Nur fuer " +
+            "eine allererste App -NeuerSchluessel angeben.")
+    }
     Write-Host "Lege Schluesselspeicher an: $keystore"
     $buffer = New-Object byte[] 24
     [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($buffer)
@@ -96,6 +108,9 @@ if (-not (Test-Path $keystore)) {
     Write-Host "Zugangsdaten: $keystoreProps (sichern!)"
 }
 
+if (-not (Test-Path $keystoreProps)) {
+    throw "Zum Schluessel fehlt $keystoreProps (Zugangsdaten) - aus der Sicherung kopieren."
+}
 $props = @{}
 foreach ($line in Get-Content $keystoreProps) {
     if ($line -match '^\s*#' -or $line -notmatch '=') { continue }
