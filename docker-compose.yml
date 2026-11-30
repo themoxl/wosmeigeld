@@ -146,9 +146,12 @@ services:
     healthcheck:
       # Absichtlich die (nur containerintern erreichbare) Admin-API statt der
       # oeffentlichen Site: bei einer echten $DOMAIN passt der Host-Header
-      # eines simplen "localhost"-wget nicht zum Caddyfile-Routing.
+      # eines simplen "localhost"-wget nicht zum Caddyfile-Routing. 127.0.0.1
+      # statt localhost: Wo Docker IPv6 vergibt, loest localhost zu ::1 auf,
+      # die Admin-API lauscht aber nur auf IPv4 - Caddy galt dann als krank,
+      # und alles, was auf Caddy wartet (Tailscale), startete nicht.
       test:
-        ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:2019/metrics"]
+        ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:2019/metrics"]
       interval: 30s
       timeout: 5s
       start_period: 10s
