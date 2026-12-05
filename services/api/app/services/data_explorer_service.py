@@ -64,6 +64,10 @@ _HIDDEN_TABLES: Final = frozenset(
         # wandern sie auch nicht in Sicherungen; nach einer Wiederherstellung
         # wird der Schluessel neu hinterlegt.
         "ai_provider_keys",
+        # Zugangsschluessel der Home-Assistant-Anbindung: Verwaltung nur ueber
+        # Einstellungen > Home Assistant. Nicht in Sicherungen - ein
+        # zurueckgespielter Schluessel waere ein wiederbelebter Zugang.
+        "ha_access_tokens",
     }
 )
 

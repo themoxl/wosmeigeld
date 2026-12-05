@@ -879,6 +879,16 @@ den Einstellungen, jeder Link zeigt auf eine Route der Web-App und kein
 Katalogtext enthält einen Pfad. Gesundheitsbelege erscheinen nur mit
 Freigabe und ohne Dateinamen oder Personen – nur Art, Datum und Stand.
 
+### Thea aus Home Assistant
+
+Die Home-Assistant-Integration stellt Fragen und lässt Berichte schreiben,
+ohne eigenen Weg: `app/services/ha_thea_service.py` legt eine ganz normale
+Frage der Person des Zugangs an (Chat „Home Assistant · <Datum>“), weckt die
+Warteschlange und wartet auf den Lauf. Zusätzlich zur Haushaltseinstellung
+braucht ein Anbieter außerhalb des Heimnetzes die Freigabe `ha.thea.cloud` im
+Zugang, weil Home Assistant unbeaufsichtigt fragt. Details:
+[`docs/HOME-ASSISTANT.md`](HOME-ASSISTANT.md).
+
 ## 5. API-Überblick
 
 Alle Routen unter `/v1/assistant` (`app/api/v1/routes/assistant.py`) brauchen

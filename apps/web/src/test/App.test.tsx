@@ -122,7 +122,7 @@ describe("App-Shell", () => {
     });
   });
 
-  it("gruppiert alle 25 Ziele und führt Thea und Einstellungen einzeln", async () => {
+  it("gruppiert alle 26 Ziele und führt Thea und Einstellungen einzeln", async () => {
     authState.session = fakeSession;
     renderApp("/");
 
@@ -141,12 +141,13 @@ describe("App-Shell", () => {
     // verlieren oder eine URL veraendern. 23 seit den Versicherungen
     // (/versicherungen in der Gruppe "Planung", neben den Vertraegen), 24 seit
     // dem KI-Assistenten (/assistent in der Gruppe "Überblick"), 25 seit den
-    // Dokumenten (/dokumente in der Gruppe "Planung").
-    expect(navItems).toHaveLength(25);
+    // Dokumenten (/dokumente in der Gruppe "Planung"), 26 seit den Notizen
+    // (/notizen in der Gruppe "Überblick").
+    expect(navItems).toHaveLength(26);
     const hrefs = within(nav)
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"));
-    expect(hrefs).toHaveLength(25);
+    expect(hrefs).toHaveLength(26);
     navItems.forEach((item) => {
       expect(hrefs).toContain(item.path);
       expect(within(nav).getByRole("link", { name: item.label })).toBeInTheDocument();
@@ -182,7 +183,7 @@ describe("App-Shell", () => {
     expect(within(nav).getAllByRole("link")).toHaveLength(1);
     expect(within(nav).getByRole("link", { name: "Einstellungen" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Filter zurücksetzen" }));
-    expect(within(nav).getAllByRole("link")).toHaveLength(25);
+    expect(within(nav).getAllByRole("link")).toHaveLength(26);
   });
 
   it("ordnet Vorhaben und Förderungen einer eigenen Navigationsgruppe zu", () => {

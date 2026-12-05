@@ -31,6 +31,7 @@ import { DokumentePage } from "./pages/DokumentePage";
 import { DatenbankPage } from "./pages/DatenbankPage";
 import { JoinHouseholdPage } from "./pages/JoinHouseholdPage";
 import { AssistantPage } from "./pages/AssistantPage";
+import { NotesPage } from "./pages/NotesPage";
 import { RequireAuth } from "./auth/RequireAuth";
 import { RequireHousehold } from "./household/RequireHousehold";
 import { navItems } from "./nav";
@@ -61,6 +62,7 @@ const PAGE_COMPONENTS: Record<string, ComponentType> = {
   "/erstattungen": ReimbursementsRoutePage,
   "/datenbank": DatenbankPage,
   "/assistent": AssistantPage,
+  "/notizen": NotesPage,
 };
 
 export function App() {

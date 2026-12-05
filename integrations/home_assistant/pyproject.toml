@@ -1,0 +1,22 @@
+# Entwicklungswerkzeuge fuer die Home-Assistant-Integration (nicht Teil der
+# wosmeigeld-Dienste). Tests laufen gegen einen echten Home-Assistant-Kern:
+#   python -m pip install -r requirements-test.txt
+#   python -m pytest
+#   python -m ruff check . && python -m ruff format --check .
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["custom_components"]

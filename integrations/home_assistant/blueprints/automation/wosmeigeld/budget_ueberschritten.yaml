@@ -1,0 +1,56 @@
+blueprint:
+  name: wosmeigeld – Budget überschritten
+  description: >-
+    Benachrichtigt, sobald wosmeigeld ein überschrittenes Budget meldet. Optional
+    auch, wenn ein Budget fast aufgebraucht ist. In den Aktionen stehen die
+    Variablen `title`, `message` und `url` zur Verfügung.
+  domain: automation
+  author: wosmeigeld
+  input:
+    config_entry:
+      name: wosmeigeld-Verbindung
+      description: Leer lassen, um auf alle Verbindungen zu reagieren.
+      default: ""
+      selector:
+        config_entry:
+          integration: wosmeigeld
+    include_warnings:
+      name: Auch bei fast aufgebrauchtem Budget
+      default: false
+      selector:
+        boolean:
+    notify_actions:
+      name: Benachrichtigung
+      description: Zum Beispiel eine Nachricht an die Companion-App.
+      default:
+        - action: persistent_notification.create
+          data:
+            title: "{{ title }}"
+            message: "{{ message }}"
+      selector:
+        action:
+
+mode: queued
+max: 10
+
+variables:
+  entry_filter: !input config_entry
+  include_warnings: !input include_warnings
+  title: "{{ trigger.event.data.title }}"
+  message: "{{ trigger.event.data.message }}"
+  url: "{{ trigger.event.data.url }}"
+
+triggers:
+  - trigger: event
+    event_type: wosmeigeld_notification
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.event.data.kind == 'budget_exceeded'
+         or (include_warnings and trigger.event.data.kind == 'budget_warning') }}
+  - condition: template
+    value_template: >-
+      {{ not entry_filter or trigger.event.data.config_entry_id == entry_filter }}
+
+actions: !input notify_actions

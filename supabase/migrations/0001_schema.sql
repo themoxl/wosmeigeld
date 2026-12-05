@@ -2756,6 +2756,132 @@ begin
   return v_invite.household_id;
 end $$;
 
+-- ============================================================================
+-- Home Assistant: personen- und haushaltsgebundene Zugangsschluessel
+-- ============================================================================
+-- Problem: Home Assistant fragt Kontostaende, Budgets und Termine
+-- unbeaufsichtigt ab. Ein Supabase-JWT taugt dafuer nicht (Laufzeit eine
+-- Stunde, Erneuerung nur ueber eine Anmeldung), und eine zweite
+-- Rechtekategorie neben RLS soll es nicht geben.
+--
+-- Loesung: Jeder Schluessel gehoert genau EINER Person (user_id = Ersteller)
+-- und genau EINEM Haushalt. Die API prueft den Hash als Login-Rolle (wie die
+-- Mitgliedschaftspruefung in app/auth/dependencies.py), setzt danach dieselben
+-- Claims wie fuer ein JWT dieser Person und den Haushaltskontext. Jede Abfrage
+-- laeuft damit unter RLS mit den AKTUELLEN Rechten der Person: wer den
+-- Haushalt verlaesst, verliert den Zugriff, wer zum Betrachter wird, verliert
+-- die Schreibfreigaben - sofort und ohne dass jemand daran denken muss.
+-- Gespeichert wird nur ein SHA-256-Hash; der Klartext erscheint genau einmal.
+-- Die Freigaben (scopes) schraenken ein, sie erweitern nie: was RLS der
+-- Person verbietet, erlaubt auch kein Schluessel.
+create table if not exists ha_access_tokens (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references households(id) on delete cascade
+                  default current_household_id(),
+  user_id       uuid not null references auth.users(id) on delete cascade,
+  name          text not null check (length(btrim(name)) between 1 and 80),
+  token_hash    text not null check (token_hash ~ '^[0-9a-f]{64}$'),
+  token_hint    text not null check (length(token_hint) between 4 and 16),
+  -- Bewusst ohne "between": zusammen mit einem weiteren "and" speichert
+  -- Postgres die Bedingung verschachtelt, eine vom Schemaabgleich angelegte
+  -- Tabelle bekaeme sie aber flach - die Gegenpruefung saehe dann bei jedem
+  -- Lauf einen Unterschied und der Abgleich scheiterte.
+  scopes        text[] not null default array['ha.read']::text[]
+                  check (cardinality(scopes) >= 1 and cardinality(scopes) <= 32
+                         and 'ha.read' = any(scopes)),
+  expires_at    timestamptz,
+  last_used_at  timestamptz,
+  last_client   text check (last_client is null or length(last_client) <= 120),
+  revoked_at    timestamptz,
+  revoked_by    uuid references auth.users(id) on delete set null,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+create unique index if not exists ha_access_tokens_hash_uniq on ha_access_tokens (token_hash);
+create index if not exists ha_access_tokens_household_idx
+  on ha_access_tokens (household_id, created_at desc);
+
+alter table ha_access_tokens enable row level security;
+
+-- Lesen: die eigenen Schluessel; der Owner sieht alle Schluessel des
+-- Haushalts, weil er fremde Verbindungen widerrufen koennen muss.
+drop policy if exists ha_access_tokens_read on ha_access_tokens;
+create policy ha_access_tokens_read on ha_access_tokens for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and (user_id = auth.uid() or current_household_role() = 'owner'));
+
+-- Anlegen nur fuer sich selbst. Schreibfreigaben (ha.write.*) nur mit
+-- Bearbeitungsrecht - die API prueft das vorher, RLS ist die zweite Schicht.
+drop policy if exists ha_access_tokens_insert on ha_access_tokens;
+create policy ha_access_tokens_insert on ha_access_tokens for insert to authenticated
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and user_id = auth.uid()
+              and (can_edit_household() or array_to_string(scopes, ',') not like '%ha.write.%'));
+
+-- Umbenennen, Freigaben aendern, Widerrufen, Entfernen: eigene Schluessel
+-- oder als Owner.
+drop policy if exists ha_access_tokens_update on ha_access_tokens;
+create policy ha_access_tokens_update on ha_access_tokens for update to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and (user_id = auth.uid() or current_household_role() = 'owner'))
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and (user_id = auth.uid() or current_household_role() = 'owner')
+              and (can_edit_household() or array_to_string(scopes, ',') not like '%ha.write.%'));
+drop policy if exists ha_access_tokens_delete on ha_access_tokens;
+create policy ha_access_tokens_delete on ha_access_tokens for delete to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and (user_id = auth.uid() or current_household_role() = 'owner'));
+
+-- Spaltenrechte statt Tabellenrecht: der Hash ist fuer die Anwendungsrolle
+-- nicht lesbar (auch nicht ueber PostgREST). Anlegen braucht ihn, Lesen nie;
+-- die Pruefung eines Schluessels laeuft als Login-Rolle.
+revoke all on ha_access_tokens from authenticated;
+grant select (id, household_id, user_id, name, token_hint, scopes, expires_at, last_used_at,
+              last_client, revoked_at, revoked_by, created_at, updated_at)
+  on ha_access_tokens to authenticated;
+grant insert (household_id, user_id, name, token_hash, token_hint, scopes, expires_at)
+  on ha_access_tokens to authenticated;
+grant update (name, scopes, expires_at, revoked_at, revoked_by, updated_at)
+  on ha_access_tokens to authenticated;
+grant delete on ha_access_tokens to authenticated;
+
+-- Regeln, die eine Policy nicht ausdruecken kann, weil sie alt mit neu
+-- vergleichen: Ein widerrufener Schluessel bleibt widerrufen; Person,
+-- Haushalt und Hash eines Schluessels aendern sich nie; und einen FREMDEN
+-- Schluessel (Owner-Verwaltung) darf man nur einschraenken - keine Cloud-
+-- oder Schreibfreigabe im Namen eines anderen Mitglieds. Die API prueft das
+-- vorher (app/services/ha_token_service.py), der Trigger haelt es fuer jeden
+-- anderen Weg. Ohne Claims (API als Login-Rolle, last_used_at) entfaellt nur
+-- die Einschraenkungsregel.
+create or replace function ha_access_tokens_guard()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if old.revoked_at is not null and new.revoked_at is null then
+    raise exception using errcode = '42501', message = 'HA_TOKEN_REVOKED';
+  end if;
+  if new.user_id <> old.user_id or new.household_id <> old.household_id
+     or new.token_hash <> old.token_hash then
+    raise exception using errcode = '42501', message = 'HA_TOKEN_IMMUTABLE';
+  end if;
+  if auth.uid() is not null and old.user_id <> auth.uid()
+     and not (new.scopes <@ old.scopes) then
+    raise exception using errcode = '42501', message = 'HA_TOKEN_NARROW_ONLY';
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists ha_access_tokens_guard_trg on ha_access_tokens;
+create trigger ha_access_tokens_guard_trg
+  before update on ha_access_tokens
+  for each row execute function ha_access_tokens_guard();
+
+comment on table ha_access_tokens is
+  'Zugangsschluessel der Home-Assistant-Integration. Gebunden an Ersteller und Haushalt, '
+  'wirkt unter RLS mit den aktuellen Rechten des Erstellers. Nur der Hash wird gespeichert.';
+
 -- ---------------------------------------------------------------------------
 -- Ehemals: 0011_classification_runs.sql
 -- ---------------------------------------------------------------------------
@@ -9046,6 +9172,44 @@ create policy household_people_write on household_people for all to authenticate
          and can_edit_household())
   with check (household_id = current_household_id() and is_household_member(household_id)
               and can_edit_household());
+
+-- Haushaltsnotizen.
+-- Problem: Fuer eine kurze Notiz ohne Buchung oder Dokument ("Handwerker-
+-- rechnung kommt noch", "50 Euro bar an Oma") gab es keinen Ort. Die
+-- Notizfelder an Buchungen und Vertraegen setzen voraus, dass es den
+-- Datensatz schon gibt. Home Assistant (Sprachbefehl, Knopf an der Wand)
+-- braucht ein Ziel, an dem eine schnell erfasste Notiz sichtbar ankommt.
+-- Bewusst schlicht: Text, Herkunft, erledigt ja/nein.
+create table if not exists household_notes (
+  id            uuid primary key default gen_random_uuid(),
+  household_id  uuid not null references households(id) on delete cascade
+                  default current_household_id(),
+  body          text not null check (length(btrim(body)) between 1 and 2000),
+  source        text not null default 'web'
+                  check (source in ('web', 'mobile', 'home_assistant', 'thea')),
+  created_by    uuid references auth.users(id) on delete set null,
+  done_at       timestamptz,
+  done_by       uuid references auth.users(id) on delete set null,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+create index if not exists household_notes_household_idx
+  on household_notes (household_id, created_at desc);
+create index if not exists household_notes_open_idx
+  on household_notes (household_id, created_at desc) where done_at is null;
+
+alter table household_notes enable row level security;
+drop policy if exists household_notes_read on household_notes;
+create policy household_notes_read on household_notes for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists household_notes_write on household_notes;
+create policy household_notes_write on household_notes for all to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and can_edit_household())
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and can_edit_household());
+
+grant select, insert, update, delete on household_notes to authenticated;
 
 -- Einnahmeart und Person haengen an `contracts`, nicht an einer 1:1-Tabelle:
 -- eine Einnahmequelle IST ein Vertrag, und zwei Spalten

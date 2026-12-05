@@ -1,0 +1,58 @@
+blueprint:
+  name: wosmeigeld – Prognose-Warnung
+  description: >-
+    Meldet, wenn die Liquiditätsprognose von wosmeigeld ins Minus oder unter den
+    Sicherheitspuffer rutscht. In den Aktionen stehen die Variablen `title`,
+    `message`, `severity` und `url` zur Verfügung.
+  domain: automation
+  author: wosmeigeld
+  input:
+    config_entry:
+      name: wosmeigeld-Verbindung
+      description: Leer lassen, um auf alle Verbindungen zu reagieren.
+      default: ""
+      selector:
+        config_entry:
+          integration: wosmeigeld
+    only_critical:
+      name: Nur kritische Warnungen
+      description: Ohne Haken auch Hinweise zum Beobachten melden.
+      default: false
+      selector:
+        boolean:
+    notify_actions:
+      name: Benachrichtigung
+      default:
+        - action: persistent_notification.create
+          data:
+            title: "{{ title }}"
+            message: "{{ message }}"
+      selector:
+        action:
+
+mode: queued
+max: 10
+
+variables:
+  entry_filter: !input config_entry
+  only_critical: !input only_critical
+  title: "{{ trigger.event.data.title }}"
+  message: "{{ trigger.event.data.message }}"
+  severity: "{{ trigger.event.data.severity }}"
+  url: "{{ trigger.event.data.url }}"
+
+triggers:
+  - trigger: event
+    event_type: wosmeigeld_notification
+    event_data:
+      kind: forecast_warning
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ not entry_filter or trigger.event.data.config_entry_id == entry_filter }}
+  - condition: template
+    value_template: >-
+      {{ not only_critical or trigger.event.data.severity == 'critical' }}
+
+actions: !input notify_actions

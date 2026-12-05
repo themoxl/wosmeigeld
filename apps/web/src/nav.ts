@@ -23,6 +23,10 @@ export const navGroups: NavGroup[] = [
       { label: "Berichte", path: "/berichte", icon: "reports" },
       { label: "Empfehlungen", path: "/empfehlungen", icon: "sparkles" },
       { label: "Review-Inbox", path: "/review", icon: "inbox" },
+      // Kurze Merkzettel ohne Buchung oder Dokument - auch aus Home Assistant
+      // (Sprachbefehl, Knopf). Neben der Review-Inbox, weil beide "noch zu
+      // erledigen" sammeln.
+      { label: "Notizen", path: "/notizen", icon: "sticky-note" },
     ],
   },
   {

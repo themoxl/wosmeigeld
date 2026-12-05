@@ -1,0 +1,198 @@
+# wosmeigeld – fertiges Dashboard für Home Assistant (nur eingebaute Karten).
+#
+# Import: Einstellungen → Dashboards → Dashboard hinzufügen → „Neu beginnen“,
+# Dashboard öffnen → Stift (Bearbeiten) → ⋮ → Raw-Konfigurationseditor → diesen
+# Inhalt vollständig einfügen → Speichern.
+#
+# Die Vorlage erwartet das Standard-Präfix „wosmeigeld“ (Entitäten wie
+# sensor.wosmeigeld_kontostand_gesamt). Karten zu Bereichen, die der Zugang nicht
+# freigibt, zeigen „Entität nicht verfügbar“ und können gelöscht werden. Eine Fassung
+# mit euren Konten, Budgets und Sparzielen erzeugt wosmeigeld unter
+# Einstellungen → Home Assistant → Dashboard.
+title: wosmeigeld
+views:
+  - title: Übersicht
+    path: uebersicht
+    icon: mdi:wallet-outline
+    cards:
+      - type: markdown
+        content: >-
+          ## Wo ist mein Geld?
+
+          {% set f = states('sensor.wosmeigeld_budget_verfuegbar') %}
+          {% if f not in ['unknown', 'unavailable'] %}Im Budget sind diesen Monat noch
+          **{{ '%.2f' | format(f | float) | replace('.', ',') }} €** frei.{% endif %}
+          {% if is_state('binary_sensor.wosmeigeld_budget_ueberschritten', 'on') %}
+          ⚠️ Mindestens ein Budget ist überschritten.{% endif %}
+          {% if is_state('binary_sensor.wosmeigeld_zahlung_faellig', 'on') %}
+          📅 Eine Zahlung ist bald fällig.{% endif %}
+      - type: grid
+        columns: 2
+        square: false
+        cards:
+          - type: tile
+            entity: sensor.wosmeigeld_liquiditaet
+          - type: tile
+            entity: sensor.wosmeigeld_kontostand_gesamt
+          - type: tile
+            entity: sensor.wosmeigeld_budget_verfuegbar
+          - type: tile
+            entity: sensor.wosmeigeld_nettovermoegen
+      - type: gauge
+        entity: sensor.wosmeigeld_sparquote_monat
+        name: Sparquote diesen Monat
+        min: -20
+        max: 50
+        needle: true
+        severity:
+          red: -20
+          yellow: 0
+          green: 10
+      - type: entities
+        title: Dieser Monat
+        show_header_toggle: false
+        entities:
+          - sensor.wosmeigeld_einnahmen_monat
+          - sensor.wosmeigeld_ausgaben_monat
+          - sensor.wosmeigeld_ueberschuss_monat
+          - type: divider
+          - sensor.wosmeigeld_einnahmen_vormonat
+          - sensor.wosmeigeld_ausgaben_vormonat
+      - type: entities
+        title: Hinweise
+        show_header_toggle: false
+        entities:
+          - sensor.wosmeigeld_zu_pruefen
+          - sensor.wosmeigeld_hinweise
+          - sensor.wosmeigeld_dokument_fristen
+          - sensor.wosmeigeld_notizen_offen
+          - event.wosmeigeld_hinweise
+          - binary_sensor.wosmeigeld_verbindung
+          - button.wosmeigeld_synchronisieren
+
+  - title: Budgets & Fixkosten
+    path: budgets
+    icon: mdi:chart-donut
+    cards:
+      - type: entities
+        title: Budget diesen Monat
+        show_header_toggle: false
+        entities:
+          - sensor.wosmeigeld_budget_geplant
+          - sensor.wosmeigeld_budget_ausgegeben
+          - sensor.wosmeigeld_budget_verfuegbar
+          - sensor.wosmeigeld_budgets_ueberschritten
+          - binary_sensor.wosmeigeld_budget_ueberschritten
+      - type: entities
+        title: Fixkosten, Verträge und Abonnements
+        show_header_toggle: false
+        entities:
+          - sensor.wosmeigeld_fixkosten_monat
+          - sensor.wosmeigeld_feste_einnahmen_monat
+          - sensor.wosmeigeld_fixkostenquote
+          - sensor.wosmeigeld_abos_monat
+          - sensor.wosmeigeld_abos_anzahl
+          - sensor.wosmeigeld_vertraege_aktiv
+          - sensor.wosmeigeld_vertraege_enden_bald
+      - type: gauge
+        entity: sensor.wosmeigeld_fixkostenquote
+        name: Fixkostenquote
+        min: 0
+        max: 100
+        severity:
+          green: 0
+          yellow: 50
+          red: 70
+      - type: entities
+        title: Anstehende Zahlungen
+        show_header_toggle: false
+        entities:
+          - sensor.wosmeigeld_naechste_zahlung
+          - sensor.wosmeigeld_zahlungen_7_tage
+          - sensor.wosmeigeld_zahlungen_anzahl_7_tage
+          - sensor.wosmeigeld_zahlungen_30_tage
+          - sensor.wosmeigeld_eingaenge_30_tage
+          - binary_sensor.wosmeigeld_zahlung_faellig
+
+  - title: Sparen & Vermögen
+    path: sparen
+    icon: mdi:piggy-bank-outline
+    cards:
+      - type: gauge
+        entity: sensor.wosmeigeld_sparziele_fortschritt
+        name: Sparziele gesamt
+        min: 0
+        max: 100
+      - type: entities
+        title: Sparziele und Rücklagen
+        show_header_toggle: false
+        entities:
+          - sensor.wosmeigeld_sparziele_angespart
+          - sensor.wosmeigeld_sparziele_ziel
+          - type: divider
+          - sensor.wosmeigeld_ruecklagen_gesamt
+          - sensor.wosmeigeld_ruecklagen_empfohlen
+          - sensor.wosmeigeld_ruecklagen_offen
+      - type: entities
+        title: Vermögen und Schulden
+        show_header_toggle: false
+        entities:
+          - sensor.wosmeigeld_vermoegen_gesamt
+          - sensor.wosmeigeld_schulden_gesamt
+          - sensor.wosmeigeld_nettovermoegen
+      - type: statistics-graph
+        title: Nettovermögen
+        chart_type: line
+        period: month
+        days_to_show: 365
+        stat_types:
+          - state
+        entities:
+          - sensor.wosmeigeld_nettovermoegen
+          - sensor.wosmeigeld_vermoegen_gesamt
+          - sensor.wosmeigeld_schulden_gesamt
+
+  - title: Prognose & Verlauf
+    path: prognose
+    icon: mdi:chart-timeline-variant
+    cards:
+      - type: entities
+        title: Liquiditätsprognose
+        show_header_toggle: false
+        entities:
+          - sensor.wosmeigeld_prognose_status
+          - binary_sensor.wosmeigeld_prognose_warnung
+          - sensor.wosmeigeld_prognose_monatsende
+          - sensor.wosmeigeld_prognose_3_monate
+          - sensor.wosmeigeld_prognose_6_monate
+          - sensor.wosmeigeld_prognose_12_monate
+          - sensor.wosmeigeld_prognose_tiefststand
+          - sensor.wosmeigeld_prognose_minus_ab
+          - sensor.wosmeigeld_reserve_ohne_einkommen
+      - type: statistics-graph
+        title: Liquidität und Kontostand
+        chart_type: line
+        period: day
+        days_to_show: 90
+        stat_types:
+          - state
+        entities:
+          - sensor.wosmeigeld_liquiditaet
+          - sensor.wosmeigeld_kontostand_gesamt
+      - type: statistics-graph
+        title: Einnahmen und Ausgaben je Monat
+        chart_type: bar
+        period: month
+        days_to_show: 365
+        # Geldbeträge sind "total"-Sensoren: ihre Statistik kennt state, nicht min/max.
+        stat_types:
+          - state
+        entities:
+          - sensor.wosmeigeld_einnahmen_monat
+          - sensor.wosmeigeld_ausgaben_monat
+      - type: history-graph
+        title: Budget verfügbar (30 Tage)
+        hours_to_show: 720
+        entities:
+          - sensor.wosmeigeld_budget_verfuegbar
+          - sensor.wosmeigeld_prognose_monatsende

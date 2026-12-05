@@ -178,6 +178,21 @@ def _backup_facts() -> tuple[str, ...]:
     )
 
 
+def _home_assistant_facts() -> tuple[str, ...]:
+    return (
+        "Ein Zugang gehört genau einer Person und einem Haushalt und wirkt mit deren "
+        "aktuellen Rechten; die gewählten Bereiche schränken weiter ein.",
+        "Der Zugangsschlüssel wird nur einmal angezeigt; gespeichert wird nur ein Hash.",
+        "Schreiben (Ausgaben, Notizen) braucht eine eigene Freigabe, die Rolle owner oder "
+        "editor und die Option „Schreibaktionen erlauben“ in Home Assistant. Zahlungen oder "
+        "Überweisungen sind nie möglich.",
+        "Ohne Kategorie erfasste Ausgaben landen in der Review-Inbox, Notizen auf der "
+        "Seite Notizen.",
+        "Thea-Fragen aus Home Assistant nutzen einen Cloud-Anbieter nur mit der Freigabe "
+        "„Cloud-Anbieter erlauben“.",
+    )
+
+
 def _thea_facts() -> tuple[str, ...]:
     return (
         "Thea liest Buchungen, Konten, Budgets, Verträge, Ziele, Rücklagen, Vorschau, "
@@ -300,6 +315,25 @@ GUIDE: Final[tuple[GuideTopic, ...]] = (
         links=lambda: (links.settings("sicherung"),),
     ),
     GuideTopic(
+        key="home_assistant",
+        title="Home Assistant verbinden",
+        where="Einstellungen › Home Assistant",
+        steps=(
+            "„Zugang erstellen“: Namen vergeben, Bereiche wählen („Überblick“ oder „Alles "
+            "lesen“) und den angezeigten Zugangsschlüssel kopieren; „Verbindung testen“ prüft "
+            "ihn sofort.",
+            "Das Installationspaket herunterladen und im Konfigurationsverzeichnis von Home "
+            "Assistant entpacken, dann Home Assistant neu starten.",
+            "In Home Assistant: Einstellungen › Geräte & Dienste › Integration hinzufügen › "
+            "wosmeigeld; Adresse von wosmeigeld und Zugangsschlüssel eingeben.",
+            "Optional die Dashboard-Vorlage für den Haushalt herunterladen und in Home "
+            "Assistant als neues Dashboard einfügen.",
+            "Unter „Zugänge verwalten“ Berechtigungen ändern oder einen Zugang widerrufen.",
+        ),
+        facts=_home_assistant_facts,
+        links=lambda: (links.settings("homeassistant"), links.notes_home()),
+    ),
+    GuideTopic(
         key="thea",
         title="Was Thea kann",
         where="Thea (Pille unten rechts, Alt+T, oder die Seite Thea)",
@@ -335,6 +369,11 @@ _ALIASES: Final = {
     "einstellungen": "ki",
     "backup": "sicherung",
     "assistentin": "thea",
+    "homeassistant": "home_assistant",
+    "smarthome": "home_assistant",
+    "smart_home": "home_assistant",
+    "hass": "home_assistant",
+    "notizen": "home_assistant",
 }
 
 

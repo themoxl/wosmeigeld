@@ -100,11 +100,13 @@ logs/
 # Planungs- und Arbeitsdokumente werden ausserhalb dieses Repositorys
 # gefuehrt. Wer sie hier ablegen will, nimmt diese Zeile heraus - dann aber
 # vorher pruefen, ob echte Betraege oder Namen darin stehen.
-# Ausnahmen: Nutzer- und Schnittstellendoku ohne echte Daten (Thea, KI-Betrieb).
+# Ausnahmen: Nutzer- und Schnittstellendoku ohne echte Daten (Thea, KI-Betrieb,
+# DMS, Home Assistant).
 /docs/*
 !/docs/THEA.md
 !/docs/KI-BETRIEB.md
 !/docs/DMS.md
+!/docs/HOME-ASSISTANT.md
 
 # Private Installationskonfiguration und Zugangsdaten. Eigene Compose-
 # Ueberlagerungen und Einstellungen einer Installation gehoeren nach infra/local/.

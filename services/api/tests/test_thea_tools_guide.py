@@ -92,7 +92,7 @@ def _web_routes() -> set[str]:
 
 def _settings_tabs() -> set[str]:
     page = (WEB / "pages" / "SettingsPage.tsx").read_text(encoding="utf-8")
-    match = re.search(r"type SettingsTab = ([^;]+);", page)
+    match = re.search(r"type SettingsTab =\s*([^;]+);", page)
     assert match, "SettingsTab nicht gefunden"
     return set(re.findall(r'"([a-z]+)"', match.group(1)))
 

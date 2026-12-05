@@ -1,0 +1,88 @@
+{
+  "entity": {
+    "sensor": {
+      "liquidity": { "default": "mdi:cash-multiple" },
+      "balance_total": { "default": "mdi:bank" },
+      "account_balance": { "default": "mdi:bank-outline" },
+      "income_month": { "default": "mdi:cash-plus" },
+      "expenses_month": { "default": "mdi:cash-minus" },
+      "net_month": { "default": "mdi:scale-balance" },
+      "savings_rate_month": { "default": "mdi:percent-circle-outline" },
+      "income_last_month": { "default": "mdi:cash-plus" },
+      "expenses_last_month": { "default": "mdi:cash-minus" },
+      "budget_planned": { "default": "mdi:clipboard-list-outline" },
+      "budget_spent": { "default": "mdi:cart-outline" },
+      "budget_remaining": { "default": "mdi:wallet-outline" },
+      "budgets_exceeded": { "default": "mdi:alert-circle-outline" },
+      "budget_category": { "default": "mdi:chart-donut" },
+      "fixed_costs_monthly": { "default": "mdi:calendar-sync" },
+      "fixed_income_monthly": { "default": "mdi:calendar-arrow-right" },
+      "fixed_costs_ratio": { "default": "mdi:chart-pie" },
+      "subscriptions_monthly": { "default": "mdi:repeat" },
+      "subscriptions_count": { "default": "mdi:playlist-check" },
+      "contracts_active": { "default": "mdi:file-document-multiple-outline" },
+      "contracts_ending_soon": { "default": "mdi:file-clock-outline" },
+      "payment_next": { "default": "mdi:calendar-clock" },
+      "payments_7d": { "default": "mdi:calendar-week" },
+      "payments_30d": { "default": "mdi:calendar-month" },
+      "payments_count_7d": { "default": "mdi:counter" },
+      "incoming_30d": { "default": "mdi:calendar-import" },
+      "goals_saved": { "default": "mdi:piggy-bank-outline" },
+      "goals_target": { "default": "mdi:flag-checkered" },
+      "goals_progress": { "default": "mdi:progress-check" },
+      "goal_progress": { "default": "mdi:piggy-bank" },
+      "reserves_total": { "default": "mdi:safe" },
+      "reserves_open": { "default": "mdi:safe-square-outline" },
+      "reserves_recommended": { "default": "mdi:lightbulb-on-outline" },
+      "net_worth": { "default": "mdi:finance" },
+      "assets_total": { "default": "mdi:home-analytics" },
+      "debts_total": { "default": "mdi:credit-card-clock-outline" },
+      "debt": { "default": "mdi:credit-card-outline" },
+      "forecast_month_end": { "default": "mdi:crystal-ball" },
+      "forecast_3m": { "default": "mdi:chart-timeline-variant" },
+      "forecast_6m": { "default": "mdi:chart-timeline-variant" },
+      "forecast_12m": { "default": "mdi:chart-timeline-variant" },
+      "forecast_lowest": { "default": "mdi:arrow-collapse-down" },
+      "forecast_first_negative": { "default": "mdi:calendar-alert" },
+      "forecast_status": {
+        "default": "mdi:check-circle-outline",
+        "state": {
+          "watch": "mdi:eye-outline",
+          "critical": "mdi:alert"
+        }
+      },
+      "forecast_reserve_months": { "default": "mdi:shield-half-full" },
+      "review_open": { "default": "mdi:inbox-arrow-down" },
+      "notifications_open": { "default": "mdi:bell-outline" },
+      "document_reminders_due": { "default": "mdi:file-alert-outline" },
+      "notes_open": { "default": "mdi:note-text-outline" },
+      "thea_status": { "default": "mdi:robot-outline" }
+    },
+    "binary_sensor": {
+      "budget_exceeded_any": { "default": "mdi:wallet-outline" },
+      "payment_due_soon": {
+        "default": "mdi:calendar-check",
+        "state": { "on": "mdi:calendar-alert" }
+      },
+      "forecast_warning": { "default": "mdi:chart-line" },
+      "review_pending": {
+        "default": "mdi:inbox",
+        "state": { "on": "mdi:inbox-arrow-down" }
+      }
+    },
+    "event": {
+      "notification": { "default": "mdi:bell-ring-outline" }
+    },
+    "button": {
+      "sync_now": { "default": "mdi:sync" }
+    }
+  },
+  "services": {
+    "refresh": { "service": "mdi:sync" },
+    "add_expense": { "service": "mdi:cash-minus" },
+    "add_note": { "service": "mdi:note-plus-outline" },
+    "get_options": { "service": "mdi:format-list-bulleted" },
+    "ask_thea": { "service": "mdi:chat-question-outline" },
+    "create_report": { "service": "mdi:file-chart-outline" }
+  }
+}

@@ -156,9 +156,14 @@ SETTINGS_TABS: Final = {
     "mitglieder": "Einstellungen › Mitglieder",
     "anzeige": "Einstellungen › Anzeige",
     "ki": "Einstellungen › KI",
+    "homeassistant": "Einstellungen › Home Assistant",
     "sicherung": "Einstellungen › Sicherung",
     "system": "Einstellungen › System",
 }
+
+
+def notes_home(label: str | None = None) -> ToolLink:
+    return ToolLink(label=_label(label, "Notizen"), path="/notizen")
 
 
 def settings(tab: str) -> ToolLink:

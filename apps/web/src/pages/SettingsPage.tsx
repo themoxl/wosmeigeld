@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { Tabs, TabPanel, type TabDefinition } from "../components/Tabs";
 import { BackupPanel } from "../components/BackupPanel";
+import { HomeAssistantPanel } from "../components/HomeAssistantPanel";
 import { SystemStatusPanel } from "../components/SystemStatusPanel";
 import { UpdatePanel } from "../components/UpdatePanel";
 import { useAuth } from "../auth/AuthProvider";
@@ -2319,13 +2320,15 @@ function DateFormatCard() {
   );
 }
 
-type SettingsTab = "haushalt" | "mitglieder" | "anzeige" | "ki" | "sicherung" | "system";
+type SettingsTab =
+  "haushalt" | "mitglieder" | "anzeige" | "ki" | "homeassistant" | "sicherung" | "system";
 
 const SETTINGS_TABS: TabDefinition<SettingsTab>[] = [
   { key: "haushalt", label: "Haushalt" },
   { key: "mitglieder", label: "Mitglieder" },
   { key: "anzeige", label: "Anzeige" },
   { key: "ki", label: "KI" },
+  { key: "homeassistant", label: "Home Assistant" },
   { key: "sicherung", label: "Sicherung" },
   { key: "system", label: "System" },
 ];
@@ -2411,6 +2414,10 @@ export function SettingsPage() {
           </p>
           <AISettingsForm />
         </div>
+      </TabPanel>
+
+      <TabPanel idPrefix="settings" tabKey="homeassistant" active={activeTab}>
+        <HomeAssistantPanel />
       </TabPanel>
 
       <TabPanel idPrefix="settings" tabKey="sicherung" active={activeTab}>

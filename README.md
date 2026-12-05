@@ -196,6 +196,12 @@ Compose mit Caddy als Reverse Proxy. Das gesamte Schema steht in
 
 Dokumentenablage, virtuelle Akten und Haushaltswissen: [docs/DMS.md](docs/DMS.md).
 
+Home Assistant: native Integration mit Sensoren (Kontostände, Budgets,
+Zahlungen, Sparziele, Prognose), Hinweis-Ereignissen, Blueprints, Thea als
+Sprachassistentin, Dashboard-Vorlage und ausdrücklich freizugebenden
+Schreibaktionen – Einrichtung unter Einstellungen › Home Assistant, Anleitung in
+[docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md).
+
 ## Daten und externe Dienste
 
 Finanz- und Gesundheitsdaten liegen in der selbst betriebenen Installation.
@@ -213,6 +219,10 @@ Serveradressen ab:
   Chatfragen gehören. Der Anbieter benötigt einen hinterlegten API-Schlüssel
   und die Bestätigung des Owners; es gibt keinen automatischen Wechsel
   zwischen lokalem Modell und Anthropic.
+- **Home Assistant (optional):** Eine eingerichtete Home-Assistant-Integration
+  erhält nur die Bereiche, die der jeweilige Zugang freigibt, und speichert sie
+  in ihrem Verlauf. Thea-Fragen aus Home Assistant nutzen einen Cloud-Anbieter
+  nur mit eigener Freigabe im Zugang ([docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md)).
 - **Mobile Push-Nachrichten:** Bei aktivierten Benachrichtigungen laufen
   Geräte-Token und Nachrichten über Expo. Einige Nachrichten enthalten
   Vertragsnamen. Beträge werden in den Push-Nachrichten nicht genannt.

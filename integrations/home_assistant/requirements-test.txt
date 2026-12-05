@@ -1,0 +1,5 @@
+pytest-homeassistant-custom-component==0.13.316
+# Requirements of the conversation component (Thea as Assist agent)
+hassil==3.5.0
+home-assistant-intents==2026.1.28
+ruff==0.14.10

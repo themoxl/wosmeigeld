@@ -1,0 +1,555 @@
+{
+  "title": "wosmeigeld",
+  "config": {
+    "step": {
+      "user": {
+        "title": "wosmeigeld verbinden",
+        "description": "Lege in wosmeigeld unter **Einstellungen → Home Assistant** einen Zugang an und füge ihn hier ein. Der Zugang gehört zu einem Haushalt und einer Person und gilt mit deren aktuellen Rechten.",
+        "data": {
+          "base_url": "Adresse von wosmeigeld",
+          "token": "Zugangsschlüssel",
+          "allow_http": "Unverschlüsseltes HTTP erlauben"
+        },
+        "data_description": {
+          "base_url": "Die Adresse, unter der Home Assistant wosmeigeld erreicht, z. B. https://wosmeigeld.example oder http://127.0.0.1:8080, wenn beide auf demselben Server laufen. Ohne Pfad.",
+          "token": "Beginnt mit wmg_ha_. Er wird in wosmeigeld nur einmal angezeigt.",
+          "allow_http": "Nur nötig für HTTP-Adressen, die nicht auf diesem Gerät liegen (localhost). HTTP überträgt Schlüssel und Zahlen unverschlüsselt; HTTPS ist besser."
+        }
+      },
+      "data": {
+        "title": "Daten auswählen",
+        "description": "Haushalt: **{household}** · Person: **{person}** ({role}) · Zugang: {token}\n\nWähle, welche freigegebenen Bereiche Home Assistant als Sensoren zeigen soll. Home Assistant speichert deren Verlauf in seiner eigenen Datenbank.",
+        "data": {
+          "categories": "Datenbereiche",
+          "prefix": "Präfix der Entitäts-IDs",
+          "sync_interval": "Auf Änderungen prüfen alle",
+          "scan_interval": "Vollständig aktualisieren spätestens alle",
+          "allow_write_actions": "Schreibaktionen aus Home Assistant erlauben"
+        },
+        "data_description": {
+          "categories": "Es erscheinen nur Bereiche, die der Zugang freigibt. Ohne Auswahl bleibt die Verbindung für Aktionen nutzbar.",
+          "prefix": "Entitäten heißen dann z. B. sensor.wosmeigeld_kontostand_gesamt. Das fertige Dashboard erwartet den Standard „wosmeigeld“. Später nicht änderbar.",
+          "sync_interval": "Eine winzige Abfrage, die nur meldet, ob sich in wosmeigeld etwas geändert hat; dann werden alle Daten neu geladen.",
+          "scan_interval": "Auch ohne Änderung regelmäßig alles neu laden, z. B. für die Tage bis zur nächsten Zahlung.",
+          "allow_write_actions": "Zweite, ausdrückliche Freigabe: Nur dann dürfen Automationen und Skripte Ausgaben oder Notizen erfassen. Zahlungen oder Überweisungen sind nie möglich."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Neuen Zugang eingeben",
+        "description": "Der Zugang für **{household}** ({person}) gilt nicht mehr. Lege in wosmeigeld einen neuen für denselben Haushalt und dieselbe Person an.",
+        "data": {
+          "token": "Neuer Zugangsschlüssel"
+        },
+        "data_description": {
+          "token": "Beginnt mit wmg_ha_. Er muss zum selben Haushalt und zur selben Person gehören."
+        }
+      },
+      "reconfigure": {
+        "title": "Adresse ändern",
+        "description": "Ändere die Adresse, unter der Home Assistant wosmeigeld erreicht. Der Zugang bleibt gleich.",
+        "data": {
+          "base_url": "Adresse von wosmeigeld",
+          "allow_http": "Unverschlüsseltes HTTP erlauben"
+        },
+        "data_description": {
+          "base_url": "Zum Beispiel https://wosmeigeld.example (ohne Pfad).",
+          "allow_http": "Nur für HTTP-Adressen, die nicht auf diesem Gerät liegen (localhost)."
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Gib nur die Adresse ein (http oder https, Host und ggf. Port, ohne Pfad, Benutzer oder Parameter).",
+      "http_not_confirmed": "Diese HTTP-Adresse liegt nicht auf diesem Gerät. Nutze HTTPS oder erlaube unverschlüsseltes HTTP ausdrücklich.",
+      "invalid_auth": "Der Zugangsschlüssel ist ungültig, widerrufen oder abgelaufen.",
+      "missing_read_scope": "Dem Zugang fehlt die nötige Grundfreigabe.",
+      "cannot_connect": "wosmeigeld ist nicht erreichbar. Prüfe Adresse, Netzwerk und Zertifikat.",
+      "redirect_not_allowed": "Die Adresse leitet weiter. Gib direkt die endgültige Adresse ein.",
+      "incompatible_version": "Diese wosmeigeld-Version bietet keine passende Home-Assistant-Schnittstelle. Bitte wosmeigeld aktualisieren.",
+      "invalid_response": "Unerwartete Antwort von wosmeigeld.",
+      "identity_changed": "Der neue Zugang gehört zu einem anderen Haushalt oder einer anderen Person.",
+      "invalid_prefix": "Nur Kleinbuchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben (höchstens 31 Zeichen).",
+      "prefix_in_use": "Dieses Präfix nutzt bereits eine andere wosmeigeld-Verbindung.",
+      "invalid_options": "Wähle nur freigegebene Bereiche und Intervalle im erlaubten Bereich.",
+      "rate_limited": "Zu viele Anfragen. Bitte in einer Minute erneut versuchen."
+    },
+    "abort": {
+      "already_configured": "Dieser Haushalt und diese Person sind bereits verbunden.",
+      "reauth_successful": "Der neue Zugang ist aktiv.",
+      "reconfigure_successful": "Die Adresse wurde geändert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Daten und Intervalle",
+        "description": "Haushalt: **{household}** · Person: **{person}** · Präfix: {prefix}\n\nAbgewählte Bereiche werden nicht mehr aktualisiert; der bisherige Verlauf in Home Assistant bleibt erhalten.",
+        "data": {
+          "categories": "Datenbereiche",
+          "sync_interval": "Auf Änderungen prüfen alle",
+          "scan_interval": "Vollständig aktualisieren spätestens alle",
+          "allow_write_actions": "Schreibaktionen aus Home Assistant erlauben"
+        },
+        "data_description": {
+          "categories": "Es erscheinen nur Bereiche, die der Zugang derzeit freigibt.",
+          "sync_interval": "Eine winzige Abfrage, die nur meldet, ob sich etwas geändert hat.",
+          "scan_interval": "Auch ohne Änderung regelmäßig alles neu laden.",
+          "allow_write_actions": "Nur dann dürfen Automationen und Skripte Ausgaben oder Notizen erfassen. Zahlungen sind nie möglich."
+        }
+      }
+    },
+    "error": {
+      "invalid_options": "Wähle nur freigegebene Bereiche und Intervalle im erlaubten Bereich."
+    },
+    "abort": {
+      "cannot_connect": "wosmeigeld ist nicht erreichbar.",
+      "invalid_auth": "Der Zugang gilt nicht mehr. Bitte einen neuen eingeben.",
+      "invalid_url": "Die gespeicherte Adresse ist ungültig.",
+      "http_not_confirmed": "Unverschlüsseltes HTTP wurde nicht erlaubt.",
+      "redirect_not_allowed": "Die Adresse leitet weiter.",
+      "incompatible_version": "Inkompatible wosmeigeld-Version.",
+      "identity_changed": "Der Zugang gehört zu einem anderen Haushalt oder einer anderen Person.",
+      "invalid_response": "Unerwartete Antwort von wosmeigeld.",
+      "missing_read_scope": "Dem Zugang fehlt die Grundfreigabe.",
+      "rate_limited": "Zu viele Anfragen."
+    }
+  },
+  "selector": {
+    "category": {
+      "options": {
+        "accounts": "Kontostände",
+        "cashflow": "Einnahmen und Ausgaben",
+        "budgets": "Budgets",
+        "contracts": "Fixkosten, Verträge und Abonnements",
+        "payments": "Anstehende Zahlungen",
+        "savings": "Sparziele und Rücklagen",
+        "wealth": "Vermögen und Schulden",
+        "forecast": "Prognose",
+        "notifications": "Hinweise",
+        "notes": "Notizen"
+      }
+    },
+    "report_period": {
+      "options": {
+        "month": "Aktueller Monat",
+        "previous_month": "Vormonat",
+        "quarter": "Aktuelles Quartal",
+        "year": "Aktuelles Jahr"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "liquidity": {
+        "name": "Liquidität"
+      },
+      "balance_total": {
+        "name": "Kontostand gesamt"
+      },
+      "account_balance": {
+        "name": "Kontostand {name}"
+      },
+      "income_month": {
+        "name": "Einnahmen diesen Monat"
+      },
+      "expenses_month": {
+        "name": "Ausgaben diesen Monat"
+      },
+      "net_month": {
+        "name": "Überschuss diesen Monat"
+      },
+      "savings_rate_month": {
+        "name": "Sparquote diesen Monat"
+      },
+      "income_last_month": {
+        "name": "Einnahmen Vormonat"
+      },
+      "expenses_last_month": {
+        "name": "Ausgaben Vormonat"
+      },
+      "budget_planned": {
+        "name": "Budget geplant"
+      },
+      "budget_spent": {
+        "name": "Budget ausgegeben"
+      },
+      "budget_remaining": {
+        "name": "Budget verfügbar"
+      },
+      "budgets_exceeded": {
+        "name": "Überschrittene Budgets"
+      },
+      "budget_category": {
+        "name": "Budget {name}"
+      },
+      "fixed_costs_monthly": {
+        "name": "Fixkosten pro Monat"
+      },
+      "fixed_income_monthly": {
+        "name": "Feste Einnahmen pro Monat"
+      },
+      "fixed_costs_ratio": {
+        "name": "Fixkostenquote"
+      },
+      "subscriptions_monthly": {
+        "name": "Abonnements pro Monat"
+      },
+      "subscriptions_count": {
+        "name": "Abonnements"
+      },
+      "contracts_active": {
+        "name": "Aktive Verträge"
+      },
+      "contracts_ending_soon": {
+        "name": "Bald endende Verträge"
+      },
+      "payment_next": {
+        "name": "Nächste Zahlung"
+      },
+      "payments_7d": {
+        "name": "Zahlungen nächste 7 Tage"
+      },
+      "payments_30d": {
+        "name": "Zahlungen nächste 30 Tage"
+      },
+      "payments_count_7d": {
+        "name": "Anzahl Zahlungen nächste 7 Tage"
+      },
+      "incoming_30d": {
+        "name": "Eingänge nächste 30 Tage"
+      },
+      "goals_saved": {
+        "name": "Sparziele angespart"
+      },
+      "goals_target": {
+        "name": "Sparziele Zielsumme"
+      },
+      "goals_progress": {
+        "name": "Sparziele Fortschritt"
+      },
+      "goal_progress": {
+        "name": "Sparziel {name}"
+      },
+      "reserves_total": {
+        "name": "Rücklagen"
+      },
+      "reserves_open": {
+        "name": "Rücklagen noch offen"
+      },
+      "reserves_recommended": {
+        "name": "Rücklagen empfohlen"
+      },
+      "net_worth": {
+        "name": "Nettovermögen"
+      },
+      "assets_total": {
+        "name": "Vermögen"
+      },
+      "debts_total": {
+        "name": "Schulden"
+      },
+      "debt": {
+        "name": "Schuld {name}"
+      },
+      "forecast_month_end": {
+        "name": "Prognose Monatsende"
+      },
+      "forecast_3m": {
+        "name": "Prognose in 3 Monaten"
+      },
+      "forecast_6m": {
+        "name": "Prognose in 6 Monaten"
+      },
+      "forecast_12m": {
+        "name": "Prognose in 12 Monaten"
+      },
+      "forecast_lowest": {
+        "name": "Prognose Tiefststand"
+      },
+      "forecast_first_negative": {
+        "name": "Prognose im Minus ab"
+      },
+      "forecast_status": {
+        "name": "Prognose-Status",
+        "state": {
+          "ok": "Im Plan",
+          "watch": "Im Blick behalten",
+          "critical": "Kritisch"
+        }
+      },
+      "forecast_reserve_months": {
+        "name": "Reserve ohne Einkommen"
+      },
+      "review_open": {
+        "name": "Zu prüfen"
+      },
+      "notifications_open": {
+        "name": "Hinweise"
+      },
+      "document_reminders_due": {
+        "name": "Dokumentfristen"
+      },
+      "notes_open": {
+        "name": "Offene Notizen"
+      },
+      "thea_status": {
+        "name": "Thea-Verfügbarkeit",
+        "state": {
+          "ready": "Bereit",
+          "no_scope": "Nicht freigegeben",
+          "disabled": "Ausgeschaltet",
+          "not_configured": "Nicht eingerichtet",
+          "unreachable": "Nicht erreichbar",
+          "cloud_consent_required": "Cloud-Freigabe fehlt"
+        }
+      }
+    },
+    "binary_sensor": {
+      "budget_exceeded_any": {
+        "name": "Budget überschritten"
+      },
+      "payment_due_soon": {
+        "name": "Zahlung bald fällig"
+      },
+      "forecast_warning": {
+        "name": "Prognose-Warnung"
+      },
+      "review_pending": {
+        "name": "Prüfung offen"
+      },
+      "connection": {
+        "name": "Verbindung"
+      }
+    },
+    "event": {
+      "notification": {
+        "name": "Hinweise",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "budget_exceeded": "Budget überschritten",
+              "budget_warning": "Budget fast aufgebraucht",
+              "payment_due": "Zahlung fällig",
+              "forecast_warning": "Prognose-Warnung",
+              "review_pending": "Buchungen zu prüfen",
+              "contract_notice": "Vertragshinweis",
+              "document_reminder": "Dokumentfrist"
+            }
+          }
+        }
+      }
+    },
+    "button": {
+      "sync_now": {
+        "name": "Jetzt synchronisieren"
+      }
+    },
+    "conversation": {
+      "thea": {
+        "name": "Thea"
+      }
+    }
+  },
+  "exceptions": {
+    "entry_not_found": {
+      "message": "Es wurde keine geladene wosmeigeld-Verbindung gefunden."
+    },
+    "entry_required": {
+      "message": "Es sind mehrere wosmeigeld-Verbindungen eingerichtet. Bitte eine auswählen (config_entry_id)."
+    },
+    "entry_not_loaded": {
+      "message": "Die gewählte wosmeigeld-Verbindung ist nicht bereit."
+    },
+    "admin_required": {
+      "message": "Nur Administratoren von Home Assistant dürfen diese wosmeigeld-Aktion nutzen."
+    },
+    "missing_scope": {
+      "message": "Der wosmeigeld-Zugang gibt diese Aktion nicht frei. Passe die Berechtigungen in wosmeigeld unter Einstellungen → Home Assistant an."
+    },
+    "write_not_enabled": {
+      "message": "Schreibaktionen sind für diese Verbindung ausgeschaltet. Schalte sie in den Optionen der Integration ein."
+    },
+    "empty_text": {
+      "message": "Der Text darf nicht leer sein."
+    },
+    "ai_no_scope": {
+      "message": "Der Zugang gibt Thea nicht frei. Passe die Berechtigungen in wosmeigeld an."
+    },
+    "ai_disabled": {
+      "message": "Thea ist in wosmeigeld ausgeschaltet: {url}"
+    },
+    "ai_not_configured": {
+      "message": "In wosmeigeld ist kein KI-Modell eingerichtet: {url}"
+    },
+    "ai_unreachable": {
+      "message": "Das in wosmeigeld eingestellte KI-Modell ist nicht erreichbar: {url}"
+    },
+    "ai_cloud_consent_required": {
+      "message": "wosmeigeld nutzt einen Cloud-KI-Anbieter. Erlaube das für diesen Zugang (Freigabe „Thea darf Cloud-KI nutzen“) oder stelle auf ein lokales Modell um: {url}"
+    },
+    "ai_busy": {
+      "message": "Thea beantwortet gerade eine andere Frage. Bitte gleich noch einmal versuchen."
+    },
+    "ai_failed": {
+      "message": "Thea konnte die Anfrage nicht abschließen."
+    },
+    "rate_limited": {
+      "message": "Zu viele Anfragen an wosmeigeld. Bitte kurz warten."
+    },
+    "account_required": {
+      "message": "Es kommen mehrere Konten infrage. Bitte das Konto angeben (account), z. B. „Bargeld“."
+    },
+    "account_not_found": {
+      "message": "Das Konto wurde in wosmeigeld nicht gefunden."
+    },
+    "category_not_found": {
+      "message": "Die Kategorie wurde in wosmeigeld nicht gefunden."
+    },
+    "auth_failed": {
+      "message": "Der wosmeigeld-Zugang ist ungültig oder gehört jemand anderem. Bitte die Verbindung prüfen."
+    },
+    "rejected": {
+      "message": "wosmeigeld hat die Anfrage abgelehnt oder der Eintrag existiert nicht mehr."
+    },
+    "invalid_response": {
+      "message": "Unerwartete Antwort von wosmeigeld."
+    },
+    "timeout": {
+      "message": "wosmeigeld hat nicht rechtzeitig geantwortet."
+    },
+    "request_failed": {
+      "message": "Die Anfrage an wosmeigeld ist fehlgeschlagen. Bitte die Verbindung prüfen."
+    }
+  },
+  "issues": {
+    "integration_outdated": {
+      "title": "Neue wosmeigeld-Integration verfügbar",
+      "description": "Installiert ist Version {installed}, verfügbar ist {available}. Lade das neue Paket in wosmeigeld herunter ({url}), ersetze den Ordner custom_components/wosmeigeld und starte Home Assistant neu."
+    }
+  },
+  "services": {
+    "refresh": {
+      "name": "Synchronisieren",
+      "description": "Lädt alle wosmeigeld-Daten sofort neu.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Verbindung",
+          "description": "Nur nötig, wenn mehrere wosmeigeld-Verbindungen bestehen."
+        }
+      }
+    },
+    "add_expense": {
+      "name": "Ausgabe erfassen",
+      "description": "Erfasst eine Buchung in wosmeigeld (keine Zahlung, keine Überweisung). Ohne Kategorie landet sie unter „Zu prüfen“.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Verbindung",
+          "description": "Nur nötig, wenn mehrere wosmeigeld-Verbindungen bestehen."
+        },
+        "amount": {
+          "name": "Betrag",
+          "description": "Positiver Betrag in Euro."
+        },
+        "description": {
+          "name": "Beschreibung",
+          "description": "Empfänger oder kurzer Text, z. B. Bäckerei."
+        },
+        "account": {
+          "name": "Konto",
+          "description": "Kontoname oder ID. Optional, wenn nur ein Konto infrage kommt."
+        },
+        "category": {
+          "name": "Kategorie",
+          "description": "Kategoriename oder ID. Optional."
+        },
+        "date": {
+          "name": "Datum",
+          "description": "Buchungsdatum; Standard ist heute."
+        },
+        "note": {
+          "name": "Notiz",
+          "description": "Optionale Notiz."
+        },
+        "income": {
+          "name": "Einnahme",
+          "description": "Eine Einnahme statt einer Ausgabe erfassen."
+        },
+        "request_id": {
+          "name": "Anfrage-Kennung",
+          "description": "Optionale eigene Kennung: Derselbe Wert legt nie doppelt an (z. B. doppelt gelesener NFC-Tag)."
+        }
+      }
+    },
+    "add_note": {
+      "name": "Notiz erfassen",
+      "description": "Speichert eine kurze Notiz in wosmeigeld (Seite Notizen).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Verbindung",
+          "description": "Nur nötig, wenn mehrere wosmeigeld-Verbindungen bestehen."
+        },
+        "text": {
+          "name": "Text",
+          "description": "Die Notiz."
+        },
+        "request_id": {
+          "name": "Anfrage-Kennung",
+          "description": "Optionale eigene Kennung: Derselbe Wert legt nie doppelt an (z. B. doppelt gelesener NFC-Tag)."
+        }
+      }
+    },
+    "get_options": {
+      "name": "Konten und Kategorien auflisten",
+      "description": "Liefert die Konto- und Kategorienamen, die beim Erfassen von Ausgaben verwendet werden können.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Verbindung",
+          "description": "Nur nötig, wenn mehrere wosmeigeld-Verbindungen bestehen."
+        }
+      }
+    },
+    "ask_thea": {
+      "name": "Thea fragen",
+      "description": "Stellt der wosmeigeld-Assistentin Thea eine Frage zu euren Finanzen. Die Antwort kommt zurück und zusätzlich als Ereignis wosmeigeld_thea_answer.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Verbindung",
+          "description": "Nur nötig, wenn mehrere wosmeigeld-Verbindungen bestehen."
+        },
+        "question": {
+          "name": "Frage",
+          "description": "Deine Frage."
+        },
+        "wait": {
+          "name": "Auf Antwort warten",
+          "description": "Bis zu etwa 4,5 Minuten warten. Sonst liefert nur das Ereignis die Antwort."
+        }
+      }
+    },
+    "create_report": {
+      "name": "Finanzbericht erstellen",
+      "description": "Erstellt einen Finanzbericht. Ohne KI aus den Zahlen, mit KI schreibt ihn Thea.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Verbindung",
+          "description": "Nur nötig, wenn mehrere wosmeigeld-Verbindungen bestehen."
+        },
+        "period": {
+          "name": "Zeitraum",
+          "description": "Berichtszeitraum."
+        },
+        "month": {
+          "name": "Monat",
+          "description": "Optionaler Monat als JJJJ-MM, z. B. 2026-11."
+        },
+        "use_ai": {
+          "name": "Von Thea schreiben lassen",
+          "description": "Thea schreibt einen ausführlichen Bericht (braucht die Thea-Freigabe)."
+        },
+        "notify": {
+          "name": "Als Benachrichtigung zeigen",
+          "description": "Den Bericht zusätzlich als Benachrichtigung in Home Assistant anzeigen."
+        }
+      }
+    }
+  }
+}

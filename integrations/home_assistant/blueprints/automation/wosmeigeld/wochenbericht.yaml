@@ -1,0 +1,93 @@
+blueprint:
+  name: wosmeigeld – Finanzbericht
+  description: >-
+    Erstellt regelmäßig einen Finanzbericht und schickt ihn weiter. Ohne KI wird der
+    Bericht aus den Zahlen gebaut; mit KI schreibt ihn Thea (braucht die
+    Thea-Freigabe). In den Aktionen stehen `title`, `message` und `url` zur
+    Verfügung.
+  domain: automation
+  author: wosmeigeld
+  input:
+    config_entry:
+      name: wosmeigeld-Verbindung
+      selector:
+        config_entry:
+          integration: wosmeigeld
+    weekdays:
+      name: Wochentage
+      default:
+        - mon
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Montag
+              value: mon
+            - label: Dienstag
+              value: tue
+            - label: Mittwoch
+              value: wed
+            - label: Donnerstag
+              value: thu
+            - label: Freitag
+              value: fri
+            - label: Samstag
+              value: sat
+            - label: Sonntag
+              value: sun
+    time:
+      name: Uhrzeit
+      default: "08:00:00"
+      selector:
+        time:
+    period:
+      name: Zeitraum
+      default: month
+      selector:
+        select:
+          options:
+            - label: Aktueller Monat
+              value: month
+            - label: Vormonat
+              value: previous_month
+            - label: Aktuelles Quartal
+              value: quarter
+            - label: Aktuelles Jahr
+              value: year
+    use_ai:
+      name: Von Thea schreiben lassen
+      default: false
+      selector:
+        boolean:
+    notify_actions:
+      name: Weiterleiten an
+      default:
+        - action: persistent_notification.create
+          data:
+            title: "{{ title }}"
+            message: "{{ message }}"
+      selector:
+        action:
+
+mode: single
+
+triggers:
+  - trigger: time
+    at: !input time
+
+conditions:
+  - condition: time
+    weekday: !input weekdays
+
+actions:
+  - action: wosmeigeld.create_report
+    data:
+      config_entry_id: !input config_entry
+      period: !input period
+      use_ai: !input use_ai
+    response_variable: report
+  - variables:
+      title: wosmeigeld · Finanzbericht
+      message: "{{ report.text }}"
+      url: "{{ report.url }}"
+  - sequence: !input notify_actions

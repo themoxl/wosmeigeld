@@ -1,0 +1,64 @@
+blueprint:
+  name: wosmeigeld – Zahlung bald fällig
+  description: >-
+    Erinnert an anstehende Abbuchungen, die wosmeigeld meldet (Miete, Versicherung,
+    Abonnements). Es wird nichts bezahlt, nur erinnert. In den Aktionen stehen die
+    Variablen `title`, `message`, `amount`, `due` und `url` zur Verfügung.
+  domain: automation
+  author: wosmeigeld
+  input:
+    config_entry:
+      name: wosmeigeld-Verbindung
+      description: Leer lassen, um auf alle Verbindungen zu reagieren.
+      default: ""
+      selector:
+        config_entry:
+          integration: wosmeigeld
+    min_amount:
+      name: Erst ab Betrag
+      description: Kleinere Zahlungen werden nicht gemeldet.
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 10000
+          step: 1
+          mode: box
+          unit_of_measurement: "€"
+    notify_actions:
+      name: Benachrichtigung
+      default:
+        - action: persistent_notification.create
+          data:
+            title: "{{ title }}"
+            message: "{{ message }}"
+      selector:
+        action:
+
+mode: queued
+max: 20
+
+variables:
+  entry_filter: !input config_entry
+  min_amount: !input min_amount
+  title: "{{ trigger.event.data.title }}"
+  message: "{{ trigger.event.data.message }}"
+  amount: "{{ trigger.event.data.amount }}"
+  due: "{{ trigger.event.data.at }}"
+  url: "{{ trigger.event.data.url }}"
+
+triggers:
+  - trigger: event
+    event_type: wosmeigeld_notification
+    event_data:
+      kind: payment_due
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ not entry_filter or trigger.event.data.config_entry_id == entry_filter }}
+  - condition: template
+    value_template: >-
+      {{ (trigger.event.data.amount or 0) | abs >= (min_amount | float(0)) }}
+
+actions: !input notify_actions

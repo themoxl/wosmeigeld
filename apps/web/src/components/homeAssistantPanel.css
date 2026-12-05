@@ -1,0 +1,453 @@
+/* Einstellungen → Home Assistant. Eigene ha-Klassen, damit die globale
+   Gestaltung unberuehrt bleibt; Farben und Abstaende nur aus den Tokens. */
+
+.ha-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.ha-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ha-card > .card-heading,
+.ha-card > .card-body {
+  margin: 0;
+}
+
+.ha-step-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ha-step-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background-color: var(--color-accent-muted);
+  color: var(--color-accent);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ha-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ha-form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-3);
+}
+
+.ha-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ha-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.ha-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.ha-muted {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.ha-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ha-inline > .form-input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.ha-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ha-actions > .btn-primary {
+  align-self: auto;
+}
+
+.ha-error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-warning-strong, var(--color-warning));
+}
+
+.ha-success {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-positive);
+}
+
+.ha-note {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--color-highlight);
+  background-color: var(--color-highlight-muted);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  color: var(--color-text-primary);
+}
+
+.ha-note--warning {
+  border-left-color: var(--color-warning);
+  background-color: var(--color-warning-muted);
+}
+
+.ha-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.ha-empty {
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+/* Voreinstellungen als Segmentschalter */
+.ha-preset {
+  display: inline-flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  align-self: flex-start;
+}
+
+.ha-preset-button {
+  border: none;
+  border-right: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  color: var(--color-text-secondary);
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ha-preset-button:last-child {
+  border-right: none;
+}
+
+.ha-preset-button:hover:not(:disabled) {
+  color: var(--color-text-primary);
+  background-color: var(--color-background);
+}
+
+.ha-preset-button--active {
+  background-color: var(--color-accent-muted);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
+.ha-preset-button:focus-visible,
+.ha-scope-option:focus-within {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.ha-scope-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ha-fieldset {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ha-fieldset > legend {
+  padding: 0 var(--space-1);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-secondary);
+}
+
+.ha-fieldset--write {
+  border-color: var(--color-warning);
+}
+
+.ha-scope-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: var(--space-2);
+}
+
+.ha-scope-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+  cursor: pointer;
+}
+
+.ha-scope-option input {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.ha-scope-option--checked {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent-muted);
+}
+
+.ha-scope-option--write.ha-scope-option--checked {
+  border-color: var(--color-warning);
+  background-color: var(--color-warning-muted);
+}
+
+.ha-scope-option--disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.ha-scope-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ha-scope-text strong {
+  font-size: 13px;
+}
+
+.ha-scope-text small {
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  line-height: 1.35;
+}
+
+/* Einmalig angezeigter Schluessel */
+.ha-secret {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-md);
+  background-color: var(--color-warning-muted);
+}
+
+.ha-secret-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ha-secret-input {
+  width: 100%;
+  font-size: 12px;
+}
+
+.ha-test-ok {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-positive-muted);
+  color: var(--color-text-primary);
+}
+
+.ha-test-ok p {
+  margin: 0;
+  font-size: 13px;
+}
+
+/* Installation */
+.ha-download {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+}
+
+.ha-download p {
+  margin: 2px 0 0;
+}
+
+.ha-install-steps {
+  margin: 0;
+  padding-left: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: 13px;
+}
+
+.ha-card code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* Berechtigungen als Chips */
+.ha-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ha-chip {
+  padding: 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  background-color: var(--color-surface);
+}
+
+.ha-chip--write,
+.ha-chip--cloud {
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+  background-color: var(--color-warning-muted);
+  font-weight: 600;
+}
+
+/* Zugangsliste */
+.ha-token-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ha-token {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+}
+
+.ha-token-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ha-token-name {
+  font-size: 14px;
+}
+
+.ha-token-hint {
+  margin-left: auto;
+  color: var(--color-text-secondary);
+}
+
+.ha-token-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.ha-token-meta dt {
+  font-size: 11px;
+  color: var(--color-text-secondary);
+}
+
+.ha-token-meta dd {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.ha-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-warning-muted);
+}
+
+.ha-confirm p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.visually-hidden-ha {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (any-pointer: coarse) {
+  .ha-preset-button,
+  .ha-actions button {
+    min-height: 44px;
+  }
+}

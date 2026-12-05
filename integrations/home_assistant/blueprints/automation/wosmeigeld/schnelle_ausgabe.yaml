@@ -1,0 +1,93 @@
+blueprint:
+  name: wosmeigeld – Ausgabe per Knopf
+  description: >-
+    Erfasst per Knopfdruck eine feste Ausgabe in wosmeigeld, zum Beispiel den
+    Kaffee am Automaten. Es wird nichts bezahlt; wosmeigeld bucht nur. Voraussetzung:
+    Der Zugang hat die Freigabe „Ausgaben erfassen“ und in den Optionen der
+    Integration sind Schreibaktionen erlaubt.
+  domain: automation
+  author: wosmeigeld
+  input:
+    trigger_entity:
+      name: Knopf
+      description: Ein Taster, Knopf-Helfer (input_button) oder eine Schaltfläche.
+      selector:
+        entity:
+          filter:
+            - domain:
+                - input_button
+                - button
+                - event
+    config_entry:
+      name: wosmeigeld-Verbindung
+      selector:
+        config_entry:
+          integration: wosmeigeld
+    amount:
+      name: Betrag
+      default: 1.5
+      selector:
+        number:
+          min: 0.01
+          max: 10000
+          step: 0.01
+          mode: box
+          unit_of_measurement: "€"
+    description:
+      name: Beschreibung
+      default: Kaffee
+      selector:
+        text:
+    account:
+      name: Konto (optional)
+      description: Name des Kontos in wosmeigeld, z. B. Bargeld.
+      default: ""
+      selector:
+        text:
+    category:
+      name: Kategorie (optional)
+      description: Ohne Kategorie landet die Buchung unter „Zu prüfen“.
+      default: ""
+      selector:
+        text:
+    confirm_actions:
+      name: Bestätigung (optional)
+      description: Aktionen nach dem Erfassen; `message` enthält eine Bestätigung.
+      default: []
+      selector:
+        action:
+
+mode: queued
+max: 5
+
+triggers:
+  - trigger: state
+    entity_id: !input trigger_entity
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.from_state is not none
+         and trigger.from_state.state not in ['unavailable', 'unknown']
+         and trigger.to_state.state not in ['unavailable', 'unknown'] }}
+
+variables:
+  account_name: !input account
+  category_name: !input category
+  amount: !input amount
+  description: !input description
+
+actions:
+  - action: wosmeigeld.add_expense
+    data:
+      config_entry_id: !input config_entry
+      amount: "{{ amount }}"
+      description: "{{ description }}"
+      account: "{{ account_name if account_name else '' }}"
+      category: "{{ category_name if category_name else '' }}"
+    response_variable: booking
+  - variables:
+      message: >-
+        {{ description }}: {{ '%.2f' | format(amount | float) | replace('.', ',') }} €
+        erfasst{{ ' (bitte in wosmeigeld prüfen)' if booking.needs_review else '' }}.
+  - sequence: !input confirm_actions

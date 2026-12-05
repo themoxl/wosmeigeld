@@ -26,6 +26,13 @@ COPY services/api/app ./app
 COPY services/api/alembic.ini ./
 COPY services/api/alembic ./alembic
 COPY services/worker/worker ../worker/worker
+# Quelltext der Home-Assistant-Integration fuer das Installationspaket
+# (GET /v1/home-assistant/package, app/services/ha_package_service.py sucht
+# integrations/home_assistant aufwaerts vom Modul - hier /app/integrations).
+COPY integrations/home_assistant/custom_components ../../integrations/home_assistant/custom_components
+COPY integrations/home_assistant/blueprints ../../integrations/home_assistant/blueprints
+COPY integrations/home_assistant/dashboards ../../integrations/home_assistant/dashboards
+COPY LICENSE /app/LICENSE
 
 RUN mkdir -p /health-documents /household-documents && chown -R app:app /app /health-documents /household-documents
 USER app

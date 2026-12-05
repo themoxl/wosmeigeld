@@ -1,0 +1,555 @@
+{
+  "title": "wosmeigeld",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect wosmeigeld",
+        "description": "Create a Home Assistant access in wosmeigeld under **Settings → Home Assistant** and paste it here. The access belongs to one household and one person and works with that person's current permissions.",
+        "data": {
+          "base_url": "wosmeigeld address",
+          "token": "Access token",
+          "allow_http": "Allow unencrypted HTTP"
+        },
+        "data_description": {
+          "base_url": "The address Home Assistant can reach, e.g. https://wosmeigeld.example or http://127.0.0.1:8080 if both run on the same server. Without a path.",
+          "token": "Starts with wmg_ha_. It is shown only once in wosmeigeld.",
+          "allow_http": "Only needed for HTTP addresses other than this machine (localhost). HTTP sends the token and figures unencrypted; prefer HTTPS."
+        }
+      },
+      "data": {
+        "title": "Choose data",
+        "description": "Household: **{household}** · Person: **{person}** ({role}) · Access: {token}\n\nSelect which granted areas Home Assistant should show as sensors. Home Assistant stores their history in its own database.",
+        "data": {
+          "categories": "Data areas",
+          "prefix": "Entity ID prefix",
+          "sync_interval": "Check for changes every",
+          "scan_interval": "Full refresh at the latest every",
+          "allow_write_actions": "Allow write actions from Home Assistant"
+        },
+        "data_description": {
+          "categories": "Only areas the access grants are listed. An empty selection keeps the connection for actions only.",
+          "prefix": "Entities are named like sensor.wosmeigeld_kontostand_gesamt. The ready-made dashboard expects the default \"wosmeigeld\". Cannot be changed later.",
+          "sync_interval": "A tiny request that only reports whether something changed in wosmeigeld; then all data is reloaded.",
+          "scan_interval": "Reload everything regularly even without changes, e.g. for days until a payment.",
+          "allow_write_actions": "Second explicit approval: only then may automations and scripts record expenses or notes. Payments or bank transfers are never possible."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Enter a new access",
+        "description": "The access for **{household}** ({person}) is no longer valid. Create a new one for the same household and person in wosmeigeld.",
+        "data": {
+          "token": "New access token"
+        },
+        "data_description": {
+          "token": "Starts with wmg_ha_. It must belong to the same household and person."
+        }
+      },
+      "reconfigure": {
+        "title": "Change address",
+        "description": "Change the address under which Home Assistant reaches wosmeigeld. The access stays the same.",
+        "data": {
+          "base_url": "wosmeigeld address",
+          "allow_http": "Allow unencrypted HTTP"
+        },
+        "data_description": {
+          "base_url": "For example https://wosmeigeld.example (without path).",
+          "allow_http": "Only for HTTP addresses other than this machine (localhost)."
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Enter the address only (http or https, host and optionally port, without path, user or query).",
+      "http_not_confirmed": "This HTTP address is not on this machine. Use HTTPS or explicitly allow unencrypted HTTP.",
+      "invalid_auth": "The access token is invalid, revoked or expired.",
+      "missing_read_scope": "The access lacks the required basic permission.",
+      "cannot_connect": "wosmeigeld could not be reached. Check address, network and certificate.",
+      "redirect_not_allowed": "The address redirects. Enter the final address directly.",
+      "incompatible_version": "This wosmeigeld version does not offer a compatible Home Assistant interface. Update wosmeigeld.",
+      "invalid_response": "Unexpected answer from wosmeigeld.",
+      "identity_changed": "The new access belongs to another household or person.",
+      "invalid_prefix": "Use lower-case letters, digits and underscores, starting with a letter (max. 31 characters).",
+      "prefix_in_use": "This prefix is already used by another wosmeigeld connection.",
+      "invalid_options": "Select only granted areas and intervals within the allowed ranges.",
+      "rate_limited": "Too many requests. Please try again in a minute."
+    },
+    "abort": {
+      "already_configured": "This household and person are already connected.",
+      "reauth_successful": "The new access is active.",
+      "reconfigure_successful": "The address was changed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Data and intervals",
+        "description": "Household: **{household}** · Person: **{person}** · Prefix: {prefix}\n\nRemoving an area stops further updates; existing history in Home Assistant is kept.",
+        "data": {
+          "categories": "Data areas",
+          "sync_interval": "Check for changes every",
+          "scan_interval": "Full refresh at the latest every",
+          "allow_write_actions": "Allow write actions from Home Assistant"
+        },
+        "data_description": {
+          "categories": "Only areas the access currently grants are listed.",
+          "sync_interval": "A tiny request that only reports whether something changed.",
+          "scan_interval": "Reload everything regularly even without changes.",
+          "allow_write_actions": "Only then may automations and scripts record expenses or notes. Payments are never possible."
+        }
+      }
+    },
+    "error": {
+      "invalid_options": "Select only granted areas and intervals within the allowed ranges."
+    },
+    "abort": {
+      "cannot_connect": "wosmeigeld could not be reached.",
+      "invalid_auth": "The access is no longer valid. Enter a new one.",
+      "invalid_url": "The stored address is invalid.",
+      "http_not_confirmed": "Unencrypted HTTP has not been allowed.",
+      "redirect_not_allowed": "The address redirects.",
+      "incompatible_version": "Incompatible wosmeigeld version.",
+      "identity_changed": "The access belongs to another household or person.",
+      "invalid_response": "Unexpected answer from wosmeigeld.",
+      "missing_read_scope": "The access lacks the basic permission.",
+      "rate_limited": "Too many requests."
+    }
+  },
+  "selector": {
+    "category": {
+      "options": {
+        "accounts": "Account balances",
+        "cashflow": "Income and expenses",
+        "budgets": "Budgets",
+        "contracts": "Fixed costs, contracts and subscriptions",
+        "payments": "Upcoming payments",
+        "savings": "Savings goals and reserves",
+        "wealth": "Assets and debts",
+        "forecast": "Forecast",
+        "notifications": "Notices",
+        "notes": "Notes"
+      }
+    },
+    "report_period": {
+      "options": {
+        "month": "Current month",
+        "previous_month": "Previous month",
+        "quarter": "Current quarter",
+        "year": "Current year"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "liquidity": {
+        "name": "Liquidity"
+      },
+      "balance_total": {
+        "name": "Total balance"
+      },
+      "account_balance": {
+        "name": "Balance {name}"
+      },
+      "income_month": {
+        "name": "Income this month"
+      },
+      "expenses_month": {
+        "name": "Expenses this month"
+      },
+      "net_month": {
+        "name": "Surplus this month"
+      },
+      "savings_rate_month": {
+        "name": "Savings rate this month"
+      },
+      "income_last_month": {
+        "name": "Income last month"
+      },
+      "expenses_last_month": {
+        "name": "Expenses last month"
+      },
+      "budget_planned": {
+        "name": "Budget planned"
+      },
+      "budget_spent": {
+        "name": "Budget spent"
+      },
+      "budget_remaining": {
+        "name": "Budget available"
+      },
+      "budgets_exceeded": {
+        "name": "Budgets exceeded"
+      },
+      "budget_category": {
+        "name": "Budget {name}"
+      },
+      "fixed_costs_monthly": {
+        "name": "Fixed costs per month"
+      },
+      "fixed_income_monthly": {
+        "name": "Fixed income per month"
+      },
+      "fixed_costs_ratio": {
+        "name": "Fixed cost ratio"
+      },
+      "subscriptions_monthly": {
+        "name": "Subscriptions per month"
+      },
+      "subscriptions_count": {
+        "name": "Subscriptions"
+      },
+      "contracts_active": {
+        "name": "Active contracts"
+      },
+      "contracts_ending_soon": {
+        "name": "Contracts ending soon"
+      },
+      "payment_next": {
+        "name": "Next payment"
+      },
+      "payments_7d": {
+        "name": "Payments next 7 days"
+      },
+      "payments_30d": {
+        "name": "Payments next 30 days"
+      },
+      "payments_count_7d": {
+        "name": "Number of payments next 7 days"
+      },
+      "incoming_30d": {
+        "name": "Incoming next 30 days"
+      },
+      "goals_saved": {
+        "name": "Savings goals saved"
+      },
+      "goals_target": {
+        "name": "Savings goals target"
+      },
+      "goals_progress": {
+        "name": "Savings goals progress"
+      },
+      "goal_progress": {
+        "name": "Savings goal {name}"
+      },
+      "reserves_total": {
+        "name": "Reserves"
+      },
+      "reserves_open": {
+        "name": "Reserves still open"
+      },
+      "reserves_recommended": {
+        "name": "Reserves recommended"
+      },
+      "net_worth": {
+        "name": "Net worth"
+      },
+      "assets_total": {
+        "name": "Assets"
+      },
+      "debts_total": {
+        "name": "Debts"
+      },
+      "debt": {
+        "name": "Debt {name}"
+      },
+      "forecast_month_end": {
+        "name": "Forecast end of month"
+      },
+      "forecast_3m": {
+        "name": "Forecast in 3 months"
+      },
+      "forecast_6m": {
+        "name": "Forecast in 6 months"
+      },
+      "forecast_12m": {
+        "name": "Forecast in 12 months"
+      },
+      "forecast_lowest": {
+        "name": "Forecast lowest balance"
+      },
+      "forecast_first_negative": {
+        "name": "Forecast negative from"
+      },
+      "forecast_status": {
+        "name": "Forecast status",
+        "state": {
+          "ok": "On track",
+          "watch": "Keep an eye on it",
+          "critical": "Critical"
+        }
+      },
+      "forecast_reserve_months": {
+        "name": "Reserve without income"
+      },
+      "review_open": {
+        "name": "To review"
+      },
+      "notifications_open": {
+        "name": "Notices"
+      },
+      "document_reminders_due": {
+        "name": "Document deadlines"
+      },
+      "notes_open": {
+        "name": "Open notes"
+      },
+      "thea_status": {
+        "name": "Thea availability",
+        "state": {
+          "ready": "Ready",
+          "no_scope": "Not granted",
+          "disabled": "Switched off",
+          "not_configured": "Not set up",
+          "unreachable": "Unreachable",
+          "cloud_consent_required": "Cloud approval missing"
+        }
+      }
+    },
+    "binary_sensor": {
+      "budget_exceeded_any": {
+        "name": "Budget exceeded"
+      },
+      "payment_due_soon": {
+        "name": "Payment due soon"
+      },
+      "forecast_warning": {
+        "name": "Forecast warning"
+      },
+      "review_pending": {
+        "name": "Review pending"
+      },
+      "connection": {
+        "name": "Connection"
+      }
+    },
+    "event": {
+      "notification": {
+        "name": "Notices",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "budget_exceeded": "Budget exceeded",
+              "budget_warning": "Budget almost used up",
+              "payment_due": "Payment due",
+              "forecast_warning": "Forecast warning",
+              "review_pending": "Bookings to review",
+              "contract_notice": "Contract notice",
+              "document_reminder": "Document deadline"
+            }
+          }
+        }
+      }
+    },
+    "button": {
+      "sync_now": {
+        "name": "Synchronize now"
+      }
+    },
+    "conversation": {
+      "thea": {
+        "name": "Thea"
+      }
+    }
+  },
+  "exceptions": {
+    "entry_not_found": {
+      "message": "No loaded wosmeigeld connection was found."
+    },
+    "entry_required": {
+      "message": "Several wosmeigeld connections are set up. Choose one (config_entry_id)."
+    },
+    "entry_not_loaded": {
+      "message": "The selected wosmeigeld connection is not ready."
+    },
+    "admin_required": {
+      "message": "Only Home Assistant administrators may use this wosmeigeld action."
+    },
+    "missing_scope": {
+      "message": "The wosmeigeld access does not grant this action. Adjust the permissions in wosmeigeld under Settings → Home Assistant."
+    },
+    "write_not_enabled": {
+      "message": "Write actions are switched off for this connection. Enable them in the integration options."
+    },
+    "empty_text": {
+      "message": "The text must not be empty."
+    },
+    "ai_no_scope": {
+      "message": "The access does not grant Thea. Adjust the permissions in wosmeigeld."
+    },
+    "ai_disabled": {
+      "message": "Thea is switched off in wosmeigeld: {url}"
+    },
+    "ai_not_configured": {
+      "message": "No AI model is set up in wosmeigeld: {url}"
+    },
+    "ai_unreachable": {
+      "message": "The AI model configured in wosmeigeld is unreachable: {url}"
+    },
+    "ai_cloud_consent_required": {
+      "message": "wosmeigeld uses a cloud AI provider. Allow it for this access (permission \"Thea may use cloud AI\") or switch to a local model: {url}"
+    },
+    "ai_busy": {
+      "message": "Thea is busy with another question. Please try again shortly."
+    },
+    "ai_failed": {
+      "message": "Thea could not finish the request."
+    },
+    "rate_limited": {
+      "message": "Too many requests to wosmeigeld. Please wait a moment."
+    },
+    "account_required": {
+      "message": "Several accounts are possible. Name the account (account), e.g. \"Bargeld\"."
+    },
+    "account_not_found": {
+      "message": "The account was not found in wosmeigeld."
+    },
+    "category_not_found": {
+      "message": "The category was not found in wosmeigeld."
+    },
+    "auth_failed": {
+      "message": "The wosmeigeld access is invalid or belongs to someone else. Check the connection."
+    },
+    "rejected": {
+      "message": "wosmeigeld rejected the request or the entry no longer exists."
+    },
+    "invalid_response": {
+      "message": "Unexpected answer from wosmeigeld."
+    },
+    "timeout": {
+      "message": "wosmeigeld did not answer in time."
+    },
+    "request_failed": {
+      "message": "The request to wosmeigeld failed. Check the connection."
+    }
+  },
+  "issues": {
+    "integration_outdated": {
+      "title": "New wosmeigeld integration available",
+      "description": "Installed version {installed}, available {available}. Download the new package in wosmeigeld ({url}), replace the folder custom_components/wosmeigeld and restart Home Assistant."
+    }
+  },
+  "services": {
+    "refresh": {
+      "name": "Synchronize",
+      "description": "Reloads all wosmeigeld data immediately.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Connection",
+          "description": "Only needed if several wosmeigeld connections exist."
+        }
+      }
+    },
+    "add_expense": {
+      "name": "Record expense",
+      "description": "Records a booking in wosmeigeld (no payment, no transfer). Without a category it lands in \"To review\".",
+      "fields": {
+        "config_entry_id": {
+          "name": "Connection",
+          "description": "Only needed if several wosmeigeld connections exist."
+        },
+        "amount": {
+          "name": "Amount",
+          "description": "Positive amount in euros."
+        },
+        "description": {
+          "name": "Description",
+          "description": "Payee or short text, e.g. Bakery."
+        },
+        "account": {
+          "name": "Account",
+          "description": "Account name or ID. Optional if only one account qualifies."
+        },
+        "category": {
+          "name": "Category",
+          "description": "Category name or ID. Optional."
+        },
+        "date": {
+          "name": "Date",
+          "description": "Booking date; default today."
+        },
+        "note": {
+          "name": "Note",
+          "description": "Optional note."
+        },
+        "income": {
+          "name": "Income",
+          "description": "Record an income instead of an expense."
+        },
+        "request_id": {
+          "name": "Request ID",
+          "description": "Optional own ID: the same value never records twice (e.g. a double-read NFC tag)."
+        }
+      }
+    },
+    "add_note": {
+      "name": "Record note",
+      "description": "Saves a short note in wosmeigeld (page Notes).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Connection",
+          "description": "Only needed if several wosmeigeld connections exist."
+        },
+        "text": {
+          "name": "Text",
+          "description": "The note."
+        },
+        "request_id": {
+          "name": "Request ID",
+          "description": "Optional own ID: the same value never records twice (e.g. a double-read NFC tag)."
+        }
+      }
+    },
+    "get_options": {
+      "name": "List accounts and categories",
+      "description": "Returns the account and category names that can be used for recording expenses.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Connection",
+          "description": "Only needed if several wosmeigeld connections exist."
+        }
+      }
+    },
+    "ask_thea": {
+      "name": "Ask Thea",
+      "description": "Asks wosmeigeld's assistant Thea a question about your finances. The answer is returned and sent as event wosmeigeld_thea_answer.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Connection",
+          "description": "Only needed if several wosmeigeld connections exist."
+        },
+        "question": {
+          "name": "Question",
+          "description": "Your question."
+        },
+        "wait": {
+          "name": "Wait for answer",
+          "description": "Wait up to about 4.5 minutes. Otherwise only the event delivers the answer."
+        }
+      }
+    },
+    "create_report": {
+      "name": "Create finance report",
+      "description": "Creates a finance report. Without AI it is built from the figures; with AI Thea writes it.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Connection",
+          "description": "Only needed if several wosmeigeld connections exist."
+        },
+        "period": {
+          "name": "Period",
+          "description": "Reporting period."
+        },
+        "month": {
+          "name": "Month",
+          "description": "Optional month as YYYY-MM, e.g. 2026-11."
+        },
+        "use_ai": {
+          "name": "Written by Thea",
+          "description": "Let Thea write a comprehensive report (requires the Thea permission)."
+        },
+        "notify": {
+          "name": "Show as notification",
+          "description": "Also show the report as a Home Assistant notification."
+        }
+      }
+    }
+  }
+}

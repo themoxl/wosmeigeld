@@ -7580,6 +7580,346 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/home-assistant/setup": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Setup
+     * @description Was die Einrichtungsseite wissen muss: Rolle, Freigabekatalog, Versionen.
+     */
+    get: operations["get_setup_v1_home_assistant_setup_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/home-assistant/tokens": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Tokens
+     * @description Eigene Zugaenge; der Owner sieht alle Zugaenge des Haushalts.
+     */
+    get: operations["list_tokens_v1_home_assistant_tokens_get"];
+    put?: never;
+    /**
+     * Create Token
+     * @description Neuer Zugang fuer die angemeldete Person in diesem Haushalt. Der
+     *     Klartext steht nur in dieser Antwort; gespeichert wird der Hash.
+     */
+    post: operations["create_token_v1_home_assistant_tokens_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/home-assistant/tokens/{token_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete Token */
+    delete: operations["delete_token_v1_home_assistant_tokens__token_id__delete"];
+    options?: never;
+    head?: never;
+    /**
+     * Update Token
+     * @description Name oder Freigaben aendern - Home Assistant uebernimmt neue Freigaben
+     *     bei der naechsten Aktualisierung, ohne neue Einrichtung.
+     */
+    patch: operations["update_token_v1_home_assistant_tokens__token_id__patch"];
+    trace?: never;
+  };
+  "/v1/home-assistant/tokens/{token_id}/revoke": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Revoke Token */
+    post: operations["revoke_token_v1_home_assistant_tokens__token_id__revoke_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/home-assistant/package": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Download Package
+     * @description Installationspaket (ZIP) der nativen Integration - ohne Zugangsdaten
+     *     und ohne Haushaltsdaten.
+     */
+    get: operations["download_package_v1_home_assistant_package_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/home-assistant/dashboard": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Download Dashboard
+     * @description Dashboard-Vorlage passend zu den Konten, Budgets, Sparzielen und
+     *     Schulden dieses Haushalts. Mit token_id nur die Bereiche dieses Zugangs.
+     */
+    get: operations["download_dashboard_v1_home_assistant_dashboard_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/home-assistant/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Status
+     * @description Verbindungstest: wer, welcher Haushalt, welche Freigaben.
+     */
+    get: operations["get_status_v1_home_assistant_status_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/home-assistant/changes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Changes
+     * @description Billige Frage "hat sich etwas geaendert?" - Home Assistant holt den
+     *     vollen Stand nur, wenn ja.
+     */
+    get: operations["get_changes_v1_home_assistant_changes_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/home-assistant/snapshot": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Snapshot
+     * @description Sensorwerte und Hinweise der freigegebenen Bereiche. Nicht
+     *     freigegebene Bereiche werden still weggelassen.
+     */
+    get: operations["get_snapshot_v1_home_assistant_snapshot_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/home-assistant/expenses": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Create Expense
+     * @description Ausgabe oder Einnahme ins Haushaltsbuch eintragen (keine Zahlung).
+     *     Ohne Kategorie landet sie in der Review-Inbox.
+     */
+    post: operations["create_expense_v1_home_assistant_expenses_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/home-assistant/notes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Create Note */
+    post: operations["create_note_v1_home_assistant_notes_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/home-assistant/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Options
+     * @description Konten und Kategorien fuer die Erfassung (Namen oder IDs).
+     */
+    get: operations["get_options_v1_home_assistant_options_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/home-assistant/thea/ask": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Thea Ask
+     * @description Frage an Thea. Mit wait_seconds wartet die Antwort bis zu 240 s,
+     *     sonst sofort mit run_id (Ergebnis ueber /thea/runs/{run_id}).
+     */
+    post: operations["thea_ask_v1_home_assistant_thea_ask_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/home-assistant/thea/report": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Thea Report
+     * @description Finanzbericht: mit KI von Thea geschrieben oder ohne KI aus den Zahlen.
+     */
+    post: operations["thea_report_v1_home_assistant_thea_report_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/home-assistant/thea/runs/{run_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Thea Run */
+    get: operations["thea_run_v1_home_assistant_thea_runs__run_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/notes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Notes */
+    get: operations["list_notes_v1_notes_get"];
+    put?: never;
+    /** Create Note */
+    post: operations["create_note_v1_notes_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/notes/{note_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete Note */
+    delete: operations["delete_note_v1_notes__note_id__delete"];
+    options?: never;
+    head?: never;
+    /** Update Note */
+    patch: operations["update_note_v1_notes__note_id__patch"];
+    trace?: never;
+  };
   "/v1/projects": {
     parameters: {
       query?: never;
@@ -19898,6 +20238,505 @@ export interface components {
       /** Detail */
       detail?: components["schemas"]["ValidationError"][];
     };
+    /** HaChanges */
+    HaChanges: {
+      /** Change Cursor */
+      change_cursor: string;
+      /** Changed */
+      changed: boolean;
+    };
+    /** HaExpenseCreate */
+    HaExpenseCreate: {
+      /** Amount */
+      amount: number | string;
+      /**
+       * Kind
+       * @default expense
+       * @enum {string}
+       */
+      kind?: "expense" | "income";
+      /** Description */
+      description: string;
+      /** Account */
+      account?: string | null;
+      /** Category */
+      category?: string | null;
+      /** Booked Date */
+      booked_date?: string | null;
+      /** Note */
+      note?: string | null;
+      /** Request Id */
+      request_id?: string | null;
+    };
+    /** HaExpenseCreated */
+    HaExpenseCreated: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Created */
+      created: boolean;
+      /** Amount */
+      amount: number;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "expense" | "income";
+      /** Account Name */
+      account_name: string;
+      /** Category Name */
+      category_name: string | null;
+      /**
+       * Booked Date
+       * Format: date
+       */
+      booked_date: string;
+      /** Needs Review */
+      needs_review: boolean;
+      /** Path */
+      path: string;
+    };
+    /** HaNoteCreate */
+    HaNoteCreate: {
+      /** Text */
+      text: string;
+      /** Request Id */
+      request_id?: string | null;
+    };
+    /** HaNoteCreated */
+    HaNoteCreated: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Created */
+      created: boolean;
+      /** Path */
+      path: string;
+    };
+    /** HaNotification */
+    HaNotification: {
+      /** Id */
+      id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind:
+        | "budget_exceeded"
+        | "budget_warning"
+        | "payment_due"
+        | "forecast_warning"
+        | "review_pending"
+        | "contract_notice"
+        | "document_reminder";
+      /**
+       * Severity
+       * @enum {string}
+       */
+      severity: "info" | "warning" | "critical";
+      /** Title */
+      title: string;
+      /** Message */
+      message: string;
+      /** At */
+      at?: string | null;
+      /** Amount */
+      amount?: number | null;
+      /** Path */
+      path?: string | null;
+    };
+    /** HaOptionAccount */
+    HaOptionAccount: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Account Type */
+      account_type: string;
+    };
+    /** HaOptionCategory */
+    HaOptionCategory: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Group */
+      group: string | null;
+    };
+    /** HaOptions */
+    HaOptions: {
+      /** Accounts */
+      accounts: components["schemas"]["HaOptionAccount"][];
+      /** Categories */
+      categories: components["schemas"]["HaOptionCategory"][];
+    };
+    /** HaReportRequest */
+    HaReportRequest: {
+      /**
+       * Period
+       * @default month
+       * @enum {string}
+       */
+      period?: "month" | "previous_month" | "quarter" | "year";
+      /** Month */
+      month?: string | null;
+      /**
+       * Use Ai
+       * @default true
+       */
+      use_ai?: boolean;
+      /**
+       * Wait Seconds
+       * @default 0
+       */
+      wait_seconds?: number;
+    };
+    /** HaScopeInfo */
+    HaScopeInfo: {
+      /** Scope */
+      scope: string;
+      /**
+       * Group
+       * @enum {string}
+       */
+      group: "base" | "read" | "ai" | "write";
+      /** Requires Editor */
+      requires_editor: boolean;
+      /** Requires */
+      requires?: string[];
+    };
+    /** HaSensor */
+    HaSensor: {
+      /** Key */
+      key: string;
+      /** Object Id */
+      object_id: string;
+      /** Translation Key */
+      translation_key: string;
+      /** Name */
+      name: string;
+      /** Placeholder */
+      placeholder?: string | null;
+      /**
+       * Category
+       * @enum {string}
+       */
+      category:
+        | "accounts"
+        | "cashflow"
+        | "budgets"
+        | "contracts"
+        | "payments"
+        | "savings"
+        | "wealth"
+        | "forecast"
+        | "notifications"
+        | "notes";
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "money" | "count" | "percent" | "number" | "date" | "timestamp" | "text" | "flag";
+      /** Value */
+      value: number | string | boolean | null;
+      /** Unit */
+      unit?: string | null;
+      /** Icon */
+      icon?: string | null;
+      /** Path */
+      path?: string | null;
+      /** Attributes */
+      attributes?: Record<string, never>;
+    };
+    /** HaSetupInfo */
+    HaSetupInfo: {
+      /** Role */
+      role: string;
+      /** Can Write */
+      can_write: boolean;
+      /** Is Owner */
+      is_owner: boolean;
+      /** Integration Version */
+      integration_version: string;
+      /** Server Version */
+      server_version: string;
+      /** Scopes */
+      scopes: components["schemas"]["HaScopeInfo"][];
+    };
+    /** HaSnapshot */
+    HaSnapshot: {
+      /**
+       * Api Version
+       * @default 1
+       * @constant
+       */
+      api_version?: 1;
+      /**
+       * Household Id
+       * Format: uuid
+       */
+      household_id: string;
+      /** Household Label */
+      household_label: string;
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string;
+      /** User Label */
+      user_label: string;
+      /** Role */
+      role: string;
+      /**
+       * Token Id
+       * Format: uuid
+       */
+      token_id: string;
+      /** Token Name */
+      token_name: string;
+      /** Currency */
+      currency: string;
+      /** Capabilities */
+      capabilities: string[];
+      /**
+       * Ai Mode
+       * @enum {string}
+       */
+      ai_mode:
+        | "ready"
+        | "no_scope"
+        | "disabled"
+        | "not_configured"
+        | "unreachable"
+        | "cloud_consent_required";
+      /** Change Cursor */
+      change_cursor: string;
+      /** Server Version */
+      server_version: string;
+      /** Integration Version */
+      integration_version: string;
+      /**
+       * Generated At
+       * Format: date-time
+       */
+      generated_at: string;
+      /** Sensors */
+      sensors: components["schemas"]["HaSensor"][];
+      /** Notifications */
+      notifications: components["schemas"]["HaNotification"][];
+    };
+    /** HaStatus */
+    HaStatus: {
+      /**
+       * Api Version
+       * @default 1
+       * @constant
+       */
+      api_version?: 1;
+      /**
+       * Household Id
+       * Format: uuid
+       */
+      household_id: string;
+      /** Household Label */
+      household_label: string;
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string;
+      /** User Label */
+      user_label: string;
+      /** Role */
+      role: string;
+      /**
+       * Token Id
+       * Format: uuid
+       */
+      token_id: string;
+      /** Token Name */
+      token_name: string;
+      /** Currency */
+      currency: string;
+      /** Capabilities */
+      capabilities: string[];
+      /**
+       * Ai Mode
+       * @enum {string}
+       */
+      ai_mode:
+        | "ready"
+        | "no_scope"
+        | "disabled"
+        | "not_configured"
+        | "unreachable"
+        | "cloud_consent_required";
+      /** Change Cursor */
+      change_cursor: string;
+      /** Server Version */
+      server_version: string;
+      /** Integration Version */
+      integration_version: string;
+    };
+    /** HaTheaAsk */
+    HaTheaAsk: {
+      /** Question */
+      question: string;
+      /**
+       * Wait Seconds
+       * @default 0
+       */
+      wait_seconds?: number;
+      /** Request Id */
+      request_id?: string | null;
+    };
+    /** HaTheaRun */
+    HaTheaRun: {
+      /** Run Id */
+      run_id: string | null;
+      /** Chat Id */
+      chat_id: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "queued" | "running" | "done" | "failed" | "cancelled";
+      /** Text */
+      text: string | null;
+      /** Path */
+      path: string | null;
+      /** Error */
+      error: string | null;
+    };
+    /** HaTokenCreate */
+    HaTokenCreate: {
+      /** Name */
+      name: string;
+      /** Scopes */
+      scopes: string[];
+      /** Expires In Days */
+      expires_in_days?: number | null;
+    };
+    /** HaTokenCreated */
+    HaTokenCreated: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Token Hint */
+      token_hint: string;
+      /** Scopes */
+      scopes: string[];
+      /** Effective Scopes */
+      effective_scopes: string[];
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string;
+      /** User Label */
+      user_label: string;
+      /** Is Own */
+      is_own: boolean;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "revoked" | "expired" | "inactive";
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Expires At */
+      expires_at: string | null;
+      /** Last Used At */
+      last_used_at: string | null;
+      /** Last Client */
+      last_client: string | null;
+      /** Revoked At */
+      revoked_at: string | null;
+      /** Token */
+      token: string;
+    };
+    /** HaTokenList */
+    HaTokenList: {
+      /** Items */
+      items: components["schemas"]["HaTokenRead"][];
+    };
+    /** HaTokenRead */
+    HaTokenRead: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
+      /** Token Hint */
+      token_hint: string;
+      /** Scopes */
+      scopes: string[];
+      /** Effective Scopes */
+      effective_scopes: string[];
+      /**
+       * User Id
+       * Format: uuid
+       */
+      user_id: string;
+      /** User Label */
+      user_label: string;
+      /** Is Own */
+      is_own: boolean;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "revoked" | "expired" | "inactive";
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      /** Expires At */
+      expires_at: string | null;
+      /** Last Used At */
+      last_used_at: string | null;
+      /** Last Client */
+      last_client: string | null;
+      /** Revoked At */
+      revoked_at: string | null;
+    };
+    /** HaTokenUpdate */
+    HaTokenUpdate: {
+      /** Name */
+      name?: string | null;
+      /** Scopes */
+      scopes?: string[] | null;
+    };
     /** Household */
     Household: {
       /**
@@ -23816,6 +24655,56 @@ export interface components {
       display_name: string;
       /** Birth Date */
       birth_date?: string | null;
+    };
+    /** Note */
+    Note: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Body */
+      body: string;
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "web" | "mobile" | "home_assistant" | "thea";
+      /** Created By */
+      created_by: string | null;
+      /** Created By Label */
+      created_by_label: string | null;
+      /** Done At */
+      done_at: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+    };
+    /** NoteCreate */
+    NoteCreate: {
+      /** Body */
+      body: string;
+    };
+    /** NoteList */
+    NoteList: {
+      /** Items */
+      items: components["schemas"]["Note"][];
+      /** Open Count */
+      open_count: number;
+    };
+    /** NoteUpdate */
+    NoteUpdate: {
+      /** Body */
+      body?: string | null;
+      /** Done */
+      done?: boolean | null;
     };
     /** NumberCheck */
     NumberCheck: {
@@ -47411,6 +48300,739 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_setup_v1_home_assistant_setup_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HaSetupInfo"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_tokens_v1_home_assistant_tokens_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HaTokenList"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_token_v1_home_assistant_tokens_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HaTokenCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HaTokenCreated"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_token_v1_home_assistant_tokens__token_id__delete: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        token_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_token_v1_home_assistant_tokens__token_id__patch: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        token_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HaTokenUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HaTokenRead"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  revoke_token_v1_home_assistant_tokens__token_id__revoke_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        token_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HaTokenRead"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  download_package_v1_home_assistant_package_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  download_dashboard_v1_home_assistant_dashboard_get: {
+    parameters: {
+      query?: {
+        prefix?: string;
+        token_id?: string | null;
+        charts?: string;
+      };
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/plain": string;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_status_v1_home_assistant_status_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        authorization?: string | null;
+        "user-agent"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HaStatus"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_changes_v1_home_assistant_changes_get: {
+    parameters: {
+      query?: {
+        since?: string | null;
+      };
+      header?: {
+        authorization?: string | null;
+        "user-agent"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HaChanges"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_snapshot_v1_home_assistant_snapshot_get: {
+    parameters: {
+      query?: {
+        category?:
+          | (
+              | "accounts"
+              | "cashflow"
+              | "budgets"
+              | "contracts"
+              | "payments"
+              | "savings"
+              | "wealth"
+              | "forecast"
+              | "notifications"
+              | "notes"
+            )[]
+          | null;
+      };
+      header?: {
+        authorization?: string | null;
+        "user-agent"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HaSnapshot"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_expense_v1_home_assistant_expenses_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        authorization?: string | null;
+        "user-agent"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HaExpenseCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HaExpenseCreated"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_note_v1_home_assistant_notes_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        authorization?: string | null;
+        "user-agent"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HaNoteCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HaNoteCreated"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_options_v1_home_assistant_options_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        authorization?: string | null;
+        "user-agent"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HaOptions"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  thea_ask_v1_home_assistant_thea_ask_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        authorization?: string | null;
+        "user-agent"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HaTheaAsk"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HaTheaRun"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  thea_report_v1_home_assistant_thea_report_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        authorization?: string | null;
+        "user-agent"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HaReportRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HaTheaRun"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  thea_run_v1_home_assistant_thea_runs__run_id__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        authorization?: string | null;
+        "user-agent"?: string | null;
+      };
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HaTheaRun"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_notes_v1_notes_get: {
+    parameters: {
+      query?: {
+        include_done?: boolean;
+        limit?: number;
+      };
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NoteList"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_note_v1_notes_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NoteCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Note"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_note_v1_notes__note_id__delete: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        note_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_note_v1_notes__note_id__patch: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        note_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NoteUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Note"];
+        };
       };
       /** @description Validation Error */
       422: {

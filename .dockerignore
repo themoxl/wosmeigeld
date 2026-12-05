@@ -39,6 +39,15 @@
 !services/worker/requirements.txt
 !services/worker/worker
 
+# --- Home-Assistant-Integration (API: Installationspaket) ---
+# Nur Integration, Blueprints und Dashboard-Vorlage - die Tests und die
+# Entwicklerdateien unter integrations/home_assistant gehoeren nicht ins Image.
+!integrations/home_assistant/custom_components
+!integrations/home_assistant/blueprints
+!integrations/home_assistant/dashboards
+!LICENSE
+**/__pycache__
+
 # --- Versionsnummer (alle Images) ---
 !VERSION
 

@@ -74,6 +74,26 @@ jobs:
         working-directory: supabase
         run: supabase stop
 
+  home-assistant:
+    name: integrations/home_assistant
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: integrations/home_assistant
+    steps:
+      - uses: actions/checkout@v4
+      # Home Assistant verlangt Python 3.13 und laeuft nicht unter Windows -
+      # die Tests nutzen einen echten HA-Kern (pytest-homeassistant-custom-component).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: integrations/home_assistant/requirements-test.txt
+      - run: pip install -r requirements-test.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: pytest -q
+
   web-and-mobile:
     name: apps + packages (Node)
     runs-on: ubuntu-latest
