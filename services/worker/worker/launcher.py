@@ -44,7 +44,7 @@ def pools(settings: Settings) -> tuple[Pool, ...]:
             Pool("interactive", ("interactive",),
                  settings.worker_interactive_processes or 1,
                  settings.worker_interactive_threads or 1),
-            Pool("background", ("finance", "documents", "maintenance", "default"),
+            Pool("background", ("finance", "documents", "maintenance", "bank", "default"),
                  settings.worker_background_processes or 1,
                  settings.worker_background_threads or 2),
         )
@@ -63,6 +63,11 @@ def pools(settings: Settings) -> tuple[Pool, ...]:
         Pool("maintenance", ("maintenance",),
              settings.worker_maintenance_processes or 1,
              settings.worker_maintenance_threads or 1),
+        # Bankabruf: ein Durchlauf wartet mitunter Minuten auf die Freigabe in
+        # der Banking-App. Zwei Threads, damit zwei Banken (z. B. um 06:00
+        # beide faellig) nicht hintereinander auf ihre Freigabe warten. Fast
+        # nur Warten auf Netz - ein Prozess genuegt.
+        Pool("bank", ("bank",), 1, 2),
     )
 
 

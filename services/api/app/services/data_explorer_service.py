@@ -68,6 +68,14 @@ _HIDDEN_TABLES: Final = frozenset(
         # Einstellungen > Home Assistant. Nicht in Sicherungen - ein
         # zurueckgespielter Schluessel waere ein wiederbelebter Zugang.
         "ha_access_tokens",
+        # Bankzugaenge (app/bank/sealing.py): PIN, FinTS-Zustand und Konto-
+        # daten nur verschluesselt und an dieses Servergeheimnis gebunden -
+        # in einer Sicherung nutzlos. Nach einer Wiederherstellung wird die
+        # Verbindung neu eingerichtet. Die Durchlaeufe haengen an der
+        # Verbindung und gehen mit ihr.
+        "bank_connections",
+        "bank_connection_accounts",
+        "bank_fetch_runs",
     }
 )
 

@@ -35,6 +35,15 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://postgres:postgres@host.docker.internal:55322/postgres"
     lm_studio_base_url: str = "http://host.docker.internal:1234/v1"
 
+    # Bankabruf per FinTS (worker/bank). Die Produkt-ID vergibt die Deutsche
+    # Kreditwirtschaft bei der (kostenlosen) Registrierung einer Banking-
+    # Software; ohne sie nimmt keine Bank eine Anfrage an. Leer = Bankabruf
+    # aus. Sie gehoert in die .env, nie ins Repository.
+    fints_product_id: str = ""
+    # Wie lange ein Abruf auf die Freigabe in der Banking-App wartet. Das
+    # Zeitlimit des Actors (15 Minuten) muss deutlich darueber liegen.
+    bank_tan_wait_seconds: int = Field(default=300, ge=30, le=600)
+
     # KI-Budget und Zeitbudgets stehen hier nicht mehr: der Worker benutzt den
     # KI-Kern der API (services/api/app/llm, ueber PYTHONPATH). Das
     # Antwortbudget kommt dort aus dem geladenen Kontextfenster, das Zeitbudget

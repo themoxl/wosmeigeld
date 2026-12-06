@@ -288,6 +288,189 @@ async def _stage_raw_rows_for_mapping(
     await session.commit()
 
 
+async def _stage_transactions(
+    session: AsyncSession,
+    import_run_id: UUID,
+    household_id: object,
+    account_id: object,
+    detected_format: str | None,
+    parsed_txs: list[CanonicalTransaction],
+    summary: StatementSummary | None,
+) -> bool:
+    """Gelesene Buchungen pruefen und als Staging-Zeilen ablegen (status='ready').
+
+    Der gemeinsame Teil von Datei-Import und Bankabruf: ab hier ist egal, woher
+    die Buchungen kommen. Wirft bei einem Fehler (der Aufrufer setzt dann
+    'failed'); False heisst, der Lauf wurde unterwegs abgebrochen und ist
+    bereits als 'cancelled' vermerkt."""
+    check_row_count(len(parsed_txs))
+    _check_statement_balances(summary)
+    # Vor der Dublettenerkennung, die gleich transactions liest: der
+    # Eroeffnungssaldo wird nur gesetzt, solange das Konto leer ist.
+    await _apply_opening_balance(session, account_id, summary)
+
+    target_acc_id = str(account_id) if account_id else str(household_id)
+
+    existing_txs = []
+    if account_id is not None:
+        # payee_label mitlesen: Stufe 4 der Dublettenerkennung vergleicht
+        # den Empfaenger (siehe dedup.classify_row). Ersatzweise der Name
+        # aus payees - bei Buchungen, die ueber eine Regel einem Empfaenger
+        # zugeordnet wurden, steht das Label nicht zwingend gefuellt da.
+        #
+        # purpose_raw ebenso: ohne ihn verglich die Erkennung den
+        # Verwendungszweck ueberhaupt nicht und uebersah jede Dublette, bei
+        # der die Schreibweise des Empfaengers abweicht (Stufe 3).
+        res = await session.execute(
+            text(
+                "select t.id, t.booked_date, t.amount_minor, t.external_reference, "
+                "t.fingerprint, coalesce(t.payee_label, p.name) as payee, "
+                "t.purpose_raw as purpose "
+                "from transactions t "
+                "left join payees p on p.id = t.payee_id "
+                "where t.account_id = :account_id and not t.is_archived"
+            ),
+            {"account_id": str(account_id)},
+        )
+        existing_txs = [
+            {
+                "id": str(row.id),
+                "booked_date": row.booked_date,
+                "amount_minor": row.amount_minor,
+                "external_reference": row.external_reference,
+                "fingerprint": row.fingerprint,
+                "payee": row.payee,
+                "purpose": row.purpose,
+            }
+            for row in res
+        ]
+
+    other_txs = []
+    other_params: dict[str, object] = {"household_id": str(household_id)}
+    if account_id:
+        other_params["account_id"] = str(account_id)
+    res_oth = await session.execute(
+        text(
+            "select id, booked_date, amount_minor, is_transfer from transactions "
+            "where household_id = :household_id "
+            + ("and account_id <> :account_id " if account_id else "")
+            + "and not is_archived"
+        ),
+        other_params,
+    )
+    other_txs = [
+        {
+            "id": str(row.id),
+            "booked_date": row.booked_date,
+            "amount_minor": row.amount_minor,
+            "is_transfer": row.is_transfer,
+        }
+        for row in res_oth
+    ]
+
+    new_count = 0
+    duplicate_count = 0
+    transfer_candidate_count = 0
+    error_count = 0
+    cancelled = False
+
+    for idx, tx in enumerate(parsed_txs, start=1):
+        # Der Pruefpunkt, auf den sich der Abbruch-Endpunkt verlaesst: er
+        # setzt nur cancel_requested und darf den laufenden Import nicht
+        # von aussen abschiessen.
+        if idx % _HEARTBEAT_ROW_INTERVAL == 0 and await _heartbeat(import_run_id):
+            cancelled = True
+            break
+
+        fp = compute_fingerprint(
+            target_acc_id, tx.booked_date, tx.amount_minor, tx.payee_raw, tx.purpose
+        )
+        c_res = classify_row(tx, fp, target_acc_id, existing_txs, other_txs)
+        st = c_res.status
+        dup_id = c_res.duplicate_of_transaction_id
+
+        if st == "new":
+            new_count += 1
+        elif st in ("duplicate_exact", "duplicate_possible"):
+            duplicate_count += 1
+        elif st == "transfer_candidate":
+            transfer_candidate_count += 1
+
+        await session.execute(
+            text(
+                "insert into import_rows (household_id, import_run_id, row_number, "
+                "raw_data, external_reference, booked_date, value_date, amount_minor, "
+                "currency, payee_raw, purpose, bank_transaction_code, fingerprint, "
+                "status, duplicate_of_transaction_id) "
+                "values (:household_id, :import_run_id, :row_number, :raw_data, "
+                ":external_reference, :booked_date, :value_date, :amount_minor, "
+                ":currency, :payee_raw, :purpose, :bank_transaction_code, :fingerprint, "
+                ":status, :duplicate_of_transaction_id)"
+            ),
+            {
+                "household_id": str(household_id),
+                "import_run_id": str(import_run_id),
+                "row_number": idx,
+                "raw_data": json.dumps(tx.raw),
+                "external_reference": tx.external_reference,
+                "booked_date": tx.booked_date,
+                "value_date": tx.value_date,
+                "amount_minor": tx.amount_minor,
+                "currency": tx.currency,
+                "payee_raw": tx.payee_raw,
+                "purpose": tx.purpose,
+                "bank_transaction_code": tx.bank_transaction_code,
+                "fingerprint": fp,
+                "status": st,
+                "duplicate_of_transaction_id": str(dup_id) if dup_id else None,
+            },
+        )
+
+    if cancelled:
+        # Rohzeilen verwerfen: die bisher gestagten Zeilen sind nie
+        # committet worden, ein Rollback nimmt sie restlos zurueck -
+        # zusammen mit einem eventuell gesetzten Eroeffnungssaldo.
+        await session.rollback()
+        await session.execute(
+            text(
+                "update import_runs set status = 'cancelled', error_message = :err, "
+                "heartbeat_at = now() where id = :id"
+            ),
+            {"err": _CANCELLED_MESSAGE, "id": str(import_run_id)},
+        )
+        await session.commit()
+        return False
+
+    # manual_column_mapping wird geleert: es ist ein einmaliger Auftrag,
+    # kein Dauerzustand. Bliebe es stehen, liefe jede spaetere erneute
+    # Zustellung derselben Nachricht wieder in den Reparse-Zweig - und
+    # zwar auf Rohzeilen, die inzwischen aus genau diesem Mapping
+    # entstanden sind. error_message faellt mit weg, sonst behauptet ein
+    # geheilter Lauf weiter den Fehler, an dem er einmal gescheitert ist.
+    await session.execute(
+        text(
+            "update import_runs set detected_format = :detected_format, "
+            "status = 'ready', total_rows = :total_rows, new_count = :new_count, "
+            "duplicate_count = :duplicate_count, "
+            "transfer_candidate_count = :transfer_candidate_count, "
+            "error_count = :error_count, heartbeat_at = now(), "
+            "manual_column_mapping = null, error_message = null "
+            "where id = :id"
+        ),
+        {
+            "detected_format": detected_format,
+            "total_rows": len(parsed_txs),
+            "new_count": new_count,
+            "duplicate_count": duplicate_count,
+            "transfer_candidate_count": transfer_candidate_count,
+            "error_count": error_count,
+            "id": str(import_run_id),
+        },
+    )
+    await session.commit()
+    return True
+
+
 async def process_import_run(
     session: AsyncSession, import_run_id: UUID, file_bytes: bytes
 ) -> None:
@@ -399,171 +582,10 @@ async def process_import_run(
             detected_format, parsed_txs, summary = parse_file_with_summary(
                 file_bytes, filename, forced_format=forced_format, column_mapping=column_mapping
             )
-        check_row_count(len(parsed_txs))
-        _check_statement_balances(summary)
-        # Vor der Dublettenerkennung, die gleich transactions liest: der
-        # Eroeffnungssaldo wird nur gesetzt, solange das Konto leer ist.
-        await _apply_opening_balance(session, account_id, summary)
-
-        target_acc_id = str(account_id) if account_id else str(household_id)
-
-        existing_txs = []
-        if account_id is not None:
-            # payee_label mitlesen: Stufe 4 der Dublettenerkennung vergleicht
-            # den Empfaenger (siehe dedup.classify_row). Ersatzweise der Name
-            # aus payees - bei Buchungen, die ueber eine Regel einem Empfaenger
-            # zugeordnet wurden, steht das Label nicht zwingend gefuellt da.
-            #
-            # purpose_raw ebenso: ohne ihn verglich die Erkennung den
-            # Verwendungszweck ueberhaupt nicht und uebersah jede Dublette, bei
-            # der die Schreibweise des Empfaengers abweicht (Stufe 3).
-            res = await session.execute(
-                text(
-                    "select t.id, t.booked_date, t.amount_minor, t.external_reference, "
-                    "t.fingerprint, coalesce(t.payee_label, p.name) as payee, "
-                    "t.purpose_raw as purpose "
-                    "from transactions t "
-                    "left join payees p on p.id = t.payee_id "
-                    "where t.account_id = :account_id and not t.is_archived"
-                ),
-                {"account_id": str(account_id)},
-            )
-            existing_txs = [
-                {
-                    "id": str(row.id),
-                    "booked_date": row.booked_date,
-                    "amount_minor": row.amount_minor,
-                    "external_reference": row.external_reference,
-                    "fingerprint": row.fingerprint,
-                    "payee": row.payee,
-                    "purpose": row.purpose,
-                }
-                for row in res
-            ]
-
-        other_txs = []
-        other_params: dict[str, object] = {"household_id": str(household_id)}
-        if account_id:
-            other_params["account_id"] = str(account_id)
-        res_oth = await session.execute(
-            text(
-                "select id, booked_date, amount_minor, is_transfer from transactions "
-                "where household_id = :household_id "
-                + ("and account_id <> :account_id " if account_id else "")
-                + "and not is_archived"
-            ),
-            other_params,
+        await _stage_transactions(
+            session, import_run_id, household_id, account_id, detected_format,
+            parsed_txs, summary,
         )
-        other_txs = [
-            {
-                "id": str(row.id),
-                "booked_date": row.booked_date,
-                "amount_minor": row.amount_minor,
-                "is_transfer": row.is_transfer,
-            }
-            for row in res_oth
-        ]
-
-        new_count = 0
-        duplicate_count = 0
-        transfer_candidate_count = 0
-        error_count = 0
-        cancelled = False
-
-        for idx, tx in enumerate(parsed_txs, start=1):
-            # Der Pruefpunkt, auf den sich der Abbruch-Endpunkt verlaesst: er
-            # setzt nur cancel_requested und darf den laufenden Import nicht
-            # von aussen abschiessen.
-            if idx % _HEARTBEAT_ROW_INTERVAL == 0 and await _heartbeat(import_run_id):
-                cancelled = True
-                break
-
-            fp = compute_fingerprint(
-                target_acc_id, tx.booked_date, tx.amount_minor, tx.payee_raw, tx.purpose
-            )
-            c_res = classify_row(tx, fp, target_acc_id, existing_txs, other_txs)
-            st = c_res.status
-            dup_id = c_res.duplicate_of_transaction_id
-
-            if st == "new":
-                new_count += 1
-            elif st in ("duplicate_exact", "duplicate_possible"):
-                duplicate_count += 1
-            elif st == "transfer_candidate":
-                transfer_candidate_count += 1
-
-            await session.execute(
-                text(
-                    "insert into import_rows (household_id, import_run_id, row_number, "
-                    "raw_data, external_reference, booked_date, value_date, amount_minor, "
-                    "currency, payee_raw, purpose, bank_transaction_code, fingerprint, "
-                    "status, duplicate_of_transaction_id) "
-                    "values (:household_id, :import_run_id, :row_number, :raw_data, "
-                    ":external_reference, :booked_date, :value_date, :amount_minor, "
-                    ":currency, :payee_raw, :purpose, :bank_transaction_code, :fingerprint, "
-                    ":status, :duplicate_of_transaction_id)"
-                ),
-                {
-                    "household_id": str(household_id),
-                    "import_run_id": str(import_run_id),
-                    "row_number": idx,
-                    "raw_data": json.dumps(tx.raw),
-                    "external_reference": tx.external_reference,
-                    "booked_date": tx.booked_date,
-                    "value_date": tx.value_date,
-                    "amount_minor": tx.amount_minor,
-                    "currency": tx.currency,
-                    "payee_raw": tx.payee_raw,
-                    "purpose": tx.purpose,
-                    "bank_transaction_code": tx.bank_transaction_code,
-                    "fingerprint": fp,
-                    "status": st,
-                    "duplicate_of_transaction_id": str(dup_id) if dup_id else None,
-                },
-            )
-
-        if cancelled:
-            # Rohzeilen verwerfen: die bisher gestagten Zeilen sind nie
-            # committet worden, ein Rollback nimmt sie restlos zurueck -
-            # zusammen mit einem eventuell gesetzten Eroeffnungssaldo.
-            await session.rollback()
-            await session.execute(
-                text(
-                    "update import_runs set status = 'cancelled', error_message = :err, "
-                    "heartbeat_at = now() where id = :id"
-                ),
-                {"err": _CANCELLED_MESSAGE, "id": str(import_run_id)},
-            )
-            await session.commit()
-            return
-
-        # manual_column_mapping wird geleert: es ist ein einmaliger Auftrag,
-        # kein Dauerzustand. Bliebe es stehen, liefe jede spaetere erneute
-        # Zustellung derselben Nachricht wieder in den Reparse-Zweig - und
-        # zwar auf Rohzeilen, die inzwischen aus genau diesem Mapping
-        # entstanden sind. error_message faellt mit weg, sonst behauptet ein
-        # geheilter Lauf weiter den Fehler, an dem er einmal gescheitert ist.
-        await session.execute(
-            text(
-                "update import_runs set detected_format = :detected_format, "
-                "status = 'ready', total_rows = :total_rows, new_count = :new_count, "
-                "duplicate_count = :duplicate_count, "
-                "transfer_candidate_count = :transfer_candidate_count, "
-                "error_count = :error_count, heartbeat_at = now(), "
-                "manual_column_mapping = null, error_message = null "
-                "where id = :id"
-            ),
-            {
-                "detected_format": detected_format,
-                "total_rows": len(parsed_txs),
-                "new_count": new_count,
-                "duplicate_count": duplicate_count,
-                "transfer_candidate_count": transfer_candidate_count,
-                "error_count": error_count,
-                "id": str(import_run_id),
-            },
-        )
-        await session.commit()
 
     except Exception as exc:
         await session.rollback()
@@ -608,6 +630,61 @@ async def process_import_run(
             {"err": str(exc), "id": str(import_run_id)},
         )
         await session.commit()
+
+
+async def process_parsed_import_run(
+    session: AsyncSession,
+    import_run_id: UUID,
+    detected_format: str,
+    transactions: list[CanonicalTransaction],
+    summary: StatementSummary | None = None,
+) -> bool:
+    """Wie process_import_run, nur mit bereits gelesenen Buchungen.
+
+    Fuer den Bankabruf (worker/bank/runner.py): dort gibt es keine Datei, die
+    Formaterkennung und Spaltenzuordnung braeuchte - die Bank sagt selbst, ob
+    sie camt oder MT940 schickt. Ab dem Staging ist alles derselbe Code wie
+    beim Upload. True, wenn der Lauf danach auf 'ready' steht."""
+    run_row = (
+        await session.execute(
+            text(
+                "select household_id, account_id from import_runs where id = :id "
+                "and status in ('pending', 'analysing', 'failed') and not cancel_requested"
+            ),
+            {"id": str(import_run_id)},
+        )
+    ).first()
+    if run_row is None:
+        return False
+
+    await session.execute(
+        text(
+            "update import_runs set status = 'analysing', started_at = now(), "
+            "heartbeat_at = now(), detected_format = :detected_format where id = :id"
+        ),
+        {"detected_format": detected_format, "id": str(import_run_id)},
+    )
+    await session.commit()
+
+    try:
+        return await _stage_transactions(
+            session,
+            import_run_id,
+            run_row.household_id,
+            run_row.account_id,
+            detected_format,
+            transactions,
+            summary,
+        )
+    except Exception as exc:
+        await session.rollback()
+        logger.exception("Import fehlgeschlagen (import_run_id=%s)", import_run_id)
+        await session.execute(
+            text("update import_runs set status = 'failed', error_message = :err where id = :id"),
+            {"err": str(exc), "id": str(import_run_id)},
+        )
+        await session.commit()
+        return False
 
 
 async def fail_stale_import_runs() -> list[UUID]:

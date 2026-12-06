@@ -709,6 +709,187 @@ grant select, insert, update, delete
   on import_mapping_profiles, import_runs, import_rows
   to authenticated;
 
+-- ---------- Bankabruf (finanzblick, FinTS) ----------------------------------
+-- Kontoumsaetze holt der Worker auf Wunsch selbst ab, statt dass jemand
+-- Dateien exportiert und hochlaedt - auf einem von zwei Wegen (provider):
+-- 'finanzblick': ueber ein kostenloses finanzblick-Konto (Buhl). finanzblick
+--   haelt die Bankkonten selbst aktuell, der Worker meldet sich dort an und
+--   holt je Konto den CSV-Export. Deckt auch Banken ohne FinTS ab.
+-- 'fints': direkt bei der Bank (FinTS mit PIN/TAN); braucht eine Produkt-ID
+--   der Deutschen Kreditwirtschaft. Jeder Abruf
+-- erzeugt je Konto einen gewoehnlichen Importlauf (import_runs.source =
+-- 'bank_sync'): Dubletten- und Umbuchungserkennung, Pruefung und Uebernahme
+-- laufen ueber denselben Weg wie bei einer Datei. Einen zweiten Eingang in
+-- transactions, der anders entscheiden koennte, gibt es nicht.
+--
+-- Geheim bleibt, was geheim ist: PIN bzw. finanzblick-Passwort, FinTS-Zustand (Systemkennung, Bank- und
+-- Nutzerparameter mit Kontonummern) und die Kontodaten je Bankkonto stehen
+-- nur AES-GCM-verschluesselt da; der Schluessel wird auf dem Server aus
+-- SUPABASE_JWT_SECRET abgeleitet und ist an Haushalt und Verbindung gebunden
+-- (services/api/app/bank/sealing.py). Die Oberflaeche sieht nie eine PIN und
+-- von der IBAN nur die letzten vier Ziffern.
+--
+-- Schreiben darf an der Verbindung nur der Owner - es ist sein Bankzugang.
+-- Einen Abruf anstossen darf jedes Mitglied mit Schreibrecht (bank_fetch_runs).
+-- Der Datenbank-Explorer blendet alle drei Tabellen aus und damit auch die
+-- Sicherung: nach einer Wiederherstellung wird die Verbindung neu eingerichtet.
+-- Aus import_runs zeigt deshalb bewusst KEIN Fremdschluessel hierher - eine
+-- wiederhergestellte Sicherung wuerde sonst an einem Verweis ins Leere
+-- scheitern.
+
+create table if not exists bank_connections (
+  id                 uuid primary key default gen_random_uuid(),
+  household_id       uuid not null references households(id) on delete cascade
+                       default current_household_id(),
+  provider           text not null default 'fints' check (provider in ('fints', 'finanzblick')),
+  label              text not null check (length(btrim(label)) between 1 and 80),
+  -- Nur FinTS braucht Bank und Adresse; finanzblick kennt beides selbst.
+  bank_code          text check (bank_code is null or bank_code ~ '^[0-9]{8}$'),
+  server_url         text check (
+    server_url is null
+    or (server_url ~ '^https://[^[:space:]]+$' and char_length(server_url) <= 300)
+  ),
+  -- FinTS: Anmeldename bei der Bank. finanzblick: E-Mail des buhl:Kontos.
+  login_name         text not null check (length(btrim(login_name)) between 1 and 254),
+  customer_id        text check (customer_id is null or length(btrim(customer_id)) between 1 and 64),
+  pin_ciphertext     text check (pin_ciphertext is null or char_length(pin_ciphertext) <= 4000),
+  state_ciphertext   text,
+  -- Gewaehltes TAN-Verfahren (Sicherheitsfunktion, z. B. '923') und TAN-Medium.
+  -- Ein leeres Medium ist gueltig: manche Sparkassen verlangen das Feld, sind
+  -- aber mit '' zufrieden.
+  tan_mechanism      text check (tan_mechanism is null or tan_mechanism ~ '^[0-9]{1,3}$'),
+  tan_medium         text check (tan_medium is null or char_length(tan_medium) <= 64),
+  -- Was die Bank anbietet: [{code, name, decoupled, needs_medium}] bzw. Namen.
+  tan_options        jsonb not null default '[]'::jsonb,
+  tan_media          jsonb not null default '[]'::jsonb,
+  -- needs_setup: Verfahren oder Konten fehlen noch. pin_invalid/locked: die
+  -- Bank hat die PIN abgelehnt bzw. den Zugang gesperrt - dann ruft NICHTS
+  -- mehr bei der Bank an, bis eine neue PIN hinterlegt ist. Drei Fehlversuche
+  -- sperren den Online-Zugang; ein automatischer Wiederholer waere genau das.
+  status             text not null default 'needs_setup'
+                       check (status in ('needs_setup', 'active', 'pin_invalid', 'locked')),
+  status_message     text,
+  schedule_enabled   boolean not null default true,
+  schedule_time      time not null default '06:00',
+  last_scheduled_on  date,
+  last_success_at    timestamptz,
+  created_by         uuid references auth.users(id) on delete set null default auth.uid(),
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now(),
+  check (provider <> 'fints' or (bank_code is not null and server_url is not null))
+);
+create index if not exists bank_connections_household_idx on bank_connections (household_id);
+
+-- Die Konten, die die Bank unter diesem Zugang meldet, und wohin sie gehoeren.
+-- account_key ist ein HMAC der Kontokennung (gleiche Ableitung wie oben) und
+-- erkennt dasselbe Bankkonto beim erneuten Laden wieder, ohne dass die
+-- Kontonummer im Klartext dastuende. open_import_run_id ist der noch nicht
+-- fertig gepruefte Abruf-Import dieses Kontos: ein neuer Abruf ersetzt ihn,
+-- statt dieselben Buchungen ein zweites Mal zur Pruefung vorzulegen.
+create table if not exists bank_connection_accounts (
+  id                  uuid primary key default gen_random_uuid(),
+  household_id        uuid not null references households(id) on delete cascade
+                        default current_household_id(),
+  connection_id       uuid not null references bank_connections(id) on delete cascade,
+  account_key         text not null,
+  account_ciphertext  text not null,
+  iban_masked         text check (iban_masked is null or char_length(iban_masked) <= 16),
+  label               text check (label is null or char_length(label) <= 80),
+  account_id          uuid references accounts(id) on delete set null,
+  fetch_enabled       boolean not null default true,
+  fetched_until       date,
+  open_import_run_id  uuid references import_runs(id) on delete set null,
+  last_fetch_at       timestamptz,
+  -- finanzblick: wann finanzblick das Konto selbst zuletzt bei der Bank
+  -- aktualisiert hat, und ein Hinweis, falls das zuletzt scheiterte. Ein
+  -- Abruf bei finanzblick liefert nur, was finanzblick schon hat.
+  source_updated_at   timestamptz,
+  source_warning      text,
+  -- Spaltenzuordnung fuer CSV-Quellen (finanzblick): ein gespeichertes Profil
+  -- aus dem Importdialog. Leer = automatische Erkennung. Gilt fuer jeden
+  -- Abruf dieses Kontos, nicht nur fuer einen Import.
+  mapping_profile_id  uuid references import_mapping_profiles(id) on delete set null,
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz not null default now(),
+  unique (connection_id, account_key)
+);
+-- Ein Konto der App bekommt seine Buchungen von hoechstens einem Bankkonto -
+-- zwei Quellen in einem Konto waeren zwei Kontostaende in einer Zahl.
+create unique index if not exists bank_connection_accounts_account_idx
+  on bank_connection_accounts (account_id) where account_id is not null;
+
+-- Einzelne Durchlaeufe: 'setup' (TAN-Verfahren, TAN-Medium, Kontenliste) und
+-- 'fetch' (Umsaetze). Je Verbindung laeuft hoechstens einer gleichzeitig.
+-- awaiting_tan: die Bank wartet auf die Freigabe in der Banking-App;
+-- tan_challenge ist ihr Hinweistext dazu. heartbeat_at traegt wie bei
+-- import_runs die Haengerkennung.
+create table if not exists bank_fetch_runs (
+  id              uuid primary key default gen_random_uuid(),
+  household_id    uuid not null references households(id) on delete cascade
+                    default current_household_id(),
+  connection_id   uuid not null references bank_connections(id) on delete cascade,
+  kind            text not null check (kind in ('setup', 'fetch')),
+  trigger         text not null default 'manual' check (trigger in ('manual', 'schedule')),
+  status          text not null default 'queued' check (
+    status in ('queued', 'running', 'awaiting_tan', 'completed', 'failed', 'tan_timeout')
+  ),
+  status_message  text,
+  tan_challenge   text,
+  result          jsonb not null default '{}'::jsonb,
+  requested_by    uuid references auth.users(id) on delete set null default auth.uid(),
+  created_at      timestamptz not null default now(),
+  started_at      timestamptz,
+  heartbeat_at    timestamptz,
+  finished_at     timestamptz
+);
+create unique index if not exists bank_fetch_runs_one_active_idx
+  on bank_fetch_runs (connection_id) where status in ('queued', 'running', 'awaiting_tan');
+create index if not exists bank_fetch_runs_connection_idx
+  on bank_fetch_runs (connection_id, created_at desc);
+
+-- Herkunft des Importlaufs. Ein Bankabruf hat keine Datei; filename traegt
+-- dann eine lesbare Bezeichnung ("Bankabruf ..."), period_start/period_end
+-- den abgefragten Zeitraum.
+alter table import_runs add column if not exists source text not null default 'file';
+alter table import_runs drop constraint if exists import_runs_source_check;
+alter table import_runs add constraint import_runs_source_check
+  check (source in ('file', 'bank_sync'));
+alter table import_runs add column if not exists period_start date;
+alter table import_runs add column if not exists period_end date;
+
+alter table bank_connections enable row level security;
+alter table bank_connection_accounts enable row level security;
+alter table bank_fetch_runs enable row level security;
+
+drop policy if exists bank_connections_read on bank_connections;
+create policy bank_connections_read on bank_connections for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists bank_connections_owner_write on bank_connections;
+create policy bank_connections_owner_write on bank_connections for all to authenticated
+  using (household_id = current_household_id() and current_household_role() = 'owner')
+  with check (household_id = current_household_id() and current_household_role() = 'owner');
+
+drop policy if exists bank_connection_accounts_read on bank_connection_accounts;
+create policy bank_connection_accounts_read on bank_connection_accounts for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists bank_connection_accounts_owner_write on bank_connection_accounts;
+create policy bank_connection_accounts_owner_write on bank_connection_accounts for all to authenticated
+  using (household_id = current_household_id() and current_household_role() = 'owner')
+  with check (household_id = current_household_id() and current_household_role() = 'owner');
+
+drop policy if exists bank_fetch_runs_read on bank_fetch_runs;
+create policy bank_fetch_runs_read on bank_fetch_runs for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists bank_fetch_runs_write on bank_fetch_runs;
+create policy bank_fetch_runs_write on bank_fetch_runs for all to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id) and can_edit_household())
+  with check (household_id = current_household_id() and is_household_member(household_id) and can_edit_household());
+
+grant select, insert, update, delete
+  on bank_connections, bank_connection_accounts, bank_fetch_runs
+  to authenticated;
+revoke all on bank_connections, bank_connection_accounts, bank_fetch_runs from anon;
+
 -- ---------------------------------------------------------------------------
 -- Ehemals: 0005_rules_and_budgets.sql
 -- ---------------------------------------------------------------------------

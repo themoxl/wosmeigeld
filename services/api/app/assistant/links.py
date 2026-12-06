@@ -155,6 +155,7 @@ SETTINGS_TABS: Final = {
     "haushalt": "Einstellungen › Haushalt",
     "mitglieder": "Einstellungen › Mitglieder",
     "anzeige": "Einstellungen › Anzeige",
+    "bank": "Einstellungen › Bankverbindungen",
     "ki": "Einstellungen › KI",
     "homeassistant": "Einstellungen › Home Assistant",
     "sicherung": "Einstellungen › Sicherung",

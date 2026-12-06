@@ -130,6 +130,7 @@ IMPORT_RUN_COLUMNS = (
     "id, account_id, mapping_profile_id, filename, file_size_bytes, detected_format, "
     "status, total_rows, new_count, duplicate_count, transfer_candidate_count, "
     "error_count, error_message, created_at, started_at, completed_at, "
+    "source, period_start, period_end, "
     f"cancel_requested, detected_columns, sample_raw, {RUN_IS_STALE_EXPRESSION}, "
     f"{RUN_COMMITTED_COUNT_EXPRESSION}, {RUN_ACTIVE_TRANSACTION_COUNT_EXPRESSION}"
 )
@@ -165,7 +166,7 @@ _RUN_SNAPSHOT_COLUMNS = (
     "detected_format, status, total_rows, new_count, duplicate_count, "
     "transfer_candidate_count, error_count, error_message, started_by, "
     "created_at, started_at, heartbeat_at, cancel_requested, detected_columns, "
-    "sample_raw, manual_column_mapping, completed_at"
+    "sample_raw, manual_column_mapping, completed_at, source, period_start, period_end"
 )
 
 # Felder, die PATCH /v1/imports/{run_id} setzen darf. Bewusst eine
@@ -579,13 +580,19 @@ async def commit_single_row(
                 # source = 'import': die Buchung stammt aus einer Bankdatei und
                 # nicht aus einer Handeingabe. Der Spalten-Default 'manual' hat
                 # das bisher fuer jede importierte Buchung falsch behauptet.
+                # 'bank_sync', wenn der Lauf ein Bankabruf war (FinTS, ohne
+                # Datei) - die Herkunft liest sich dann richtig, und
+                # Auswertungen koennen beides unterscheiden.
                 "insert into transactions (household_id, account_id, booked_date, "
                 "value_date, amount_minor, currency, payee_id, payee_label, note, "
                 "payee_raw, purpose_raw, bank_transaction_code, source, "
                 "is_transfer, import_run_id, external_reference, fingerprint) "
                 "values (:household_id, :account_id, :booked_date, :value_date, "
                 ":amount_minor, :currency, :payee_id, :payee_label, :note, "
-                ":payee_raw, :purpose_raw, :bank_transaction_code, 'import', "
+                ":payee_raw, :purpose_raw, :bank_transaction_code, "
+                "coalesce((select case when ir.source = 'bank_sync' "
+                "then 'bank_sync'::transaction_source end from import_runs ir "
+                "where ir.id = :import_run_id), 'import'::transaction_source), "
                 ":is_transfer, :import_run_id, :external_reference, :fingerprint) "
                 "returning id"
             ),

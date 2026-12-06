@@ -205,6 +205,12 @@ export type ImportRow = components["schemas"]["ImportRow"];
 export type ImportRevertPreview = components["schemas"]["ImportRevertPreview"];
 export type ImportRevertResult = components["schemas"]["ImportRevertResult"];
 
+// Bankabruf (finanzblick oder FinTS). Eingerichtet wird nur in der
+// Weboberflaeche; die App zeigt den Stand und stoesst einen Abruf an.
+export type BankOverview = components["schemas"]["BankOverview"];
+export type BankConnection = components["schemas"]["BankConnection"];
+export type BankFetchRun = components["schemas"]["BankFetchRun"];
+
 // Review-Inbox
 export type ReviewItemUnclassified = components["schemas"]["ReviewItemUnclassified"];
 export type ReviewItemDuplicate = components["schemas"]["ReviewItemDuplicate"];

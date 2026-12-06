@@ -1339,6 +1339,119 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/bank-connections": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Bank Overview
+     * @description Alle Bankverbindungen des Haushalts samt Konten und letztem Durchlauf.
+     *     `available` sagt, ob der Server ueberhaupt FinTS kann (Produkt-ID).
+     */
+    get: operations["get_bank_overview_v1_bank_connections_get"];
+    put?: never;
+    /**
+     * Create Bank Connection
+     * @description Legt eine Verbindung an und startet gleich die Einrichtung (TAN-
+     *     Verfahren ermitteln, Kontenliste laden - so weit es ohne Rueckfrage geht).
+     */
+    post: operations["create_bank_connection_v1_bank_connections_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/bank-connections/{connection_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete Bank Connection
+     * @description Entfernt die Verbindung samt PIN und Kontenzuordnung. Bereits
+     *     abgerufene Importe und uebernommene Buchungen bleiben.
+     */
+    delete: operations["delete_bank_connection_v1_bank_connections__connection_id__delete"];
+    options?: never;
+    head?: never;
+    /**
+     * Update Bank Connection
+     * @description Aendert Bezeichnung, Zugangsdaten, PIN, TAN-Verfahren/-Medium oder den
+     *     Zeitplan. Braucht die Aenderung einen neuen Einrichtungslauf, startet er
+     *     sofort.
+     */
+    patch: operations["update_bank_connection_v1_bank_connections__connection_id__patch"];
+    trace?: never;
+  };
+  "/v1/bank-connections/{connection_id}/accounts/{link_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Update Bank Account Link
+     * @description Ordnet ein Bankkonto einem Konto der App zu (account_id null: nicht
+     *     abrufen) oder schaltet den Abruf dieses Kontos aus.
+     */
+    patch: operations["update_bank_account_link_v1_bank_connections__connection_id__accounts__link_id__patch"];
+    trace?: never;
+  };
+  "/v1/bank-connections/{connection_id}/runs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Bank Runs */
+    get: operations["list_bank_runs_v1_bank_connections__connection_id__runs_get"];
+    put?: never;
+    /**
+     * Request Bank Run
+     * @description 'fetch': Umsaetze jetzt abrufen (jedes Mitglied mit Schreibrecht).
+     *     'setup': Einrichtung erneut versuchen bzw. Kontenliste neu laden (Owner).
+     */
+    post: operations["request_bank_run_v1_bank_connections__connection_id__runs_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/bank-connections/runs/{run_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Bank Run */
+    get: operations["get_bank_run_v1_bank_connections_runs__run_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/rules": {
     parameters: {
       query?: never;
@@ -11522,6 +11635,300 @@ export interface components {
       table: string;
       /** Rows */
       rows: number;
+    };
+    /** BankAccountLink */
+    BankAccountLink: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Label */
+      label: string | null;
+      /** Iban Masked */
+      iban_masked: string | null;
+      /** Account Id */
+      account_id: string | null;
+      /** Fetch Enabled */
+      fetch_enabled: boolean;
+      /** Fetched Until */
+      fetched_until: string | null;
+      /** Last Fetch At */
+      last_fetch_at: string | null;
+      /** Open Import Run Id */
+      open_import_run_id: string | null;
+      /** Source Updated At */
+      source_updated_at?: string | null;
+      /** Source Warning */
+      source_warning?: string | null;
+      /** Mapping Profile Id */
+      mapping_profile_id?: string | null;
+    };
+    /**
+     * BankAccountLinkUpdate
+     * @description account_id null = dieses Bankkonto nicht abrufen. mapping_profile_id
+     *     null = Spalten automatisch erkennen.
+     */
+    BankAccountLinkUpdate: {
+      /** Account Id */
+      account_id?: string | null;
+      /** Fetch Enabled */
+      fetch_enabled?: boolean | null;
+      /** Mapping Profile Id */
+      mapping_profile_id?: string | null;
+    };
+    /** BankConnection */
+    BankConnection: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Provider
+       * @enum {string}
+       */
+      provider: "fints" | "finanzblick";
+      /** Label */
+      label: string;
+      /** Bank Code */
+      bank_code: string | null;
+      /** Server Url */
+      server_url: string | null;
+      /** Login Name */
+      login_name: string;
+      /** Customer Id */
+      customer_id: string | null;
+      /** Pin Stored */
+      pin_stored: boolean;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "needs_setup" | "active" | "pin_invalid" | "locked";
+      /** Status Message */
+      status_message: string | null;
+      /**
+       * Setup Step
+       * @enum {string}
+       */
+      setup_step:
+        | "discovering"
+        | "choose_tan"
+        | "choose_medium"
+        | "loading_accounts"
+        | "map_accounts"
+        | "ready"
+        | "blocked";
+      /** Tan Mechanism */
+      tan_mechanism: string | null;
+      /** Tan Mechanism Name */
+      tan_mechanism_name: string | null;
+      /** Tan Medium */
+      tan_medium: string | null;
+      /** Tan Options */
+      tan_options: components["schemas"]["BankTanOption"][];
+      /** Tan Media */
+      tan_media: string[];
+      /** Schedule Enabled */
+      schedule_enabled: boolean;
+      /**
+       * Schedule Time
+       * @description Uhrzeit HH:MM in der Zeitzone des Haushalts
+       */
+      schedule_time: string;
+      /** Last Success At */
+      last_success_at: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Accounts */
+      accounts: components["schemas"]["BankAccountLink"][];
+      latest_run: components["schemas"]["BankFetchRun"] | null;
+    };
+    /**
+     * BankConnectionCreate
+     * @description finanzblick: E-Mail des buhl:Kontos als login_name, Passwort als pin.
+     *     FinTS: Bankleitzahl, FinTS-Adresse, Anmeldename und PIN.
+     */
+    BankConnectionCreate: {
+      /**
+       * Provider
+       * @default finanzblick
+       * @enum {string}
+       */
+      provider?: "fints" | "finanzblick";
+      /** Label */
+      label: string;
+      /**
+       * Bank Code
+       * @description Bankleitzahl (8 Ziffern)
+       */
+      bank_code?: string | null;
+      /** Server Url */
+      server_url?: string | null;
+      /** Login Name */
+      login_name: string;
+      /** Customer Id */
+      customer_id?: string | null;
+      /** Pin */
+      pin: string;
+      /**
+       * Schedule Enabled
+       * @default true
+       */
+      schedule_enabled?: boolean;
+      /**
+       * Schedule Time
+       * @default 06:00
+       */
+      schedule_time?: string;
+    };
+    /**
+     * BankConnectionUpdate
+     * @description Nur gesetzte Felder werden geaendert. Eine neue PIN hebt eine
+     *     Sperre wegen abgelehnter PIN auf; geaenderte Zugangsdaten (Bank, Adresse,
+     *     Anmeldename) setzen die Einrichtung zurueck.
+     */
+    BankConnectionUpdate: {
+      /** Label */
+      label?: string | null;
+      /** Bank Code */
+      bank_code?: string | null;
+      /** Server Url */
+      server_url?: string | null;
+      /** Login Name */
+      login_name?: string | null;
+      /** Customer Id */
+      customer_id?: string | null;
+      /** Pin */
+      pin?: string | null;
+      /** Tan Mechanism */
+      tan_mechanism?: string | null;
+      /** Tan Medium */
+      tan_medium?: string | null;
+      /** Schedule Enabled */
+      schedule_enabled?: boolean | null;
+      /** Schedule Time */
+      schedule_time?: string | null;
+    };
+    /** BankFetchRun */
+    BankFetchRun: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Connection Id
+       * Format: uuid
+       */
+      connection_id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "setup" | "fetch";
+      /**
+       * Trigger
+       * @enum {string}
+       */
+      trigger: "manual" | "schedule";
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "queued" | "running" | "awaiting_tan" | "completed" | "failed" | "tan_timeout";
+      /** Status Message */
+      status_message: string | null;
+      /** Tan Challenge */
+      tan_challenge: string | null;
+      /**
+       * To Review
+       * @default 0
+       */
+      to_review?: number;
+      /** Accounts */
+      accounts?: components["schemas"]["BankFetchRunAccountResult"][];
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Started At */
+      started_at: string | null;
+      /** Finished At */
+      finished_at: string | null;
+      /** Is Active */
+      is_active: boolean;
+    };
+    /** BankFetchRunAccountResult */
+    BankFetchRunAccountResult: {
+      /** Bank Account Id */
+      bank_account_id?: string | null;
+      /** Label */
+      label?: string | null;
+      /** Import Run Id */
+      import_run_id?: string | null;
+      /**
+       * Rows
+       * @default 0
+       */
+      rows?: number;
+      /**
+       * New
+       * @default 0
+       */
+      new?: number;
+      /**
+       * Transfers
+       * @default 0
+       */
+      transfers?: number;
+      /**
+       * Possible Duplicates
+       * @default 0
+       */
+      possible_duplicates?: number;
+      /** Error */
+      error?: string | null;
+      /** Warning */
+      warning?: string | null;
+    };
+    /** BankOverview */
+    BankOverview: {
+      /** Available */
+      available: boolean;
+      /** Unavailable Reason */
+      unavailable_reason: string | null;
+      /** Fints Available */
+      fints_available: boolean;
+      /** Fints Unavailable Reason */
+      fints_unavailable_reason: string | null;
+      /** Connections */
+      connections: components["schemas"]["BankConnection"][];
+    };
+    /** BankRunCreate */
+    BankRunCreate: {
+      /**
+       * Kind
+       * @default fetch
+       * @enum {string}
+       */
+      kind?: "setup" | "fetch";
+    };
+    /** BankTanOption */
+    BankTanOption: {
+      /** Code */
+      code: string;
+      /** Name */
+      name: string;
+      /** Decoupled */
+      decoupled: boolean;
+      /** Needs Medium */
+      needs_medium: boolean;
     };
     /** Body_apply_cost_import_v1_projects__project_id__scenarios__scenario_id__cost_import_apply_post */
     Body_apply_cost_import_v1_projects__project_id__scenarios__scenario_id__cost_import_apply_post: {
@@ -22255,6 +22662,16 @@ export interface components {
       started_at?: string | null;
       /** Completed At */
       completed_at: string | null;
+      /**
+       * Source
+       * @default file
+       * @enum {string}
+       */
+      source?: "file" | "bank_sync";
+      /** Period Start */
+      period_start?: string | null;
+      /** Period End */
+      period_end?: string | null;
       /**
        * Cancel Requested
        * @default false
@@ -34186,6 +34603,289 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ImportMappingSuggestion"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_bank_overview_v1_bank_connections_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BankOverview"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_bank_connection_v1_bank_connections_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BankConnectionCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BankConnection"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_bank_connection_v1_bank_connections__connection_id__delete: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        connection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_bank_connection_v1_bank_connections__connection_id__patch: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        connection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BankConnectionUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BankConnection"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_bank_account_link_v1_bank_connections__connection_id__accounts__link_id__patch: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        connection_id: string;
+        link_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BankAccountLinkUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BankConnection"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_bank_runs_v1_bank_connections__connection_id__runs_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        connection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BankFetchRun"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  request_bank_run_v1_bank_connections__connection_id__runs_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        connection_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BankRunCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BankFetchRun"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_bank_run_v1_bank_connections_runs__run_id__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BankFetchRun"];
         };
       };
       /** @description Validation Error */

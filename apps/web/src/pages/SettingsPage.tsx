@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { Tabs, TabPanel, type TabDefinition } from "../components/Tabs";
 import { BackupPanel } from "../components/BackupPanel";
+import { BankConnectionsSection } from "../components/bank/BankConnectionsSection";
 import { HomeAssistantPanel } from "../components/HomeAssistantPanel";
 import { SystemStatusPanel } from "../components/SystemStatusPanel";
 import { UpdatePanel } from "../components/UpdatePanel";
@@ -2321,13 +2322,14 @@ function DateFormatCard() {
 }
 
 type SettingsTab =
-  "haushalt" | "mitglieder" | "anzeige" | "ki" | "homeassistant" | "sicherung" | "system";
+  "haushalt" | "mitglieder" | "anzeige" | "ki" | "bank" | "homeassistant" | "sicherung" | "system";
 
 const SETTINGS_TABS: TabDefinition<SettingsTab>[] = [
   { key: "haushalt", label: "Haushalt" },
   { key: "mitglieder", label: "Mitglieder" },
   { key: "anzeige", label: "Anzeige" },
   { key: "ki", label: "KI" },
+  { key: "bank", label: "Bankverbindungen" },
   { key: "homeassistant", label: "Home Assistant" },
   { key: "sicherung", label: "Sicherung" },
   { key: "system", label: "System" },
@@ -2414,6 +2416,16 @@ export function SettingsPage() {
           </p>
           <AISettingsForm />
         </div>
+      </TabPanel>
+
+      <TabPanel idPrefix="settings" tabKey="bank" active={activeTab}>
+        {selectedHouseholdId ? (
+          <BankConnectionsSection key={selectedHouseholdId} />
+        ) : (
+          <p className="card-body" style={{ marginTop: "var(--space-4)" }}>
+            Kein Haushalt ausgewaehlt.
+          </p>
+        )}
       </TabPanel>
 
       <TabPanel idPrefix="settings" tabKey="homeassistant" active={activeTab}>

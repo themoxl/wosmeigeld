@@ -7,6 +7,7 @@ from periodiq import cron
 
 from worker.ai.orchestrator import process_classification_run
 from worker.ai.task_orchestrator import drain_queue, recover_queues
+from worker.bank.runner import enqueue_due_fetches, fail_stale_bank_runs, run_bank_job
 from worker.broker import setup_broker
 from worker.contracts.orchestrator import run_reconcile, run_reconcile_all
 from worker.household_documents.orchestrator import process_document, recover_documents
@@ -249,6 +250,50 @@ def scan_insurance_policies() -> None:
     Versuch findet die Police bereits am Ziel und aendert nichts. Es gibt hier
     keinen Versand, der sich wiederholen koennte."""
     asyncio.run(run_insurance_scan_all())
+
+
+@dramatiq.actor(queue_name="bank", max_retries=0, time_limit=15 * 60 * 1000)
+def run_bank_fetch(fetch_run_id: str) -> None:
+    """Ein Durchlauf des Bankabrufs (Einrichtung oder Umsatzabruf, siehe
+    worker/bank/runner.py).
+
+    Eigene Queue mit eigenem Pool: ein Abruf wartet unter Umstaenden Minuten
+    auf die Freigabe in der Banking-App und darf dabei weder Importe noch
+    Wartungsjobs blockieren.
+
+    max_retries=0: ein Wiederholungsversuch meldete sich erneut bei der Bank -
+    bei einer abgelehnten PIN genau der zweite Fehlversuch, den der Ablauf
+    verhindern soll. Das Zeitlimit liegt deutlich ueber der Freigabe-Wartezeit
+    (hoechstens zehn Minuten, BANK_TAN_WAIT_SECONDS)."""
+    token = job_id_var.set(fetch_run_id)
+    try:
+        with job_span("run_bank_fetch", bank_fetch_run_id=fetch_run_id):
+            asyncio.run(run_bank_job(fetch_run_id))
+    finally:
+        job_id_var.reset(token)
+
+
+@dramatiq.actor(
+    queue_name="maintenance", max_retries=0, time_limit=2 * 60 * 1000,
+    periodic=cron("*/5 * * * *"),
+)
+def schedule_bank_fetches() -> None:
+    """Alle fuenf Minuten: geplante Bankabrufe einreihen, deren Uhrzeit (je
+    Verbindung einstellbar, Vorgabe 06:00 in der Zeitzone des Haushalts)
+    heute erreicht ist, und haengende Durchlaeufe beenden.
+
+    Ein fester Cron je Verbindung ginge nicht - die Uhrzeit stellt der Nutzer
+    ein. Der Takt von fuenf Minuten ist die Genauigkeit dieser Einstellung.
+    Die Arbeit selbst ist eine einzige Abfrage; der Abruf laeuft danach in
+    der Bank-Queue, nicht hier."""
+
+    def _send(run_id: str) -> None:
+        run_bank_fetch.send(run_id)
+
+    asyncio.run(fail_stale_bank_runs())
+    queued = asyncio.run(enqueue_due_fetches(_send))
+    if queued:
+        logger.info("Geplante Bankabrufe eingereiht: %d", len(queued))
 
 
 @dramatiq.actor(

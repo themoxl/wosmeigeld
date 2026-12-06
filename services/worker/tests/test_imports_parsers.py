@@ -553,3 +553,58 @@ def test_registry_contains_all_expected_parsers() -> None:
         "camt",
         "paypal_csv",
     }
+
+
+# Gutschrift mit beiden Parteien: Cdtr ist der eigene Kontoinhaber, Dbtr der
+# Zahler. Dazu ein vorgemerkter Eintrag, der keine Buchung ist, und ein in
+# zwei Ustrd-Elemente geteilter Verwendungszweck.
+_CAMT_BOTH_PARTIES = b"""<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.052.001.08"><BkToCstmrAcctRpt>
+<GrpHdr><MsgId>1</MsgId></GrpHdr><Rpt><Id>1</Id>
+<Ntry><Amt Ccy="EUR">2500.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>
+<BookgDt><Dt>2026-12-01</Dt></BookgDt><ValDt><Dt>2026-12-01</Dt></ValDt>
+<AddtlNtryInf>Gutschrift</AddtlNtryInf>
+<NtryDtls><TxDtls><Refs><EndToEndId>NOTPROVIDED</EndToEndId><TxId>TX-1</TxId></Refs>
+<RltdPties><Dbtr><Pty><Nm>Arbeitgeber Muster AG</Nm></Pty></Dbtr>
+<DbtrAcct><Id><IBAN>DE02100100100006820101</IBAN></Id></DbtrAcct>
+<Cdtr><Pty><Nm>Max Mustermann</Nm></Pty></Cdtr></RltdPties>
+<RmtInf><Ustrd>Gehalt Dezember 2026 Personalnummer 4711 und </Ustrd>
+<Ustrd>Weihnachtsgeld</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>
+<Ntry><Amt Ccy="EUR">19.99</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts><Cd>PDNG</Cd></Sts>
+<BookgDt><Dt>2026-12-02</Dt></BookgDt><NtryDtls><TxDtls><RltdPties><Cdtr><Nm>Shop</Nm>
+</Cdtr></RltdPties></TxDtls></NtryDtls></Ntry>
+</Rpt></BkToCstmrAcctRpt></Document>"""
+
+
+def test_camt_credit_names_the_payer_and_skips_pending_entries() -> None:
+    rows = CamtParser().parse(_CAMT_BOTH_PARTIES)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.payee_raw == "Arbeitgeber Muster AG"
+    assert row.purpose == "Gehalt Dezember 2026 Personalnummer 4711 und Weihnachtsgeld"
+    # NOTPROVIDED ist keine Referenz - die naechste vorhandene zaehlt.
+    assert row.external_reference == "TX-1"
+    assert row.raw["IBAN Gegenpartei"] == "DE02100100100006820101"
+    assert row.raw["Buchungstext"] == "Gutschrift"
+    assert row.raw["Verwendungszweck"] == row.purpose
+
+
+def test_camt_without_any_reference_keeps_none() -> None:
+    xml = _CAMT_BOTH_PARTIES.replace(b"<TxId>TX-1</TxId>", b"")
+    assert CamtParser().parse(xml)[0].external_reference is None
+
+
+def test_mt940_accepts_amounts_without_decimals_and_ignores_notprovided() -> None:
+    statement = (
+        ":20:STARTUMS\n"
+        ":25:12030000/0000202051\n"
+        ":28C:0\n"
+        ":60F:C261130EUR100,\n"
+        ":61:2612011201D25,NMSCNONREF\n"
+        ":86:106?00KARTENZAHLUNG?20EREF+NOTPROVIDED?21SVWZ+Baeckerei?32BAECKEREI\n"
+        ":62F:C261201EUR75,\n"
+    ).encode("latin-1")
+    rows, summary = Mt940Parser().parse_statement(statement)
+    assert rows[0].amount_minor == -2500
+    assert rows[0].external_reference is None
+    assert summary.reconciles

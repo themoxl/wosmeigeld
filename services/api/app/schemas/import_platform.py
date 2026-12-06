@@ -54,6 +54,12 @@ class ImportRun(BaseModel):
     created_at: datetime
     started_at: datetime | None = None
     completed_at: datetime | None
+    # 'bank_sync': der Lauf stammt aus einem Bankabruf (FinTS) statt aus einer
+    # Datei. filename ist dann eine lesbare Bezeichnung, period_start/
+    # period_end der abgefragte Zeitraum.
+    source: Literal["file", "bank_sync"] = "file"
+    period_start: date | None = None
+    period_end: date | None = None
     cancel_requested: bool = False
     # Spaltennamen der Datei und ein paar Rohzeilen - vorhanden, sobald der
     # Parser die Kopfzeile lesen konnte, also AUCH im Zustand 'needs_mapping',

@@ -98,6 +98,22 @@ function isInsuranceNotificationType(value: unknown): value is InsuranceNotifica
 }
 
 /**
+ * Bankabruf (services/worker/worker/bank/runner.py): TAN-Freigabe noetig oder
+ * Abruf fertig. Beides wird auf dem Importbildschirm beantwortet - dort
+ * stehen Freigabehinweis, Status und die abgerufenen Buchungen. Die
+ * mitgesendete `connection_id` braucht es dafuer nicht.
+ */
+const BANK_NOTIFICATION_TYPES = ["bank_fetch"] as const;
+
+type BankNotificationType = (typeof BANK_NOTIFICATION_TYPES)[number];
+
+function isBankNotificationType(value: unknown): value is BankNotificationType {
+  return (
+    typeof value === "string" && (BANK_NOTIFICATION_TYPES as readonly string[]).includes(value)
+  );
+}
+
+/**
  * Die einzigen Felder, die im Datenteil einer Versicherungs-Benachrichtigung
  * vorkommen duerfen - deckungsgleich mit dem, was der Worker sendet
  * (`build_push_messages` in insurance_alerts.py: `type`, `policy_id` und bei
@@ -164,6 +180,10 @@ export function useNotificationResponseRouter(): void {
       }
       if (isForecastNotificationType(data?.type)) {
         router.push("/mehr/vorschau");
+        return;
+      }
+      if (isBankNotificationType(data?.type)) {
+        router.push("/mehr/import");
         return;
       }
       if (isInsuranceNotificationType(data?.type)) {

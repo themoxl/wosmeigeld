@@ -24,6 +24,10 @@ psycopg[binary]==3.2.4
 openpyxl==3.1.5
 xlrd==2.0.1
 defusedxml==0.7.1
+# Bankabruf per FinTS (worker/bank/gateway.py). Nur im Worker: die API laedt
+# worker.actors zum Einreihen, importiert python-fints aber nie (Import erst
+# beim ersten Bankkontakt).
+fints==5.0.1
 pypdf==6.14.2
 pypdfium2==5.12.1
 pymupdf==1.28.2

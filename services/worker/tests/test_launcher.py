@@ -11,8 +11,8 @@ from worker.launcher import Pool, pools
 
 @pytest.mark.parametrize(("profile", "total_slots", "groups"), [
     ("sparsam", 3, 2),
-    ("balanced", 4, 4),
-    ("performance", 9, 4),
+    ("balanced", 6, 5),
+    ("performance", 11, 5),
 ])
 def test_each_profile_reserves_interactive_capacity_and_consumes_all_queues(
     profile: Literal["sparsam", "balanced", "performance"], total_slots: int, groups: int,
@@ -24,7 +24,7 @@ def test_each_profile_reserves_interactive_capacity_and_consumes_all_queues(
     assert plan[0].queues == ("interactive",)
     actual_queues = [name for pool in plan for name in pool.queues]
     assert sorted(actual_queues) == [
-        "default", "documents", "finance", "interactive", "maintenance",
+        "bank", "default", "documents", "finance", "interactive", "maintenance",
     ]
 
 

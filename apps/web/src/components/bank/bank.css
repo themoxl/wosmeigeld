@@ -1,0 +1,291 @@
+/* Bankabruf (FinTS): Einstellungen › Bankverbindungen und die Karte im
+   Importzentrum. Nur Design-Tokens, keine festen Farben - die Karten muessen
+   in jedem Farbschema lesbar bleiben. */
+
+.bank-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Abstaende kommen aus den gap-Werten, nicht aus Absatzraendern. */
+.bank-scope p,
+.bank-scope ul {
+  margin: 0;
+}
+
+.bank-muted {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.bank-connection__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.bank-connection__title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.bank-connection__footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+/* Freigabe in der Banking-App: bewusst auffaellig, die Bank wartet nur
+   wenige Minuten. */
+.bank-approval {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--color-highlight);
+  border-radius: var(--radius-sm);
+  background: var(--color-highlight-muted);
+}
+
+.bank-approval strong {
+  font-size: 14px;
+}
+
+.bank-approval__challenge {
+  margin: 0;
+  font-size: 13px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* Warnung ohne Fehler (z. B. finanzblick hat ein Konto laenger nicht
+   aktualisiert): sichtbar, aber nicht rot wie ein gescheiterter Abruf. */
+.bank-warning {
+  padding: 4px 8px;
+  border-left: 2px solid var(--color-highlight);
+  border-radius: var(--radius-sm);
+  background: var(--color-highlight-muted);
+  color: var(--color-text-primary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.bank-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: 13px;
+}
+
+.bank-spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--color-border);
+  border-top-color: var(--color-highlight);
+  border-radius: 50%;
+  animation: bank-spin 1s linear infinite;
+}
+
+@keyframes bank-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bank-spinner {
+    animation-duration: 4s;
+  }
+}
+
+.bank-last-run {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bank-last-run p {
+  margin: 0;
+}
+
+.bank-help {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 1.2em;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.bank-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.bank-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.bank-choice legend {
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.bank-choice__option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.bank-choice__option input {
+  margin-top: 3px;
+}
+
+.bank-choice__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bank-choice__option--disabled {
+  color: var(--color-text-secondary);
+  cursor: default;
+}
+
+.bank-table-scroll {
+  overflow-x: auto;
+}
+
+.bank-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.bank-table th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.bank-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: middle;
+}
+
+.bank-table td:first-child {
+  min-width: 10rem;
+}
+
+.bank-table .form-input {
+  width: 100%;
+  min-width: 11rem;
+}
+
+.bank-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 13px;
+}
+
+.bank-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-3);
+}
+
+.bank-form .form-field {
+  min-width: 0;
+}
+
+.bank-form__wide {
+  grid-column: 1 / -1;
+}
+
+.bank-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2) var(--space-3);
+}
+
+.bank-inline .form-input {
+  min-width: 0;
+}
+
+/* Importzentrum: Hinweiszeile ohne Verbindung bzw. Karte mit je einer Zeile
+   pro Verbindung. */
+.bank-fetch-hint {
+  margin-bottom: 16px;
+}
+
+.bank-fetch-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bank-fetch-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.bank-fetch-row:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.bank-fetch-row:last-child {
+  padding-bottom: 0;
+}
+
+.bank-fetch-row__main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.bank-fetch-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}

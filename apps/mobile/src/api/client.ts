@@ -37,6 +37,8 @@ import type {
   AnalyticsResult,
   AssetDebt,
   AssetDebtCreate,
+  BankFetchRun,
+  BankOverview,
   BudgetAllocationInput,
   BudgetSummary,
   BulkAssignGoalInput,
@@ -1167,6 +1169,41 @@ export function commitImportRun(
     householdId,
     method: "POST",
     body: { row_ids: rowIds ?? null },
+  });
+}
+
+/**
+ * Bankverbindungen des Haushalts mit dem letzten Abruf je Verbindung
+ * (GET /v1/bank-connections). `available` ist false, solange der Server
+ * keinen Bankabruf anbietet.
+ */
+export function getBankOverview(
+  accessToken: string,
+  householdId: string,
+  signal?: AbortSignal,
+): Promise<BankOverview> {
+  return authorizedFetch<BankOverview>("/v1/bank-connections", {
+    accessToken,
+    householdId,
+    signal,
+  });
+}
+
+/**
+ * Stoesst einen Abruf an (POST /v1/bank-connections/{id}/runs, 202).
+ * 403/409 kommen mit deutschem `detail`, das authorizedFetch als Meldung
+ * durchreicht.
+ */
+export function requestBankFetch(
+  accessToken: string,
+  householdId: string,
+  connectionId: string,
+): Promise<BankFetchRun> {
+  return authorizedFetch<BankFetchRun>(`/v1/bank-connections/${connectionId}/runs`, {
+    accessToken,
+    householdId,
+    method: "POST",
+    body: { kind: "fetch" },
   });
 }
 

@@ -867,7 +867,7 @@ dass solche Fragen über `app_guide` laufen.
 | `import_status`     | die letzten Kontoauszug-Importe mit Datei, Format, Konto, Stand in Worten (wird gelesen, wartet auf Zuordnung, bereit, übernommen, entfernt, fehlgeschlagen, hängt) | `import_service.list_import_runs` wie `GET /v1/imports`                                                  |
 | `processing_status` | Dokumente im Eingang und gescheiterte (Texterkennung), Gesundheitsbelege ohne Fall oder zum Prüfen, laufende und gescheiterte KI-Aufträge                           | `document_summary` wie `GET /v1/documents/summary`, `health_document_service.list_documents`, `ai_tasks` |
 
-Themen: `kontoauszuege`, `dokumente`, `gesundheitsbelege`,
+Themen: `kontoauszuege`, `bankabruf`, `dokumente`, `gesundheitsbelege`,
 `vertragserkennung`, `review_inbox`, `regeln`, `ki`, `sicherung`, `thea`.
 Naheliegende Wörter („Import“, „Backup“, „Verträge“) finden das Thema
 ebenfalls; ein unbekanntes Thema lehnt das Werkzeug mit der Themenliste ab.

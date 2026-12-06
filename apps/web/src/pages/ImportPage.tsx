@@ -32,6 +32,7 @@ import {
 } from "../lib/importPreview";
 import "./import.css";
 import { AiReasonNotice } from "../components/AiReasonNotice";
+import { BankFetchCard } from "../components/bank/BankFetchCard";
 import { Modal } from "../components/Modal";
 import { SourceMappingTable } from "../components/imports/SourceMappingTable";
 import { formatMinorUnitsAsEuro } from "../lib/money";
@@ -1268,6 +1269,17 @@ function ImportWorkspace() {
     setMappingDraft((previous) => ({ ...previous, [field]: column }));
     setMappingSuccessMsg(null);
   };
+  // Einen Lauf zur Pruefung oeffnen - aus der Historie oder direkt nach einem
+  // Bankabruf (dessen Lauf ist noch nicht unbedingt der oberste der Liste).
+  const openRunForReview = (runId: string) => {
+    setActiveRunId(runId);
+    setWorkspaceView("review");
+    setCommitMessage(null);
+    setCommitError(null);
+    setAssignAccountId("");
+    setAssignError(null);
+    setAssignMessage(null);
+  };
 
   return (
     <div className="import-page import-workspace">
@@ -1277,6 +1289,11 @@ function ImportWorkspace() {
           <p className="import-muted">Datei wählen. Spalten prüfen. Buchungen übernehmen.</p>
         </div>
       </header>
+      {/* In jeder Ansicht: nach einem Abruf oeffnet die Seite meist die
+          Pruefansicht (der Abruf-Import steht auf 'ready') - nur in der
+          Upload-Ansicht laege die Karte dann versteckt. */}
+      <BankFetchCard onReview={openRunForReview} />
+
       <nav className="import-workspace-nav" aria-label="Importbereich">
         <button
           type="button"
@@ -1578,7 +1595,14 @@ function ImportWorkspace() {
                   {currentRun.detected_format
                     ? formatLabel(FORMAT_LABELS, currentRun.detected_format)
                     : "Format wird erkannt"}{" "}
-                  <span aria-hidden="true">·</span> {formatFileSize(currentRun.file_size_bytes)}
+                  <span aria-hidden="true">·</span>{" "}
+                  {currentRun.source === "bank_sync" ? (
+                    <span className="status-badge status-badge--neutral import-source-badge">
+                      Bankabruf
+                    </span>
+                  ) : (
+                    formatFileSize(currentRun.file_size_bytes)
+                  )}
                 </p>
               </div>
               <div className="import-actions">
@@ -2441,6 +2465,11 @@ function ImportWorkspace() {
                           {accounts.find((account) => account.id === run.account_id)?.name ??
                             (run.account_id ? "Zugewiesenes Konto" : "Kein Zielkonto")}
                         </span>
+                        {run.source === "bank_sync" && (
+                          <span className="status-badge status-badge--neutral import-source-badge">
+                            Bankabruf
+                          </span>
+                        )}
                       </td>
                       <td className="txn-td import-muted">{formatDate(run.created_at)}</td>
                       <td className="txn-td">{run.total_rows}</td>
@@ -2456,15 +2485,7 @@ function ImportWorkspace() {
                           <button
                             type="button"
                             className="btn-secondary"
-                            onClick={() => {
-                              setActiveRunId(run.id);
-                              setWorkspaceView("review");
-                              setCommitMessage(null);
-                              setCommitError(null);
-                              setAssignAccountId("");
-                              setAssignError(null);
-                              setAssignMessage(null);
-                            }}
+                            onClick={() => openRunForReview(run.id)}
                           >
                             Anzeigen
                           </button>

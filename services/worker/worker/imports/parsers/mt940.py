@@ -48,7 +48,9 @@ from worker.imports.parsers.base import DetectionResult
 _TAG_61_RE = re.compile(
     r"^:61:(?P<value_date>\d{6})(?P<entry_date>\d{4})?"
     r"(?P<sign>RC|RD|C|D)(?P<funds_code>[A-Z])?"
-    r"(?P<amount>\d+[.,]\d{2})(?P<type>[A-Z][A-Z0-9]{3})(?P<ref>[^\n\r]*)"
+    # SWIFT erlaubt beim Betrag 0-2 Nachkommastellen ('100,' ist gueltig);
+    # per FinTS abgerufene Auszuege nutzen das tatsaechlich.
+    r"(?P<amount>\d+[.,]\d{0,2})(?P<type>[A-Z][A-Z0-9]{3})(?P<ref>[^\n\r]*)"
 )
 
 # :60F:/:60M: (Anfangssaldo) und :62F:/:62M: (Schlusssaldo) eines Auszugsblocks.
@@ -99,8 +101,25 @@ _LEADING_SEPA_TAG_RE = re.compile(r"^(" + "|".join(_SEPA_TAGS) + r")\+")
 # :61:. Wandert so etwas als external_reference in die Datenbank, haelt
 # `dedup.classify_row` jede spaetere Buchung mit demselben Platzhalter fuer ein
 # exaktes Duplikat - echte Buchungen verschwinden dann stillschweigend.
+#
+# 'NOTPROVIDED' ist der SEPA-Platzhalter fuer eine fehlende Ende-zu-Ende-
+# Referenz ('EREF+NOTPROVIDED' bzw. <EndToEndId>NOTPROVIDED</EndToEndId> in
+# camt) - bei Kartenzahlungen und Gutschriften der Regelfall. Zwei gleich hohe
+# Zahlungen am selben Tag galten deshalb als exaktes Duplikat.
 _NON_REFERENCES: frozenset[str] = frozenset(
-    {"NONREF", "NREF", "KREF+", "EREF+", "MREF+", "CRED+", "SVWZ+", "UNKNOWN", "-"}
+    {
+        "NONREF",
+        "NREF",
+        "NOTPROVIDED",
+        "NOT PROVIDED",
+        "KREF+",
+        "EREF+",
+        "MREF+",
+        "CRED+",
+        "SVWZ+",
+        "UNKNOWN",
+        "-",
+    }
 )
 
 

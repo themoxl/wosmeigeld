@@ -24,6 +24,14 @@ jest.mock("../../hooks/useAccounts", () => ({
   useAccounts: jest.fn(),
 }));
 
+// Die Bankabruf-Karte oben hat eigene Tests (BankFetchCard.test.tsx); hier
+// liefert sie keine Daten und rendert damit nichts.
+jest.mock("../../hooks/useBank", () => ({
+  useBankOverview: jest.fn(),
+  useRequestBankFetch: jest.fn(),
+  useCanRequestBankFetch: jest.fn(),
+}));
+
 jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
   useRouter: () => ({ push: jest.fn() }),
@@ -41,6 +49,8 @@ const mockUseRevertImportRun = useRevertImportRun as jest.Mock;
 const importHooks = require("../../hooks/useImport");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const accountHooks = require("../../hooks/useAccounts");
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const bankHooks = require("../../hooks/useBank");
 
 function query(overrides: Record<string, unknown> = {}) {
   return {
@@ -143,6 +153,9 @@ describe("ImportScreen - Historie und Zuruecknehmen", () => {
     // jest.resetAllMocks() im afterEach loescht auch die dort hinterlegte
     // Implementierung, und der zweite Test liefe gegen undefined.
     accountHooks.useAccounts.mockReturnValue({ data: [], isLoading: false });
+    bankHooks.useBankOverview.mockReturnValue(query());
+    bankHooks.useRequestBankFetch.mockReturnValue({ mutate: jest.fn(), isPending: false });
+    bankHooks.useCanRequestBankFetch.mockReturnValue(false);
     importHooks.useImportRun.mockReturnValue(query());
     importHooks.useImportRows.mockReturnValue(query());
     importHooks.useUploadImport.mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
@@ -204,6 +217,39 @@ describe("ImportScreen - Historie und Zuruecknehmen", () => {
     const texte = textsOf(tree);
     expect(texte.some((t) => t.includes("wurden 4 Buchungen zurückgenommen"))).toBe(true);
     expect(texte.some((t) => t.includes("1 blieben stehen"))).toBe(true);
+  });
+
+  it("oeffnet einen abgerufenen Bankimport in der Staging-Vorschau", () => {
+    bankHooks.useBankOverview.mockReturnValue(
+      query({
+        data: {
+          available: true,
+          unavailable_reason: null,
+          connections: [
+            {
+              id: "conn-1",
+              label: "Sparkasse Giro",
+              setup_step: "ready",
+              latest_run: {
+                id: "bank-run-1",
+                connection_id: "conn-1",
+                status: "completed",
+                status_message: "Abruf abgeschlossen.",
+                tan_challenge: null,
+                to_review: 2,
+                is_active: false,
+                accounts: [{ label: "Giro", import_run_id: "import-9", new: 2 }],
+              },
+            },
+          ],
+        },
+      }),
+    );
+
+    const tree = renderScreen();
+    pressButton(tree, "Prüfen");
+
+    expect(importHooks.useImportRun).toHaveBeenLastCalledWith("import-9");
   });
 
   it("sperrt die Bestaetigung, wenn nichts mehr im Bestand steht", () => {

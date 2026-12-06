@@ -136,11 +136,11 @@ immer reservierte Verarbeitungskapazitaet, auch waehrend eines langen
 Imports oder einer OCR-Verarbeitung. In `.env` laesst sich `WORKER_PROFILE`
 setzen:
 
-| Profil                | Verarbeitungsslots | Aufteilung                                          |
-| --------------------- | -----------------: | --------------------------------------------------- |
-| `sparsam`             |                  3 | 1 Thea, 2 gemeinsam fuer Finanzen/Dokumente/Wartung |
-| `balanced` (Standard) |                  4 | je 1 fuer Thea, Finanzen, Dokumente und Wartung     |
-| `performance`         |                  9 | 2 Thea, 4 Finanzen, 2 Dokumente, 1 Wartung          |
+| Profil                | Verarbeitungsslots | Aufteilung                                                    |
+| --------------------- | -----------------: | ------------------------------------------------------------- |
+| `sparsam`             |                  3 | 1 Thea, 2 gemeinsam fuer Finanzen/Dokumente/Wartung/Bankabruf |
+| `balanced` (Standard) |                  6 | je 1 fuer Thea, Finanzen, Dokumente und Wartung, 2 Bankabruf  |
+| `performance`         |                 11 | 2 Thea, 4 Finanzen, 2 Dokumente, 1 Wartung, 2 Bankabruf       |
 
 Ein Slot verarbeitet einen Hintergrundauftrag. Das bedeutet nicht, dass
 das angebundene KI-Modell ebenso viele Anfragen gleichzeitig berechnen kann.
@@ -151,6 +151,50 @@ konfigurierbar; in der Entwicklung bleibt der Reload-Modus bei einem.
 Das maximale DB-Verbindungsbudget der API betraegt `API_WORKERS *
 (DATABASE_POOL_SIZE + DATABASE_MAX_OVERFLOW)` (Standard: 15). Worker,
 Supabase und Administration benoetigen weitere Verbindungen.
+
+## Bankabruf (finanzblick oder FinTS)
+
+Statt Kontoauszüge als Datei hochzuladen, kann der Server die Umsätze selbst
+holen – täglich zur eingestellten Uhrzeit (Vorgabe 06:00) und auf Knopfdruck.
+Eingerichtet wird in der Web-App unter **Einstellungen › Bankverbindungen**,
+auf einem von zwei Wegen:
+
+- **Über finanzblick (empfohlen, kostenlos).** finanzblick (Buhl) hält die
+  Bankkonten selbst aktuell: Konten dort anlegen, PINs speichern und unter
+  Profil › Einstellungen › Umsatzabfrage & Benachrichtigung die automatische
+  Abfrage einschalten. wosmeigeld meldet sich mit E-Mail und Passwort des
+  buhl:Kontos an und holt je Konto den CSV-Export, den finanzblick auch in der
+  Weboberfläche anbietet. Das geht auch für Banken ohne FinTS, etwa
+  Kreditkartenbanken. Die Zwei-Faktor-Anmeldung des buhl:Kontos muss dafür aus
+  sein. Die Schnittstelle ist die der finanzblick-Weboberfläche und nicht
+  öffentlich dokumentiert; ändert Buhl sie, meldet der Abruf einen Fehler, und
+  bis zur Anpassung bleibt der Export von Hand.
+- **Direkt per FinTS.** Für Banken mit FinTS-Zugang (Sparkassen, Volks- und
+  Raiffeisenbanken u. a.), ohne Umweg über einen Dienst: Bankleitzahl,
+  FinTS-Adresse, Anmeldename und PIN, Freigabe in der Banking-App (pushTAN,
+  SecureGo plus). Voraussetzung ist eine **Produkt-ID der Deutschen
+  Kreditwirtschaft** (kostenlose Registrierung, `FINTS_PRODUCT_ID` in der
+  `.env`, nicht ins Repository). Etwa alle 90 bis 180 Tage verlangt die Bank
+  eine erneute Freigabe; bei einem geplanten Abruf kommt dann eine
+  Push-Nachricht.
+
+Für beide Wege gilt:
+
+- **Nichts wird automatisch gebucht.** Jeder Abruf legt je Konto einen
+  gewöhnlichen Import an, der unter Importe geprüft und übernommen wird –
+  mit derselben Dubletten- und Umbuchungserkennung wie beim Datei-Import.
+  Bringt ein Abruf nichts Neues, entsteht kein Import.
+- **Passwort, PIN und Kontodaten** liegen nur verschlüsselt in der Datenbank
+  (AES-GCM, Schlüssel aus `SUPABASE_JWT_SECRET`); die Oberfläche zeigt sie nie
+  und von der IBAN nur die letzten vier Ziffern. Wer Zugriff auf Server und
+  `.env` hat, kann sie entschlüsseln. Die App selbst kann nur lesen.
+- **Wird ein Zugang abgelehnt** (falsches Passwort bzw. PIN), wird er
+  gelöscht und die Verbindung angehalten, bis neue Zugangsdaten eingegeben
+  sind. Es gibt keinen automatischen zweiten Versuch, der den Zugang sperren
+  könnte.
+- Bankverbindungen gehören nicht zur Datensicherung (die verschlüsselten
+  Werte sind an das Servergeheimnis gebunden); nach einer Wiederherstellung
+  werden sie neu eingerichtet.
 
 ## Qualitätsschranken
 
@@ -224,6 +268,10 @@ Serveradressen ab:
   erhält nur die Bereiche, die der jeweilige Zugang freigibt, und speichert sie
   in ihrem Verlauf. Thea-Fragen aus Home Assistant nutzen einen Cloud-Anbieter
   nur mit eigener Freigabe im Zugang ([docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md)).
+- **Bankabruf:** Über finanzblick liegen die Kontodaten bei Buhl (Server in
+  Deutschland), und der eigene Server meldet sich dort an; per FinTS
+  verbindet er sich direkt mit der Bank, ohne Vermittlungsdienst (siehe
+  Abschnitt „Bankabruf (finanzblick oder FinTS)“).
 - **Mobile Push-Nachrichten:** Bei aktivierten Benachrichtigungen laufen
   Geräte-Token und Nachrichten über Expo. Einige Nachrichten enthalten
   Vertragsnamen. Beträge werden in den Push-Nachrichten nicht genannt.

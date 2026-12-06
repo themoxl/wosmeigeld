@@ -966,3 +966,11 @@ button.import-summary-item:not(:disabled):hover {
     transition: none;
   }
 }
+/* Herkunft "Bankabruf" (source 'bank_sync') statt der Dateigroesse - ein
+   abgerufener Auszug hat keine Datei, die jemand hochgeladen haette. */
+.import-source-badge {
+  margin-left: 6px;
+  padding: 0 6px;
+  font-size: 11px;
+  vertical-align: middle;
+}

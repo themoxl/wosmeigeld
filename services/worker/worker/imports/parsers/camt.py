@@ -9,6 +9,7 @@ from worker.imports.canonical import (
     parse_amount_to_minor_units,
 )
 from worker.imports.parsers.base import DetectionResult
+from worker.imports.parsers.mt940 import _clean_reference as clean_reference
 from worker.imports.security import extract_single_file_from_zip
 
 
@@ -120,6 +121,14 @@ class CamtParser:
 
         results: list[CanonicalTransaction] = []
         for ntry in entries:
+            # Vorgemerkte (PDNG) und reine Info-Eintraege sind keine Buchung:
+            # sie aendern sich noch und kaemen gebucht ein zweites Mal.
+            # camt.052.001.02 schreibt <Sts>BOOK</Sts>, spaetere Versionen
+            # <Sts><Cd>BOOK</Cd></Sts>.
+            status = _find_text(ntry, ns, [f"{pfx}Sts/{pfx}Cd", f"{pfx}Sts"])
+            if status and status.upper() in ("PDNG", "INFO"):
+                continue
+
             dt_str = _find_text(
                 ntry, ns, [f"{pfx}BookgDt/{pfx}Dt", f"{pfx}BookgDt/{pfx}DtTm"]
             ) or _find_text(ntry, ns, [f"{pfx}ValDt/{pfx}Dt", f"{pfx}ValDt/{pfx}DtTm"])
@@ -150,44 +159,75 @@ class CamtParser:
 
             tx_dtls = ntry.find(f".//{pfx}TxDtls", ns)
             payee: str | None = None
+            counterparty_iban: str | None = None
             purpose: str | None = None
             ref: str | None = None
 
             if tx_dtls is not None:
-                payee = (
-                    _find_text(
-                        tx_dtls,
-                        ns,
-                        [
-                            f".//{pfx}RltdPties/{pfx}Cdtr/{pfx}Pty/{pfx}Nm",
-                            f".//{pfx}RltdPties/{pfx}Cdtr/{pfx}Nm",
-                            f".//{pfx}RltdPties/{pfx}Dbtr/{pfx}Pty/{pfx}Nm",
-                            f".//{pfx}RltdPties/{pfx}Dbtr/{pfx}Nm",
-                        ],
-                    )
-                )
-                purpose = _find_text(
+                # Gegenpartei je nach Richtung: bei einer Gutschrift ist es der
+                # Zahler (Dbtr), bei einer Belastung der Empfaenger (Cdtr).
+                # Vorher stand immer zuerst Cdtr - bei Gutschriften also der
+                # eigene Kontoinhaber, und jeder Geldeingang hiess wie man selbst.
+                own_side, other_side = ("Dbtr", "Cdtr") if is_credit else ("Cdtr", "Dbtr")
+                payee = _find_text(
                     tx_dtls,
                     ns,
                     [
-                        f".//{pfx}RmtInf/{pfx}Ustrd",
-                        f".//{pfx}RmtInf/{pfx}Strd/{pfx}CdtrRefInf/{pfx}Ref",
+                        f".//{pfx}RltdPties/{pfx}{own_side}/{pfx}Pty/{pfx}Nm",
+                        f".//{pfx}RltdPties/{pfx}{own_side}/{pfx}Nm",
+                        f".//{pfx}RltdPties/{pfx}Ultmt{own_side}/{pfx}Pty/{pfx}Nm",
+                        f".//{pfx}RltdPties/{pfx}Ultmt{own_side}/{pfx}Nm",
+                        f".//{pfx}RltdPties/{pfx}{other_side}/{pfx}Pty/{pfx}Nm",
+                        f".//{pfx}RltdPties/{pfx}{other_side}/{pfx}Nm",
                     ],
                 )
-                ref = _find_text(
-                    tx_dtls,
-                    ns,
-                    [
-                        f".//{pfx}Refs/{pfx}EndToEndId",
-                        f".//{pfx}Refs/{pfx}AcctSvcrRef",
-                        f".//{pfx}Refs/{pfx}TxId",
-                    ],
+                counterparty_iban = _find_text(
+                    tx_dtls, ns, [f".//{pfx}RltdPties/{pfx}{own_side}Acct/{pfx}Id/{pfx}IBAN"]
                 )
+                # Mehrere Ustrd-Elemente sind ein fortlaufender Text (je 140
+                # Zeichen); nur das erste zu nehmen schnitt Verwendungszwecke ab.
+                unstructured = [
+                    node.text.strip()
+                    for node in tx_dtls.findall(f".//{pfx}RmtInf/{pfx}Ustrd", ns)
+                    if node.text and node.text.strip()
+                ]
+                purpose = " ".join(unstructured) or _find_text(
+                    tx_dtls, ns, [f".//{pfx}RmtInf/{pfx}Strd/{pfx}CdtrRefInf/{pfx}Ref"]
+                )
+                for path in (
+                    f".//{pfx}Refs/{pfx}EndToEndId",
+                    f".//{pfx}Refs/{pfx}AcctSvcrRef",
+                    f".//{pfx}Refs/{pfx}TxId",
+                ):
+                    ref = clean_reference(_find_text(tx_dtls, ns, [path]))
+                    if ref:
+                        break
                 if not bank_transaction_code:
                     bank_transaction_code = _extract_bank_transaction_code(tx_dtls, ns, pfx)
 
             if not ref:
-                ref = _find_text(ntry, ns, [f"{pfx}NtryRef", f"{pfx}AcctSvcrRef"])
+                ref = clean_reference(
+                    _find_text(ntry, ns, [f"{pfx}NtryRef", f"{pfx}AcctSvcrRef"])
+                )
+
+            booking_text = _find_text(ntry, ns, [f"{pfx}AddtlNtryInf"])
+            if not purpose and booking_text:
+                purpose = booking_text
+
+            # Fuer die Ansicht "Originalspalten" im Importdialog: ohne raw
+            # blieb sie bei camt leer.
+            raw = {
+                "Buchungsdatum": booked_date.isoformat(),
+                "Valuta": value_date.isoformat() if value_date else "",
+                "Betrag": raw_amt,
+                "Waehrung": currency,
+                "Gegenpartei": payee or "",
+                "IBAN Gegenpartei": counterparty_iban or "",
+                "Verwendungszweck": purpose or "",
+                "Buchungstext": booking_text or "",
+                "Referenz": ref or "",
+                "Geschaeftsvorfall": bank_transaction_code or "",
+            }
 
             results.append(
                 CanonicalTransaction(
@@ -199,6 +239,7 @@ class CamtParser:
                     purpose=purpose,
                     external_reference=ref,
                     bank_transaction_code=bank_transaction_code,
+                    raw=raw,
                 )
             )
 

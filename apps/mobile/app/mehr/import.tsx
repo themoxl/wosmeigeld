@@ -3,6 +3,7 @@ import { Stack } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ImportRow, ImportRun, RowStatus } from "../../src/api/types";
+import { BankFetchCard } from "../../src/components/BankFetchCard";
 import { InlineQueryState } from "../../src/components/InlineQueryState";
 import { OptionList } from "../../src/components/OptionList";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
@@ -206,6 +207,14 @@ export default function ImportScreen() {
       <Stack.Screen options={{ title: "Import" }} />
       <ScreenContainer>
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+          <BankFetchCard
+            onReview={(runId) => {
+              setErrorMessage(null);
+              setCommitSuccessMessage(null);
+              setActiveRunId(runId);
+            }}
+          />
+
           <Card>
             <CardLabel>1. Dateiauswahl</CardLabel>
             <Text style={[styles.hintText, { color: theme.textSecondary }]}>

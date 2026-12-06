@@ -7,6 +7,7 @@ from app.api.v1.routes import (
     analytics,
     assistant,
     backup,
+    bank,
     budgets,
     categories,
     category_operations,
@@ -70,6 +71,7 @@ router.include_router(category_operations.router)
 router.include_router(transactions.router)
 router.include_router(transfers.router)
 router.include_router(imports.router)
+router.include_router(bank.router)
 router.include_router(rules.router)
 router.include_router(contracts.router)
 router.include_router(people.router)

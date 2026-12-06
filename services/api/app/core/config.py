@@ -76,6 +76,11 @@ class Settings(BaseSettings):
 
     lm_studio_base_url: str = "http://host.docker.internal:1234/v1"
 
+    # Bankabruf per FinTS: die Produkt-ID der Registrierung bei der Deutschen
+    # Kreditwirtschaft. Die API braucht nur, OB sie gesetzt ist (Einrichtung
+    # anbieten oder erklaeren, was fehlt); benutzt wird sie im Worker.
+    fints_product_id: str = ""
+
     # Basis-URL der selbstgehosteten SearXNG-Instanz fuer die optionale
     # Websuche der KI-Kostenschaetzung (Vorhaben-Modul). Leer = keine
     # Umgebungsvorgabe - anders als LM Studio gibt es dafuer keinen

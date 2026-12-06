@@ -27,8 +27,10 @@ if str(worker_dir) not in sys.path:
 
 from worker.actors import process_import as process_import_actor  # noqa: E402
 from worker.actors import reconcile_contracts as reconcile_contracts_actor  # noqa: E402
+from worker.actors import run_bank_fetch as bank_fetch_actor  # noqa: E402
 
 __all__ = [
+    "bank_fetch_actor",
     "enqueue_contract_reconcile",
     "process_import_actor",
     "reconcile_contracts_actor",

@@ -99,3 +99,12 @@ describe("useNotificationResponseRouter – Versicherungen", () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 });
+
+describe("useNotificationResponseRouter – Bankabruf", () => {
+  it("fuehrt bank_fetch auf den Importbildschirm", () => {
+    // TAN-Freigabe und fertiger Abruf werden dort beantwortet; der Worker
+    // sendet {type: "bank_fetch", connection_id} (worker/bank/runner.py).
+    antippen({ type: "bank_fetch", connection_id: "c-1" });
+    expect(mockPush).toHaveBeenCalledWith("/mehr/import");
+  });
+});

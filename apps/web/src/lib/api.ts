@@ -25,6 +25,13 @@ import type {
   AssetDebtCreateInput,
   AssetDebtUpdateInput,
   AssetValuation,
+  BankAccountLinkUpdateInput,
+  BankConnection,
+  BankConnectionCreateInput,
+  BankConnectionUpdateInput,
+  BankFetchRun,
+  BankOverview,
+  BankRunKind,
   BudgetAllocationInput,
   BudgetSummary,
   BulkAssignActualsRequest,
@@ -1413,6 +1420,129 @@ export function updateMappingProfile(
     method: "PATCH",
     body: JSON.stringify(input),
   });
+}
+
+// ---------------------------------------------------------------------------
+// Bankabruf (FinTS): Verbindungen, Kontenzuordnung, Durchlaeufe
+// ---------------------------------------------------------------------------
+//
+// Der Bankverkehr selbst laeuft im Worker. Diese Endpunkte legen Durchlaeufe
+// an; verfolgt wird ein Durchlauf ueber getBankOverview (latest_run). Alle
+// Fehler tragen einen deutschen `detail`-Text, der direkt anzeigbar ist (z. B.
+// 409 "Es laeuft bereits ein Abruf").
+
+/**
+ * Alle Bankverbindungen des Haushalts samt Konten und letztem Durchlauf
+ * (GET /v1/bank-connections, jedes Mitglied). `available` ist false, solange
+ * der Server kein FinTS kann - `unavailable_reason` sagt dann, warum.
+ */
+export function getBankOverview(token: string, householdId: string): Promise<BankOverview> {
+  return apiFetch<BankOverview>("/v1/bank-connections", { token, householdId });
+}
+
+/** Legt eine Verbindung an; die Einrichtung startet serverseitig sofort (nur Owner). */
+export function createBankConnection(
+  token: string,
+  householdId: string,
+  input: BankConnectionCreateInput,
+): Promise<BankConnection> {
+  return apiFetch<BankConnection>("/v1/bank-connections", {
+    token,
+    householdId,
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/**
+ * Aendert nur die mitgeschickten Felder (nur Owner). Neue Zugangsdaten, ein
+ * TAN-Verfahren/-Medium oder eine neue PIN nach einer Sperre starten
+ * serverseitig gleich einen Einrichtungslauf.
+ */
+export function updateBankConnection(
+  token: string,
+  householdId: string,
+  connectionId: string,
+  input: BankConnectionUpdateInput,
+): Promise<BankConnection> {
+  return apiFetch<BankConnection>(`/v1/bank-connections/${connectionId}`, {
+    token,
+    householdId,
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+/** Entfernt Verbindung, PIN und Kontenzuordnung; Importe und Buchungen bleiben (204). */
+export function deleteBankConnection(
+  token: string,
+  householdId: string,
+  connectionId: string,
+): Promise<void> {
+  return apiFetch<void>(`/v1/bank-connections/${connectionId}`, {
+    token,
+    householdId,
+    method: "DELETE",
+  });
+}
+
+/**
+ * Ordnet ein Bankkonto einem Konto der App zu (account_id null = nicht
+ * abrufen) oder schaltet seinen Abruf aus (nur Owner). 409, wenn das Konto
+ * schon an einem anderen Bankkonto haengt.
+ */
+export function updateBankAccountLink(
+  token: string,
+  householdId: string,
+  connectionId: string,
+  linkId: string,
+  input: BankAccountLinkUpdateInput,
+): Promise<BankConnection> {
+  return apiFetch<BankConnection>(`/v1/bank-connections/${connectionId}/accounts/${linkId}`, {
+    token,
+    householdId,
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+/**
+ * Stoesst einen Durchlauf an (202): "fetch" = Umsaetze jetzt abrufen (Editor
+ * oder Owner), "setup" = Einrichtung erneut versuchen bzw. Kontenliste neu
+ * laden (nur Owner). 409, wenn schon einer laeuft oder die Einrichtung fehlt.
+ */
+export function requestBankRun(
+  token: string,
+  householdId: string,
+  connectionId: string,
+  kind: BankRunKind,
+): Promise<BankFetchRun> {
+  return apiFetch<BankFetchRun>(`/v1/bank-connections/${connectionId}/runs`, {
+    token,
+    householdId,
+    method: "POST",
+    body: JSON.stringify({ kind }),
+  });
+}
+
+/** Die letzten Durchlaeufe einer Verbindung (neueste zuerst). */
+export function listBankRuns(
+  token: string,
+  householdId: string,
+  connectionId: string,
+): Promise<BankFetchRun[]> {
+  return apiFetch<BankFetchRun[]>(`/v1/bank-connections/${connectionId}/runs`, {
+    token,
+    householdId,
+  });
+}
+
+export function getBankRun(
+  token: string,
+  householdId: string,
+  runId: string,
+): Promise<BankFetchRun> {
+  return apiFetch<BankFetchRun>(`/v1/bank-connections/runs/${runId}`, { token, householdId });
 }
 
 // ---------------------------------------------------------------------------

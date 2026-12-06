@@ -221,6 +221,31 @@ export type ImportMappingSuggestion = components["schemas"]["ImportMappingSugges
 export type MappingSuggestionReason = ImportMappingSuggestion["reason"];
 
 // ---------------------------------------------------------------------------
+// Bankabruf (FinTS)
+// ---------------------------------------------------------------------------
+
+// Die PIN kommt nie zurueck, nur `pin_stored`. `setup_step` leitet der Server
+// ab - die Oberflaeche zeigt nur den passenden Schritt und baut keine Regeln
+// nach (services/api/app/services/bank_service.py::_setup_step).
+export type BankOverview = components["schemas"]["BankOverview"];
+export type BankConnection = components["schemas"]["BankConnection"];
+export type BankConnectionStatus = BankConnection["status"];
+// finanzblick (Vorgabe): der Server holt den CSV-Export des buhl:Kontos,
+// finanzblick haelt die Bankkonten selbst aktuell. FinTS: direkt zur Bank.
+export type BankProvider = BankConnection["provider"];
+export type BankSetupStep = BankConnection["setup_step"];
+export type BankAccountLink = components["schemas"]["BankAccountLink"];
+export type BankTanOption = components["schemas"]["BankTanOption"];
+export type BankFetchRun = components["schemas"]["BankFetchRun"];
+export type BankFetchRunStatus = BankFetchRun["status"];
+export type BankFetchRunAccountResult = components["schemas"]["BankFetchRunAccountResult"];
+export type BankConnectionCreateInput = components["schemas"]["BankConnectionCreate"];
+export type BankConnectionUpdateInput = components["schemas"]["BankConnectionUpdate"];
+export type BankAccountLinkUpdateInput = components["schemas"]["BankAccountLinkUpdate"];
+// `kind` hat serverseitig einen Default ("fetch") und ist deshalb optional.
+export type BankRunKind = NonNullable<components["schemas"]["BankRunCreate"]["kind"]>;
+
+// ---------------------------------------------------------------------------
 // Regelengine, Review-Inbox & Fixkosten
 // ---------------------------------------------------------------------------
 

@@ -104,11 +104,36 @@ def _import_facts() -> tuple[str, ...]:
     return (
         "Formate (werden erkannt): " + "; ".join(IMPORT_FORMATS.values()) + ".",
         f"Höchstens {IMPORT_MAX_FILE_MB} MB und {_count(IMPORT_MAX_ROWS)} Zeilen je Datei.",
-        "Eine direkte Bankverbindung (FinTS/HBCI oder PSD2) gibt es nicht - Kontoauszüge "
-        "kommen als Datei aus dem Online-Banking.",
+        "Umsätze lassen sich auch automatisch holen - über finanzblick oder direkt per FinTS, "
+        "eingerichtet unter Einstellungen › Bankverbindungen. Auch diese Buchungen kommen hier "
+        "erst zur Prüfung.",
         "Schon gebuchte Zeilen erkennt der Import als mögliche Dubletten, Gegenbuchungen auf "
         "eigenen Konten als mögliche Umbuchungen.",
     )
+
+
+def _bank_facts() -> tuple[str, ...]:
+    facts = [
+        "Nichts wird automatisch gebucht: jeder Abruf landet unter Importe zur Prüfung; "
+        "schon Bekanntes erkennt die Dublettenerkennung.",
+        "Über finanzblick kommt, was finanzblick selbst schon abgerufen hat - auch von Banken "
+        "ohne FinTS, etwa Kreditkartenbanken. Ist ein Konto dort nicht aktuell, steht ein "
+        "Hinweis dabei.",
+        "Die Zwei-Faktor-Anmeldung des buhl:Kontos muss für den Abruf über finanzblick aus "
+        "sein.",
+        "Lehnt finanzblick das Passwort oder die Bank die PIN ab, hält der Abruf an, bis neue "
+        "Zugangsdaten hinterlegt sind - kein weiterer Versuch, der den Zugang sperren könnte.",
+        "Passwort und PIN liegen nur verschlüsselt auf dem Server und werden nie angezeigt.",
+        "Bei FinTS verlangt die Bank alle 90 bis 180 Tage eine Freigabe in der Banking-App "
+        "(pushTAN, SecureGo plus; keine eingetippte TAN).",
+    ]
+    if not get_settings().fints_product_id.strip():
+        facts.append(
+            "Der direkte Weg per FinTS ist auf diesem Server nicht eingerichtet (es fehlt die "
+            "FinTS-Produkt-ID der Deutschen Kreditwirtschaft); über finanzblick geht es "
+            "trotzdem.",
+        )
+    return tuple(facts)
 
 
 def _document_facts() -> tuple[str, ...]:
@@ -222,6 +247,25 @@ GUIDE: Final[tuple[GuideTopic, ...]] = (
         ),
         facts=_import_facts,
         links=lambda: (links.imports_home(), links.review_inbox()),
+    ),
+    GuideTopic(
+        key="bankabruf",
+        title="Umsätze automatisch von der Bank holen",
+        where="Einstellungen › Bankverbindungen",
+        steps=(
+            "In finanzblick (kostenlos) die Bankkonten anlegen, dort die PINs speichern und "
+            "unter Profil › Einstellungen › Umsatzabfrage & Benachrichtigung die automatische "
+            "Abfrage einschalten.",
+            "„Bankverbindung hinzufügen“, „Über finanzblick“: E-Mail und Passwort des "
+            "buhl:Kontos.",
+            "Jedes finanzblick-Konto einem Konto der App zuordnen.",
+            "„Jetzt abrufen“ oder täglich zur eingestellten Uhrzeit (Vorgabe 6 Uhr); die "
+            "Buchungen liegen danach unter Importe zur Prüfung.",
+            "Alternativ „Direkt per FinTS“: Bankleitzahl, FinTS-Adresse, Anmeldename und PIN, "
+            "dann einmal in der Banking-App freigeben.",
+        ),
+        facts=_bank_facts,
+        links=lambda: (links.settings("bank"), links.imports_home()),
     ),
     GuideTopic(
         key="dokumente",
@@ -352,6 +396,14 @@ _ALIASES: Final = {
     "kontoauszug": "kontoauszuege",
     "bankimport": "kontoauszuege",
     "csv": "kontoauszuege",
+    "bankabruf": "bankabruf",
+    "bankverbindung": "bankabruf",
+    "bankverbindungen": "bankabruf",
+    "fints": "bankabruf",
+    "finanzblick": "bankabruf",
+    "hbci": "bankabruf",
+    "kontoabruf": "bankabruf",
+    "pushtan": "bankabruf",
     "dokument": "dokumente",
     "dms": "dokumente",
     "ablage": "dokumente",
