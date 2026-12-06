@@ -33,6 +33,8 @@ from .const import (
     CONF_CATEGORIES,
     CONF_HOUSEHOLD_ID,
     CONF_HOUSEHOLD_LABEL,
+    CONF_PANEL,
+    CONF_PANEL_URL,
     CONF_PREFIX,
     CONF_SCAN_INTERVAL,
     CONF_SYNC_INTERVAL,
@@ -47,6 +49,7 @@ from .const import (
     MAX_SYNC_INTERVAL,
     MIN_SCAN_INTERVAL,
     MIN_SYNC_INTERVAL,
+    SCOPE_LOGIN,
     WRITE_SCOPES,
 )
 from .protocol import (
@@ -125,8 +128,9 @@ def _data_schema(
     current: dict[str, Any],
     *,
     prefix: str | None,
+    base_url: str,
 ) -> vol.Schema:
-    """Categories, intervals and (if granted) the explicit write switch."""
+    """Categories, intervals and (if granted) the write switch and the sidebar panel."""
     available = allowed_categories(status.capabilities)
     fields: dict[Any, Any] = {}
     if available:
@@ -155,7 +159,34 @@ def _data_schema(
         fields[vol.Required(CONF_ALLOW_WRITE, default=current.get(CONF_ALLOW_WRITE, False))] = (
             BooleanSelector()
         )
+    if SCOPE_LOGIN in status.capabilities:
+        fields[vol.Optional(CONF_PANEL, default=current.get(CONF_PANEL, False))] = BooleanSelector()
+        fields[vol.Optional(CONF_PANEL_URL, default=current.get(CONF_PANEL_URL) or base_url)] = (
+            TextSelector(TextSelectorConfig(type=TextSelectorType.URL))
+        )
     return vol.Schema(fields)
+
+
+def _panel_options(user_input: dict[str, Any], status: Status) -> dict[str, Any]:
+    """Sidebar panel only with the explicit ``ha.login`` grant.
+
+    The panel address is the one the *browser* opens - often not the one Home
+    Assistant uses (e.g. http://wosmeigeld:8080 internally, an HTTPS name outside).
+    """
+    if SCOPE_LOGIN not in status.capabilities:
+        return {}
+    options: dict[str, Any] = {CONF_PANEL: False}
+    raw_url = user_input.get(CONF_PANEL_URL)
+    if isinstance(raw_url, str) and raw_url.strip():
+        try:
+            options[CONF_PANEL_URL] = normalize_url(raw_url, allow_http=True)
+        except ProtocolError:
+            raise ProtocolError("invalid_panel_url") from None
+    if user_input.get(CONF_PANEL):
+        if CONF_PANEL_URL not in options:
+            raise ProtocolError("invalid_panel_url")
+        options[CONF_PANEL] = True
+    return options
 
 
 def _options_from_input(user_input: dict[str, Any], status: Status) -> dict[str, Any]:
@@ -176,7 +207,12 @@ def _options_from_input(user_input: dict[str, Any], status: Status) -> dict[str,
         CONF_SYNC_INTERVAL: sync,
         CONF_SCAN_INTERVAL: scan,
         CONF_ALLOW_WRITE: bool(user_input.get(CONF_ALLOW_WRITE, False)) and write_granted,
+        **_panel_options(user_input, status),
     }
+
+
+def _options_error(err: ProtocolError) -> str:
+    return "invalid_panel_url" if str(err) == "invalid_panel_url" else "invalid_options"
 
 
 class WosmeigeldConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -250,7 +286,7 @@ class WosmeigeldConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = (
                     str(err)
                     if str(err) in ("invalid_prefix", "prefix_in_use")
-                    else "invalid_options"
+                    else _options_error(err)
                 )
                 prefix = str(user_input.get(CONF_PREFIX, prefix))
             else:
@@ -261,7 +297,12 @@ class WosmeigeldConfigFlow(ConfigFlow, domain=DOMAIN):
                 )
         return self.async_show_form(
             step_id="data",
-            data_schema=_data_schema(status, user_input or {}, prefix=prefix),
+            data_schema=_data_schema(
+                status,
+                user_input or {},
+                prefix=prefix,
+                base_url=self._connection[CONF_BASE_URL],
+            ),
             errors=errors,
             description_placeholders={
                 "household": status.household_label,
@@ -360,7 +401,7 @@ class WosmeigeldConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class WosmeigeldOptionsFlow(OptionsFlow):
-    """Change categories, intervals and the write switch without a new token."""
+    """Change categories, intervals, the write switch and the panel without a new token."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         entry = self.config_entry
@@ -375,13 +416,18 @@ class WosmeigeldOptionsFlow(OptionsFlow):
         if user_input is not None:
             try:
                 options = _options_from_input(user_input, status)
-            except ProtocolError:
-                errors["base"] = "invalid_options"
+            except ProtocolError as err:
+                errors["base"] = _options_error(err)
             else:
                 return self.async_create_entry(title="", data=options)
         return self.async_show_form(
             step_id="init",
-            data_schema=_data_schema(status, user_input or dict(entry.options), prefix=None),
+            data_schema=_data_schema(
+                status,
+                user_input or dict(entry.options),
+                prefix=None,
+                base_url=entry.data[CONF_BASE_URL],
+            ),
             errors=errors,
             description_placeholders={
                 "household": status.household_label,

@@ -55,8 +55,13 @@ def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
 
 @pytest.fixture(autouse=True)
 async def setup_core(hass: HomeAssistant) -> None:
-    """The conversation dependency needs the core component, as in a real installation."""
+    """The conversation dependency needs the core component, as in a real installation.
+
+    The frontend component serves the hass_frontend package, which the test environment does not
+    ship; the sidebar panel only needs its panel registry, so frontend counts as set up.
+    """
     assert await async_setup_component(hass, "homeassistant", {})
+    hass.config.components.add("frontend")
 
 
 @pytest.fixture(autouse=True)

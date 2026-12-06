@@ -17,6 +17,7 @@ from .protocol import (
     TheaRun,
     normalize_url,
     parse_changes,
+    parse_login_link,
     parse_options,
     parse_snapshot,
     parse_status,
@@ -44,6 +45,9 @@ SAFE_ERROR_CODES = frozenset(
         "ha_ai_unreachable",
         "ha_ai_cloud_consent_required",
         "ha_ai_busy",
+        "ha_login_unavailable",
+        "ha_login_failed",
+        "ha_login_no_email",
         "not_found",
     }
 )
@@ -197,3 +201,7 @@ class WosmeigeldClient:
 
     async def thea_run(self, run_id: str) -> TheaRun:
         return parse_thea_run(await self._json("GET", f"/thea/runs/{quote(run_id, safe='')}"))
+
+    async def login_link(self) -> tuple[str, str]:
+        """Hashed one-time code and its type for the sidebar panel (scope ``ha.login``)."""
+        return parse_login_link(await self._json("POST", "/login-link"))

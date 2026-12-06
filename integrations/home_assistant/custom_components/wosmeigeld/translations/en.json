@@ -24,14 +24,18 @@
           "prefix": "Entity ID prefix",
           "sync_interval": "Check for changes every",
           "scan_interval": "Full refresh at the latest every",
-          "allow_write_actions": "Allow write actions from Home Assistant"
+          "allow_write_actions": "Allow write actions from Home Assistant",
+          "panel": "Show the whole Finanzplaner in the sidebar (automatic login)",
+          "panel_url": "wosmeigeld address in the browser"
         },
         "data_description": {
           "categories": "Only areas the access grants are listed. An empty selection keeps the connection for actions only.",
           "prefix": "Entities are named like sensor.wosmeigeld_kontostand_gesamt. The ready-made dashboard expects the default \"wosmeigeld\". Cannot be changed later.",
           "sync_interval": "A tiny request that only reports whether something changed in wosmeigeld; then all data is reloaded.",
           "scan_interval": "Reload everything regularly even without changes, e.g. for days until a payment.",
-          "allow_write_actions": "Second explicit approval: only then may automations and scripts record expenses or notes. Payments or bank transfers are never possible."
+          "allow_write_actions": "Second explicit approval: only then may automations and scripts record expenses or notes. Payments or bank transfers are never possible.",
+          "panel": "Admins only. Home Assistant logs the panel in with the account that created this access – with all rights of that account, not just the granted areas. Only for a Home Assistant that only you administer. The access token itself never reaches the browser.",
+          "panel_url": "The address your browser opens (often not the one Home Assistant uses), e.g. https://finanzplaner.example.ts.net:8444. Supabase Auth must allow it as a redirect target, and the server must allow Home Assistant to embed it."
         }
       },
       "reauth_confirm": {
@@ -70,7 +74,8 @@
       "invalid_prefix": "Use lower-case letters, digits and underscores, starting with a letter (max. 31 characters).",
       "prefix_in_use": "This prefix is already used by another wosmeigeld connection.",
       "invalid_options": "Select only granted areas and intervals within the allowed ranges.",
-      "rate_limited": "Too many requests. Please try again in a minute."
+      "rate_limited": "Too many requests. Please try again in a minute.",
+      "invalid_panel_url": "Enter the browser address of wosmeigeld (http or https, host and optionally port, without path, query or credentials)."
     },
     "abort": {
       "already_configured": "This household and person are already connected.",
@@ -87,18 +92,23 @@
           "categories": "Data areas",
           "sync_interval": "Check for changes every",
           "scan_interval": "Full refresh at the latest every",
-          "allow_write_actions": "Allow write actions from Home Assistant"
+          "allow_write_actions": "Allow write actions from Home Assistant",
+          "panel": "Show the whole Finanzplaner in the sidebar (automatic login)",
+          "panel_url": "wosmeigeld address in the browser"
         },
         "data_description": {
           "categories": "Only areas the access currently grants are listed.",
           "sync_interval": "A tiny request that only reports whether something changed.",
           "scan_interval": "Reload everything regularly even without changes.",
-          "allow_write_actions": "Only then may automations and scripts record expenses or notes. Payments are never possible."
+          "allow_write_actions": "Only then may automations and scripts record expenses or notes. Payments are never possible.",
+          "panel": "Admins only. Home Assistant logs the panel in with the account that created this access – with all rights of that account, not just the granted areas. Only for a Home Assistant that only you administer. The access token itself never reaches the browser.",
+          "panel_url": "The address your browser opens (often not the one Home Assistant uses), e.g. https://finanzplaner.example.ts.net:8444. Supabase Auth must allow it as a redirect target, and the server must allow Home Assistant to embed it."
         }
       }
     },
     "error": {
-      "invalid_options": "Select only granted areas and intervals within the allowed ranges."
+      "invalid_options": "Select only granted areas and intervals within the allowed ranges.",
+      "invalid_panel_url": "Enter the browser address of wosmeigeld (http or https, host and optionally port, without path, query or credentials)."
     },
     "abort": {
       "cannot_connect": "wosmeigeld could not be reached.",

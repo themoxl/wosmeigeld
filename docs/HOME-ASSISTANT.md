@@ -4,7 +4,9 @@ wosmeigeld und Home Assistant arbeiten in beide Richtungen zusammen. Home
 Assistant zeigt Kontostände, Budgets, anstehende Zahlungen, Sparziele und die
 Liquiditätsprognose als Sensoren, löst Automationen bei Budgetüberschreitungen
 oder fälligen Zahlungen aus und kann – wenn du es ausdrücklich freigibst –
-Ausgaben und Notizen erfassen oder Thea nach einem Finanzbericht fragen.
+Ausgaben und Notizen erfassen oder Thea nach einem Finanzbericht fragen. Auf
+Wunsch zeigt Home Assistant sogar den ganzen Finanzplaner in seiner
+Seitenleiste und meldet dich dort automatisch an (Abschnitt 8).
 
 wosmeigeld bleibt dabei die führende Quelle. Die Integration ist eine native
 Home-Assistant-Erweiterung (`custom_components/wosmeigeld`) mit eigenem
@@ -87,28 +89,34 @@ diesem Haushalt sieht – und die Freigaben schränken weiter ein.
 - **Zugangsverwaltung:** Jede Person sieht ihre eigenen Zugänge mit „zuletzt
   verbunden“ und der Home-Assistant-Version. Der **Owner** sieht alle Zugänge
   des Haushalts, kann jeden widerrufen und fremde Zugänge **nur einschränken** –
-  Cloud-KI oder Schreibrechte im Namen eines anderen Mitglieds freizugeben ist
-  nicht möglich. Ein widerrufener Zugang bleibt widerrufen.
+  Cloud-KI, Schreibrechte oder die Anmeldung der ganzen App im Namen eines
+  anderen Mitglieds freizugeben ist nicht möglich. Ein widerrufener Zugang
+  bleibt widerrufen.
 - **Gesperrte Konten:** Wird ein Konto in der Anmeldung (Supabase Auth)
   gesperrt oder gelöscht, erlöschen auch seine Zugänge.
 
-| Freigabe                                  | Bedeutung                                                      |
-| ----------------------------------------- | -------------------------------------------------------------- |
-| Verbindung (`ha.read`)                    | Status und Verbindungstest, immer enthalten                    |
-| Kontostände (`ha.accounts`)               | Saldo je Konto, Summe, Liquidität                              |
-| Einnahmen & Ausgaben (`ha.cashflow`)      | Monatssummen, Sparquote, 6-Monats-Verlauf                      |
-| Budgets (`ha.budgets`)                    | Plan, Verbrauch, Rest je Kategorie, Überschreitungen           |
-| Verträge & Abos (`ha.contracts`)          | Fixkosten, Abonnements, Laufzeitenden, Kündigungsfristen       |
-| Anstehende Zahlungen (`ha.payments`)      | Zahlungen und Eingänge der nächsten 30 Tage                    |
-| Sparziele & Rücklagen (`ha.savings`)      | Fortschritt je Sparziel, Rücklagentöpfe                        |
-| Vermögen & Schulden (`ha.wealth`)         | Nettovermögen, Vermögen, Schulden je Position                  |
-| Prognose (`ha.forecast`)                  | Liquiditätsvorschau, Tiefststand, Warnungen                    |
-| Hinweise (`ha.notifications`)             | Review-Inbox, Dokumentfristen, Hinweis-Ereignisse              |
-| Notizen lesen (`ha.notes`)                | offene Notizen                                                 |
-| Thea fragen (`ha.thea`)                   | Fragen und KI-Berichte (siehe Abschnitt 6)                     |
-| Cloud-Anbieter erlauben (`ha.thea.cloud`) | Thea darf über Home Assistant auch einen Cloud-Anbieter nutzen |
-| Ausgaben erfassen (`ha.write.expense`)    | Buchung anlegen – nur owner/editor                             |
-| Notizen erfassen (`ha.write.note`)        | Notiz anlegen – nur owner/editor                               |
+| Freigabe                                             | Bedeutung                                                                             |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Verbindung (`ha.read`)                               | Status und Verbindungstest, immer enthalten                                           |
+| Kontostände (`ha.accounts`)                          | Saldo je Konto, Summe, Liquidität                                                     |
+| Einnahmen & Ausgaben (`ha.cashflow`)                 | Monatssummen, Sparquote, 6-Monats-Verlauf                                             |
+| Budgets (`ha.budgets`)                               | Plan, Verbrauch, Rest je Kategorie, Überschreitungen                                  |
+| Verträge & Abos (`ha.contracts`)                     | Fixkosten, Abonnements, Laufzeitenden, Kündigungsfristen                              |
+| Anstehende Zahlungen (`ha.payments`)                 | Zahlungen und Eingänge der nächsten 30 Tage                                           |
+| Sparziele & Rücklagen (`ha.savings`)                 | Fortschritt je Sparziel, Rücklagentöpfe                                               |
+| Vermögen & Schulden (`ha.wealth`)                    | Nettovermögen, Vermögen, Schulden je Position                                         |
+| Prognose (`ha.forecast`)                             | Liquiditätsvorschau, Tiefststand, Warnungen                                           |
+| Hinweise (`ha.notifications`)                        | Review-Inbox, Dokumentfristen, Hinweis-Ereignisse                                     |
+| Notizen lesen (`ha.notes`)                           | offene Notizen                                                                        |
+| Thea fragen (`ha.thea`)                              | Fragen und KI-Berichte (siehe Abschnitt 6)                                            |
+| Cloud-Anbieter erlauben (`ha.thea.cloud`)            | Thea darf über Home Assistant auch einen Cloud-Anbieter nutzen                        |
+| Ausgaben erfassen (`ha.write.expense`)               | Buchung anlegen – nur owner/editor                                                    |
+| Notizen erfassen (`ha.write.note`)                   | Notiz anlegen – nur owner/editor                                                      |
+| Ganzer Finanzplaner in der Seitenleiste (`ha.login`) | Home Assistant meldet den Browser mit deinem Konto in der ganzen App an (Abschnitt 8) |
+
+„Ganzer Finanzplaner in der Seitenleiste“ steckt in keiner Voreinstellung
+(auch nicht in „Alles lesen“) und ist die einzige Freigabe, die mehr öffnet als
+die Home-Assistant-Schnittstelle.
 
 Schreibaktionen sind doppelt abgesichert: Sie brauchen die Freigabe im Zugang
 **und** die Option „Schreibaktionen erlauben“ in den Optionen der Integration
@@ -232,7 +240,65 @@ Synchronisieren. Kommen später Konten oder Budgets dazu, die Vorlage einfach
 neu erzeugen. Eine allgemeine Vorlage ohne Haushaltsbezug liegt im ZIP unter
 `dashboards/wosmeigeld.yaml`.
 
-## 8. Datenschutz
+## 8. Ganzer Finanzplaner in der Seitenleiste
+
+Statt eines Dashboards kann Home Assistant die ganze Weboberfläche als Panel
+**„Finanzplaner“** in seiner Seitenleiste zeigen – angemeldet ohne
+Passworteingabe.
+
+**Was das bedeutet:** Wer in diesem Home Assistant Administrator ist, öffnet den
+Finanzplaner mit deinem Konto und **allen Rechten deines Kontos** – nicht nur
+mit den Bereichen des Zugangs, und auch in weiteren Haushalten, in denen du
+Mitglied bist. Richte das nur in einem Home Assistant ein, das nur du
+verwaltest.
+
+**Einrichten:**
+
+1. In wosmeigeld unter **Einstellungen → Home Assistant** einen Zugang mit
+   **„Ganzer Finanzplaner in der Seitenleiste“** erstellen oder die Freigabe
+   beim eigenen Zugang ergänzen („Berechtigungen bearbeiten“). Nur die Person,
+   der der Zugang gehört, kann sie vergeben.
+2. In Home Assistant **Einstellungen → Geräte & Dienste → wosmeigeld →
+   Konfigurieren**: **„Ganzen Finanzplaner in der Seitenleiste zeigen“**
+   einschalten und die **Adresse von wosmeigeld im Browser** eintragen – die
+   Adresse, die dein Browser öffnet, z. B.
+   `https://finanzplaner.example.ts.net:8444`. Sie ist oft nicht dieselbe wie
+   die, über die Home Assistant wosmeigeld erreicht (Abschnitt 2).
+3. Das Panel erscheint für Administratoren unter `/finanzplaner`. Belegt dort
+   schon ein Dashboard die Adresse, bleibt das Panel weg (Hinweis im Log von
+   Home Assistant). Es zeigt immer nur eine wosmeigeld-Verbindung.
+
+**So läuft die Anmeldung:** Das Panel fragt Home Assistant nach einer
+Anmeldeadresse. Home Assistant holt mit dem Zugangsschlüssel bei wosmeigeld
+einen Einmal-Code (`POST /v1/home-assistant/login-link`) und öffnet
+`<Browser-Adresse>/auth/v1/verify?…`. Supabase Auth prüft den Code und leitet
+mit einer neuen Sitzung in die App zurück. Der Zugangsschlüssel kommt nie in den
+Browser; der Code gilt nur einmal. Die App behält ihre Sitzung im eigenen
+Speicher, deshalb holt das Panel höchstens alle 7 Tage einen neuen Code –
+**„Neu anmelden“** oben rechts holt sofort einen. Klappt die automatische
+Anmeldung nicht, zeigt das Panel einen Hinweis und die normale Anmeldeseite.
+
+**Voraussetzungen auf dem Server:**
+
+- `SUPABASE_SERVICE_ROLE_KEY` ist für die API gesetzt (`.env` oder
+  Secret-Datei). Ohne ihn meldet die API `ha_login_unavailable`. Der Einmal-Code
+  wird wie ein Link aus „Passwort vergessen“ gespeichert – ein noch offener
+  Link zum Zurücksetzen des Passworts wird damit ungültig.
+- Unter `<Browser-Adresse>/auth/v1/` antwortet Supabase Auth, z. B. weil der
+  Reverse Proxy `/auth/v1/*` dorthin weiterleitet. Der Einmal-Link führt genau
+  dorthin.
+- Supabase Auth erlaubt die Browser-Adresse als Ziel nach der Anmeldung:
+  Entweder hat sie denselben Hostnamen wie die Site-URL (`SITE_URL`), oder sie
+  steht in der Liste der erlaubten Weiterleitungen (`ADDITIONAL_REDIRECT_URLS`
+  bzw. `GOTRUE_URI_ALLOW_LIST`), z. B. `https://finanzplaner.example.ts.net:8444/**`.
+  Sonst landet der Browser nach der Anmeldung auf der Site-URL.
+- Der Browser darf die Seite in Home Assistant einbetten. Die mitgelieferte
+  Caddy-Konfiguration verbietet das mit `X-Frame-Options "DENY"`. Für die
+  Browser-Adresse diese Zeile im `header`-Block durch
+  `Content-Security-Policy "frame-ancestors 'self' https://homeassistant.example:8123"`
+  ersetzen – mit der Adresse von Home Assistant, wie sie im Browser steht.
+
+## 9. Datenschutz
 
 - Home Assistant bekommt nur zusammengefasste Zahlen und kurze Listen
   (höchstens 15 Einträge, z. B. die nächsten Zahlungen) – keine
@@ -240,26 +306,34 @@ neu erzeugen. Eine allgemeine Vorlage ohne Haushaltsbezug liegt im ZIP unter
 - Was Home Assistant als Sensor speichert, landet in dessen Verlauf. Wer das
   für einzelne Sensoren nicht möchte, schließt sie im `recorder:` aus.
 - Die Integration protokolliert weder Schlüssel noch Fragen, Antworten,
-  Notizen oder Buchungstexte. Die Diagnose-Datei schwärzt den Schlüssel.
+  Notizen oder Buchungstexte. Die Diagnose-Datei schwärzt den Schlüssel und
+  die Adressen.
+- Mit dem Panel (Abschnitt 8) sieht Home Assistant keine zusätzlichen Daten:
+  Die App läuft im Browser direkt gegen wosmeigeld, Home Assistant reicht nur
+  den Einmal-Code weiter.
 - Schreibende Aktionen landen mit Herkunft „Home Assistant“ im Audit-Log; die
   Buchung trägt den Vermerk „Erfasst über Home Assistant“.
 - Zugangsschlüssel sind nicht Teil der Haushaltssicherung und stehen nicht im
   Daten-Explorer. Nach einer Wiederherstellung neue Zugänge anlegen.
 
-## 9. Fehler finden
+## 10. Fehler finden
 
-| Symptom                        | Was prüfen?                                                                                                     |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| Integration taucht nicht auf   | Liegt `manifest.json` direkt in `custom_components/wosmeigeld`? Home Assistant neu gestartet?                   |
-| „Nicht erreichbar“             | Adresse aus Home Assistant heraus erreichbar (Abschnitt 2)? Firewall, Zertifikat, Port?                         |
-| „Zugangsschlüssel ungültig“    | Vollständig kopiert? Widerrufen oder abgelaufen? Richtiger Haushalt?                                            |
-| Neu authentifizieren verlangt  | Zugang widerrufen, abgelaufen, oder die Person ist kein aktives Mitglied mehr                                   |
-| Sensor fehlt                   | Bereich im Zugang freigegeben **und** in den Optionen der Integration gewählt?                                  |
-| Aktion „nicht erlaubt“         | Freigabe im Zugang, Option „Schreibaktionen erlauben“, Rolle owner/editor, HA-Administrator?                    |
-| Thea „Cloud-Freigabe nötig“    | Haushalt nutzt einen Cloud-Anbieter: Freigabe „Cloud-Anbieter erlauben“ ergänzen oder lokales Modell einstellen |
-| Hinweis „Integration veraltet“ | Neues ZIP aus wosmeigeld laden, Ordner ersetzen, neu starten                                                    |
+| Symptom                                       | Was prüfen?                                                                                                     |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Integration taucht nicht auf                  | Liegt `manifest.json` direkt in `custom_components/wosmeigeld`? Home Assistant neu gestartet?                   |
+| „Nicht erreichbar“                            | Adresse aus Home Assistant heraus erreichbar (Abschnitt 2)? Firewall, Zertifikat, Port?                         |
+| „Zugangsschlüssel ungültig“                   | Vollständig kopiert? Widerrufen oder abgelaufen? Richtiger Haushalt?                                            |
+| Neu authentifizieren verlangt                 | Zugang widerrufen, abgelaufen, oder die Person ist kein aktives Mitglied mehr                                   |
+| Sensor fehlt                                  | Bereich im Zugang freigegeben **und** in den Optionen der Integration gewählt?                                  |
+| Aktion „nicht erlaubt“                        | Freigabe im Zugang, Option „Schreibaktionen erlauben“, Rolle owner/editor, HA-Administrator?                    |
+| Thea „Cloud-Freigabe nötig“                   | Haushalt nutzt einen Cloud-Anbieter: Freigabe „Cloud-Anbieter erlauben“ ergänzen oder lokales Modell einstellen |
+| Hinweis „Integration veraltet“                | Neues ZIP aus wosmeigeld laden, Ordner ersetzen, neu starten                                                    |
+| Panel fehlt in der Seitenleiste               | Freigabe `ha.login` im Zugang, Option in Home Assistant, Administrator? `/finanzplaner` schon belegt (Log)?     |
+| Panel: „Automatische Anmeldung nicht möglich“ | `SUPABASE_SERVICE_ROLE_KEY` gesetzt? Antwortet `<Browser-Adresse>/auth/v1/`?                                    |
+| Panel landet auf einer anderen Seite          | Browser-Adresse in Supabase Auth als Weiterleitung erlaubt (`ADDITIONAL_REDIRECT_URLS`)?                        |
+| Panel bleibt leer                             | Einbetten erlaubt (`frame-ancestors` statt `X-Frame-Options "DENY"`)?                                           |
 
-## 10. Aktualisieren und entfernen
+## 11. Aktualisieren und entfernen
 
 - **Update:** neues ZIP herunterladen, `custom_components/wosmeigeld`
   vollständig ersetzen (keine alten Dateien liegen lassen), Home Assistant neu
@@ -268,7 +342,7 @@ neu erzeugen. Eine allgemeine Vorlage ohne Haushaltsbezug liegt im ZIP unter
 - **Entfernen:** Integration in Home Assistant löschen und den Zugang in
   wosmeigeld widerrufen.
 
-## 11. Betrieb
+## 12. Betrieb
 
 - Die Integration läuft im bestehenden Docker-Betrieb ohne weitere Dienste:
   das API-Image enthält das Installationspaket, Caddy leitet `/v1/*` bereits an
@@ -278,11 +352,13 @@ neu erzeugen. Eine allgemeine Vorlage ohne Haushaltsbezug liegt im ZIP unter
   `--nur-erweitern`) legt sie an. Bestehende Tabellen bekommen keine Trigger.
 - Last: der Änderungszähler zählt je Tabelle der freigegebenen Bereiche die
   Zeilen des Haushalts; bei einer Verbindung alle 30 Sekunden
-  vernachlässigbar. Pro Zugang begrenzt die API auf 240 Anfragen pro Minute und
-  30 Thea-Anfragen pro Stunde; wer Schlüssel rät, wird nach 30 Fehlversuchen
-  pro Minute gebremst.
+  vernachlässigbar. Pro Zugang begrenzt die API auf 240 Anfragen pro Minute,
+  30 Thea-Anfragen und 30 Anmelde-Codes pro Stunde; wer Schlüssel rät, wird
+  nach 30 Fehlversuchen pro Minute gebremst.
+- Das Panel (Abschnitt 8) braucht zusätzlich `SUPABASE_SERVICE_ROLE_KEY` für
+  die API; alles andere läuft ohne.
 
-## 12. Schnittstelle
+## 13. Schnittstelle
 
 Für eigene Skripte oder zur Diagnose. Zugangsschlüssel immer im Header
 `Authorization: Bearer wmg_ha_…`, nie in der Adresse. Alle Pfade unter
@@ -301,6 +377,11 @@ Für eigene Skripte oder zur Diagnose. Zugangsschlüssel immer im Header
 | `/notes`                                         | POST                     | Zugang    | Notiz erfassen                                          |
 | `/options`                                       | GET                      | Zugang    | Konten und Kategorien für die Erfassung                 |
 | `/thea/ask`, `/thea/report`, `/thea/runs/{id}`   | POST, POST, GET          | Zugang    | Thea-Fragen und Berichte                                |
+| `/login-link`                                    | POST                     | Zugang    | Einmal-Code für das Panel (nur mit `ha.login`)          |
 
 Die vollständigen Schemata stehen im OpenAPI-Dokument der API (`/docs`). Ein
-Zugangsschlüssel öffnet keinen anderen Endpunkt der API.
+Zugangsschlüssel öffnet keinen anderen Endpunkt der API. Einzige, ausdrücklich
+freizugebende Ausnahme: Mit `ha.login` liefert `/login-link` einen Einmal-Code
+(`token_hash`, `type`), mit dem sich ein Browser über Supabase Auth in der ganzen
+App anmeldet – mit den Rechten der Person des Zugangs. Die Antwort enthält
+weder einen fertigen Link noch die E-Mail-Adresse.

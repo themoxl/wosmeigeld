@@ -198,9 +198,10 @@ Dokumentenablage, virtuelle Akten und Haushaltswissen: [docs/DMS.md](docs/DMS.md
 
 Home Assistant: native Integration mit Sensoren (Kontostände, Budgets,
 Zahlungen, Sparziele, Prognose), Hinweis-Ereignissen, Blueprints, Thea als
-Sprachassistentin, Dashboard-Vorlage und ausdrücklich freizugebenden
-Schreibaktionen – Einrichtung unter Einstellungen › Home Assistant, Anleitung in
-[docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md).
+Sprachassistentin, Dashboard-Vorlage, ausdrücklich freizugebenden
+Schreibaktionen und auf Wunsch dem ganzen Finanzplaner als Panel in der
+Seitenleiste mit automatischer Anmeldung – Einrichtung unter Einstellungen ›
+Home Assistant, Anleitung in [docs/HOME-ASSISTANT.md](docs/HOME-ASSISTANT.md).
 
 ## Daten und externe Dienste
 

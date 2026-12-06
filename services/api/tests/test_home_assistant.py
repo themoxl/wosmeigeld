@@ -11,17 +11,22 @@ real registrierten Nutzern. Kernaussagen:
 - Lesende Bruecken-Endpunkte veraendern nichts (READ ONLY).
 - Schreibaktionen sind idempotent je request_id und landen ohne Kategorie in
   der Review-Inbox.
+- Die Anmeldung der ganzen App (ha.login) gibt es nur mit eigener Freigabe;
+  der Einmal-Code meldet genau die Person des Schluessels an.
 """
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import os
 import uuid
 import zipfile
 from datetime import date
+from types import SimpleNamespace
 from typing import Any
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 import psycopg
@@ -35,7 +40,8 @@ from app.auth import ha_token
 from app.auth.ha_token import reset_rate_limits
 from app.core.db import get_session_factory
 from app.main import app
-from app.services import ha_snapshot_service
+from app.services import ha_login_service, ha_snapshot_service
+from app.services.ha_login_service import reset_login_rate_limits
 from app.services.ha_package_service import build_dashboard, to_yaml
 from app.services.ha_snapshot_service import display_text
 from app.services.ha_thea_service import reset_thea_rate_limits
@@ -46,6 +52,12 @@ SUPABASE_ANON_KEY = (
     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
     "eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9."
     "CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0"
+)
+# Oeffentlicher Demo-Schluessel jedes lokalen Supabase (siehe .env.example).
+SUPABASE_SERVICE_ROLE_KEY = (
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+    "eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0."
+    "EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU"
 )
 DSN = os.environ["DATABASE_URL"].replace("+psycopg", "")
 ALL_READ = [
@@ -98,6 +110,7 @@ def _sql(statement: str, params: dict[str, Any] | None = None) -> list[Any]:
 def _fresh_limits() -> None:
     reset_rate_limits()
     reset_thea_rate_limits()
+    reset_login_rate_limits()
 
 
 @pytest.fixture(scope="module")
@@ -192,6 +205,9 @@ def test_scope_rules() -> None:
     assert effective_scopes(["ha.read", "ha.write.note", "ha.legacy"], role="viewer") == ["ha.read"]
     assert effective_scopes(["ha.read", "ha.thea.cloud"], role="owner") == ["ha.read"]
     assert effective_scopes(["ha.read"], role=None) == []
+    # Anmeldung der ganzen App: fuer jede Rolle, ohne Bearbeitungsrecht.
+    assert normalize_scopes(["ha.login"], role="viewer") == ["ha.read", "ha.login"]
+    assert effective_scopes(["ha.read", "ha.login"], role="child") == ["ha.read", "ha.login"]
     assert looks_like_token("wmg_ha_" + "A" * 43)
     assert not looks_like_token("wmg_ha_" + "A" * 42)
     assert not looks_like_token("eyJhbGciOiJIUzI1NiJ9.e30.x")
@@ -686,6 +702,12 @@ def test_owner_may_only_narrow_foreign_tokens(client: TestClient, world: dict[st
         headers=world["owner"],
     )
     assert widen.status_code == 403 and widen.json()["detail"] == "ha_foreign_token_narrow_only"
+    login = client.patch(
+        f"/v1/home-assistant/tokens/{editor_token['id']}",
+        json={"scopes": ["ha.accounts", "ha.budgets", "ha.login"]},
+        headers=world["owner"],
+    )
+    assert login.status_code == 403 and login.json()["detail"] == "ha_foreign_token_narrow_only"
     narrow = client.patch(
         f"/v1/home-assistant/tokens/{editor_token['id']}",
         json={"scopes": ["ha.accounts"]},
@@ -771,6 +793,99 @@ def test_report_period_validation(client: TestClient, world: dict[str, Any]) -> 
     assert response.status_code == 422
 
 
+# ---------------------------------------------------------------- Anmeldung (Panel)
+
+
+def _service_key(monkeypatch: pytest.MonkeyPatch, key: str = SUPABASE_SERVICE_ROLE_KEY) -> None:
+    monkeypatch.setattr(
+        ha_login_service,
+        "get_settings",
+        lambda: SimpleNamespace(supabase_url=SUPABASE_URL, supabase_service_role_key=key),
+    )
+
+
+def _jwt_claims(token: str) -> dict[str, Any]:
+    payload = token.split(".")[1]
+    return dict(json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))))
+
+
+def test_login_link_needs_its_own_scope_and_the_service_key(
+    client: TestClient, world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Keine Voreinstellung und kein anderer Bereich oeffnet die Anmeldung.
+    everything = _create_token(
+        client, world["owner"], [*ALL_READ, "ha.thea", "ha.write.expense", "ha.write.note"]
+    )
+    denied = client.post("/v1/home-assistant/login-link", headers=_ha(everything["token"]))
+    assert denied.status_code == 403 and denied.json()["detail"] == "insufficient_scope"
+
+    # Jede Rolle darf die Freigabe vergeben - die Sitzung hat ohnehin nur ihre Rechte.
+    viewer_login = _create_token(client, world["viewer"]["headers"], ["ha.login"])
+    assert viewer_login["effective_scopes"] == ["ha.read", "ha.login"]
+    status = client.get("/v1/home-assistant/status", headers=_ha(viewer_login["token"])).json()
+    assert "ha.login" in status["capabilities"]
+
+    _service_key(monkeypatch, key="")
+    unavailable = client.post("/v1/home-assistant/login-link", headers=_ha(viewer_login["token"]))
+    assert unavailable.status_code == 503
+    assert unavailable.json()["detail"] == "ha_login_unavailable"
+
+
+def test_login_link_is_rate_limited_and_hides_gotrue_errors(
+    client: TestClient, world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created = _create_token(client, world["owner"], ["ha.login"])
+    _service_key(monkeypatch)
+    answers = iter(
+        [
+            httpx.Response(200, json={"hashed_token": "f" * 56, "verification_type": "magiclink"}),
+            httpx.Response(500, text="interner Fehler mit geheim@example.org"),
+        ]
+    )
+    monkeypatch.setattr(
+        ha_login_service, "_transport", httpx.MockTransport(lambda _request: next(answers))
+    )
+    monkeypatch.setattr(ha_login_service._login_limiter, "limit", 2)
+    first = client.post("/v1/home-assistant/login-link", headers=_ha(created["token"]))
+    assert first.status_code == 200
+    assert first.json() == {"token_hash": "f" * 56, "type": "magiclink"}
+    failed = client.post("/v1/home-assistant/login-link", headers=_ha(created["token"]))
+    assert failed.status_code == 502 and failed.json() == {"detail": "ha_login_failed"}
+    limited = client.post("/v1/home-assistant/login-link", headers=_ha(created["token"]))
+    assert limited.status_code == 429 and limited.json()["detail"] == "ha_rate_limited"
+
+
+def test_login_link_signs_in_exactly_the_token_owner(
+    client: TestClient, world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ende zu Ende gegen das echte lokale Supabase Auth: Code holen, wie Home
+    Assistant die Verify-Adresse bauen, Weiterleitung mit Sitzung pruefen."""
+    created = _create_token(client, world["editor"]["headers"], ["ha.login"])
+    _service_key(monkeypatch)
+    response = client.post("/v1/home-assistant/login-link", headers=_ha(created["token"]))
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    body = response.json()
+    assert set(body) == {"token_hash", "type"} and body["type"] == "magiclink"
+    assert "@" not in response.text and "verify" not in response.text
+
+    # Gleiche Adresse wie in der Integration (panel.py), redirect_to = Web-App.
+    query = urlencode(
+        {"token": body["token_hash"], "type": body["type"], "redirect_to": "http://localhost:5173/"}
+    )
+    verify = httpx.get(f"{SUPABASE_URL}/auth/v1/verify?{query}", timeout=10)
+    assert verify.status_code in (302, 303), verify.text
+    location = urlsplit(verify.headers["location"])
+    assert f"{location.scheme}://{location.netloc}{location.path}" == "http://localhost:5173/"
+    session = parse_qs(location.fragment)
+    assert session["refresh_token"][0]
+    assert _jwt_claims(session["access_token"][0])["sub"] == world["editor"]["user_id"]
+
+    # Einmalig: derselbe Code meldet kein zweites Mal an.
+    again = httpx.get(f"{SUPABASE_URL}/auth/v1/verify?{query}", timeout=10)
+    assert "access_token" not in again.headers.get("location", "")
+
+
 # ---------------------------------------------------------------- Paket, Dashboard
 
 
@@ -782,6 +897,7 @@ def test_package_contains_integration_only(client: TestClient, world: dict[str, 
     names = zipfile.ZipFile(io.BytesIO(response.content)).namelist()
     assert "custom_components/wosmeigeld/manifest.json" in names
     assert "custom_components/wosmeigeld/__init__.py" in names
+    assert "custom_components/wosmeigeld/frontend/wosmeigeld-panel.js" in names
     assert "WOSMEIGELD-HOME-ASSISTANT.txt" in names
     assert any(name.startswith("blueprints/automation/wosmeigeld/") for name in names)
     assert not any("__pycache__" in name or "/tests/" in name for name in names)

@@ -16,11 +16,14 @@ from custom_components.wosmeigeld.const import (
     CONF_ALLOW_WRITE,
     CONF_BASE_URL,
     CONF_CATEGORIES,
+    CONF_PANEL,
+    CONF_PANEL_URL,
     CONF_PREFIX,
     CONF_SCAN_INTERVAL,
     CONF_SYNC_INTERVAL,
     CONF_TOKEN,
     DOMAIN,
+    INTEGRATION_VERSION,
 )
 
 from .conftest import API, BASE_URL, HOUSEHOLD, TOKEN, USER, make_entry, status_json
@@ -83,7 +86,7 @@ async def test_full_setup(hass: HomeAssistant, aioclient_mock: AiohttpClientMock
     method, url, _data, headers = aioclient_mock.mock_calls[0]
     assert TOKEN not in str(url)
     assert headers["Authorization"] == f"Bearer {TOKEN}"
-    assert headers["User-Agent"].startswith("wosmeigeld-home-assistant/1.0.0")
+    assert headers["User-Agent"].startswith(f"wosmeigeld-home-assistant/{INTEGRATION_VERSION}")
 
 
 async def test_write_switch_hidden_without_write_scope(
@@ -295,3 +298,109 @@ async def test_options_flow_aborts_when_token_revoked(
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "invalid_auth"
+
+
+# ---------------------------------------------------------------- sidebar panel
+
+PANEL_URL = "https://finanzplaner.example.ts.net:8444"
+LOGIN_CAPABILITIES = ["ha.read", "ha.accounts", "ha.login"]
+
+
+async def test_panel_fields_only_with_login_scope(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    entry = make_entry()
+    entry.add_to_hass(hass)
+    aioclient_mock.get(f"{API}/status", json=status_json())
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    keys = {str(key) for key in result["data_schema"].schema}
+    assert CONF_PANEL not in keys and CONF_PANEL_URL not in keys
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{API}/status", json=status_json(capabilities=LOGIN_CAPABILITIES))
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    schema = {str(key): key for key in result["data_schema"].schema}
+    assert schema[CONF_PANEL].default() is False
+    # The suggested browser address is the configured one.
+    assert schema[CONF_PANEL_URL].default() == BASE_URL
+
+
+@pytest.mark.parametrize("panel_url", ["", "https://finanzplaner.example/app", "ftp://x.example"])
+async def test_panel_needs_a_valid_browser_address(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, panel_url: str
+) -> None:
+    entry = make_entry()
+    entry.add_to_hass(hass)
+    aioclient_mock.get(f"{API}/status", json=status_json(capabilities=LOGIN_CAPABILITIES))
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_CATEGORIES: ["accounts"],
+            CONF_SYNC_INTERVAL: 30,
+            CONF_SCAN_INTERVAL: 900,
+            CONF_PANEL: True,
+            CONF_PANEL_URL: panel_url,
+        },
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_panel_url"}
+
+
+async def test_panel_option_is_stored_normalized(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    entry = make_entry()
+    entry.add_to_hass(hass)
+    aioclient_mock.get(f"{API}/status", json=status_json(capabilities=LOGIN_CAPABILITIES))
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_CATEGORIES: ["accounts"],
+            CONF_SYNC_INTERVAL: 30,
+            CONF_SCAN_INTERVAL: 900,
+            CONF_PANEL: True,
+            CONF_PANEL_URL: f" {PANEL_URL.upper().replace('HTTPS', 'https')}/ ",
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options[CONF_PANEL] is True
+    assert entry.options[CONF_PANEL_URL] == PANEL_URL
+
+    # Without the scope the panel switches itself off on the next save.
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{API}/status", json=status_json(capabilities=["ha.read", "ha.accounts"]))
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {CONF_CATEGORIES: ["accounts"], CONF_SYNC_INTERVAL: 30, CONF_SCAN_INTERVAL: 900},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert CONF_PANEL not in entry.options and CONF_PANEL_URL not in entry.options
+
+
+async def test_setup_wizard_offers_the_panel(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(f"{API}/status", json=status_json(capabilities=LOGIN_CAPABILITIES))
+    flow_id = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(
+        flow_id, {CONF_BASE_URL: BASE_URL, CONF_TOKEN: TOKEN}
+    )
+    assert result["step_id"] == "data"
+    assert CONF_PANEL in {str(key) for key in result["data_schema"].schema}
+    result = await hass.config_entries.flow.async_configure(
+        flow_id,
+        {
+            CONF_CATEGORIES: ["accounts"],
+            CONF_PREFIX: "wosmeigeld",
+            CONF_SYNC_INTERVAL: 30,
+            CONF_SCAN_INTERVAL: 900,
+            CONF_PANEL: True,
+            CONF_PANEL_URL: PANEL_URL,
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["options"][CONF_PANEL] is True
+    assert result["options"][CONF_PANEL_URL] == PANEL_URL

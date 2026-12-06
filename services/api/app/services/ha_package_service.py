@@ -28,7 +28,8 @@ from fastapi import HTTPException, status
 DOMAIN: Final = "wosmeigeld"
 _RELATIVE_ROOT: Final = Path("integrations") / "home_assistant"
 _COMPONENT: Final = Path("custom_components") / DOMAIN
-_ALLOWED_SUFFIXES: Final = frozenset({".py", ".json", ".yaml", ".md"})
+# .js: das Seitenleisten-Panel (frontend/wosmeigeld-panel.js, ohne Build).
+_ALLOWED_SUFFIXES: Final = frozenset({".py", ".json", ".yaml", ".md", ".js"})
 _PREFIX_RE: Final = re.compile(r"^[a-z][a-z0-9_]{0,30}$")
 # Feste Zeit fuer alle ZIP-Eintraege: gleiches Paket = gleiche Bytes.
 _ZIP_TIME: Final = (2026, 1, 1, 0, 0, 0)

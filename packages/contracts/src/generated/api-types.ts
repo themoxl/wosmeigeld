@@ -7884,6 +7884,29 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/home-assistant/login-link": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Create Login Link
+     * @description Einmal-Code fuer das Seitenleisten-Panel: Home Assistant oeffnet damit
+     *     <Browser-Adresse>/auth/v1/verify und meldet den Browser mit dem Konto der
+     *     Person an - mit allen Rechten dieses Kontos. Nur mit der Freigabe
+     *     ha.login, die keine Voreinstellung enthaelt.
+     */
+    post: operations["create_login_link_v1_home_assistant_login_link_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/notes": {
     parameters: {
       query?: never;
@@ -20298,6 +20321,24 @@ export interface components {
       /** Path */
       path: string;
     };
+    /**
+     * HaLoginLink
+     * @description Einmal-Anmeldung fuer das Seitenleisten-Panel (Freigabe ha.login).
+     *
+     *     Nur der gehashte Einmal-Code und seine Art - Home Assistant baut daraus
+     *     selbst die Adresse <Browser-Adresse>/auth/v1/verify. Bewusst weder der
+     *     fertige Link (er enthielte die interne Adresse von Supabase Auth) noch die
+     *     E-Mail-Adresse des Kontos.
+     */
+    HaLoginLink: {
+      /** Token Hash */
+      token_hash: string;
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: "magiclink" | "signup" | "email";
+    };
     /** HaNoteCreate */
     HaNoteCreate: {
       /** Text */
@@ -20409,7 +20450,7 @@ export interface components {
        * Group
        * @enum {string}
        */
-      group: "base" | "read" | "ai" | "write";
+      group: "base" | "read" | "ai" | "write" | "login";
       /** Requires Editor */
       requires_editor: boolean;
       /** Requires */
@@ -48891,6 +48932,38 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HaTheaRun"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_login_link_v1_home_assistant_login_link_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        authorization?: string | null;
+        "user-agent"?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HaLoginLink"];
         };
       };
       /** @description Validation Error */

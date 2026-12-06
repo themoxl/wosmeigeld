@@ -12,6 +12,7 @@ from .const import (
     CONF_BASE_URL,
     CONF_HOUSEHOLD_ID,
     CONF_HOUSEHOLD_LABEL,
+    CONF_PANEL_URL,
     CONF_TOKEN,
     CONF_USER_ID,
     CONF_USER_LABEL,
@@ -21,6 +22,7 @@ from .coordinator import WosmeigeldConfigEntry
 TO_REDACT = {
     CONF_TOKEN,
     CONF_BASE_URL,
+    CONF_PANEL_URL,
     CONF_HOUSEHOLD_LABEL,
     CONF_USER_LABEL,
     CONF_HOUSEHOLD_ID,

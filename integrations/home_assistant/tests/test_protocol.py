@@ -224,3 +224,33 @@ def test_write_result_and_options() -> None:
         }
     )
     assert options["accounts"][0]["name"] == "Bargeld"
+
+
+def test_login_link_is_only_a_hashed_code() -> None:
+    code = "0123456789abcdef" * 3 + "01234567"
+    assert protocol.parse_login_link({"token_hash": code, "type": "magiclink"}) == (
+        code,
+        "magiclink",
+    )
+    assert protocol.parse_login_link({"token_hash": code, "type": "signup"})[1] == "signup"
+    for bad in (
+        None,
+        [],
+        {"token_hash": code},
+        {"token_hash": code, "type": "recovery"},
+        {"token_hash": "short", "type": "magiclink"},
+        {"token_hash": "a" * 300, "type": "magiclink"},
+        {"token_hash": "https://evil.example/verify", "type": "magiclink"},
+        {"token_hash": code + "&redirect_to=x", "type": "magiclink"},
+        {"action_link": "https://evil.example", "type": "magiclink"},
+    ):
+        with pytest.raises(ProtocolError):
+            protocol.parse_login_link(bad)
+
+
+def test_login_url_uses_only_the_configured_browser_address() -> None:
+    url = protocol.login_url("https://finanzplaner.example.ts.net:8444", "abc_DEF-123", "magiclink")
+    assert url == (
+        "https://finanzplaner.example.ts.net:8444/auth/v1/verify?token=abc_DEF-123&type=magiclink"
+        "&redirect_to=https%3A%2F%2Ffinanzplaner.example.ts.net%3A8444%2F"
+    )

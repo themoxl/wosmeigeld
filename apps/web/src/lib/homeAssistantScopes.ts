@@ -9,7 +9,7 @@ import type {
 
 export interface ScopeDefinition {
   scope: HomeAssistantScope;
-  group: "base" | "read" | "ai" | "write";
+  group: "base" | "read" | "ai" | "write" | "login";
   label: string;
   hint: string;
   /** Freigabe, ohne die diese nicht gewaehlt werden kann. */
@@ -108,6 +108,13 @@ export const SCOPE_DEFINITIONS: ScopeDefinition[] = [
     label: "Notizen erfassen",
     hint: "Legt neue Notizen an.",
   },
+  {
+    // Nie Teil einer Voreinstellung: oeffnet die ganze App, nicht nur die Bruecke.
+    scope: "ha.login",
+    group: "login",
+    label: "Ganzer Finanzplaner in der Seitenleiste",
+    hint: "Home Assistant meldet dich automatisch an, mit allen Rechten deines Kontos. Nur für ein Home Assistant, das nur du verwaltest.",
+  },
 ];
 
 export const READ_SCOPES: HomeAssistantScope[] = SCOPE_DEFINITIONS.filter(
@@ -116,6 +123,11 @@ export const READ_SCOPES: HomeAssistantScope[] = SCOPE_DEFINITIONS.filter(
 
 export const WRITE_SCOPES = new Set<string>(
   SCOPE_DEFINITIONS.filter((item) => item.group === "write").map((item) => item.scope),
+);
+
+/** Freigaben, die die ganze App öffnen (Seitenleisten-Panel in Home Assistant). */
+export const LOGIN_SCOPES = new Set<string>(
+  SCOPE_DEFINITIONS.filter((item) => item.group === "login").map((item) => item.scope),
 );
 
 export type ScopePreset = "overview" | "all" | "custom";
@@ -147,7 +159,7 @@ export function presetOf(scopes: readonly string[]): ScopePreset {
   return "custom";
 }
 
-/** Lesefreigaben durch eine Voreinstellung ersetzen; KI und Schreiben bleiben. */
+/** Lesefreigaben durch eine Voreinstellung ersetzen; KI, Schreiben und Anmeldung bleiben. */
 export function applyPreset(
   scopes: readonly string[],
   preset: Exclude<ScopePreset, "custom">,

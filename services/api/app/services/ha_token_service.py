@@ -48,6 +48,12 @@ SCOPES: Final[tuple[HaScopeInfo, ...]] = (
     HaScopeInfo(scope="ha.thea.cloud", group="ai", requires_editor=False, requires=["ha.thea"]),
     HaScopeInfo(scope="ha.write.expense", group="write", requires_editor=True),
     HaScopeInfo(scope="ha.write.note", group="write", requires_editor=True),
+    # Ausnahme von "nur die Bruecke": Home Assistant darf einen Einmal-Link
+    # anfordern, der den Browser mit dem Konto der Person in der ganzen App
+    # anmeldet (Seitenleisten-Panel, app/services/ha_login_service.py). Fuer
+    # jede Rolle - die Sitzung hat genau die eigenen Rechte -, aber nie Teil
+    # einer Voreinstellung; die Web-App fuehrt sie als eigene Gruppe.
+    HaScopeInfo(scope="ha.login", group="login", requires_editor=False),
 )
 KNOWN_SCOPES: Final = frozenset(item.scope for item in SCOPES)
 WRITE_SCOPES: Final = frozenset(item.scope for item in SCOPES if item.requires_editor)
@@ -283,7 +289,8 @@ async def update_token(
         # auch der Owner fuer einen fremden Schluessel (RLS prueft dasselbe).
         normalized = normalize_scopes(scopes, role=role)
         # Einen FREMDEN Zugang darf der Owner nur einschraenken: keine Cloud-
-        # Freigabe und keine Schreibrechte im Namen eines anderen Mitglieds.
+        # Freigabe, keine Schreibrechte und keine Anmeldung (ha.login) im
+        # Namen eines anderen Mitglieds.
         # Ein Trigger in der Datenbank haelt dieselbe Regel.
         if not current.is_own and not set(normalized) <= set(current.scopes):
             raise HTTPException(

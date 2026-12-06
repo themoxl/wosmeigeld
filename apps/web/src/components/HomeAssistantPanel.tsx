@@ -25,6 +25,7 @@ import {
 } from "../lib/homeAssistantApi";
 import {
   DEFAULT_SCOPES,
+  LOGIN_SCOPES,
   PRESET_LABELS,
   PREFIX_PATTERN,
   ROLE_LABELS,
@@ -60,6 +61,7 @@ const SCOPE_GROUPS: { group: ScopeDefinition["group"]; title: string }[] = [
   { group: "read", title: "Lesen" },
   { group: "ai", title: "KI-Assistentin Thea" },
   { group: "write", title: "Schreiben" },
+  { group: "login", title: "Ganze App" },
 ];
 
 const ERROR_TEXTS: Record<string, string> = {
@@ -180,7 +182,7 @@ function ScopePicker({ value, onChange, canWrite, disabled = false, allowed }: S
         return (
           <fieldset
             key={group}
-            className={`ha-fieldset${group === "write" ? " ha-fieldset--write" : ""}`}
+            className={`ha-fieldset${group === "write" || group === "login" ? ` ha-fieldset--${group}` : ""}`}
           >
             <legend>{title}</legend>
             {group === "ai" && (
@@ -196,6 +198,14 @@ function ScopePicker({ value, onChange, canWrite, disabled = false, allowed }: S
                   : "Nur ankreuzen, was Home Assistant wirklich anlegen soll. Überweisungen oder Zahlungen sind grundsätzlich nicht möglich."}
               </p>
             )}
+            {group === "login" && (
+              <p className="ha-hint">
+                Zeigt den ganzen Finanzplaner als Panel in der Seitenleiste von Home Assistant (nur
+                für dortige Administratoren). Die Anmeldung gilt nicht nur für die gewählten
+                Bereiche, sondern für alles, was du in wosmeigeld darfst. Zusätzlich in Home
+                Assistant in den Optionen der Integration einschalten.
+              </p>
+            )}
             <div className="ha-scope-grid">
               {items.map((item) => {
                 const checked = value.includes(item.scope);
@@ -209,7 +219,7 @@ function ScopePicker({ value, onChange, canWrite, disabled = false, allowed }: S
                   <label
                     key={item.scope}
                     className={`ha-scope-option${checked ? " ha-scope-option--checked" : ""}${
-                      group === "write" ? " ha-scope-option--write" : ""
+                      group === "write" || group === "login" ? ` ha-scope-option--${group}` : ""
                     }${itemDisabled ? " ha-scope-option--disabled" : ""}`}
                     title={item.scope}
                   >
@@ -247,7 +257,7 @@ function ScopeChips({ scopes }: { scopes: string[] }) {
           key={scope}
           className={`ha-chip${WRITE_SCOPES.has(scope) ? " ha-chip--write" : ""}${
             scope === "ha.thea.cloud" ? " ha-chip--cloud" : ""
-          }`}
+          }${LOGIN_SCOPES.has(scope) ? " ha-chip--login" : ""}`}
           title={scope}
         >
           {scopeLabel(scope)}

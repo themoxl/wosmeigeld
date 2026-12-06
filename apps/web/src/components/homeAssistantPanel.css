@@ -210,7 +210,8 @@
   color: var(--color-text-secondary);
 }
 
-.ha-fieldset--write {
+.ha-fieldset--write,
+.ha-fieldset--login {
   border-color: var(--color-warning);
 }
 
@@ -241,7 +242,8 @@
   background-color: var(--color-accent-muted);
 }
 
-.ha-scope-option--write.ha-scope-option--checked {
+.ha-scope-option--write.ha-scope-option--checked,
+.ha-scope-option--login.ha-scope-option--checked {
   border-color: var(--color-warning);
   background-color: var(--color-warning-muted);
 }
@@ -357,7 +359,8 @@
 }
 
 .ha-chip--write,
-.ha-chip--cloud {
+.ha-chip--cloud,
+.ha-chip--login {
   border-color: var(--color-warning);
   color: var(--color-warning);
   background-color: var(--color-warning-muted);

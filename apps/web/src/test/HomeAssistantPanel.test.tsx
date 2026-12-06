@@ -157,6 +157,59 @@ describe("HomeAssistantPanel", () => {
     expect(card.getByRole("checkbox", { name: /^Ausgaben erfassen/ })).toBeDisabled();
     expect(card.getByRole("checkbox", { name: /^Notizen erfassen/ })).toBeDisabled();
     expect(card.getByText(/Schreibrechte sind nur für Editoren und Besitzer/)).toBeInTheDocument();
+    // Die Anmeldung der ganzen App hängt nicht an der Rolle - sie hat nur deren Rechte.
+    expect(card.getByRole("checkbox", { name: /^Ganzer Finanzplaner/ })).toBeEnabled();
+  });
+
+  it("führt die Anmeldung der ganzen App als eigene, nie voreingestellte Freigabe", async () => {
+    const user = userEvent.setup();
+    api.createHomeAssistantToken.mockResolvedValue(created());
+    renderPanel();
+    const creator = screen.getByRole("heading", { name: /Zugang erstellen/ }).closest(".card")!;
+    const card = within(creator as HTMLElement);
+    const login = card.getByRole("checkbox", { name: /^Ganzer Finanzplaner in der Seitenleiste/ });
+
+    expect(login).not.toBeChecked();
+    expect(card.getByText(/mit allen Rechten deines Kontos/)).toBeInTheDocument();
+    await user.click(card.getByRole("button", { name: "Alles lesen" }));
+    expect(login).not.toBeChecked();
+
+    await user.click(login);
+    expect(login).toBeChecked();
+    // Voreinstellungen ersetzen nur die Lesefreigaben.
+    await user.click(card.getByRole("button", { name: "Überblick" }));
+    expect(card.getByRole("button", { name: "Überblick" })).toHaveAttribute("aria-pressed", "true");
+    expect(login).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "Zugangsschlüssel erstellen" }));
+    await screen.findByLabelText("Zugangsschlüssel");
+    expect(api.createHomeAssistantToken).toHaveBeenCalledWith("jwt-token", "household-1", {
+      name: "Home Assistant",
+      scopes: [
+        "ha.read",
+        "ha.accounts",
+        "ha.cashflow",
+        "ha.budgets",
+        "ha.payments",
+        "ha.notifications",
+        "ha.login",
+      ],
+      expires_in_days: null,
+    });
+  });
+
+  it("hebt einen Zugang mit Anmeldung in der Liste hervor", async () => {
+    api.listHomeAssistantTokens.mockResolvedValue([
+      token({
+        scopes: ["ha.read", "ha.accounts", "ha.login"],
+        effective_scopes: ["ha.read", "ha.accounts", "ha.login"],
+      }),
+    ]);
+    renderPanel();
+    const row = await screen.findByTestId("ha-token-token-1");
+    expect(within(row).getByText("Ganzer Finanzplaner in der Seitenleiste")).toHaveClass(
+      "ha-chip--login",
+    );
   });
 
   it("zeigt den neuen Schlüssel genau einmal und blendet ihn wieder aus", async () => {

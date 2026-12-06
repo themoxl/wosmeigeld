@@ -23,9 +23,10 @@ export type HomeAssistantScope =
   | "ha.thea"
   | "ha.thea.cloud"
   | "ha.write.expense"
-  | "ha.write.note";
+  | "ha.write.note"
+  | "ha.login";
 
-export type HomeAssistantScopeGroup = "base" | "read" | "ai" | "write";
+export type HomeAssistantScopeGroup = "base" | "read" | "ai" | "write" | "login";
 
 export interface HomeAssistantScopeInfo {
   scope: string;

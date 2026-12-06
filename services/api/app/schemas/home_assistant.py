@@ -27,7 +27,7 @@ HaCategory = Literal[
     "notifications",
     "notes",
 ]
-HaScopeGroup = Literal["base", "read", "ai", "write"]
+HaScopeGroup = Literal["base", "read", "ai", "write", "login"]
 HaTokenStatus = Literal["active", "revoked", "expired", "inactive"]
 HaAiMode = Literal[
     "ready", "no_scope", "disabled", "not_configured", "unreachable", "cloud_consent_required"
@@ -45,6 +45,8 @@ HaNotificationKind = Literal[
 HaSeverity = Literal["info", "warning", "critical"]
 HaRunStatus = Literal["queued", "running", "done", "failed", "cancelled"]
 HaReportPeriod = Literal["month", "previous_month", "quarter", "year"]
+# Art des Einmal-Links aus GoTrue (generate_link -> verification_type).
+HaLoginLinkType = Literal["magiclink", "signup", "email"]
 
 
 # ---------------------------------------------------------------- Verwaltung
@@ -279,3 +281,16 @@ class HaTheaRun(BaseModel):
     text: str | None
     path: str | None
     error: str | None
+
+
+class HaLoginLink(BaseModel):
+    """Einmal-Anmeldung fuer das Seitenleisten-Panel (Freigabe ha.login).
+
+    Nur der gehashte Einmal-Code und seine Art - Home Assistant baut daraus
+    selbst die Adresse <Browser-Adresse>/auth/v1/verify. Bewusst weder der
+    fertige Link (er enthielte die interne Adresse von Supabase Auth) noch die
+    E-Mail-Adresse des Kontos.
+    """
+
+    token_hash: str
+    type: HaLoginLinkType

@@ -16,11 +16,12 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from .const import (
     AI_MODES,
     CATEGORIES,
+    LOGIN_LINK_TYPES,
     MAX_ATTRIBUTE_BYTES,
     MAX_LIST_ITEMS,
     NOTIFICATION_KINDS,
@@ -41,6 +42,7 @@ _CURSOR = re.compile(r"^[0-9a-f]{1,64}$")
 _ICON = re.compile(r"^mdi:[a-z0-9-]{1,64}$")
 _UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 _LABEL = re.compile(r"^[a-z0-9-]{1,64}$")
+_LOGIN_TOKEN_HASH = re.compile(r"^[A-Za-z0-9_-]{16,256}$")
 
 
 class ProtocolError(ValueError):
@@ -594,3 +596,31 @@ def parse_write_result(raw: Any) -> dict[str, Any]:
     if "path" in result:
         result["path"] = safe_path(result.get("path"))
     return result
+
+
+def parse_login_link(raw: Any) -> tuple[str, str]:
+    """``POST /login-link``: only a hashed one-time code and its type, never a URL."""
+    if not isinstance(raw, dict):
+        raise ProtocolError("invalid_response")
+    token_hash = raw.get("token_hash")
+    link_type = raw.get("type")
+    if (
+        not isinstance(token_hash, str)
+        or not _LOGIN_TOKEN_HASH.fullmatch(token_hash)
+        or link_type not in LOGIN_LINK_TYPES
+    ):
+        raise ProtocolError("invalid_response")
+    return token_hash, link_type
+
+
+def login_url(panel_url: str, token_hash: str, link_type: str) -> str:
+    """Browser address that verifies the one-time code and returns to the web app.
+
+    Built from the configured browser address only; Supabase Auth answers
+    under ``/auth/v1`` of that address and redirects to ``<panel_url>/``.
+    """
+    query = urlencode(
+        {"token": token_hash, "type": link_type, "redirect_to": f"{panel_url}/"},
+        quote_via=quote,
+    )
+    return f"{panel_url}/auth/v1/verify?{query}"

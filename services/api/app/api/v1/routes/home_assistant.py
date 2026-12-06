@@ -7,6 +7,9 @@ Zwei Seiten unter einem Praefix, mit getrennter Anmeldung:
 - Bruecke (Home Assistant, Bearer wmg_ha_...): /status, /changes, /snapshot,
   /expenses, /notes, /options, /thea/*. Jede Abfrage laeuft unter RLS mit
   den aktuellen Rechten der Person des Schluessels (app/auth/ha_token.py).
+- Ausnahme mit eigener Freigabe (ha.login): /login-link liefert einen
+  Einmal-Code, mit dem Home Assistant die ganze Web-App in seiner
+  Seitenleiste anmeldet (app/services/ha_login_service.py).
 
 Keine Zahlungen, keine Ueberweisungen: Schreibend gibt es nur den Eintrag
 einer Ausgabe/Einnahme ins Haushaltsbuch und eine Notiz - jeweils mit
@@ -37,6 +40,7 @@ from app.schemas.home_assistant import (
     HaChanges,
     HaExpenseCreate,
     HaExpenseCreated,
+    HaLoginLink,
     HaNoteCreate,
     HaNoteCreated,
     HaOptions,
@@ -54,6 +58,7 @@ from app.schemas.home_assistant import (
 )
 from app.services import (
     ha_action_service,
+    ha_login_service,
     ha_package_service,
     ha_snapshot_service,
     ha_thea_service,
@@ -359,3 +364,15 @@ async def thea_report(payload: HaReportRequest, principal: HaPrincipalDep) -> Ha
 async def thea_run(run_id: UUID, principal: HaPrincipalDep) -> HaTheaRun:
     principal.require("ha.thea")
     return await ha_thea_service.run_state(principal, run_id)
+
+
+@router.post("/login-link", response_model=HaLoginLink)
+async def create_login_link(principal: HaPrincipalDep, response: Response) -> HaLoginLink:
+    """Einmal-Code fuer das Seitenleisten-Panel: Home Assistant oeffnet damit
+    <Browser-Adresse>/auth/v1/verify und meldet den Browser mit dem Konto der
+    Person an - mit allen Rechten dieses Kontos. Nur mit der Freigabe
+    ha.login, die keine Voreinstellung enthaelt."""
+    principal.require("ha.login")
+    link = await ha_login_service.create_login_link(principal)
+    response.headers["Cache-Control"] = "no-store"
+    return link

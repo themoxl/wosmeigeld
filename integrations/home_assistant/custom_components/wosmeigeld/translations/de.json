@@ -24,14 +24,18 @@
           "prefix": "Präfix der Entitäts-IDs",
           "sync_interval": "Auf Änderungen prüfen alle",
           "scan_interval": "Vollständig aktualisieren spätestens alle",
-          "allow_write_actions": "Schreibaktionen aus Home Assistant erlauben"
+          "allow_write_actions": "Schreibaktionen aus Home Assistant erlauben",
+          "panel": "Ganzen Finanzplaner in der Seitenleiste zeigen (automatische Anmeldung)",
+          "panel_url": "Adresse von wosmeigeld im Browser"
         },
         "data_description": {
           "categories": "Es erscheinen nur Bereiche, die der Zugang freigibt. Ohne Auswahl bleibt die Verbindung für Aktionen nutzbar.",
           "prefix": "Entitäten heißen dann z. B. sensor.wosmeigeld_kontostand_gesamt. Das fertige Dashboard erwartet den Standard „wosmeigeld“. Später nicht änderbar.",
           "sync_interval": "Eine winzige Abfrage, die nur meldet, ob sich in wosmeigeld etwas geändert hat; dann werden alle Daten neu geladen.",
           "scan_interval": "Auch ohne Änderung regelmäßig alles neu laden, z. B. für die Tage bis zur nächsten Zahlung.",
-          "allow_write_actions": "Zweite, ausdrückliche Freigabe: Nur dann dürfen Automationen und Skripte Ausgaben oder Notizen erfassen. Zahlungen oder Überweisungen sind nie möglich."
+          "allow_write_actions": "Zweite, ausdrückliche Freigabe: Nur dann dürfen Automationen und Skripte Ausgaben oder Notizen erfassen. Zahlungen oder Überweisungen sind nie möglich.",
+          "panel": "Nur für Admins. Home Assistant meldet das Panel mit dem Konto an, das diesen Zugang erstellt hat – mit allen Rechten dieses Kontos, nicht nur den freigegebenen Bereichen. Nur für ein Home Assistant, das nur du verwaltest. Der Zugangsschlüssel selbst kommt nie in den Browser.",
+          "panel_url": "Die Adresse, die dein Browser öffnet (oft nicht die, die Home Assistant nutzt), z. B. https://finanzplaner.example.ts.net:8444. Supabase Auth muss sie als Weiterleitungsziel erlauben, und der Server muss das Einbetten in Home Assistant erlauben."
         }
       },
       "reauth_confirm": {
@@ -70,7 +74,8 @@
       "invalid_prefix": "Nur Kleinbuchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben (höchstens 31 Zeichen).",
       "prefix_in_use": "Dieses Präfix nutzt bereits eine andere wosmeigeld-Verbindung.",
       "invalid_options": "Wähle nur freigegebene Bereiche und Intervalle im erlaubten Bereich.",
-      "rate_limited": "Zu viele Anfragen. Bitte in einer Minute erneut versuchen."
+      "rate_limited": "Zu viele Anfragen. Bitte in einer Minute erneut versuchen.",
+      "invalid_panel_url": "Gib die Browser-Adresse von wosmeigeld an (http oder https, Host und ggf. Port, ohne Pfad, Parameter oder Zugangsdaten)."
     },
     "abort": {
       "already_configured": "Dieser Haushalt und diese Person sind bereits verbunden.",
@@ -87,18 +92,23 @@
           "categories": "Datenbereiche",
           "sync_interval": "Auf Änderungen prüfen alle",
           "scan_interval": "Vollständig aktualisieren spätestens alle",
-          "allow_write_actions": "Schreibaktionen aus Home Assistant erlauben"
+          "allow_write_actions": "Schreibaktionen aus Home Assistant erlauben",
+          "panel": "Ganzen Finanzplaner in der Seitenleiste zeigen (automatische Anmeldung)",
+          "panel_url": "Adresse von wosmeigeld im Browser"
         },
         "data_description": {
           "categories": "Es erscheinen nur Bereiche, die der Zugang derzeit freigibt.",
           "sync_interval": "Eine winzige Abfrage, die nur meldet, ob sich etwas geändert hat.",
           "scan_interval": "Auch ohne Änderung regelmäßig alles neu laden.",
-          "allow_write_actions": "Nur dann dürfen Automationen und Skripte Ausgaben oder Notizen erfassen. Zahlungen sind nie möglich."
+          "allow_write_actions": "Nur dann dürfen Automationen und Skripte Ausgaben oder Notizen erfassen. Zahlungen sind nie möglich.",
+          "panel": "Nur für Admins. Home Assistant meldet das Panel mit dem Konto an, das diesen Zugang erstellt hat – mit allen Rechten dieses Kontos, nicht nur den freigegebenen Bereichen. Nur für ein Home Assistant, das nur du verwaltest. Der Zugangsschlüssel selbst kommt nie in den Browser.",
+          "panel_url": "Die Adresse, die dein Browser öffnet (oft nicht die, die Home Assistant nutzt), z. B. https://finanzplaner.example.ts.net:8444. Supabase Auth muss sie als Weiterleitungsziel erlauben, und der Server muss das Einbetten in Home Assistant erlauben."
         }
       }
     },
     "error": {
-      "invalid_options": "Wähle nur freigegebene Bereiche und Intervalle im erlaubten Bereich."
+      "invalid_options": "Wähle nur freigegebene Bereiche und Intervalle im erlaubten Bereich.",
+      "invalid_panel_url": "Gib die Browser-Adresse von wosmeigeld an (http oder https, Host und ggf. Port, ohne Pfad, Parameter oder Zugangsdaten)."
     },
     "abort": {
       "cannot_connect": "wosmeigeld ist nicht erreichbar.",

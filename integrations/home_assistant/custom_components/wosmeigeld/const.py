@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "wosmeigeld"
-INTEGRATION_VERSION: Final = "1.0.0"
+INTEGRATION_VERSION: Final = "1.1.0"
 
 CONF_BASE_URL: Final = "base_url"
 CONF_TOKEN: Final = "token"
@@ -19,6 +19,8 @@ CONF_CATEGORIES: Final = "categories"
 CONF_SYNC_INTERVAL: Final = "sync_interval"
 CONF_SCAN_INTERVAL: Final = "scan_interval"
 CONF_ALLOW_WRITE: Final = "allow_write_actions"
+CONF_PANEL: Final = "panel"
+CONF_PANEL_URL: Final = "panel_url"
 
 DEFAULT_PREFIX: Final = "wosmeigeld"
 DEFAULT_SYNC_INTERVAL: Final = 30
@@ -47,6 +49,15 @@ SCOPE_THEA_CLOUD: Final = "ha.thea.cloud"
 SCOPE_WRITE_EXPENSE: Final = "ha.write.expense"
 SCOPE_WRITE_NOTE: Final = "ha.write.note"
 WRITE_SCOPES: Final = (SCOPE_WRITE_EXPENSE, SCOPE_WRITE_NOTE)
+# Sidebar panel: the whole web app in a frame, logged in through one-time links.
+SCOPE_LOGIN: Final = "ha.login"
+PANEL_PATH: Final = "finanzplaner"
+PANEL_ELEMENT: Final = "wosmeigeld-panel"
+PANEL_STATIC: Final = "/wosmeigeld_static"
+PANEL_TITLE: Final = "Finanzplaner"
+PANEL_ICON: Final = "mdi:wallet-outline"
+# Verification types of a GoTrue one-time link (generate_link -> verification_type).
+LOGIN_LINK_TYPES: Final = frozenset({"magiclink", "signup", "email"})
 
 SENSOR_KINDS: Final = (
     "money",

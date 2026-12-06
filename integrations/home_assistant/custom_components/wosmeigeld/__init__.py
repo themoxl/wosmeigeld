@@ -14,6 +14,11 @@ from homeassistant.helpers.typing import ConfigType
 from .client import WosmeigeldClient
 from .const import CONF_ALLOW_HTTP, CONF_BASE_URL, CONF_TOKEN, DOMAIN
 from .coordinator import WosmeigeldConfigEntry, WosmeigeldCoordinator
+from .panel import (
+    async_register_entry_panel,
+    async_remove_entry_panel,
+    async_setup_panel_support,
+)
 from .protocol import ProtocolError
 from .services import async_setup_services
 
@@ -40,6 +45,7 @@ def create_client(hass: HomeAssistant, data: dict) -> WosmeigeldClient:
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_setup_services(hass)
+    await async_setup_panel_support(hass)
     return True
 
 
@@ -56,6 +62,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: WosmeigeldConfigEntry) -
     entry.async_on_unload(coordinator.async_start_change_watcher())
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Options changes reload the entry (update listener above), so the panel follows them.
+    await async_register_entry_panel(hass, entry)
     return True
 
 
@@ -64,6 +72,7 @@ async def _async_reload(hass: HomeAssistant, entry: WosmeigeldConfigEntry) -> No
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: WosmeigeldConfigEntry) -> bool:
+    async_remove_entry_panel(hass, entry)
     if not isinstance(getattr(entry, "runtime_data", None), WosmeigeldCoordinator):
         return True  # Setup never got as far as forwarding platforms.
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
