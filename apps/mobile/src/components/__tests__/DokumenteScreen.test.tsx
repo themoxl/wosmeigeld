@@ -2,7 +2,8 @@
 import * as DocumentPicker from "expo-document-picker";
 import { Text as MockRNText, Text } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import DokumenteScreen from "../../../app/mehr/dokumente";
+import DokumenteScreen from "../../../app/(tabs)/dokumente";
+import LegacyDocumentsRoute from "../../../app/mehr/dokumente";
 import DokumentDetailScreen from "../../../app/mehr/dokument/[id]";
 import { uploadDocument } from "../../api/documents";
 import { useConnectivity } from "../../hooks/useConnectivity";
@@ -23,6 +24,7 @@ const mockInvalidate = jest.fn();
 let mockSearchParams: Record<string, string> = { id: "document-1", page: "2" };
 
 jest.mock("expo-router", () => ({
+  Redirect: (props: { href: string }) => <MockRNText>{props.href}</MockRNText>,
   Stack: {
     Screen: (props: { options?: { title?: string } }) => (
       <MockRNText>{props.options?.title}</MockRNText>
@@ -132,6 +134,10 @@ afterEach(() => {
 });
 
 describe("mobile Dokumente", () => {
+  it("leitet den bisherigen Dokumentenpfad in den DMS-Tab um", () => {
+    expect(texts(render(<LegacyDocumentsRoute />))).toContain("/dokumente");
+  });
+
   it("wählt eine Datei und lädt erst nach ausdrücklichem Antippen hoch", async () => {
     const screen = render(<DokumenteScreen />);
     expect(findButton(screen, "Datei auswählen")).toBeDefined();

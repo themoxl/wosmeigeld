@@ -3,6 +3,12 @@ import { contextualQuestion, nativeLinks } from "./navigation";
 const id = "513ab626-e079-4e7c-a092-b284ef80707e";
 
 describe("Thea links in the Android app", () => {
+  it("routes the document overview to the DMS tab", () => {
+    expect(nativeLinks([{ label: "Dokumente", path: "/dokumente" }])).toEqual([
+      { label: "Dokumente", href: "/dokumente" },
+    ]);
+  });
+
   it("routes page-level citations directly to the document detail", () => {
     expect(nativeLinks([{ label: "Beleg", path: `/dokumente?document_id=${id}&page=7` }])).toEqual([
       { label: "Beleg", href: { pathname: "/mehr/dokument/[id]", params: { id, page: "7" } } },

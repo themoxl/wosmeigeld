@@ -26,7 +26,7 @@ function TabIcon({
 }) {
   const theme = useTheme();
   return (
-    <View style={[styles.icon, { backgroundColor: focused ? theme.positiveMuted : "transparent" }]}>
+    <View style={[styles.icon, { backgroundColor: focused ? theme.primaryMuted : "transparent" }]}>
       <Ionicons name={focused ? nameActive : name} color={color} size={21} />
     </View>
   );
@@ -36,7 +36,9 @@ export default function TabLayout() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { fontScale, width } = useWindowDimensions();
-  const labelScaleLimit = width <= 360 ? 1.2 : 1.5;
+  const tabBarWidth = width - 2 * Math.max(insets.left, insets.right);
+  const labelFontSize = tabBarWidth <= 344 ? typeScale.nano : typeScale.micro;
+  const labelScaleLimit = tabBarWidth <= 390 ? 1.2 : 1.5;
   const labelSpace = Math.max(0, (Math.min(fontScale, labelScaleLimit) - 1) * 20);
 
   return (
@@ -56,13 +58,15 @@ export default function TabLayout() {
         tabBarLabel: ({ children, color }) => (
           <Text
             numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.65}
             maxFontSizeMultiplier={labelScaleLimit}
-            style={[styles.label, { color }]}
+            style={[styles.label, { color, fontSize: labelFontSize }]}
           >
             {children}
           </Text>
         ),
-        tabBarActiveTintColor: theme.positive,
+        tabBarActiveTintColor: theme.primary,
         tabBarInactiveTintColor: theme.textSecondary,
         tabBarHideOnKeyboard: Platform.OS === "android",
       }}
@@ -114,6 +118,16 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="dokumente"
+        options={{
+          title: "DMS",
+          tabBarAccessibilityLabel: "Dokumente (DMS)",
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon name="folder-outline" nameActive="folder" color={color} focused={focused} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="mehr"
         options={{
           title: "Mehr",
@@ -135,7 +149,6 @@ export default function TabLayout() {
 
 const styles = StyleSheet.create({
   label: {
-    fontSize: typeScale.micro,
     fontWeight: "700",
     textAlign: "center",
   },

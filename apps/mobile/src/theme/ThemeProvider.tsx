@@ -5,23 +5,25 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type PropsWithChildren,
 } from "react";
 import { useColorScheme } from "react-native";
+import { findThemeDesign, type ThemeMode, type ThemeScheme } from "./designs";
 import { darkTheme, lightTheme, type MobileThemeTokens } from "./palette";
 import { applyGlobalFont } from "./globalFont";
 import { useAppFonts } from "./useAppFonts";
 
 // Handy-Designsystem.
-// Die Farbwerte stehen in palette.ts, Masse in layout.ts, Schriften in
-// fonts.ts. Hier wird nur entschieden, WELCHES der beiden Themes gilt.
+// Die Farbwerte stehen in palette.ts und designs.ts, Masse in layout.ts,
+// Schriften in fonts.ts. Hier wird entschieden, welche Palette gilt.
 //
 // Die Vorgabe folgt Android/iOS. In den Einstellungen lässt sich das
 // Erscheinungsbild unabhängig vom Betriebssystem festlegen.
 
 export type ThemeTokens = MobileThemeTokens;
-export type ThemeMode = "system" | "light" | "dark";
+export type { ThemeMode } from "./designs";
 
 const STORAGE_KEY = "finanzplaner.themeMode.v1";
 
@@ -35,8 +37,8 @@ const ThemeContext = createContext<ThemeTokens>(darkTheme);
 
 type ThemeModeApi = {
   mode: ThemeMode;
-  /** Tatsaechlich angezeigtes Schema, nachdem "system" aufgeloest wurde. */
-  resolved: "light" | "dark";
+  /** Helles oder dunkles Schema der aktuell angezeigten Farbpalette. */
+  resolved: ThemeScheme;
   setMode: (mode: ThemeMode) => void;
 };
 
@@ -46,13 +48,16 @@ const ThemeModeContext = createContext<ThemeModeApi>({
   setMode: () => {},
 });
 
-function isThemeMode(value: unknown): value is ThemeMode {
-  return value === "system" || value === "light" || value === "dark";
+function readThemeMode(value: string | null): ThemeMode {
+  if (value === "light" || value === "dark") return value;
+  return findThemeDesign(value)?.mode ?? "system";
 }
 
 export function ThemeProvider({ children }: PropsWithChildren) {
   const colorScheme = useColorScheme();
   const [mode, setModeState] = useState<ThemeMode>("system");
+  const selectedThisSession = useRef(false);
+  const pendingWrite = useRef(Promise.resolve());
 
   // Schriften laden und den App-weiten Schriftaufsatz einhaengen. Beides
   // gehoert hierher, weil der Aufsatz greifen muss, bevor der erste Text
@@ -63,7 +68,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
     let cancelled = false;
     void AsyncStorage.getItem(STORAGE_KEY)
       .then((stored) => {
-        if (!cancelled && isThemeMode(stored)) setModeState(stored);
+        if (!cancelled && !selectedThisSession.current) setModeState(readThemeMode(stored));
       })
       .catch(() => {
         // Keine gespeicherte Wahl lesbar: "system" bleibt stehen.
@@ -74,19 +79,19 @@ export function ThemeProvider({ children }: PropsWithChildren) {
   }, []);
 
   const setMode = useCallback((next: ThemeMode) => {
+    selectedThisSession.current = true;
     setModeState(next);
-    void AsyncStorage.setItem(STORAGE_KEY, next).catch(() => {
-      // Nicht speicherbar ist kein Grund, die Anzeige zu verweigern.
-    });
+    pendingWrite.current = pendingWrite.current
+      .then(() => AsyncStorage.setItem(STORAGE_KEY, next))
+      .catch(() => {
+        // Nicht speicherbar ist kein Grund, die Anzeige zu verweigern.
+      });
   }, []);
 
-  const resolved: "light" | "dark" =
-    mode === "system" ? (colorScheme === "dark" ? "dark" : "light") : mode;
-
-  const theme = useMemo<ThemeTokens>(
-    () => (resolved === "light" ? lightTheme : darkTheme),
-    [resolved],
-  );
+  const design = findThemeDesign(mode);
+  const systemScheme = colorScheme === "dark" ? "dark" : "light";
+  const resolved = design?.scheme ?? (mode === "light" || mode === "dark" ? mode : systemScheme);
+  const theme = design?.palette ?? (resolved === "light" ? lightTheme : darkTheme);
 
   const modeApi = useMemo<ThemeModeApi>(
     () => ({ mode, resolved, setMode }),
@@ -100,7 +105,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
   );
 }
 
-/** Liefert die aktuellen semantischen Farb-Tokens (hell/dunkel). */
+/** Liefert die aktuellen semantischen Farb-Tokens. */
 export function useTheme(): ThemeTokens {
   return useContext(ThemeContext);
 }

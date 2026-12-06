@@ -68,7 +68,7 @@ function nativeDestination(path: string): Href | null {
           params: page ? { id, page } : { id },
         };
       }
-      return params.has("document_id") || params.has("collection_id") ? null : "/mehr/dokumente";
+      return params.has("document_id") || params.has("collection_id") ? null : "/dokumente";
     }
     case "/versicherungen": {
       const id = entityId(params.get("policy_id"));

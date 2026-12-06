@@ -107,14 +107,12 @@ const EXPECTED_HREFS = [
   // deshalb hier ganz oben (app/(tabs)/_layout.tsx).
   "/buchungen",
   "/mehr/vorschau",
-  // "Berichte" steht bewusst NICHT mehr in dieser Liste: der Bildschirm ist
-  // seit dem Redesign ein Bottom-Tab.
+  // Berichte und DMS sind eigene Tabs.
   "/mehr/konten",
   // Versicherungen steht bewusst neben "Konten" und nicht bei den
   // Buchungswerkzeugen: beides sind Verzeichnisse, die nachgeschlagen statt
   // bearbeitet werden.
   "/mehr/versicherungen",
-  "/mehr/dokumente",
   "/mehr/kategorien",
   "/mehr/import",
   "/mehr/review",
@@ -252,7 +250,7 @@ describe("MehrScreen", () => {
       .filter((card) => card.findAllByType(DataRow).length > 0);
 
     expect(groups).toHaveLength(4);
-    expect(groups.map((group) => group.findAllByType(DataRow).length)).toEqual([8, 3, 2, 3]);
+    expect(groups.map((group) => group.findAllByType(DataRow).length)).toEqual([7, 3, 2, 3]);
 
     // n Zeilen ergeben n-1 Trennlinien: die letzte Zeile einer Gruppe traegt
     // keine, damit am Kartenrand keine doppelte Kante steht.

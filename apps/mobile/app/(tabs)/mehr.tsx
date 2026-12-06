@@ -26,7 +26,6 @@ const ROW_DETAILS: Record<string, { description: string; tone: AccentTone }> = {
   vorschau: { description: "Wann das Geld knapp wird", tone: "cyan" },
   konten: { description: "Girokonto, Tagesgeld, Depot", tone: "positive" },
   versicherungen: { description: "Policen, Beiträge und Fristen", tone: "purple" },
-  dokumente: { description: "Akten, Dokumente und Upload", tone: "info" },
   kategorien: { description: "Zuordnungen und Regeln pflegen", tone: "highlight" },
   import: { description: "Kontoauszüge und Belege einlesen", tone: "cyan" },
   review: { description: "Unklare Buchungen bestätigen", tone: "warning" },

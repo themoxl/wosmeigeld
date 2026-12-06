@@ -2,11 +2,12 @@
 
 Expo/React-Native-App (iOS und Android) fuer den Finanzplaner:
 Login/Registrierung, Haushalts-Onboarding und -Auswahl, Konten- und
-Buchungsverwaltung, Budget, Berichte, Vertraege und die weiteren Bereiche
-unter Mehr.
+Buchungsverwaltung, Budget, Berichte, Verträge und Dokumentenverwaltung (DMS).
 
-Die Bottom Tabs sind seit dem Redesign in dieser Reihenfolge fest: **Heute**, **Berichte**, **Budget**, **Vertraege**
-und **Mehr**. Buchungen sind kein Tab mehr - die Liste ist im Alltag passiv,
+Die untere Navigation führt zu **Heute**, **Berichte**, **Budget**, **Verträge**,
+**DMS** und **Mehr**. Die Dokumentenliste ist unter `/dokumente` erreichbar.
+Der bisherige Link `/mehr/dokumente` öffnet ebenfalls den DMS-Tab.
+Buchungen sind kein Tab mehr - die Liste ist im Alltag passiv,
 Berichte beantworten dagegen die Frage, wegen der man die App oeffnet. Die
 Route `/buchungen` bleibt unveraendert und ist ueber den Konten-Strip auf
 "Heute", "Alle Buchungen", jede Kategorie-Aufschluesselung und das Mehr-Menue
@@ -165,7 +166,7 @@ erscheinen. Sie werden weiterhin keinem 50/30/20-Bucket zugeordnet.
 
 ```text
 app/              Expo-Router-Routen (Dateisystem-Routing)
-  (tabs)/         Bottom Tabs: Heute, Berichte, Budget, Vertraege, Mehr
+  (tabs)/         Bottom Tabs: Heute, Berichte, Budget, Verträge, DMS, Mehr
                   (buchungen.tsx liegt hier ebenfalls, aber ohne Tab-Eintrag)
   mehr/           Detailseiten aus dem "Mehr"-Menu (Konten, Import, Einstellungen, ...)
   login.tsx       Login/Registrierung (ausserhalb der Tabs)
@@ -184,9 +185,9 @@ src/
 
 ## Designsystem
 
-Die App übernimmt die helle Farbpalette des Webdesigns „Haushaltsbuch“ aus
-`@finanzplaner/design-tokens` und ergänzt eine dunkle Variante für Android und
-iOS. Das native Designsystem in `src/theme/` definiert Abstände, Tippziele und
+Die App bietet die Farbpaletten der Webdesigns an, darunter Haushaltsbuch,
+Sternenlicht und Polarlicht. Das native Designsystem in `src/theme/` definiert
+die Oberflächenfarben, Abstände, Tippziele und
 Typografie. Inter wird für die Oberfläche verwendet, JetBrains Mono für Beträge.
 
 - `src/theme/palette.ts` - Farben (`useTheme()`), `toneColors()`, `toneForLabel()`
@@ -198,8 +199,8 @@ Typografie. Inter wird für die Oberfläche verwendet, JetBrains Mono für Betr�
   TrendChart, Avatar, DataRow, StatTile, IconButton, Fab, Chip, Numpad,
   ScreenHeader
 
-Das Erscheinungsbild (System/Hell/Dunkel) und der Privat-Modus lassen sich
-unter Mehr -> Einstellungen -> Darstellung umstellen.
+Unter Mehr → Einstellungen → Darstellung lassen sich Farbschema und
+Privat-Modus umstellen. System, Hell und Dunkel stehen weiterhin zur Auswahl.
 
 ## Thea und Detailansichten
 

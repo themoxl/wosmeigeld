@@ -6,29 +6,17 @@ import { renameHousehold } from "../../src/api/client";
 import { clearPersistedQueryCache } from "../../src/api/queryClient";
 import type { HouseholdInvite, HouseholdRole } from "../../src/api/types";
 import { useAuth } from "../../src/auth/AuthProvider";
+import { AppearancePicker } from "../../src/components/AppearancePicker";
 import { InlineQueryState } from "../../src/components/InlineQueryState";
 import { OptionList } from "../../src/components/OptionList";
 import { PrimaryButton } from "../../src/components/PrimaryButton";
 import { ScreenContainer } from "../../src/components/ScreenContainer";
-import {
-  SegmentedControl,
-  type SegmentedControlOption,
-} from "../../src/components/SegmentedControl";
 import { TextField } from "../../src/components/TextField";
 import { Badge, Card, CardLabel, DataRow } from "../../src/components/ui";
 import { useServerConfig } from "../../src/config/ServerConfigProvider";
 import { useHousehold } from "../../src/household/HouseholdProvider";
 import { useAppLock } from "../../src/security/AppLockProvider";
-import {
-  leading,
-  radii,
-  space,
-  typeScale,
-  usePrivacy,
-  useTheme,
-  useThemeMode,
-} from "../../src/theme";
-import type { ThemeMode } from "../../src/theme";
+import { leading, radii, space, typeScale, usePrivacy, useTheme } from "../../src/theme";
 import { NotificationsToggleCard } from "../../src/notifications/NotificationsToggleCard";
 
 import {
@@ -122,37 +110,13 @@ const INVITE_ROLE_OPTIONS: { value: HouseholdRole; label: string }[] = [
   { value: "child", label: "Eingeschränkt" },
 ];
 
-const THEME_MODE_OPTIONS: SegmentedControlOption<ThemeMode>[] = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Hell" },
-  { value: "dark", label: "Dunkel" },
-];
-
-/**
- * Darstellung: Erscheinungsbild und Privat-Modus.
- *
- * Steht bewusst ganz oben - beides aendert sofort sichtbar die ganze App und
- * ist damit die Einstellung, die man hier am ehesten sucht. Der dunkle Entwurf
- * ist die Gestaltungsabsicht, "System" bleibt trotzdem die Vorgabe.
- */
 function AppearanceCard() {
-  const theme = useTheme();
-  const { mode, setMode } = useThemeMode();
   const privacy = usePrivacy();
 
   return (
     <Card>
       <CardLabel>Darstellung</CardLabel>
-
-      <View style={styles.field}>
-        <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Erscheinungsbild</Text>
-        <SegmentedControl
-          options={THEME_MODE_OPTIONS}
-          value={mode}
-          onChange={setMode}
-          accessibilityLabel="Erscheinungsbild"
-        />
-      </View>
+      <AppearancePicker />
 
       <SwitchRow
         title="Privat-Modus"
@@ -584,10 +548,6 @@ const styles = StyleSheet.create({
   },
   field: {
     gap: space.sm,
-  },
-  fieldLabel: {
-    fontSize: typeScale.caption,
-    fontWeight: "600",
   },
   switchRow: {
     flexDirection: "row",

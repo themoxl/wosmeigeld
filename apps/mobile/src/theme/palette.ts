@@ -34,6 +34,7 @@ export interface MobileThemeTokens {
   // --- Marke / Aktion -----------------------------------------------------
   /** Aktionsfarbe (FAB, Primaerbutton, aktiver Tab). */
   primary: string;
+  primaryMuted: string;
   primaryStrong: string;
   /** Dunkle Aktionsfläche für weiße Beschriftung. */
   primaryDeep: string;
@@ -96,6 +97,7 @@ export const darkTheme: MobileThemeTokens = {
   onAccent: "#FFFFFF",
 
   primary: "#A3D3BA",
+  primaryMuted: "#263D33",
   primaryStrong: "#2F755A",
   primaryDeep: "#23664D",
   primaryDeeper: "#1A523E",
@@ -149,6 +151,7 @@ export const lightTheme: MobileThemeTokens = {
   onAccent: householdBookTheme.onAccent,
 
   primary: householdBookTheme.accent,
+  primaryMuted: householdBookTheme.accentMuted,
   primaryStrong: brand.forest[500],
   primaryDeep: householdBookTheme.accent,
   primaryDeeper: brand.forest[700],

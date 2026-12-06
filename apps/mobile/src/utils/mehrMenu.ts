@@ -59,12 +59,6 @@ export const MEHR_SECTIONS: MehrSection[] = [
         icon: "shield-checkmark-outline",
       },
       {
-        key: "dokumente",
-        label: "Dokumente",
-        href: "/mehr/dokumente",
-        icon: "documents-outline",
-      },
-      {
         key: "kategorien",
         label: "Kategorien",
         href: "/mehr/kategorien",

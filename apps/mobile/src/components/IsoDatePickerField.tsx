@@ -1,8 +1,8 @@
 import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { Ionicons } from "@expo/vector-icons";
 import { createElement, useState, type ChangeEvent } from "react";
-import { Platform, Pressable, StyleSheet, Text, useColorScheme, View } from "react-native";
-import { MIN_TOUCH, radii, space, typeScale, useTheme } from "../theme";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { MIN_TOUCH, radii, space, typeScale, useTheme, useThemeMode } from "../theme";
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -57,7 +57,7 @@ export function IsoDatePickerField({
   error,
 }: Props) {
   const theme = useTheme();
-  const colorScheme = useColorScheme();
+  const { resolved } = useThemeMode();
   const [open, setOpen] = useState(false);
   const selectedDate = isoToLocalDate(value);
 
@@ -86,7 +86,7 @@ export function IsoDatePickerField({
             fontSize: typeScale.base,
             color: theme.textPrimary,
             backgroundColor: theme.surface,
-            colorScheme: colorScheme === "dark" ? "dark" : "light",
+            colorScheme: resolved,
           },
         })}
         {error ? (
@@ -147,7 +147,7 @@ export function IsoDatePickerField({
             mode="date"
             display={Platform.OS === "ios" ? "inline" : "default"}
             locale="de-DE"
-            themeVariant={colorScheme === "dark" ? "dark" : "light"}
+            themeVariant={resolved}
             minimumDate={minimumDate ? isoToLocalDate(minimumDate) : undefined}
             maximumDate={maximumDate ? isoToLocalDate(maximumDate) : undefined}
             onChange={handleChange}
