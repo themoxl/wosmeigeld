@@ -26,7 +26,7 @@ ACTIVE_STATUSES = frozenset({"queued", "running"})
 
 _MESSAGE_COLUMNS = (
     "id, seq, role, kind, content, status, run_id, reply_to_message_id, request_id, "
-    "created_at, error_code, error_message, numbers, context_meter, run_summary"
+    "created_at, error_code, error_message, numbers, context_meter, run_summary, document_ids"
 )
 _RUN_COLUMNS = (
     "id, household_id, created_by, chat_id, message_id, question_message_id, ai_task_id, "
@@ -190,9 +190,16 @@ async def message_row(session: AsyncSession, message_id: UUID, household_id: UUI
 # ---------------------------------------------------------------- Formen
 
 
-def message_of(row: Row[Any], extras: dict[str, Any] | None = None) -> dict[str, Any]:
+def message_of(
+    row: Row[Any],
+    extras: dict[str, Any] | None = None,
+    documents: dict[str, Row[Any]] | None = None,
+) -> dict[str, Any]:
     """Vertragsform ChatMessage. `extras` (aus run_extras) traegt Verweise
-    und Vorschlagskarten des Laufs; ohne sie sind beide Listen leer."""
+    und Vorschlagskarten des Laufs; ohne sie sind beide Listen leer.
+    `documents` (aus attachment_documents) liefert den Stand der
+    angehaengten Dokumente einer Frage; was darin fehlt, ist nicht (mehr)
+    sichtbar."""
     extra = extras or {}
     return {
         "id": str(row.id),
@@ -209,7 +216,59 @@ def message_of(row: Row[Any], extras: dict[str, Any] | None = None) -> dict[str,
         "run_summary": row.run_summary,
         "links": list(extra.get("links") or []),
         "proposals": list(extra.get("proposals") or []),
+        "attachments": [
+            attachment_of(document_id, (documents or {}).get(document_id))
+            for document_id in document_ids_of(row)
+        ],
     }
+
+
+# ---------------------------------------------------------------- Thea: Anhaenge
+
+
+def document_ids_of(row: Row[Any]) -> list[str]:
+    """Angehaengte Dokumente einer Nachricht in der Reihenfolge des Sendens."""
+    return [str(item) for item in (getattr(row, "document_ids", None) or [])]
+
+
+def attachment_of(document_id: str, document: Row[Any] | None) -> dict[str, Any]:
+    """Vertragsform AssistantAttachment; ohne Zeile = nicht (mehr) sichtbar."""
+    if document is None:
+        return {
+            "document_id": document_id,
+            "available": False,
+            "title": None,
+            "status": None,
+            "page_count": None,
+        }
+    return {
+        "document_id": document_id,
+        "available": True,
+        "title": str(document.title),
+        "status": str(document.status),
+        "page_count": int(document.page_count) if document.page_count is not None else None,
+    }
+
+
+async def attachment_documents(
+    session: AsyncSession, household_id: UUID, document_ids: Sequence[Any]
+) -> dict[str, Row[Any]]:
+    """Stand angehaengter Haushaltsdokumente je ID (Titel, Status, Seiten,
+    Fehlercode). In der RLS-Sitzung des Nutzers fehlt, was er nicht lesen
+    darf - die API prueft damit beim Senden, der Lauf liest so den Stand."""
+    ids = sorted({str(item) for item in document_ids if item})
+    if not ids:
+        return {}
+    rows = (
+        await session.execute(
+            text(
+                "select id, title, status, page_count, error from household_documents "
+                "where household_id = :h and id = any(cast(:ids as uuid[]))"
+            ),
+            {"h": str(household_id), "ids": ids},
+        )
+    ).all()
+    return {str(row.id): row for row in rows}
 
 
 # ---------------------------------------------------------------- Thea: Verweise, Vorschlaege
@@ -361,8 +420,12 @@ async def chat_detail(session: AsyncSession, chat: Row[Any]) -> dict[str, Any]:
     extras = await run_extras(
         session, household_id, [row.run_id for row in chat_rows if row.role == "assistant"]
     )
+    documents = await attachment_documents(
+        session, household_id, [item for row in chat_rows for item in document_ids_of(row)]
+    )
     messages = [
-        message_of(row, extras.get(str(row.run_id)) if row.run_id else None) for row in chat_rows
+        message_of(row, extras.get(str(row.run_id)) if row.run_id else None, documents)
+        for row in chat_rows
     ]
     meter = next(
         (message["context_meter"] for message in reversed(messages) if message["context_meter"]),

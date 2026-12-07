@@ -11339,6 +11339,25 @@ export interface components {
       created_at: string;
     };
     /**
+     * AssistantAttachment
+     * @description Angehaengtes Haushaltsdokument einer Frage (docs/THEA.md 4.10). Titel,
+     *     Stand der Texterkennung und Seitenzahl sind der aktuelle Stand des
+     *     Dokuments; available = false heisst: geloescht oder nicht mehr sichtbar
+     *     (dann ohne Titel, Stand und Seitenzahl).
+     */
+    AssistantAttachment: {
+      /** Document Id */
+      document_id: string;
+      /** Available */
+      available: boolean;
+      /** Title */
+      title: string | null;
+      /** Status */
+      status: ("pending" | "processing" | "ready" | "failed") | null;
+      /** Page Count */
+      page_count: number | null;
+    };
+    /**
      * AssistantLink
      * @description Verweis unter einer Antwort von Thea (docs/THEA.md 4.1/4.2): interne
      *     Route der Web-App, vom Code gebaut - nie aus Modelltext.
@@ -13650,6 +13669,8 @@ export interface components {
       links?: components["schemas"]["AssistantLink"][];
       /** Proposals */
       proposals?: components["schemas"]["AssistantProposal"][];
+      /** Attachments */
+      attachments?: components["schemas"]["AssistantAttachment"][];
     };
     /** ChatSummary */
     ChatSummary: {
@@ -30155,14 +30176,23 @@ export interface components {
       /** Months */
       months: components["schemas"]["CashflowMonthRow"][];
     };
-    /** SendMessage */
+    /**
+     * SendMessage
+     * @description Neue Frage. Leer darf der Text nur sein, wenn Dokumente anhaengen -
+     *     dann soll Thea sie zusammenfassen (422 assistant_empty_question sonst).
+     */
     SendMessage: {
-      /** Content */
-      content: string;
+      /**
+       * Content
+       * @default
+       */
+      content?: string;
       /** Request Id */
       request_id: string;
       /** Reasoning Override */
       reasoning_override?: ("on" | "off") | null;
+      /** Document Ids */
+      document_ids?: string[];
     };
     /** SendResponse */
     SendResponse: {

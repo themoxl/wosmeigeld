@@ -12,6 +12,7 @@ Hintergrundaufgabe, die erst nach dem Commit der Abhaengigkeit laeuft.
 """
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -24,6 +25,7 @@ from app import llm
 from app.assistant import store
 from app.assistant.events import cancel_channel, run_channel
 from app.llm import reasons
+from app.schemas.assistant import MAX_ATTACHMENTS
 
 Event = dict[str, Any]
 DEFAULT_TITLE = "Neuer Chat"
@@ -246,6 +248,7 @@ async def _insert_message(
     kind: str = "chat",
     reply_to: UUID | None = None,
     request_id: str | None = None,
+    document_ids: Sequence[UUID] = (),
 ) -> UUID:
     return UUID(
         str(
@@ -253,9 +256,10 @@ async def _insert_message(
                 await session.execute(
                     text(
                         "insert into assistant_messages (household_id, created_by, chat_id, seq, "
-                        "role, kind, content, status, reply_to_message_id, request_id) values "
-                        "(:h, :u, :chat_id, :seq, :role, :kind, :content, :status, :reply_to, "
-                        ":request_id) returning id"
+                        "role, kind, content, status, reply_to_message_id, request_id, "
+                        "document_ids) values (:h, :u, :chat_id, :seq, :role, :kind, :content, "
+                        ":status, :reply_to, :request_id, cast(:document_ids as uuid[])) "
+                        "returning id"
                     ),
                     {
                         "h": str(household_id),
@@ -268,6 +272,7 @@ async def _insert_message(
                         "status": status,
                         "reply_to": str(reply_to) if reply_to else None,
                         "request_id": request_id,
+                        "document_ids": [str(item) for item in document_ids],
                     },
                 )
             ).scalar_one()
@@ -291,18 +296,46 @@ def _title_from(question: str) -> str:
     return first if len(first) <= 80 else first[:79].rstrip() + "…"
 
 
+async def _attachments(
+    session: AsyncSession, household_id: UUID, document_ids: Sequence[UUID]
+) -> list[UUID]:
+    """Anhaenge einer Frage pruefen: jede ID einmal (Reihenfolge bleibt),
+    hoechstens MAX_ATTACHMENTS, und jedes Dokument muss der Nutzer in diesem
+    Haushalt lesen duerfen - die Abfrage laeuft in seiner RLS-Sitzung, ein
+    fremdes oder geloeschtes Dokument fehlt darin."""
+    ids = list(dict.fromkeys(document_ids))
+    if len(ids) > MAX_ATTACHMENTS:
+        raise AssistantError(
+            422,
+            "assistant_too_many_attachments",
+            f"Höchstens {MAX_ATTACHMENTS} Dokumente lassen sich an eine Frage anhängen.",
+        )
+    visible = await store.attachment_documents(session, household_id, ids)
+    if any(str(item) not in visible for item in ids):
+        raise AssistantError(
+            422,
+            "assistant_attachment_not_found",
+            "Ein angehängtes Dokument gibt es in diesem Haushalt nicht (mehr). Bitte die "
+            "Anhänge prüfen.",
+        )
+    return ids
+
+
 async def _send_response(
     session: AsyncSession, household_id: UUID, question_id: UUID, answer_id: UUID
 ) -> dict[str, Any]:
     question = await store.message_row(session, question_id, household_id)
     answer = await store.message_row(session, answer_id, household_id)
+    documents = await store.attachment_documents(
+        session, household_id, store.document_ids_of(question)
+    )
     position = 0
     if answer.run_id is not None:
         run = await store.load_run_row(session, UUID(str(answer.run_id)), household_id=household_id)
         if run is not None and run.ai_task_id is not None and run.status == "queued":
             position = await store.queue_position(session, household_id, UUID(str(run.ai_task_id)))
     return {
-        "user_message": store.message_of(question),
+        "user_message": store.message_of(question, documents=documents),
         "assistant_message": store.message_of(answer),
         "run_id": str(answer.run_id) if answer.run_id else "",
         "queue_position": position,
@@ -349,16 +382,23 @@ async def send_message(
     request_id: str,
     reasoning_override: str | None,
     override_given: bool,
+    document_ids: Sequence[UUID] = (),
 ) -> Outcome:
     """Neue Frage: Nutzer- und Antwortnachricht, Lauf und Aufgabe. Gleiche
-    request_id im selben Chat liefert dieselbe Antwort (idempotent)."""
+    request_id im selben Chat liefert dieselbe Antwort (idempotent).
+
+    `document_ids`: Haushaltsdokumente zur Frage (docs/THEA.md 4.10), vorher
+    ueber den normalen Upload angelegt. Gespeichert wird nur der Verweis; den
+    Inhalt liest Thea im Lauf mit ihren Dokumentwerkzeugen. Ohne Text geht
+    eine Frage nur mit Anhang - dann fasst Thea die Dokumente zusammen."""
     await require_chat(session, household_id, user_id, chat_id)
     replay = await _replayed_send(session, household_id, chat_id, request_id)
     if replay is not None:
         return Outcome(body=replay)
     await _require_enabled(session, household_id)
     question = content.strip()
-    if not question:
+    attached = await _attachments(session, household_id, document_ids)
+    if not question and not attached:
         raise AssistantError(422, "assistant_empty_question", "Die Frage ist leer.")
     chat = await require_chat(session, household_id, user_id, chat_id, lock=True)
     try:
@@ -374,6 +414,7 @@ async def send_message(
                 status="done",
                 content=question,
                 request_id=request_id,
+                document_ids=attached,
             )
             answer_id = await _insert_message(
                 session,
@@ -402,9 +443,15 @@ async def send_message(
     )
     await _touch_chat(session, chat_id)
     if chat.title == DEFAULT_TITLE and int(chat.last_message_seq) == 0:
+        title = question
+        if not title:
+            # Nur Anhang, kein Text: der Chat heisst wie das erste Dokument.
+            documents = await store.attachment_documents(session, household_id, attached)
+            first = documents.get(str(attached[0]))
+            title = str(first.title) if first is not None else DEFAULT_TITLE
         await session.execute(
             text("update assistant_chats set title = :title where id = :id"),
-            {"title": _title_from(question), "id": str(chat_id)},
+            {"title": _title_from(title), "id": str(chat_id)},
         )
     body = await _send_response(session, household_id, question_id, answer_id)
     return Outcome(body=body, wake=True)

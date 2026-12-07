@@ -7,8 +7,11 @@ hier, sondern in app/assistant/store.py - sie sind kein OpenAPI-Schema.
 
 from datetime import datetime
 from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field
+
+from app.schemas.household_document import DocumentStatus
 
 MessageStatus = Literal["queued", "running", "done", "failed", "cancelled"]
 ReasoningOverride = Literal["on", "off"] | None
@@ -17,6 +20,10 @@ RunEndReason = Literal["answer", "stall", "runtime", "cancelled", "failed"]
 RunToolStatus = Literal["ok", "rejected", "error", "cancelled"]
 RunEventLevel = Literal["info", "warnung", "fehler"]
 ProposalState = Literal["open", "accepted", "dismissed"]
+
+# Hoechstens so viele Haushaltsdokumente haengen an einer Frage (dieselbe
+# Grenze steht als Bedingung an assistant_messages.document_ids im Schema).
+MAX_ATTACHMENTS = 5
 
 
 class ContextMeter(BaseModel):
@@ -71,6 +78,19 @@ class AssistantProposal(BaseModel):
     state: ProposalState
 
 
+class AssistantAttachment(BaseModel):
+    """Angehaengtes Haushaltsdokument einer Frage (docs/THEA.md 4.10). Titel,
+    Stand der Texterkennung und Seitenzahl sind der aktuelle Stand des
+    Dokuments; available = false heisst: geloescht oder nicht mehr sichtbar
+    (dann ohne Titel, Stand und Seitenzahl)."""
+
+    document_id: str
+    available: bool
+    title: str | None
+    status: DocumentStatus | None
+    page_count: int | None
+
+
 class ChatMessage(BaseModel):
     id: str
     seq: int
@@ -88,6 +108,8 @@ class ChatMessage(BaseModel):
     # Antworten ohne solche Ergebnisse)
     links: list[AssistantLink] = Field(default_factory=list)
     proposals: list[AssistantProposal] = Field(default_factory=list)
+    # Angehaengte Haushaltsdokumente einer Frage (Antworten: leer)
+    attachments: list[AssistantAttachment] = Field(default_factory=list)
 
 
 class ChatSummary(BaseModel):
@@ -249,11 +271,17 @@ class ChatUpdate(BaseModel):
 
 
 class SendMessage(BaseModel):
+    """Neue Frage. Leer darf der Text nur sein, wenn Dokumente anhaengen -
+    dann soll Thea sie zusammenfassen (422 assistant_empty_question sonst)."""
+
     # Obergrenze nur als Schutz der API vor Riesenkoerpern; ob die Frage ins
     # Fenster passt, entscheidet die Budgetrechnung (model_input_too_large).
-    content: str = Field(min_length=1, max_length=100_000)
+    content: str = Field(default="", max_length=100_000)
     request_id: str = Field(min_length=1, max_length=120)
     reasoning_override: ReasoningOverride = None
+    # Haushaltsdokumente zur Frage, vorher ueber POST /v1/documents
+    # hochgeladen (oder schon vorhanden); jedes muss der Nutzer lesen duerfen.
+    document_ids: list[UUID] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
 
 
 class CompactRequest(BaseModel):

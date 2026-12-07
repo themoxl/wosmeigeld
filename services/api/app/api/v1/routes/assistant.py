@@ -178,6 +178,7 @@ async def send_message(
             request_id=payload.request_id,
             reasoning_override=payload.reasoning_override,
             override_given="reasoning_override" in payload.model_fields_set,
+            document_ids=payload.document_ids,
         )
     except service.AssistantError as exc:
         raise _http(exc) from exc

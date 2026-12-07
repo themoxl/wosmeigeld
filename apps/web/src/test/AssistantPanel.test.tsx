@@ -32,12 +32,24 @@ const api = vi.hoisted(() => ({
   openAssistantRunStream: vi.fn(),
 }));
 
+// Rolle im Haushalt: ohne Angabe (null) keine Bueroklammer - Anhaenge
+// laden hoch, das duerfen nur Owner und Editor.
+const household = vi.hoisted(() => ({ role: null as string | null }));
+const documents = vi.hoisted(() => ({ uploadDocument: vi.fn() }));
+
 vi.mock("../lib/assistantApi", () => api);
+vi.mock("../lib/documentsApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/documentsApi")>()),
+  uploadDocument: documents.uploadDocument,
+}));
 vi.mock("../auth/AuthProvider", () => ({
-  useAuth: () => ({ session: { access_token: "tok" } }),
+  useAuth: () => ({ session: { access_token: "tok" }, accessToken: "tok" }),
 }));
 vi.mock("../household/HouseholdProvider", () => ({
-  useHousehold: () => ({ selectedHouseholdId: "hh-1" }),
+  useHousehold: () => ({
+    selectedHouseholdId: "hh-1",
+    selectedHousehold: household.role ? { id: "hh-1", role: household.role } : null,
+  }),
 }));
 
 const encoder = new TextEncoder();
@@ -178,6 +190,8 @@ beforeEach(() => {
   server.streams.clear();
   server.seq = 0;
   server.runs = 0;
+  household.role = null;
+  documents.uploadDocument.mockReset();
   for (const mock of Object.values(api)) mock.mockReset();
 
   api.listAssistantChats.mockImplementation(() =>
@@ -747,5 +761,139 @@ describe("KI-Feld", () => {
     expect(
       within(alert).queryByRole("button", { name: "Ohne Denken wiederholen" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("haengt als Editor eine Datei an, sendet ohne Text und zeigt den Anhang im Verlauf", async () => {
+    household.role = "editor";
+    let finishUpload: (value: unknown) => void = () => undefined;
+    documents.uploadDocument.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finishUpload = resolve;
+        }),
+    );
+    api.sendAssistantMessage.mockImplementation(
+      (_token: string, _hh: string, chatId: string, body: SendMessageInput) => {
+        const response = newRun(chatId, null, body.content);
+        const question = {
+          ...response.user_message,
+          attachments: (body.document_ids ?? []).map((documentId) => ({
+            document_id: documentId,
+            available: true,
+            title: "Stromvertrag",
+            status: "pending" as const,
+            page_count: 2,
+          })),
+        };
+        const detail = server.chats.get(chatId)!;
+        detail.messages = detail.messages.map((message) =>
+          message.id === question.id ? question : message,
+        );
+        return Promise.resolve({ ...response, user_message: question });
+      },
+    );
+    renderPanel(null);
+
+    const file = new File(["%PDF-1.4"], "Strom.pdf", { type: "application/pdf" });
+    fireEvent.change(screen.getByTestId("assistant-attach-input"), { target: { files: [file] } });
+    const drafts = await screen.findByRole("list", { name: "Anhänge" });
+    expect(within(drafts).getByText("wird hochgeladen …")).toBeInTheDocument();
+    expect(documents.uploadDocument).toHaveBeenCalledWith("tok", "hh-1", file);
+    // Waehrend des Uploads geht Senden nicht - auch nicht mit Text.
+    fireEvent.change(input(), { target: { value: "Was steht drin?" } });
+    expect(screen.getByRole("button", { name: "Senden" })).toBeDisabled();
+    fireEvent.change(input(), { target: { value: "" } });
+
+    act(() =>
+      finishUpload({
+        document: { id: "doc-1", title: "Stromvertrag" },
+        duplicate: false,
+        duplicates: [],
+      }),
+    );
+    expect(await within(drafts).findByText("hochgeladen")).toBeInTheDocument();
+    expect(within(drafts).getByText("Stromvertrag")).toBeInTheDocument();
+    expect(input()).toHaveAttribute(
+      "placeholder",
+      "Frage zum Dokument … (leer lassen: Thea fasst es zusammen)",
+    );
+
+    // Ohne Text: Thea fasst das Dokument zusammen.
+    fireEvent.click(screen.getByRole("button", { name: "Senden" }));
+    await waitFor(() => expect(api.sendAssistantMessage).toHaveBeenCalledTimes(1));
+    expect(api.sendAssistantMessage).toHaveBeenCalledWith("tok", "hh-1", "chat-new", {
+      content: "",
+      request_id: expect.any(String),
+      document_ids: ["doc-1"],
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("list", { name: "Anhänge" })).not.toBeInTheDocument(),
+    );
+    const sent = await screen.findByRole("list", { name: "Angehängte Dokumente" });
+    expect(within(sent).getByRole("link", { name: /Stromvertrag/ })).toHaveAttribute(
+      "href",
+      "/dokumente?document_id=doc-1",
+    );
+    expect(within(sent).getByText("wird gelesen")).toBeInTheDocument();
+
+    // Der Lauf wartet begrenzt auf die Texterkennung - das steht live da.
+    const live = stream("run-1");
+    act(() => {
+      live.push({ type: "status", seq: 1, status: "running" });
+      live.push({
+        type: "event",
+        seq: 2,
+        kind: "attachments_wait",
+        level: "info",
+        message: "Wartet bis zu 45 s, bis 1 angehängtes Dokument gelesen ist.",
+      });
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("assistant-live-status")).toHaveTextContent(
+        "wartet, bis die angehängten Dokumente gelesen sind …",
+      ),
+    );
+  });
+
+  it("meldet einen gescheiterten Upload und nimmt den Anhang wieder heraus", async () => {
+    household.role = "owner";
+    documents.uploadDocument.mockRejectedValue(new Error("Die Datei ist leer."));
+    renderPanel(null);
+    fireEvent.change(screen.getByTestId("assistant-attach-input"), {
+      target: { files: [new File([""], "Leer.pdf", { type: "application/pdf" })] },
+    });
+    const drafts = await screen.findByRole("list", { name: "Anhänge" });
+    expect(await within(drafts).findByRole("alert")).toHaveTextContent("Die Datei ist leer.");
+    expect(within(drafts).getByText("fehlgeschlagen")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Senden" })).toBeDisabled();
+    fireEvent.click(within(drafts).getByRole("button", { name: "Anhang Leer.pdf entfernen" }));
+    expect(screen.queryByRole("list", { name: "Anhänge" })).not.toBeInTheDocument();
+  });
+
+  it("zeigt Betrachtern keine Bueroklammer, aber geloeschte Anhaenge im Verlauf", async () => {
+    household.role = "viewer";
+    chat("chat-1", {
+      messages: [
+        msg({
+          id: "q-1",
+          role: "user",
+          content: "Was steht im Brief?",
+          attachments: [
+            {
+              document_id: "doc-weg",
+              available: false,
+              title: null,
+              status: null,
+              page_count: null,
+            },
+          ],
+        }),
+        msg({ id: "a-1", role: "assistant", content: "Eine Preisanpassung.", run_id: "run-1" }),
+      ],
+    });
+    renderPanel("chat-1");
+    expect(await screen.findByText("Dokument nicht mehr vorhanden")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Dokument/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Datei anhängen" })).not.toBeInTheDocument();
   });
 });

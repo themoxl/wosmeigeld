@@ -1025,6 +1025,117 @@
   font-size: 12px;
 }
 
+.assistant-composer--dragging .assistant-composer__input {
+  border-color: var(--color-focus-ring);
+  border-style: dashed;
+}
+
+.assistant-composer__attach {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: auto;
+  padding-right: var(--space-2);
+  padding-left: var(--space-2);
+}
+
+/* ---- Anhaenge (Entwurf und Verlauf) ------------------------------------ */
+
+.assistant-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assistant-msg--user .assistant-attachments {
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.assistant-attachments__item {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.assistant-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background-color: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font-size: 12px;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+a.assistant-attachment:hover {
+  border-color: var(--color-accent);
+}
+
+a.assistant-attachment:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
+}
+
+.assistant-attachment__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-attachment__note {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+.assistant-attachment--gone {
+  color: var(--color-text-secondary);
+  font-style: italic;
+}
+
+.assistant-attachment--failed .assistant-attachment {
+  border-color: var(--color-warning-strong);
+}
+
+.assistant-attachment__remove {
+  flex: none;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.assistant-attachment__remove:hover {
+  color: var(--color-text-primary);
+}
+
+.assistant-attachment__error,
+.assistant-attachment__hint {
+  padding-left: 10px;
+  font-size: 11px;
+}
+
+.assistant-attachment__error {
+  color: var(--color-warning-strong);
+}
+
+.assistant-attachment__hint {
+  color: var(--color-text-secondary);
+}
+
 /* ---- Laufkarte --------------------------------------------------------- */
 
 .assistant-run {

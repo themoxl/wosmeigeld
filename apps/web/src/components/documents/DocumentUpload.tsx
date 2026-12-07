@@ -12,6 +12,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useFormatDate } from "../../hooks/useProfile";
 import { NavIcon } from "../NavIcon";
 import {
+  DOCUMENT_ACCEPT,
   DOC_TYPES,
   DOC_TYPE_LABEL,
   addDocumentToCollection,
@@ -249,7 +250,7 @@ export function DocumentUpload({
       className="documents-file-input"
       type="file"
       multiple
-      accept=".pdf,application/pdf,image/jpeg,image/png"
+      accept={DOCUMENT_ACCEPT}
       aria-label={
         entity
           ? `Dokument auswählen und mit ${entity.label ?? "diesem Objekt"} verknüpfen`

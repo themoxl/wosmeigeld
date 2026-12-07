@@ -27,7 +27,7 @@ import logging
 import math
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 from uuid import UUID
@@ -37,7 +37,7 @@ from sqlalchemy import Row, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import llm
-from app.assistant import links, prompts, store
+from app.assistant import attachments, links, prompts, store
 from app.assistant.compaction import SummaryState
 from app.assistant.events import EventBus, cancel_channel, get_event_bus, run_channel
 from app.assistant.loop import (
@@ -393,28 +393,40 @@ class RunTools:
                 return parameters
         return None
 
-    async def _open(self, group: str, *, by: str | None = None) -> ToolOutcome | None:
+    async def _open(
+        self, group: str, *, by: str | None = None, reason: str | None = None
+    ) -> ToolOutcome | None:
         """Gruppe oeffnen - oder ablehnen, wenn ihre Definitionen neben den
         offenen nicht mehr ins Fenster passen (Werkzeugdefinitionen lassen
-        sich nicht verdichten). None = geoeffnet."""
+        sich nicht verdichten). None = geoeffnet. `by` = Werkzeug, dessen
+        Aufruf die Gruppe oeffnet; `reason` = vom Lauf geoeffnet (Anlass)."""
+        automatic = by is not None or reason is not None
         if self.fits is not None and not self.fits(self.definitions(adding=group)):
             if self.on_event is not None:
                 await self.on_event(
                     "tools_not_opened",
                     f"Werkzeuggruppe {group} passt nicht mehr ins Fenster; offen: "
                     f"{', '.join(self.open_groups) or 'keine'}.",
-                    {"group": group, "open": list(self.open_groups), "automatic": by is not None},
+                    {"group": group, "open": list(self.open_groups), "automatic": automatic},
                 )
             return ToolOutcome("rejected", prompts.group_too_large(group, self.open_groups))
         self.open_groups.append(group)
         if self.on_event is not None:
-            how = f" (beim Aufruf von {by})" if by else ""
+            how = f" (beim Aufruf von {by})" if by else f" ({reason})" if reason else ""
             await self.on_event(
                 "tools_opened",
                 f"Werkzeuggruppe {group} geöffnet{how}; offen: {', '.join(self.open_groups)}.",
-                {"group": group, "open": list(self.open_groups), "automatic": by is not None},
+                {"group": group, "open": list(self.open_groups), "automatic": automatic},
             )
         return None
+
+    async def preopen(self, group: str, reason: str) -> None:
+        """Gruppe schon vor der ersten Runde oeffnen (kompakter Modus), weil
+        die Frage sie sicher braucht - etwa die Dokumentwerkzeuge bei
+        angehaengten Dokumenten. Passt sie nicht ins Fenster, bleibt sie zu;
+        das Modell kann sie dann selbst mit open_tools versuchen."""
+        if self.compact and group in self.groups and group not in self.open_groups:
+            await self._open(group, reason=reason)
 
     async def _open_tools(self, args: dict[str, Any]) -> ToolOutcome:
         group = str(args.get("group") or "").strip()
@@ -575,6 +587,9 @@ class History:
     message_ids: dict[int, UUID]
     tool_texts: dict[str, str]
     summary: SummaryState | None
+    # Fragen mit angehaengten Dokumenten (Nachricht im Verlauf, Dokument-IDs);
+    # den Hinweis fuer das Modell haengt attachments.annotate an.
+    attachments: list[tuple[Message, list[str]]] = field(default_factory=list)
 
 
 async def build_history(
@@ -636,11 +651,14 @@ async def build_history(
     message_ids: dict[int, UUID] = {}
     tool_texts: dict[str, str] = {}
     by_id: dict[str, Message] = {}
+    attached: list[tuple[Message, list[str]]] = []
     for question, answer in pairs:
         user: Message = {"role": "user", "content": str(question.content)}
         transcript.append(user)
         message_ids[id(user)] = UUID(str(question.id))
         by_id[str(question.id)] = user
+        if store.document_ids_of(question):
+            attached.append((user, store.document_ids_of(question)))
         run_key = str(answer.run_id) if answer.run_id else ""
         results = tools_by_run.get(run_key, [])
         for call in calls_by_run.get(run_key, []):
@@ -675,6 +693,8 @@ async def build_history(
         current = {"role": "user", "content": str(question_row.content)}
         transcript.append(current)
         message_ids[id(current)] = UUID(str(question_row.id))
+        if store.document_ids_of(question_row):
+            attached.append((current, store.document_ids_of(question_row)))
     elif not include_question and pairs:
         # Verdichtung: Grenze ist die letzte Frage (sie und ihre Antwort
         # bleiben im Wortlaut).
@@ -701,6 +721,7 @@ async def build_history(
         message_ids=message_ids,
         tool_texts=tool_texts,
         summary=summary,
+        attachments=attached,
     )
 
 
@@ -973,6 +994,24 @@ async def _prepare_loop(
     if chat is None:
         raise LoopFailed("chat_missing", "Der Chat existiert nicht mehr.")
     history = await build_history(session, run, chat, include_question=run.mode == "answer")
+    attached: list[attachments.AttachmentState] = []
+    if history.attachments:
+
+        async def attachment_event(kind: str, message: str, details: dict[str, Any]) -> None:
+            await recorder.event(kind, "info", message, details, None)
+
+        # Vor Systemauftrag und Werkzeugmodus: der Hinweis gehoert zur Frage
+        # und zaehlt im festen Teil des Auftrags mit.
+        attached = await attachments.annotate(
+            history.attachments,
+            history.question if run.mode == "answer" else None,
+            session_factory=session_factory,
+            run=run,
+            cancel=cancel,
+            deadline=deadline,
+            runtime_seconds=runtime_seconds,
+            report=attachment_event,
+        )
     day = today or date.today()
     specs = domain_tools()
     tools = RunTools(
@@ -1059,6 +1098,8 @@ async def _prepare_loop(
         tools.fits = group_fits
     if mode_event is not None:
         await recorder.event("tool_mode", "info", mode_event[0], mode_event[1], None)
+    if attached:
+        await tools.preopen(attachments.DOCUMENT_GROUP, "angehängte Dokumente")
     return loop, history
 
 

@@ -6,7 +6,11 @@ import { AssistantComposer } from "../components/assistant/AssistantComposer";
 import { TheaPromptButton } from "../components/thea/TheaPromptButton";
 import { TheaDraftContext } from "../components/thea/theaDraftContext";
 
-function DraftWorkspace({ onSend }: { onSend: (text: string) => Promise<void> }) {
+function DraftWorkspace({
+  onSend,
+}: {
+  onSend: (text: string, documentIds: string[]) => Promise<void>;
+}) {
   const [question, setQuestion] = useState<string | null>(null);
   return (
     <TheaDraftContext.Provider value={setQuestion}>
@@ -23,18 +27,20 @@ function DraftWorkspace({ onSend }: { onSend: (text: string) => Promise<void> })
 
 describe("Kontextfragen an Thea", () => {
   it("füllt eine Frage vor, sendet aber erst nach ausdrücklichem Klick", async () => {
-    const send = vi.fn(async (_text: string) => {});
+    const send = vi.fn(async (_text: string, _documentIds: string[]) => {});
     render(<DraftWorkspace onSend={send} />);
     await userEvent.click(screen.getByRole("button", { name: "Plan prüfen" }));
     expect(screen.getByLabelText("Frage an Thea")).toHaveValue("Prüfe das Szenario 1.");
     expect(send).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Senden" }));
-    await waitFor(() => expect(send).toHaveBeenCalledWith("Prüfe das Szenario 1."));
+    // Ohne Anhangsmodell: keine Bueroklammer, keine Dokumente.
+    expect(screen.queryByRole("button", { name: "Datei anhängen" })).not.toBeInTheDocument();
+    await waitFor(() => expect(send).toHaveBeenCalledWith("Prüfe das Szenario 1.", []));
     expect(screen.getByLabelText("Frage an Thea")).toHaveValue("");
   });
 
   it("überschreibt keinen bereits getippten Entwurf", async () => {
-    const send = vi.fn(async (_text: string) => {});
+    const send = vi.fn(async (_text: string, _documentIds: string[]) => {});
     render(<DraftWorkspace onSend={send} />);
     await userEvent.type(screen.getByLabelText("Frage an Thea"), "Eigener Entwurf");
     await userEvent.click(screen.getByRole("button", { name: "Plan prüfen" }));

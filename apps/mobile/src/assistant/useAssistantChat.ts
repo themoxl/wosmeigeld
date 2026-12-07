@@ -42,7 +42,8 @@ export function useAssistantChat(scope: AssistantScope, showLive: boolean) {
   const sendLock = useRef(false);
   // Bei einem verlorenen Antwortpaket liefert derselbe request_id die
   // vorhandene Antwort. Absichtlich nur im Speicher, ohne Chattext auf Platte.
-  const pending = useRef<{ text: string; requestId: string; chatId: string | null } | null>(null);
+  // Der Schluessel umfasst Text und Anhaenge: andere Anhaenge = neue Frage.
+  const pending = useRef<{ draft: string; requestId: string; chatId: string | null } | null>(null);
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
@@ -98,6 +99,10 @@ export function useAssistantChat(scope: AssistantScope, showLive: boolean) {
     select: (data) => ({
       calls: data.totals?.tool_calls ?? 0,
       status: data.status,
+      // Der Lauf wartet begrenzt, bis angehaengte Dokumente gelesen sind.
+      waitingForAttachments:
+        [...(data.events ?? [])].reverse().find((event) => event.kind.startsWith("attachments_"))
+          ?.kind === "attachments_wait",
     }),
   });
 
@@ -110,13 +115,14 @@ export function useAssistantChat(scope: AssistantScope, showLive: boolean) {
 
   const send = useMutation({
     networkMode: "always",
-    mutationFn: async (text: string) => {
+    mutationFn: async ({ text, documentIds }: { text: string; documentIds: string[] }) => {
       // Mutation wiederholt nur die idempotente Nachricht, nie automatisch
       // das vorher nötige Anlegen eines Chats.
+      const draft = JSON.stringify([text, documentIds]);
       const attempt =
-        pending.current?.text === text && (pending.current.chatId === chatId || chatId === null)
+        pending.current?.draft === draft && (pending.current.chatId === chatId || chatId === null)
           ? pending.current
-          : { text, requestId: randomUUID(), chatId };
+          : { draft, requestId: randomUUID(), chatId };
       pending.current = attempt;
       if (!attempt.chatId) {
         const created = await createChat(scope);
@@ -126,7 +132,11 @@ export function useAssistantChat(scope: AssistantScope, showLive: boolean) {
         void client.invalidateQueries({ queryKey: listKey });
       }
       const id = attempt.chatId;
-      const result = await sendMessage(scope, id, { content: text, request_id: attempt.requestId });
+      const result = await sendMessage(scope, id, {
+        content: text,
+        request_id: attempt.requestId,
+        ...(documentIds.length > 0 ? { document_ids: documentIds } : {}),
+      });
       return { id, result };
     },
     onSuccess: async ({ id, result }) => {
@@ -199,11 +209,11 @@ export function useAssistantChat(scope: AssistantScope, showLive: boolean) {
     setChatId(id);
   }
 
-  async function submit(text: string) {
+  async function submit(text: string, documentIds: string[] = []) {
     if (sendLock.current || activeRunId || compaction.isPending || runAction.isPending)
       return false;
     sendLock.current = true;
-    await send.mutateAsync(text);
+    await send.mutateAsync({ text, documentIds });
     return true;
   }
 

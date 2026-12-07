@@ -390,6 +390,13 @@ export function liveActivity(state: LiveRunState): string {
     }
     return state.status === "queued" ? "wartet in der Warteschlange" : "verbindet …";
   }
+  // Angehaengte Dokumente noch ungelesen: der Lauf wartet begrenzt (docs/THEA.md 4.10).
+  const attachmentEvent = [...state.events]
+    .reverse()
+    .find((event) => event.kind.startsWith("attachments_"));
+  if (state.calls.length === 0 && attachmentEvent?.kind === "attachments_wait") {
+    return "wartet, bis die angehängten Dokumente gelesen sind …";
+  }
   const nr = currentCallNr(state);
   const forming = state.tools.filter(
     (tool) => tool.callNr === nr && (tool.status === "forming" || tool.status === "running"),

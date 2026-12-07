@@ -16,6 +16,7 @@ import { describeError, formatCount, formatDateTimeShort, plural } from "../../l
 import { AI_SETTINGS_PATH, aiSettingsLabel } from "../../lib/aiReasons";
 import { TheaLinks } from "../thea/TheaLinks";
 import { TheaProposals } from "../thea/TheaProposalCard";
+import { AssistantMessageAttachments } from "./AssistantAttachments";
 import { NumberMarkedText } from "./NumberMarkedText";
 import { RunCard } from "./RunCard";
 
@@ -292,7 +293,8 @@ export function AssistantMessageList({
           <Fragment key={message.id}>
             {message.role === "user" ? (
               <li className="assistant-msg assistant-msg--user">
-                <div className="assistant-msg__bubble">{message.content}</div>
+                {message.content && <div className="assistant-msg__bubble">{message.content}</div>}
+                <AssistantMessageAttachments attachments={message.attachments} />
               </li>
             ) : (
               <li

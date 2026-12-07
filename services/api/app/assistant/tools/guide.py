@@ -48,6 +48,7 @@ from app.assistant.tools.base import (
 )
 from app.assistant.tools.inbox import SECTIONS
 from app.core.config import get_settings
+from app.schemas.assistant import MAX_ATTACHMENTS
 from app.schemas.import_platform import ImportRun
 from app.services.health_document_service import list_documents as list_health_documents
 from app.services.household_document_queries import document_summary
@@ -219,6 +220,7 @@ def _home_assistant_facts() -> tuple[str, ...]:
 
 
 def _thea_facts() -> tuple[str, ...]:
+    settings = get_settings()
     return (
         "Thea liest Buchungen, Konten, Budgets, Verträge, Ziele, Rücklagen, Vorschau, "
         "Erstattungen, Versicherungen, Fristen, Review-Inbox, Dokumente und Akten - sie "
@@ -226,6 +228,13 @@ def _thea_facts() -> tuple[str, ...]:
         "Änderungen schlägt sie als Karte vor; erst deine Bestätigung führt sie aus.",
         "Jede Zahl ihrer Antwort prüft der Code gegen die gelesenen Daten; unbelegte Zahlen "
         "sind markiert.",
+        f"Anhängen: bis zu {MAX_ATTACHMENTS} Dateien je Frage, PDF, JPG oder PNG, höchstens "
+        f"{_megabytes(settings.household_document_max_bytes)} MB je Datei. Sie gehen über "
+        "den normalen Dokument-Upload, liegen danach unter Dokumente im Eingang und bleiben "
+        "dort, auch wenn der Chat gelöscht wird. Anhängen dürfen Owner und Editor.",
+        "Ist der Text eines Anhangs noch nicht gelesen, wartet Thea kurz und sagt sonst, "
+        "dass er noch gelesen wird. Mit einem Cloud-Anbieter geht auch der Text angehängter "
+        "Dokumente beim Lesen an diesen Anbieter - wie bei jeder Dokumentfrage.",
         "Keine Websuche, keine Rechts- oder Steuerberatung.",
     )
 
@@ -283,6 +292,7 @@ GUIDE: Final[tuple[GuideTopic, ...]] = (
             "Thea kann das Ablegen als Karte vorschlagen; abgelegt wird erst mit deiner "
             "Bestätigung.",
             "Akten bündeln Dokumente zu einem Thema; Thea kann darin suchen und Seiten lesen.",
+            "Auch was du Thea im Chat anhängst (Büroklammer), landet hier im Eingang.",
         ),
         facts=_document_facts,
         links=lambda: (links.documents_home(),),
@@ -381,7 +391,13 @@ GUIDE: Final[tuple[GuideTopic, ...]] = (
         key="thea",
         title="Was Thea kann",
         where="Thea (Pille unten rechts, Alt+T, oder die Seite Thea)",
-        steps=("Frage stellen; Verweise auf die passenden Stellen stehen unter der Antwort.",),
+        steps=(
+            "Frage stellen; Verweise auf die passenden Stellen stehen unter der Antwort.",
+            "Dokument mitgeben: im Eingabefeld die Büroklammer, Datei wählen (in der App auch "
+            "aus den Dateien des Telefons), Frage dazuschreiben und senden - ohne Frage fasst "
+            "Thea das Dokument zusammen.",
+            "Der Anhang steht als Chip unter der Frage und führt zum Dokument.",
+        ),
         facts=_thea_facts,
         links=lambda: (links.assistant_home(),),
     ),
@@ -421,6 +437,10 @@ _ALIASES: Final = {
     "einstellungen": "ki",
     "backup": "sicherung",
     "assistentin": "thea",
+    "anhang": "thea",
+    "anhaenge": "thea",
+    "anhaengen": "thea",
+    "bueroklammer": "thea",
     "homeassistant": "home_assistant",
     "smarthome": "home_assistant",
     "smart_home": "home_assistant",

@@ -294,6 +294,9 @@ export interface HouseholdDocumentPageText {
 // Begriffe der Oberflaeche
 // ---------------------------------------------------------------------------
 
+/** Was der Upload des Haushalts-DMS annimmt (Dateiauswahl im Browser). */
+export const DOCUMENT_ACCEPT = ".pdf,application/pdf,image/jpeg,image/png";
+
 export const DOC_TYPES: DocType[] = [
   "contract",
   "price_change",

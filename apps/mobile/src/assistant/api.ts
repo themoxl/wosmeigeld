@@ -7,6 +7,7 @@ export type Chat = Schema["ChatDetail"];
 export type ChatListItem = Schema["ChatListItem"];
 export type Message = Schema["ChatMessage"];
 export type Proposal = Schema["AssistantProposal"];
+export type Attachment = Schema["AssistantAttachment"];
 export type Availability = Schema["AIAvailability"];
 export type Run = Schema["RunLog"];
 

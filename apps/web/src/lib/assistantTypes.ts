@@ -7,6 +7,8 @@
 // Aliase auf components["schemas"][...] ersetzt - wie in lib/types.ts. Die
 // Strom-Ereignisse (unten) stehen nicht im OpenAPI-Schema und bleiben hier.
 
+import type { components } from "@finanzplaner/contracts";
+
 export type MessageStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 /** null = Haushaltseinstellung */
 export type ReasoningOverride = "on" | "off" | null;
@@ -86,6 +88,16 @@ export interface ProposalStateInput {
   state: "accepted" | "dismissed";
 }
 
+/**
+ * Thea: angehaengtes Haushaltsdokument einer Frage (docs/THEA.md 4.10) mit dem
+ * aktuellen Stand des Dokuments; available false = geloescht oder nicht mehr
+ * sichtbar.
+ */
+export type AssistantAttachment = components["schemas"]["AssistantAttachment"];
+
+/** Hoechstens so viele Dokumente haengen an einer Frage (MAX_ATTACHMENTS der API). */
+export const MAX_ASSISTANT_ATTACHMENTS = 5;
+
 export interface ChatMessage {
   id: string;
   seq: number;
@@ -111,6 +123,8 @@ export interface ChatMessage {
   links?: AssistantLink[];
   /** Thea: Vorschlagskarten des Laufs samt juengstem Zustand (docs/THEA.md 4.3); fehlt = [] */
   proposals?: AssistantProposal[];
+  /** Thea: angehaengte Dokumente einer Frage (docs/THEA.md 4.10); fehlt = [] */
+  attachments?: AssistantAttachment[];
 }
 
 /** Verdichtung des Verlaufs */
@@ -278,9 +292,12 @@ export interface ChatUpdateInput {
 }
 
 export interface SendMessageInput {
+  /** darf leer sein, wenn document_ids etwas enthaelt (Thea fasst dann zusammen) */
   content: string;
   request_id: string;
   reasoning_override?: ReasoningOverride;
+  /** Haushaltsdokumente zur Frage, vorher ueber POST /v1/documents hochgeladen */
+  document_ids?: string[];
 }
 
 export interface CompactInput {

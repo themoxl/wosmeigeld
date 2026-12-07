@@ -21,6 +21,7 @@ import { AssistantMessageList } from "./AssistantMessageList";
 import { CompactField } from "./CompactField";
 import { ContextMeter } from "./ContextMeter";
 import { ReasoningToggle } from "./ReasoningToggle";
+import { useAssistantAttachments } from "./useAssistantAttachments";
 
 interface AssistantChatProps {
   /** null = neuer Chat; er entsteht mit der ersten Frage. */
@@ -54,6 +55,7 @@ export function AssistantChat({
   const cancelRun = useCancelAssistantRun(chatId);
   const compact = useCompactAssistantChat(chatId);
   const thea = useTheaStatus();
+  const attachments = useAssistantAttachments();
   const availability = thea.availability;
   const askable = canAskThea(availability);
 
@@ -76,9 +78,9 @@ export function AssistantChat({
     setCompactRunId(serverCompactionRunId);
   }
 
-  // Gleicher Entwurf, gleiche request_id: ein doppelter Klick oder ein
-  // Wiederholen nach Netzfehler legt keine zweite Frage an.
-  const pendingRequest = useRef<{ text: string; id: string } | null>(null);
+  // Gleicher Entwurf (Text und Anhaenge), gleiche request_id: ein doppelter
+  // Klick oder ein Wiederholen nach Netzfehler legt keine zweite Frage an.
+  const pendingRequest = useRef<{ draft: string; id: string } | null>(null);
 
   const compactLive = useAssistantLiveRun(chatId, compactRunId, true);
   const compacting = compactRunId !== null && !compactLive.state?.final;
@@ -92,9 +94,10 @@ export function AssistantChat({
   const blockedReason = compactBlockReason(chat, { answerActive, compacting });
   const meter = answerLive.state?.meter ?? chat?.context_meter ?? null;
 
-  const handleSend = async (text: string) => {
-    if (pendingRequest.current?.text !== text) {
-      pendingRequest.current = { text, id: newAssistantRequestId() };
+  const handleSend = async (text: string, documentIds: string[]) => {
+    const draft = JSON.stringify([text, documentIds]);
+    if (pendingRequest.current?.draft !== draft) {
+      pendingRequest.current = { draft, id: newAssistantRequestId() };
     }
     const requestId = pendingRequest.current.id;
     let targetId = chatId;
@@ -111,7 +114,11 @@ export function AssistantChat({
     }
     await sendMessage.mutateAsync({
       chatId: targetId,
-      input: { content: text, request_id: requestId },
+      input: {
+        content: text,
+        request_id: requestId,
+        ...(documentIds.length > 0 ? { document_ids: documentIds } : {}),
+      },
     });
     pendingRequest.current = null;
   };
@@ -222,6 +229,7 @@ export function AssistantChat({
           disabled={Boolean(chatId) && !chat}
           suggestedQuestion={suggestedQuestion}
           onConsumeSuggestion={onConsumeSuggestion}
+          attachments={attachments}
         />
       ) : (
         // Ohne Eingabefeld bleibt ein laufender Auftrag trotzdem abbrechbar.

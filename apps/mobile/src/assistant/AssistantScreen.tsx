@@ -21,10 +21,12 @@ import { leading, radii, space, usePrivacy, useTheme } from "../theme";
 import { AnswerText } from "./AnswerText";
 import type { Message } from "./api";
 import { AssistantAction } from "./AssistantAction";
+import { DraftAttachments, MessageAttachments } from "./Attachments";
 import { ChatHistory } from "./ChatHistory";
 import { ProposalCard } from "./ProposalCard";
 import { SourceLinks } from "./SourceLinks";
 import { useAssistantChat, type AssistantScope } from "./useAssistantChat";
+import { useAttachments } from "./useAttachments";
 
 const STARTERS = [
   {
@@ -61,6 +63,7 @@ export function AssistantScreen({
   const online = useConnectivity();
   const { isPrivacyMode, setPrivacyMode } = usePrivacy();
   const model = useAssistantChat(scope, online && !isPrivacyMode);
+  const attachments = useAttachments(scope);
   const [draft, setDraft] = useState(initialDraft);
   const [history, setHistory] = useState(false);
   const listRef = useRef<FlatList<Message>>(null);
@@ -84,7 +87,8 @@ export function AssistantScreen({
     !model.detail.isError &&
     !jobBusy &&
     !activeRunId &&
-    Boolean(draft.trim()) &&
+    !attachments.uploading &&
+    (Boolean(draft.trim()) || attachments.documentIds.length > 0) &&
     (currentChatId === null || Boolean(model.chat));
   const userMessages = messages.filter((message) => message.role === "user").length;
   const latestRunMessageId = [...messages]
@@ -95,6 +99,7 @@ export function AssistantScreen({
     if (jobBusy) return;
     model.select(id);
     setDraft("");
+    attachments.clear();
     setHistory(false);
     nearBottom.current = true;
     Keyboard.dismiss();
@@ -105,7 +110,10 @@ export function AssistantScreen({
     nearBottom.current = true;
     Keyboard.dismiss();
     try {
-      if (await model.submit(draft.trim())) setDraft("");
+      if (await model.submit(draft.trim(), attachments.documentIds)) {
+        setDraft("");
+        attachments.clear();
+      }
     } catch {
       // Die Mutation zeigt den Fehler und behält denselben Entwurf samt ID.
     }
@@ -166,10 +174,18 @@ export function AssistantScreen({
   function renderMessage(message: Message) {
     if (message.role === "user") {
       return (
-        <View style={[styles.question, { backgroundColor: theme.purpleMuted }]}>
-          <Text selectable style={[styles.text, { color: theme.textPrimary }]}>
-            {message.content}
-          </Text>
+        <View style={styles.questionGroup}>
+          {message.content ? (
+            <View style={[styles.question, { backgroundColor: theme.purpleMuted }]}>
+              <Text selectable style={[styles.text, { color: theme.textPrimary }]}>
+                {message.content}
+              </Text>
+            </View>
+          ) : null}
+          <MessageAttachments
+            attachments={message.attachments}
+            onOpen={(id) => router.push({ pathname: "/mehr/dokument/[id]", params: { id } })}
+          />
         </View>
       );
     }
@@ -203,7 +219,9 @@ export function AssistantScreen({
                   : `Thea hat ${toolCalls} Abfragen durchgeführt …`
                 : (model.run.data?.status ?? message.status) === "queued"
                   ? "Deine Frage wartet …"
-                  : "Thea prüft deine Frage …"}
+                  : active && model.run.data?.waitingForAttachments
+                    ? "Thea wartet, bis die angehängten Dokumente gelesen sind …"
+                    : "Thea prüft deine Frage …"}
             </Text>
           </View>
         ) : null}
@@ -469,12 +487,33 @@ export function AssistantScreen({
                       ) : null}
                     </View>
                   ) : null}
+                  <DraftAttachments items={attachments.items} onRemove={attachments.remove} />
+                  {attachments.notice ? (
+                    <Text
+                      accessibilityRole="alert"
+                      style={[styles.caption, { color: theme.warning }]}
+                    >
+                      {attachments.notice}
+                    </Text>
+                  ) : null}
                   <View
                     style={[
                       styles.composer,
                       { backgroundColor: theme.surfaceRaised, borderColor: theme.borderStrong },
                     ]}
                   >
+                    {canEdit ? (
+                      // Anhaengen laedt ins Haushalts-DMS hoch - nur Owner und Editor.
+                      <IconButton
+                        icon="attach"
+                        size={44}
+                        accessibilityLabel="Datei anhängen"
+                        disabled={
+                          !online || attachments.picking || attachments.full || model.send.isPending
+                        }
+                        onPress={() => void attachments.pick()}
+                      />
+                    ) : null}
                     <TextInput
                       ref={inputRef}
                       multiline
@@ -483,7 +522,11 @@ export function AssistantScreen({
                       maxLength={12_000}
                       onChangeText={setDraft}
                       accessibilityLabel="Nachricht an Thea"
-                      placeholder="Frag Thea …"
+                      placeholder={
+                        attachments.items.length > 0
+                          ? "Frage zum Dokument (leer: Thea fasst zusammen)"
+                          : "Frag Thea …"
+                      }
                       placeholderTextColor={theme.textMuted}
                       style={[styles.input, { color: theme.textPrimary }]}
                     />
@@ -548,11 +591,12 @@ const styles = StyleSheet.create({
   starters: { gap: space.sm },
   inline: { flexDirection: "row", alignItems: "center", gap: space.sm },
   notice: { gap: space.sm, padding: space.md, borderRadius: radii.md, marginBottom: space.xs },
+  questionGroup: { alignSelf: "flex-end", alignItems: "flex-end", maxWidth: "88%", gap: space.xs },
   question: {
     borderRadius: radii.lg,
     borderBottomRightRadius: radii.xs,
     padding: space.md,
-    maxWidth: "88%",
+    maxWidth: "100%",
     alignSelf: "flex-end",
   },
   reply: {

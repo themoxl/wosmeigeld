@@ -12362,6 +12362,26 @@ create unique index if not exists assistant_messages_request_uniq
   on assistant_messages (chat_id, request_id) where request_id is not null;
 create index if not exists assistant_messages_run_idx
   on assistant_messages (run_id) where run_id is not null;
+-- Anhaenge einer Frage: Haushaltsdokumente (household_documents), die der
+-- Nutzer im Chat hochgeladen oder gewaehlt hat. Die Datei selbst laeuft ueber
+-- den normalen Upload des Haushalts-DMS (Eingang, Texterkennung im Worker);
+-- hier steht nur der Verweis. Bewusst ein Array ohne Fremdschluessel: ein
+-- geloeschtes Dokument laesst die Frage stehen (der Chat zeigt den Anhang
+-- dann als nicht mehr vorhanden), und die Haushaltssicherung spielt die
+-- Zeile ohne Ladereihenfolge zurueck. Die API prueft beim Senden, dass der
+-- Nutzer jedes Dokument unter RLS lesen darf; gelesen wird es spaeter nur
+-- ueber die Dokumentwerkzeuge von Thea, ebenfalls unter seiner RLS.
+alter table assistant_messages
+  add column if not exists document_ids uuid[] not null default '{}';
+alter table assistant_messages
+  drop constraint if exists assistant_messages_document_ids_check;
+alter table assistant_messages
+  add constraint assistant_messages_document_ids_check
+  check (
+    cardinality(document_ids) <= 5
+    and case when coalesce(array_ndims(document_ids), 1) = 1
+      then array_position(document_ids, null) is null else false end
+  );
 
 create table if not exists assistant_run_calls (
   id                uuid primary key default gen_random_uuid(),

@@ -63,6 +63,9 @@ Uhrzeitangaben sowie Listennummern.
   schließt es von überall. Die volle Ansicht liegt unter `/assistent`.
 - Unter einer Antwort stehen **Verweise** auf die gelesenen Objekte (4.1) und
   die **Vorschlagskarten** des Laufs (4.3).
+- Die **Büroklammer** im Eingabefeld hängt Dateien an eine Frage; sie gehen
+  über den normalen Dokument-Upload in den Eingang, und Thea liest sie direkt
+  (4.10).
 - Ist die KI ausgeschaltet oder nicht eingerichtet, steht statt des
   Eingabefelds ein Hinweis mit Link zu den KI-Einstellungen; ist der
   Modellrechner nicht erreichbar, ein Hinweis mit „Erneut prüfen“ (4.6).
@@ -879,6 +882,65 @@ den Einstellungen, jeder Link zeigt auf eine Route der Web-App und kein
 Katalogtext enthält einen Pfad. Gesundheitsbelege erscheinen nur mit
 Freigabe und ohne Dateinamen oder Personen – nur Art, Datum und Stand.
 
+### 4.10 Dokumente an einer Frage
+
+Eine Frage kann bis zu fünf Haushaltsdokumente tragen. In der Web-App und in
+der Android-App steht dafür eine Büroklammer im Eingabefeld (nur für Owner
+und Editor, weil Anhängen hochlädt); in der Web-App lassen sich Dateien auch
+auf das Eingabefeld ziehen. Ein Foto direkt aus der Kamera bietet die App
+nicht an – sie wählt Dateien über die Dateiauswahl des Telefons.
+
+**Ablauf.**
+
+1. Die gewählte Datei geht sofort über den normalen Upload des Haushalts-DMS
+   (`POST /v1/documents`, Abschnitt 4.5): gleiche Prüfung, gleiche Ablage,
+   Eingang (`review_state = inbox`), Texterkennung im Worker. Einen zweiten
+   Upload-Weg oder Ablageort gibt es nicht; das Dokument bleibt unter
+   Dokumente, auch wenn der Anhang aus dem Entwurf genommen oder der Chat
+   gelöscht wird.
+2. Die Frage trägt nur die Verweise:
+   `POST /v1/assistant/chats/{chat_id}/messages` mit `document_ids` (höchstens
+   5, doppelte zählen einmal). Die API prüft in der RLS-Sitzung des Nutzers,
+   dass er jedes Dokument in diesem Haushalt lesen darf; ein fremdes,
+   unbekanntes oder gelöschtes Dokument ergibt 422
+   `assistant_attachment_not_found`, mehr als fünf 422. Mit Anhang darf der
+   Text leer sein – dann fasst Thea die Dokumente zusammen, und der Chat heißt
+   wie das erste Dokument. Gespeichert wird in
+   `assistant_messages.document_ids`.
+3. Jede `ChatMessage` hat `attachments[]` (`document_id`, `available`,
+   `title`, `status`, `page_count`) mit dem aktuellen Stand der Dokumente;
+   `available = false` heißt gelöscht oder nicht mehr sichtbar. Die
+   Oberflächen zeigen das als Chip unter der Frage mit Verweis auf das
+   Dokument.
+4. Der Lauf hängt an die Frage einen kurzen Hinweis für das Modell
+   (`app/assistant/attachments.py`, Texte in `prompts.py`): je Dokument
+   Kennung, Titel (entschärft und maskiert), Seitenzahl und Stand der
+   Texterkennung, dazu die Bitte, die Dokumente direkt mit `document_read`
+   (bei vielen Seiten `document_passages_search`) zu lesen, statt sie erst zu
+   suchen. Frühere Fragen im Verlauf tragen nur die Kurzform
+   „[Angehängt: „Titel“ (id …)]“. Im kompakten Modus (4.8) öffnet der Lauf die
+   Gruppe `dokumente` gleich zu Beginn.
+
+**Text noch nicht gelesen.** Steht ein Dokument der aktuellen Frage noch auf
+`pending` oder `processing`, wartet der Lauf begrenzt darauf – höchstens
+45 Sekunden und nie länger als ein Viertel der eingestellten Laufzeit – und
+liest den Stand alle zwei Sekunden neu. Meldungen im Laufprotokoll:
+`attachments_wait` (`details.documents`, `limit_seconds`), danach
+`attachments_ready` oder `attachments_pending`. Die Web-App zeigt
+währenddessen „wartet, bis die angehängten Dokumente gelesen sind …“. Ist der
+Text dann noch nicht da, steht im Hinweis „Text wird noch gelesen“, und Thea
+sagt das offen, statt über den Inhalt zu raten; ein Abbruch beendet das
+Warten sofort.
+
+**Datenschutz.** Der Lauf schickt keinen Dokumentinhalt am Modell vorbei:
+der Hinweis nennt nur Kennung, Titel, Seiten und Stand; den Text liest das
+Modell über dieselben Werkzeuge, mit derselben RLS und an denselben
+eingestellten Anbieter wie bei jeder anderen Dokumentfrage. Die Bildlesung
+beim Verarbeiten folgt den Regeln des DMS (nur mit KI und einem Modell, das
+Bilder liest). Mit Anthropic oder einer Adresse außerhalb des Heimnetzes geht
+damit auch der Text angehängter Dokumente beim Lesen dorthin – dafür gilt die
+Bestätigung des Owners aus den KI-Einstellungen (Abschnitt 6).
+
 ### Thea aus Home Assistant
 
 Die Home-Assistant-Integration stellt Fragen und lässt Berichte schreiben,
@@ -896,20 +958,20 @@ eine Haushaltsmitgliedschaft (`X-Household-Id`); auch Betrachter dürfen
 fragen. Chats und Läufe anderer Nutzer antworten mit 404
 `assistant_not_found`.
 
-| Methode, Pfad                                                    | Zweck                                                     |
-| ---------------------------------------------------------------- | --------------------------------------------------------- |
-| `GET /v1/assistant/chats`                                        | eigene Chats                                              |
-| `POST /v1/assistant/chats`                                       | Chat anlegen                                              |
-| `GET /v1/assistant/chats/{chat_id}`                              | Chat mit Nachrichten, Verweisen und Vorschlagskarten      |
-| `PATCH /v1/assistant/chats/{chat_id}`                            | Titel oder Denkstufe des Chats ändern                     |
-| `DELETE /v1/assistant/chats/{chat_id}`                           | Chat löschen                                              |
-| `POST /v1/assistant/chats/{chat_id}/messages`                    | Frage stellen; legt einen Lauf in der KI-Warteschlange an |
-| `POST /v1/assistant/chats/{chat_id}/compact`                     | Verlauf des Chats verdichten                              |
-| `GET /v1/assistant/runs/{run_id}`                                | Laufprotokoll (`RunLog`)                                  |
-| `GET /v1/assistant/runs/{run_id}/stream`                         | NDJSON-Strom des Laufs, `?after=<seq>` zum Nachspielen    |
-| `POST /v1/assistant/runs/{run_id}/cancel`                        | Lauf abbrechen                                            |
-| `POST /v1/assistant/runs/{run_id}/retry`                         | Lauf wiederholen                                          |
-| `POST /v1/assistant/runs/{run_id}/proposals/{proposal_id}/state` | Zustand einer Vorschlagskarte melden (4.3)                |
+| Methode, Pfad                                                    | Zweck                                                                                         |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `GET /v1/assistant/chats`                                        | eigene Chats                                                                                  |
+| `POST /v1/assistant/chats`                                       | Chat anlegen                                                                                  |
+| `GET /v1/assistant/chats/{chat_id}`                              | Chat mit Nachrichten, Verweisen und Vorschlagskarten                                          |
+| `PATCH /v1/assistant/chats/{chat_id}`                            | Titel oder Denkstufe des Chats ändern                                                         |
+| `DELETE /v1/assistant/chats/{chat_id}`                           | Chat löschen                                                                                  |
+| `POST /v1/assistant/chats/{chat_id}/messages`                    | Frage stellen (optional mit `document_ids`, 4.10); legt einen Lauf in der KI-Warteschlange an |
+| `POST /v1/assistant/chats/{chat_id}/compact`                     | Verlauf des Chats verdichten                                                                  |
+| `GET /v1/assistant/runs/{run_id}`                                | Laufprotokoll (`RunLog`)                                                                      |
+| `GET /v1/assistant/runs/{run_id}/stream`                         | NDJSON-Strom des Laufs, `?after=<seq>` zum Nachspielen                                        |
+| `POST /v1/assistant/runs/{run_id}/cancel`                        | Lauf abbrechen                                                                                |
+| `POST /v1/assistant/runs/{run_id}/retry`                         | Lauf wiederholen                                                                              |
+| `POST /v1/assistant/runs/{run_id}/proposals/{proposal_id}/state` | Zustand einer Vorschlagskarte melden (4.3)                                                    |
 
 Dazu gehören:
 
@@ -932,6 +994,9 @@ Dazu gehören:
   das Heimnetz. `GET /v1/ai/availability` meldet das als `local = false`, und
   der Chat zeigt einen Hinweis. Einzelheiten:
   `docs/KI-BETRIEB.md`, Abschnitt 5.
+- Angehängte Dokumente (4.10) liegen im normalen Haushalts-DMS; ihr Text
+  erreicht das Modell nur über die Dokumentwerkzeuge – kein Weg an den
+  Regeln des eingestellten Anbieters vorbei.
 - Jeder Text aus der Datenbank wird vor dem Modell entschärft, IBANs und
   Kontonummern werden maskiert (`mask_text` in `app/assistant/tools/base.py`);
   dasselbe gilt für Beschriftungen von Verweisen und Vorschlagskarten.
