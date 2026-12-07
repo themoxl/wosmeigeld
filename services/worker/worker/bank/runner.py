@@ -587,7 +587,9 @@ async def _run_setup(
         message = (
             f"{accounts} Konto gefunden." if accounts == 1 else f"{accounts} Konten gefunden."
         )
-        await _finish(job, "completed", message, {"step": "accounts", "accounts": accounts})
+        await _finish(
+            job, "completed", message, {"step": "accounts", "account_count": accounts}
+        )
 
 
 # ---------- Umsatzabruf --------------------------------------------------------
@@ -1021,7 +1023,7 @@ async def _run_finanzblick(
             await _finish(
                 job, "completed",
                 f"{count} Konto gefunden." if count == 1 else f"{count} Konten gefunden.",
-                {"step": "accounts", "accounts": count},
+                {"step": "accounts", "account_count": count},
             )
             return
 

@@ -425,3 +425,26 @@ def test_an_account_can_use_a_saved_column_profile(owner: dict[str, str]) -> Non
     assert unknown.status_code == 404
     automatic = client.patch(url, json={"mapping_profile_id": None}, headers=owner)
     assert automatic.json()["accounts"][0]["mapping_profile_id"] is None
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"step": "accounts", "account_count": 9},
+        # So hinterliess 0.6.0 jede Einrichtung - die Uebersicht brach daran ab.
+        {"step": "accounts", "accounts": 9},
+    ],
+)
+def test_the_overview_survives_a_finished_setup(
+    owner: dict[str, str], result: dict[str, Any]
+) -> None:
+    connection_id = client.post("/v1/bank-connections", json=FINANZBLICK,
+                                headers=owner).json()["id"]
+    _sql("update bank_fetch_runs set status = 'completed', finished_at = now(), "
+         "status_message = '9 Konten gefunden.', result = %s::jsonb where connection_id = %s",
+         (json.dumps(result), connection_id))
+    _sql("update bank_connections set status = 'active' where id = %s", (connection_id,))
+    overview = client.get("/v1/bank-connections", headers=owner)
+    assert overview.status_code == 200, overview.text
+    latest = overview.json()["connections"][0]["latest_run"]
+    assert latest["kind"] == "setup" and latest["accounts"] == []

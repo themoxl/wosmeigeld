@@ -265,3 +265,53 @@ def test_a_different_purpose_on_the_same_day_stays_new() -> None:
         [],
     )
     assert ergebnis.status == "new"
+
+
+# ---------------------------------------------------------------------------
+# Kartenumsatz aus zwei Quellen: das Bank-CSV fuehrt den Haendler als
+# Empfaenger (aufgefuellt mit Leerzeichen und Laenderkuerzel), finanzblick
+# laesst den Empfaenger leer und schreibt den Haendler an den Anfang des
+# Zwecks. Weder Zweck (Stufe 3) noch Empfaenger (Stufe 4) stimmten ueberein -
+# beim ersten Abruf lief so ein Dutzend schon gebuchter Umsaetze als "neu" ein.
+# ---------------------------------------------------------------------------
+
+
+def _kartenumsatz_aus_dem_bank_csv(**overrides: object) -> ExistingTransaction:
+    werte: dict[str, object] = {
+        "payee": "Muster Markt 0815           D",
+        "purpose": "EINZUGSERMAECHTIGUNG",
+    }
+    werte.update(overrides)
+    return _bestehend(**werte)
+
+
+def test_a_card_payment_from_finanzblick_matches_the_bank_csv() -> None:
+    ctx = _tx(payee_raw=None, purpose="Muster Markt 0815 DEU Musterstadt EUR 42,50 Umsatz")
+    ergebnis = _classify(ctx, [_kartenumsatz_aus_dem_bank_csv()])
+    assert ergebnis.status == "duplicate_possible"
+    assert ergebnis.duplicate_of_transaction_id == "tx-alt"
+
+
+def test_the_same_holds_the_other_way_round() -> None:
+    """Erst finanzblick gebucht, dann das Bank-CSV importiert."""
+    ctx = _tx(payee_raw="Muster Markt 0815           D", purpose="EINZUGSERMAECHTIGUNG")
+    bestehend = _bestehend(payee=None, purpose="Muster Markt 0815 DEU Musterstadt EUR 42,50")
+    assert _classify(ctx, [bestehend]).status == "duplicate_possible"
+
+
+def test_a_payee_only_somewhere_inside_the_purpose_does_not_count() -> None:
+    """Nur der Anfang zaehlt - "Rewe" in "Gutschrift Rewe-Bonus" ist eine
+    andere Buchung."""
+    ctx = _tx(payee_raw=None, purpose="Gutschrift Muster Markt Bonus")
+    assert _classify(ctx, [_kartenumsatz_aus_dem_bank_csv()]).status == "new"
+
+
+def test_a_different_merchant_on_the_same_day_stays_new() -> None:
+    ctx = _tx(payee_raw=None, purpose="Anderer Laden DEU Musterstadt EUR 42,50")
+    assert _classify(ctx, [_kartenumsatz_aus_dem_bank_csv()]).status == "new"
+
+
+def test_a_very_short_payee_is_not_enough() -> None:
+    ctx = _tx(payee_raw=None, purpose="ABC Irgendwas EUR 42,50")
+    bestehend = _kartenumsatz_aus_dem_bank_csv(payee="ABC          D")
+    assert _classify(ctx, [bestehend]).status == "new"

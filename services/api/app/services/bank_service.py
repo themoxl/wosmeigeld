@@ -101,7 +101,11 @@ _RUN_COLUMNS: Final = (
 def _run_model(row: Any) -> BankFetchRun:
     result = row.result if isinstance(row.result, dict) else {}
     accounts = []
-    for item in result.get("accounts") or []:
+    # Nur ein Abruf traegt hier eine Liste. Einrichtungslaeufe aus 0.6.0
+    # speicherten unter demselben Schluessel die Kontenzahl - an der darf die
+    # Uebersicht nicht scheitern.
+    entries = result.get("accounts")
+    for item in entries if isinstance(entries, list) else []:
         if isinstance(item, dict):
             try:
                 accounts.append(BankFetchRunAccountResult.model_validate(item))

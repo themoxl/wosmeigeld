@@ -79,6 +79,46 @@ def payees_match(a: str | None, b: str | None) -> bool:
     return len(kurz) >= _PAYEE_MIN_PREFIX and lang.startswith(kurz)
 
 
+def payee_leads_text(payee: str | None, text: str | None) -> bool:
+    """Beginnt der Text der einen Seite mit dem Empfaenger der anderen?
+
+    Derselbe Kartenumsatz kommt je nach Quelle verschieden an: das CSV der
+    Bank fuehrt den Haendler als Empfaenger ("Muster Markt      D") mit einem
+    nichtssagenden Zweck ("EINZUGSERMAECHTIGUNG"), finanzblick laesst den
+    Empfaenger leer und schreibt den Haendler an den Anfang des Zwecks
+    ("Muster Markt DEU Musterstadt EUR 35,98"). payees_match wertet leer gegen
+    gefuellt bewusst als Unterschied - hier steht der Name aber da, nur im
+    anderen Feld.
+
+    Verglichen wird nur der Namenskern: Banken fuellen das Namensfeld mit
+    Leerzeichen und einem Laenderkuerzel auf, alles ab zwei Leerzeichen in
+    Folge faellt weg. Ein Anfang, kein beliebiges Vorkommen, und mindestens
+    _PAYEE_MIN_PREFIX Zeichen - sonst passte "Rewe" auch auf "Gutschrift
+    Rewe-Bonus".
+    """
+    if not payee or not text:
+        return False
+    kern = normalize_text(re.split(r"\s{2,}", payee.strip())[0])
+    return len(kern) >= _PAYEE_MIN_PREFIX and normalize_text(text).startswith(kern)
+
+
+def same_counterparty(
+    tx_payee: str | None,
+    tx_purpose: str | None,
+    ex_payee: str | None,
+    ex_purpose: str | None,
+) -> bool:
+    """Empfaenger passen (payees_match) - oder eine Seite hat keinen, und ihr
+    Zweck beginnt mit dem Empfaenger der anderen (payee_leads_text)."""
+    if payees_match(tx_payee, ex_payee):
+        return True
+    if not normalize_text(tx_payee):
+        return payee_leads_text(ex_payee, tx_purpose)
+    if not normalize_text(ex_payee):
+        return payee_leads_text(tx_payee, ex_purpose)
+    return False
+
+
 def compute_fingerprint(*args: object) -> str:
     """Unterstuetzt sowohl
     compute_fingerprint(account_id, booked_date, amount_minor, payee_raw, purpose)
@@ -202,7 +242,12 @@ def classify_row(
     #    Nicht angetastet bleibt Stufe 5: eine Umbuchung zwischen zwei Konten
     #    wird auf beiden Seiten oft an verschiedenen Tagen gebucht, dort ist das
     #    Fenster fachlich richtig.
+    #
+    #    Steht der Empfaenger nur auf einer Seite im Empfaengerfeld und auf der
+    #    anderen am Anfang des Zwecks (Kartenumsatz aus Bank-CSV gegen
+    #    finanzblick), zaehlt das ebenfalls - siehe same_counterparty.
     tx_payee = get_val(tx, "payee_raw")
+    tx_purpose_raw = get_val(tx, "purpose")
     for ex in existing:
         ex_date = get_val(ex, "booked_date")
         ex_amt = get_val(ex, "amount_minor")
@@ -211,7 +256,9 @@ def classify_row(
             and tx_booked_date is not None
             and ex_date == tx_booked_date
             and ex_amt == tx_amount_minor
-            and payees_match(tx_payee, get_val(ex, "payee"))
+            and same_counterparty(
+                tx_payee, tx_purpose_raw, get_val(ex, "payee"), get_val(ex, "purpose")
+            )
         ):
             return ClassificationResult("duplicate_possible", str(get_val(ex, "id")))
 
