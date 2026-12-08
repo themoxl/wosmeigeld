@@ -9,10 +9,8 @@ api/v1/routes/reimbursements.py - keine zweite Rechenregel:
   reimbursement_case       get_case, list_documents und die Erstattungskette
                            (reimbursement_chain_service.build_chain - dieselbe
                            Funktion wie GET /cases/{id}/chain)
-  reimbursement_folders    Sichtbare private Belegordner (manuell/intelligent)
-  reimbursement_folder_documents
-                           Metadaten der sichtbaren Mitglieder eines Ordners;
-                           kein Volltext aus Gesundheitsbelegen
+  reimbursement_documents  list_documents (GET /documents, auch aus einer
+                           Akte samt Unterakten) - Metadaten, kein Volltext
 
 Alles laeuft in read_only_session unter der RLS des Nutzers. Gesundheitsfaelle
 sind enger geschuetzt als der Haushalt (health_can_access_person): ein
@@ -31,7 +29,9 @@ from fastapi import HTTPException
 from sqlalchemy import text
 
 from app.assistant import links
+from app.assistant.text import defuse
 from app.assistant.tools.args import (
+    bool_arg,
     check_keys,
     choice_arg,
     int_arg,
@@ -46,6 +46,7 @@ from app.assistant.tools.base import (
     ToolRejected,
     ToolReply,
     ToolSpec,
+    mask_text,
     object_schema,
     plain,
     records,
@@ -56,14 +57,15 @@ from app.schemas.reimbursements import (
     DocumentProcessingStatus,
     DocumentType,
     ReimbursementCase,
+    ReimbursementDocument,
 )
 from app.services import (
     health_document_service,
     reimbursement_chain_service,
-    reimbursement_folder_service,
     reimbursement_mark_service,
     reimbursement_service,
 )
+from app.services import household_document_collection_service as collections
 from app.services.reimbursement_chain_service import SubmissionStart
 
 # Wertebereich wie die Query-Schranken der Routen (year ge=2000, le=2200).
@@ -73,7 +75,7 @@ _YEAR_MAX: Final = 2200
 _MARKS_LIMIT: Final = 500
 # Ab dieser Groesse traegt eine Liste keine Einzelverweise mehr (docs/THEA.md 4.1).
 LINK_ROWS_MAX: Final = 5
-_FOLDER_LIMIT: Final = 200
+_DOCUMENT_LIMIT: Final = 200
 _DOCUMENT_TYPES: Final[tuple[str, ...]] = get_args(DocumentType)
 _DOCUMENT_STATUSES: Final[tuple[str, ...]] = get_args(DocumentProcessingStatus)
 
@@ -425,136 +427,106 @@ async def _case(ctx: ToolContext, args: ToolArgs) -> ToolReply:
     )
 
 
-# ---------------------------------------------------------------- Private Belegordner
+# ---------------------------------------------------------------- Belege in Akten
 
 
-async def _folders(ctx: ToolContext, args: ToolArgs) -> ToolReply:
-    """Manuelle/intelligente Ordner: dieselbe Mitgliedschaft wie die Oberflaeche."""
-    check_keys(args, ("person_id", "q", "offset"))
+async def _documents(ctx: ToolContext, args: ToolArgs) -> ToolReply:
+    """Belege (Metadaten) - optional aus einer Akte samt Unterakten, wie der
+    Filter in Erstattungen. Kein Volltext: den liefern die Dokumentwerkzeuge."""
+    check_keys(
+        args,
+        (
+            "collection_id", "include_subfolders", "person_id", "q", "document_type",
+            "processing_status", "offset",
+        ),
+    )
+    collection_id = (
+        uuid_arg(args, "collection_id", source="document_collections")
+        if args.get("collection_id") is not None
+        else None
+    )
+    include_subfolders = bool_arg(args, "include_subfolders", default=True)
     person_id = (
         uuid_arg(args, "person_id", source="reimbursements_overview")
         if args.get("person_id") is not None
         else None
     )
     query = text_arg(args, "q")
-    offset = int_arg(args, "offset", default=0, minimum=0)
-    result = await reimbursement_folder_service.list_folders(ctx.session, ctx.household_id)
-    folders = [
-        folder
-        for folder in result.folders
-        if (person_id is None or folder.insured_person_id == person_id)
-        and (query is None or query.casefold() in folder.name.casefold())
-    ]
-    page = folders[offset : offset + _FOLDER_LIMIT]
-    rows = [
-        {
-            "folder_id": folder.id,
-            "name": folder.name,
-            "person_id": folder.insured_person_id,
-            "kind": folder.kind,
-            "payer_name": folder.payer_name,
-            "document_count": len(folder.document_ids),
-        }
-        for folder in page
-    ]
-    return ToolReply(
-        text="Nur private Ordner von Personen, deren Belege für den Nutzer freigegeben sind.",
-        summary={"total": len(folders), "offset": offset, "shown": len(page)},
-        table=table_of(records(rows)),
-        links=(
-            tuple(links.reimbursement_folder(folder.id, folder.name) for folder in page)
-            if len(page) <= LINK_ROWS_MAX
-            else (links.reimbursements_home(),)
-        ),
-    )
-
-
-async def _folder_documents(ctx: ToolContext, args: ToolArgs) -> ToolReply:
-    """Metadaten aus genau einem privaten Ordner (kein Text aus Gesundheits-PDFs)."""
-    check_keys(args, ("folder_id", "q", "document_type", "processing_status", "offset"))
-    folder_id = uuid_arg(args, "folder_id", source="reimbursement_folders")
-    query = text_arg(args, "q")
     document_type = choice_arg(args, "document_type", _DOCUMENT_TYPES)
     processing_status = choice_arg(args, "processing_status", _DOCUMENT_STATUSES)
     offset = int_arg(args, "offset", default=0, minimum=0)
+    collection = None
     try:
-        folder = await reimbursement_folder_service.get_folder(
-            ctx.session, ctx.household_id, folder_id
+        if collection_id is not None:
+            collection = await collections.get_collection(
+                ctx.session, ctx.household_id, collection_id
+            )
+        documents = await health_document_service.list_documents(
+            ctx.session,
+            ctx.household_id,
+            person_id=person_id,
+            collection_id=collection_id,
+            include_subfolders=include_subfolders,
         )
     except HTTPException as error:
         if error.status_code not in (403, 404):
             raise
         raise ToolRejected(
-            "Dieser private Ordner ist nicht verfügbar. "
-            "Gültige IDs liefert reimbursement_folders."
+            "Diese Akte ist nicht verfügbar. Gültige IDs liefert document_collections."
         ) from None
 
-    # Erst die mit RLS gelesene Ordner-Mitgliedschaft ermitteln, dann ebenfalls
-    # unter RLS lesen. Die Abfrage ist auf diese Person UND diese Belege begrenzt.
-    member_ids = set(folder.document_ids)
-    documents = (
-        await health_document_service.list_documents(
-            ctx.session,
-            ctx.household_id,
-            person_id=folder.insured_person_id,
-            document_ids=folder.document_ids,
-        )
-        if member_ids
-        else []
-    )
+    def label(item: ReimbursementDocument) -> str:
+        return mask_text(defuse(item.title or item.original_filename))
+
     matches = [
         item
         for item in documents
-        if item.id in member_ids
-        and item.insured_person_id == folder.insured_person_id
-        and (query is None or query.casefold() in item.original_filename.casefold())
+        if (
+            query is None
+            or query.casefold() in (item.title or "").casefold()
+            or query.casefold() in item.original_filename.casefold()
+        )
         and (document_type is None or item.document_type == document_type)
         and (processing_status is None or item.processing_status == processing_status)
     ]
-    page = matches[offset : offset + _FOLDER_LIMIT]
+    page = matches[offset : offset + _DOCUMENT_LIMIT]
     dates = await reimbursement_chain_service.document_dates(
         ctx.session, ctx.household_id, {item.id for item in page}
     )
     rows = [
         {
             "id": item.id,
-            "title": item.original_filename,
+            "title": label(item),
+            "person_id": item.insured_person_id,
             "document_type": item.document_type,
             "document_date": dates.get(item.id),
             "uploaded_on": item.created_at.astimezone().date(),
             "processing_status": item.processing_status,
             "case_ids": sorted({*item.linked_case_ids, *([item.case_id] if item.case_id else [])}),
+            "household_document_id": item.household_document_id,
+            "collection_ids": item.collection_ids,
         }
         for item in page
     ]
+    summary: dict[str, Any] = {"total": len(matches), "offset": offset, "shown": len(page)}
+    card_links: list[ToolLink] = []
+    if collection is not None:
+        name = mask_text(defuse(" / ".join([*(p.name for p in collection.path), collection.name])))
+        summary.update(collection_id=collection.id, collection=name,
+                       include_subfolders=include_subfolders)
+        card_links.append(links.reimbursement_collection(collection.id, name))
+    if len(page) <= LINK_ROWS_MAX:
+        card_links.extend(links.health_document(item.id, label(item)) for item in page)
     return ToolReply(
         text=(
-            "Nur Metadaten aus dem gewählten privaten Ordner. q sucht im Dateinamen, "
-            "nicht im Inhalt. document_date stammt aus der Extraktion und kann "
-            "noch unbestätigt sein. Kein Volltext aus Gesundheitsbelegen. "
-            "Für ausdrücklich gewünschte Falldetails: reimbursement_case."
+            "Belege nur mit Metadaten; q sucht in Titel und Dateiname. document_date stammt "
+            "aus der Auslese und kann noch unbestätigt sein. Den Inhalt eines Belegs liest "
+            "document_read mit household_document_id. Akten (collection_ids) liefert "
+            "document_collections."
         ),
-        summary=plain(
-            {
-                "folder_id": folder.id,
-                "folder_name": folder.name,
-                "kind": folder.kind,
-                "payer_name": folder.payer_name,
-                "person_id": folder.insured_person_id,
-                "total": len(matches),
-                "offset": offset,
-                "shown": len(page),
-            }
-        ),
+        summary=plain(summary),
         table=table_of(records(rows)),
-        links=(
-            links.reimbursement_folder(folder.id, folder.name),
-            *(
-                links.health_document(item.id, item.original_filename)
-                for item in page
-                if len(page) <= LINK_ROWS_MAX
-            ),
-        ),
+        links=tuple(card_links) or (links.reimbursements_home(),),
     )
 
 
@@ -606,39 +578,25 @@ TOOLS: Final[tuple[ToolSpec, ...]] = (
         handler=_case,
     ),
     ToolSpec(
-        name="reimbursement_folders",
+        name="reimbursement_documents",
         description=(
-            "Private Belegordner, auf die der Nutzer Zugriff hat (manuell/intelligent), "
-            "mit Person, Kostenträgerfilter und Anzahl der Dokumente. "
-            "Optional: person_id, q (Ordnername), offset."
+            "Erstattungsbelege (Metadaten): Titel, Person, Typ, Datum, Bearbeitungsstand, "
+            "Fall-IDs, DMS-Dokument und Akten. Optional collection_id (Akte aus "
+            "document_collections, mit include_subfolders standardmäßig samt Unterakten), "
+            "person_id, q (Titel/Dateiname), document_type, processing_status, offset. "
+            "Inhalt lesen: document_read mit household_document_id."
         ),
         parameters=object_schema(
             {
+                "collection_id": {"type": "string", "description": "ID der Akte"},
+                "include_subfolders": {"type": "boolean"},
                 "person_id": {"type": "string"},
-                "q": {"type": "string"},
-                "offset": {"type": "integer", "minimum": 0},
-            }
-        ),
-        handler=_folders,
-    ),
-    ToolSpec(
-        name="reimbursement_folder_documents",
-        description=(
-            "Freigegebene Belege ausschließlich aus einem privaten Ordner: "
-            "Dateiname, Typ, Datum, Bearbeitungsstand, Fall-IDs; kein Volltext. "
-            "folder_id aus reimbursement_folders; optional q (Dateiname), document_type, "
-            "processing_status, offset."
-        ),
-        parameters=object_schema(
-            {
-                "folder_id": {"type": "string", "description": "ID des privaten Ordners"},
                 "q": {"type": "string"},
                 "document_type": {"type": "string", "enum": list(_DOCUMENT_TYPES)},
                 "processing_status": {"type": "string", "enum": list(_DOCUMENT_STATUSES)},
                 "offset": {"type": "integer", "minimum": 0},
-            },
-            required=("folder_id",),
+            }
         ),
-        handler=_folder_documents,
+        handler=_documents,
     ),
 )

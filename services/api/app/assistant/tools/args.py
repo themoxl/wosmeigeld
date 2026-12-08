@@ -127,6 +127,30 @@ def choice_arg(args: ToolArgs, name: str, choices: Sequence[str]) -> str | None:
     return value
 
 
+def uuid_list_arg(args: ToolArgs, name: str, *, source: str, maximum: int) -> list[UUID]:
+    """Liste von IDs (leer, wenn nicht angegeben), Reihenfolge erhalten,
+    doppelte entfernt."""
+    value = args.get(name)
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ToolRejected(f"'{name}' muss eine Liste von IDs sein, nicht {shown(value)}.")
+    if len(value) > maximum:
+        raise ToolRejected(f"'{name}' darf höchstens {maximum} IDs enthalten.")
+    found: list[UUID] = []
+    for item in value:
+        try:
+            parsed = UUID(str(item).strip())
+        except ValueError:
+            raise ToolRejected(
+                f"'{name}' enthält keine gültige ID (UUID): {shown(item)}. "
+                f"Gültige IDs liefert {source}."
+            ) from None
+        if parsed not in found:
+            found.append(parsed)
+    return found
+
+
 def uuid_arg(args: ToolArgs, name: str, *, source: str) -> UUID:
     """Pflicht-ID. `source` nennt das Werkzeug, aus dem gueltige IDs stammen."""
     value = args.get(name)

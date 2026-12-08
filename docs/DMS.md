@@ -13,13 +13,47 @@ Verweise auf dieses Dokument an, keine weiteren Kopien.
 - **Eigene Akte:** Eine benannte, manuell zusammengestellte Sammlung von
   Dokumenten, z. B. „Hausbau – Förderwissen“. Ein Dokument kann in beliebig
   vielen Akten liegen. Das Entfernen aus einer Akte löscht kein Original.
+  Eigene Akten können Unterakten haben, z. B. „Haus › Strom › Abschläge“.
 - **Intelligente Akte:** Eine gespeicherte Suche mit Filtern für Schlagwort,
   Dokumenttyp und/oder Volltext. Aktuelle und neu verarbeitete Treffer tauchen
-  automatisch in der Akte auf. Mehrere Filter werden kombiniert.
+  automatisch in der Akte auf. Mehrere Filter werden kombiniert. Intelligente
+  Akten haben keine Unterakten.
 
 Eine Akte ist kein physischer Speicherordner. Dokumente, Dateiinhalte, OCR und
 Versionen bleiben an ihrer bisherigen Stelle. Die Fachverknüpfung bleibt auch
 dann gültig, wenn ein Dokument aus einer eigenen Akte entfernt wird.
+
+Die eigenen und intelligenten Akten sind das einzige Ordnersystem. Auch
+Erstattungen nutzt sie (siehe „Akten für Erstattungen“); einen zweiten Satz
+Ordner gibt es dort nicht mehr.
+
+## Akten-Baum
+
+Der Akten-Baum steht über der Dokumentenliste und lässt sich einklappen. Der
+Aktenpfad zeigt, wo man gerade ist; ein Klick auf eine übergeordnete Akte
+springt dorthin. Mit „+ Unterakte“ entsteht eine Akte unter der gewählten,
+im Bearbeiten-Formular lässt sich die übergeordnete Akte ändern.
+
+- Eine Akte umfasst in der Liste ihre Unterakten. „Unterakten einbeziehen“
+  schaltet das für die gewählte Akte ab. Die Wissenssuche in einer Akte und
+  Thea beziehen Unterakten ebenfalls ein.
+- Ein Baum ist höchstens sechs Ebenen tief. Zyklen lehnt die Datenbank ab,
+  auch wenn zwei Personen gleichzeitig verschieben.
+- „Akte löschen“ fragt bei Unterakten nach: nur diese Akte (die Unterakten
+  rücken eine Ebene nach oben) oder samt Unterakten. Die Dokumente bleiben in
+  beiden Fällen erhalten.
+- Kennzeichen im Baum: „privat · Person“, „KI“ für eine von der KI angelegte
+  Akte und „Erstattungen“ für eine Quellakte.
+
+**Private Akten** gehören zu einer versicherten Person. Sichtbar sind sie nur
+für den Owner und Mitglieder mit Gesundheitsfreigabe für diese Person; anlegen
+und ändern darf sie, wer die Person verwalten darf. Unterakten einer privaten
+Akte sind ebenfalls privat und gehören derselben Person. Eine private Akte
+nimmt nur Belege dieser Person auf. Ein allgemeines Dokument in eine private
+Akte zu legen heißt, es dieser Person zuzuordnen; die Oberfläche fragt dafür
+ausdrücklich nach („Zuordnen und Person übernehmen“). Eine allgemeine Akte
+darf Gesundheitsbelege enthalten. Wer keine Freigabe hat, sieht diese
+Mitgliedschaften und Zähler nicht.
 
 ## Typische Arbeitsweise
 
@@ -34,9 +68,10 @@ dann gültig, wenn ein Dokument aus einer eigenen Akte entfernt wird.
    Vorschläge (Titel und Tags, Verknüpfung und Akten nur auf Wunsch) und legt
    erst nach Bestätigung ab.
 3. Akten als eigene Ansicht öffnen. Thea kann mit einer Frage zur ausgewählten
-   Akte gestartet werden und die passenden Quellen suchen und lesen. Sie kann
-   auch die Aufnahme eines Dokuments in eine eigene Akte vorschlagen; erst
-   die bestätigte Vorschlagskarte speichert die Zuordnung.
+   Akte gestartet werden und die passenden Quellen suchen und lesen, samt
+   Unterakten. Sie kann auch vorschlagen, ein oder mehrere Dokumente in eine
+   eigene Akte zu legen oder für eine Auswahl die KI-Ablage zu starten; erst
+   die bestätigte Vorschlagskarte speichert etwas.
 
 Der Rechnungsabgleich verlangt einen ausdrücklich bezeichneten, eindeutigen
 EUR-Endbetrag im gelesenen Dokument, einen erkennbaren Zahlungsempfänger
@@ -79,25 +114,167 @@ Kostenschätzungen lesen sowie hypothetische Mahlzeitenkombinationen anhand
 bekannter Preise ausrechnen. Unbekannte Preise werden nicht als null Euro
 behandelt. Ein solcher Vorschlag speichert nicht automatisch einen Wochenplan.
 
+## Gesundheitsbelege
+
+Auch Arztrechnungen, Rezepte, Einreichungen und Leistungsabrechnungen liegen
+im DMS, jede Datei genau einmal. Erstattungen führt zu einem solchen Dokument
+nur den Gesundheitsteil: Auslese, Vorgang und Bescheid. Ein Beleg kann im DMS
+oder unter Erstattungen hochgeladen werden; beide Wege landen in derselben
+Ablage.
+
+Nach dem Lesen prüft der Worker jedes neue Dokument. Ein Gesundheitsbeleg
+wird einer versicherten Person zugeordnet und in Erstattungen ausgelesen,
+wenn alles eindeutig ist:
+
+- Ein sicherer Titel steht im Kopf der ersten Seite (Leistungsabrechnung,
+  Einreichung, Nachforderung, Rezept mit Apotheke oder PZN, Arztrechnung mit
+  GOÄ/GOZ-Ziffern).
+- Die Person ist eindeutig, über Geburtsdatum oder Namen oder weil es nur eine
+  aktive Person gibt.
+- Wer hochgeladen hat, darf Belege dieser Person verwalten.
+- Das Dokument hat höchstens 120 Seiten.
+
+Fehlt etwas davon, erscheint im Posteingang ein Vorschlag
+„Möglicher Gesundheitsbeleg“. Er wird erst durch eine ausdrückliche Auswahl
+zugeordnet, oder mit „Kein Gesundheitsbeleg“ abgelehnt. Vertragsbriefe der
+Versicherung (Beitragsanpassung, Steuer- oder Beitragsbescheinigung,
+Versicherungsschein) bleiben allgemeine Dokumente; dort greift der normale
+Vorschlag, die Police zu verknüpfen. Dokumente, die vor dieser Erkennung schon
+im DMS lagen, prüft ein Hintergrundauftrag alle fünf Minuten nach, aus dem
+gespeicherten Seitentext und ohne neue Texterkennung.
+
+Ein Gesundheitsbeleg ist privat. Sehen können ihn nur der Owner und
+Mitglieder mit Gesundheitsfreigabe für die Person; ändern nur, wer die
+Person verwalten darf. Das gilt für die Datei, Seiten und Seitentext, Felder,
+Verknüpfungen, Wiedervorlagen, Verlauf, Akten-Zähler und Sicherung. Ein Mitglied
+ohne Freigabe sieht das Dokument gar nicht, auch keinen offenen Vorschlag.
+
+Offene Vorschläge sehen nur der Owner, wer hochgeladen hat, und Mitglieder
+mit Freigabe für eine der vorgeschlagenen Personen.
+
+Thea, die Wissenssuche, die KI-Metadaten und die KI-Ablage lesen
+Gesundheitsbelege genau so weit, wie die Rechte des Nutzers reichen: wer den
+Beleg im DMS sieht, kann ihn auch mit Thea durchsuchen. Rezeptimport,
+Vertragsprüfung, Automatik-Regeln, globale Suche, ZIP-Export und Home
+Assistant bekommen den Text von Gesundheitsbelegen und offenen Vorschlägen
+weiterhin nie. Der Embedding-Index enthält keine Gesundheitsbelege; sie sind
+über die Volltextsuche auffindbar. Läuft das Modell bei einem entfernten
+Anbieter, gehen für Thea und die KI-Ablage auch Seitentexte von
+Gesundheitsbelegen dorthin; die Karte „Mit KI aufräumen“ weist vor dem Start
+darauf hin. Der Seitentext bleibt gespeichert, weil Viewer, Suche und erneute
+Erkennung ihn brauchen.
+
+„Aus Erstattungen entfernen“ nimmt Auslese und Vorgangsbezug weg, das Original
+bleibt privat im DMS und wird nicht erneut automatisch übernommen. „Zuordnung
+aufheben“ macht es wieder zu einem allgemeinen Dokument; das geht erst, wenn
+es nicht mehr in Erstattungen liegt. Wer das Original im DMS löscht, löscht
+den Erstattungsbeleg mit.
+
+## Akten für Erstattungen
+
+In Erstattungen wählt man unter „Akten für Erstattungen“ eine oder mehrere
+eigene Akten als Quelle. Das dürfen der Owner und Mitglieder, die alle
+aktiven Personen verwalten dürfen.
+
+- Was in einer Quellakte oder ihren Unterakten liegt, ist Erstattungsmaterial.
+  Der Worker prüft solche Dokumente einmal nach. Belege mit eindeutiger Person
+  werden übernommen, sonst erscheint ein Vorschlag mit den möglichen Personen.
+  Vertragsbriefe der Versicherung bleiben allgemeine Dokumente.
+- Das gilt nur für Dokumente, die ein Mensch in die Akte gelegt hat (auch per
+  Upload in die Akte). Was die KI-Ablage dort einsortiert, bleibt, wie es ist:
+  Die KI macht kein Dokument zum Gesundheitsbeleg und blendet so nichts vor
+  anderen Mitgliedern aus.
+- Erstattungen zeigt links den Baum der Quellakten und der Akten, in denen
+  seine Belege liegen, dazu „Alle Belege“ und „Ohne Akte“. Ein Upload in
+  Erstattungen kann direkt in eine Akte gehen.
+- „Aus Erstattungen entfernen“ nimmt einen Beleg auch aus den Quellakten,
+  damit er nicht wieder übernommen wird. Die Bestätigung sagt das.
+- Eine private intelligente Akte kann zusätzlich nach Kostenträger filtern.
+  Sie zeigt nur verlässlich zugeordnete Belege der Person, etwa bestätigte
+  oder eindeutig belegte Versichererangaben.
+
+Frühere Installationen hatten eigene Erstattungsordner. Ein Hintergrundauftrag
+zieht sie einmalig in Akten um: eine allgemeine Akte „Erstattungen“ als
+Quelle, darunter eine private Akte pro Person. Manuelle Ordner werden private
+Unterakten mit derselben ID, sodass alte Links weiter funktionieren;
+Kostenträgerordner werden private intelligente Akten. Belege mit eigener Datei
+kommen dabei ins DMS, die Altdatei bleibt liegen. Danach lehnen die alten
+Ordner-Routen Änderungen ab.
+
+## KI-Ablage
+
+Die KI-Ablage räumt Dokumente im Hintergrund auf. Sie ist ausgeschaltet, bis
+der Owner sie einschaltet: über die Karte „Mit KI aufräumen“ über der Liste,
+die auch den Bestand abarbeitet, oder mit dem Schalter unter „KI-Ablage“ in
+der Werkzeugleiste. Danach nimmt sie sich neu hochgeladene Dokumente vor,
+sobald sie gelesen sind. Über eine Vorschlagskarte von Thea lässt sie sich
+auch gezielt für eine Akte samt Unterakten, den Posteingang oder eine Auswahl
+starten (höchstens 500 Dokumente pro Anfrage). „KI-Ablage › Posteingang jetzt
+ablegen“ gibt alle Dokumente im Posteingang sofort an die KI, auch wenn der
+Schalter aus ist.
+
+Pro Dokument kann sie:
+
+- einen Titel nach dem Muster „Absender – Gegenstand (Monat Jahr)“ setzen,
+- Dokumenttyp und Dokumentdatum setzen (das Datum nur, wenn es im Text steht),
+- Tags aus dem vorhandenen Vokabular ergänzen,
+- das Dokument in eine passende eigene Akte legen oder dafür einen neuen
+  Pfad anlegen und es damit aus dem Posteingang nehmen,
+- Duplikate ausblenden (siehe unten).
+
+Grenzen, an die sie sich hält:
+
+- Von Hand gesetzte Titel, Typen und Daten fasst sie nicht an. Tags ergänzt
+  sie nur, sie entfernt keine.
+- Ein Dokument, das schon von Hand in einer Akte liegt, sortiert sie nicht um.
+- Sie legt nur eigene Akten an, keine intelligenten. Neue Akten entstehen nur
+  bei hoher Sicherheit, und nur so viele, wie im Verhältnis zur Zahl der
+  Dokumente vertretbar ist.
+- Für einen Gesundheitsbeleg sieht sie nur allgemeine Akten und die privaten
+  Akten seiner Person. Neue Akten für Gesundheitsbelege sind immer privat,
+  damit kein Aktenname etwas an andere Mitglieder verrät. Personen ordnet sie
+  nicht zu; das bleibt bei der Gesundheitserkennung.
+- Offene Gesundheitsvorschläge und Dokumente in laufender Auslese wartet sie
+  ab.
+
+Jede Änderung steht in einem Journal. Im Dokument zeigt der Abschnitt zur
+KI-Ablage, was sie geändert hat, mit „Rückgängig“; unter „KI-Ablage › Letzte
+KI-Änderungen“ nimmt „Lauf zurücknehmen“ einen ganzen Lauf zurück.
+Rückgängig nimmt nur Werte zurück, die seitdem niemand geändert hat, und sagt
+sonst, was bleibt. Von der KI angelegte
+Akten verschwinden dabei nur, wenn sie leer und unverändert sind. Ein
+zurückgenommenes Dokument legt die KI nicht von selbst erneut ab, sondern nur
+auf Anfrage: „Erneut ablegen lassen“ im Dokument oder „Posteingang jetzt
+ablegen“.
+
+Die KI-Ablage nutzt das im Haushalt eingestellte Modell; ohne Modell oder
+ohne Bestätigung eines entfernten Anbieters startet sie nicht. Fortschritt
+und Abbrechen laufen über die KI-Warteschlange.
+
+## Duplikate
+
+Duplikate erkennt die App ohne KI, immer innerhalb desselben Bereichs
+(allgemein oder dieselbe Person): gleiche Datei, gleicher Seitentext oder ein
+Duplikat-Urteil aus Erstattungen. Es bleibt das Dokument, in das schon Arbeit
+geflossen ist (Verknüpfungen, Wiedervorlagen, eigene Akten, eigener Titel),
+sonst das mit mehr Text, sonst das ältere.
+
+Ein Duplikat ohne eigene Arbeit wird ausgeblendet und erscheint unter
+„Duplikate“. Das Dokument zeigt einen Hinweis mit „Original öffnen“ und
+„Kein Duplikat“; danach markiert die App dieses Paar nie wieder. Ein
+schlichtes „Rückgängig“ ist kein solches Urteil: Legt die KI das Dokument
+später erneut ab, blendet sie das Duplikat wieder aus. Steckt in
+beiden Dokumenten Arbeit, gibt es nur einen Hinweis und nichts wird
+ausgeblendet. Gelöscht wird nichts.
+
 ## Berechtigungen
 
-Das allgemeine DMS bleibt haushaltsgebunden. Medizinische Rechnungen,
-Leistungsbescheide und sonstige Gesundheitsbelege dürfen nicht durch einen
-Verweis in einer allgemein sichtbaren Akte offengelegt werden. Sie gehören
-weiterhin zur personenbezogenen Dokumentablage der Erstattungen. Auch Akten,
-Zähler und Dokumentzuordnungen dieser Ablage müssen dieselben Personenrechte
-wie ihre Belege respektieren.
-
-Private Erstattungsakten werden pro versicherter Person geführt. Eine Akte wie
-„Barmenia“ kann beispielsweise ausschließlich passende Belege dieser Person
-enthalten. Die private Zuordnung ist unabhängig von den allgemeinen
-Haushaltsakten; eine Mitgliedschaft kopiert oder verschiebt keine Datei.
-Neben manuellen Ordnern gibt es intelligente Kostenträgerordner. Sie zeigen
-nur verlässlich zugeordnete Belege der betreffenden Person, etwa bestätigte
-oder eindeutig belegte Versichererangaben. Unklare und widersprüchliche
-Treffer werden nicht automatisch zugeordnet. Thea kann die sichtbaren
-privaten Ordner und ihre Belegmetadaten gezielt abfragen; der rohe
-Gesundheitsbeleg-Volltext bleibt wie bisher außerhalb ihrer Werkzeuge.
+Das allgemeine DMS bleibt haushaltsgebunden. Gesundheitsbelege, private Akten,
+Zähler und Dokumentzuordnungen folgen denselben Personenrechten: wer keine
+Freigabe für eine Person hat, sieht weder ihre Belege noch ihre privaten
+Akten, und auch keine Hinweise darauf in allgemeinen Akten, Zählern, Pfaden
+oder Duplikat-Hinweisen. Die Datenbank erzwingt das, nicht nur die
+Oberfläche. Die KI-Ablage einschalten darf nur der Owner.
 
 Thea recherchiert lesend unter den vorhandenen Rechten. Vorschläge zur
 Zuordnung oder zur Übernahme ausgelesener Informationen werden erst nach einer
@@ -140,7 +317,8 @@ zur Fundstellenseite. Thea kann dieselbe Passage-Suche nutzen.
 
 Die globale Suche im Web durchsucht außerdem die wesentlichen Fachbereiche
 des aktuellen Haushalts und verlinkt direkt zu den Treffern. Private
-Erstattungsdaten werden nicht in die allgemeine globale Suche aufgenommen.
+Erstattungsdaten und Gesundheitsbelege werden nicht in die allgemeine globale
+Suche aufgenommen.
 
 Optional kann ein vertrauenswürdiger lokaler OpenAI-kompatibler
 Embedding-Dienst über die Serverkonfiguration
@@ -171,23 +349,26 @@ oder Zahlungen ausgelöst.
 
 ## Mobil und Datenportabilität
 
-In der nativen App ist die allgemeine Dokumentenablage über „Mehr“ erreichbar:
-Suche, Aktenauswahl, Upload für Editoren, Verarbeitungsstatus und gelesener
-Seitentext. Die Dokumentdaten werden nicht in einem dauerhaften Offline-Cache
+In der nativen App ist die Dokumentenablage ein eigener Tab: Suche,
+Aktenauswahl mit Pfaden, Upload für Editoren, Verarbeitungsstatus, gelesener
+Seitentext und Hinweise auf Duplikate und KI-Titel. Akten-Baum, KI-Ablage und
+Rückgängig gibt es in der Web-App. Die Dokumentdaten werden nicht in einem dauerhaften Offline-Cache
 gespeichert. Originalvorschau und Download bleiben in der Web-App verfügbar.
 
 Der ZIP-Export im Web enthält begrenzte Dokumentpakete mit den Originaldateien,
 Metadaten, Verknüpfungen, Akten und einem prüfbaren Manifest. Vor dem Download
 werden Originalgröße und Prüfsumme kontrolliert. Die Datei ist ein portables
-Archiv, kein Ersatz für eine vollständige Instanzwiederherstellung. Private
-Erstattungsbelege sind nicht Bestandteil dieses allgemeinen Exports.
+Archiv, kein Ersatz für eine vollständige Instanzwiederherstellung.
+Gesundheitsbelege und offene Vorschläge sind nicht Bestandteil dieses
+allgemeinen Exports.
 Instanzweite Backups und deren Restore-Prüfung sind separat unter
 [infra/backup](../infra/backup/README.md) beschrieben.
 
 Der Dokumentverlauf protokolliert Benutzeränderungen an Dokumentmetadaten,
 Ablage, Verknüpfungen und Erinnerungen. Er zeigt Zeit, Aktion und geänderte
 Felder beziehungsweise Beziehungen, nicht den ursprünglichen OCR-Text oder
-Dateipfade. Die Einträge sind für Mitglieder lesbar, nicht über die normale
+Dateipfade. Bei einer Gesundheitszuordnung steht dort nur, dass sie sich
+geändert hat, nicht für wen. Die Einträge sind für Mitglieder lesbar, nicht über die normale
 Anwendungs-API nachträglich bearbeitbar. Der logische Haushaltsimport übernimmt
 keine fremden Historieneinträge als authentische Ereignisse.
 

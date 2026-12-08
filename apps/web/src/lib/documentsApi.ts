@@ -68,6 +68,47 @@ export interface HouseholdDocument {
   updated_at: string;
   is_superseded: boolean;
   link_count: number;
+  /** Gesundheitsbeleg dieser Person: nur mit Gesundheitsfreigabe sichtbar (auch für Thea und die KI). */
+  health_person_id?: string | null;
+  health_person_name?: string | null;
+  /** Möglicher Gesundheitsbeleg – der Nutzer entscheidet im Eingang. */
+  health_suggested?: boolean;
+  health_suggested_person_id?: string | null;
+  /** Belegart laut Erkennung, z. B. benefit_statement oder invoice. */
+  health_document_type?: string | null;
+  /** Erstattungsbeleg zu diesem Dokument, falls es dort geführt wird. */
+  reimbursement_document_id?: string | null;
+  /** false: nur lesbar (Gesundheitsbeleg ohne Verwaltungsfreigabe). */
+  can_edit?: boolean;
+  /** Wer den Titel gesetzt hat; null bei älteren Dokumenten. */
+  title_source?: DocumentTitleSource | null;
+  document_date_source?: DocTypeSource | null;
+  /** Duplikat dieses Originals (in Listen ausgeblendet). Titel null = Original unsichtbar. */
+  duplicate_of_id?: string | null;
+  duplicate_of_title?: string | null;
+  /** Stand der KI-Ablage für dieses Dokument. */
+  ai_filing?: DocumentAiFilingOutcome | null;
+}
+
+export type DocumentTitleSource = "file" | "user" | "model";
+export type DocumentAiFilingOutcome =
+  "requested" | "applied" | "no_change" | "skipped" | "failed" | "reverted";
+/** Duplikate: ausblenden (Standard), nur Duplikate oder alles. */
+export type DocumentDuplicates = "hide" | "only" | "include";
+
+/** Allgemeine Dokumente, Gesundheitsbelege (samt Vorschlägen) oder alle. */
+export type DocumentArea = "all" | "general" | "health";
+
+export const HEALTH_DOCUMENT_TYPE_LABELS: Record<string, string> = {
+  benefit_statement: "Leistungsabrechnung",
+  invoice: "Arztrechnung",
+  prescription: "Rezept",
+  submission_receipt: "Einreichung",
+  request_for_documents: "Nachforderung",
+};
+
+export function isHealthDocument(document: Pick<HouseholdDocument, "health_person_id">): boolean {
+  return Boolean(document.health_person_id);
 }
 
 export interface HouseholdDocumentListItem extends HouseholdDocument {
@@ -92,11 +133,26 @@ export interface HouseholdDocumentSummary {
   inbox_waiting: number;
   inbox_failed: number;
   failed: number;
+  /** Offene Vorschläge „möglicher Gesundheitsbeleg“. */
+  health_suggested?: number;
+  /** Ausgeblendete Duplikate. */
+  duplicates?: number;
 }
 
 export type DocumentCollectionKind = "manual" | "smart";
+export type DocumentCollectionOrigin = "user" | "ai" | "migration";
 
-/** Virtuelle Akte; Originaldateien bleiben unabhängig von der Zugehörigkeit. */
+/** Höchste Tiefe des Akten-Baums (wie COLLECTION_MAX_DEPTH im Server). */
+export const COLLECTION_MAX_DEPTH = 6;
+
+export interface DocumentCollectionPathItem {
+  id: string;
+  name: string;
+}
+
+/** Virtuelle Akte; Originaldateien bleiben unabhängig von der Zugehörigkeit.
+ * Manuelle Akten können Unterakten haben; eine private Akte (health_person_id)
+ * ist nur mit Gesundheitsfreigabe sichtbar und nimmt nur Belege dieser Person auf. */
 export interface DocumentCollection {
   id: string;
   name: string;
@@ -105,9 +161,21 @@ export interface DocumentCollection {
   tag: string | null;
   doc_type: DocType | null;
   query: string | null;
+  /** Direkte Dokumente. */
   document_count: number;
   created_at: string;
   updated_at: string;
+  parent_id?: string | null;
+  health_person_id?: string | null;
+  health_person_name?: string | null;
+  reimbursement_source?: boolean;
+  payer_name?: string | null;
+  origin?: DocumentCollectionOrigin;
+  /** Dokumente samt Unterakten (ohne Duplikate). */
+  total_count?: number;
+  child_count?: number;
+  /** Vorfahren von oben nach unten, ohne die Akte selbst. */
+  path?: DocumentCollectionPathItem[];
 }
 
 export interface DocumentCollectionUpdate {
@@ -116,11 +184,18 @@ export interface DocumentCollectionUpdate {
   tag?: string | null;
   doc_type?: DocType | null;
   query?: string | null;
+  /** Kostenträgerfilter, nur in privaten intelligenten Akten. */
+  payer_name?: string | null;
+  /** null verschiebt auf die oberste Ebene. */
+  parent_id?: string | null;
+  reimbursement_source?: boolean;
 }
 
 export interface DocumentCollectionCreate extends DocumentCollectionUpdate {
   name: string;
   kind: DocumentCollectionKind;
+  /** Nur beim Anlegen; Unterakten erben die Person. */
+  health_person_id?: string | null;
 }
 
 export interface HouseholdDocumentRef {
@@ -197,6 +272,12 @@ export interface DocumentFilingSuggestions {
     collection_name: string;
     reason: "tag" | "title" | "text" | "rule";
   }[];
+  /** Möglicher Gesundheitsbeleg: nur Personen, deren Belege man verwalten darf. */
+  health_person?: {
+    person_id: string | null;
+    candidates: { person_id: string; display_name: string }[];
+    document_type: string | null;
+  } | null;
 }
 
 export interface DocumentReviewChanges {
@@ -205,6 +286,8 @@ export interface DocumentReviewChanges {
   add_tags?: string[];
   link?: { entity_type: EntityType; entity_id: string };
   collection_ids?: string[];
+  /** Nur auf ausdrückliche Auswahl: als Gesundheitsbeleg dieser Person ablegen. */
+  health_person_id?: string;
 }
 
 export interface DocumentReviewInput {
@@ -518,6 +601,31 @@ const ERROR_MESSAGES: Record<string, string> = {
     "Eine intelligente Akte benötigt mindestens ein Filterkriterium.",
   household_document_collection_smart_membership:
     "Diese Akte wird über Filter automatisch befüllt.",
+  household_document_collection_cycle: "Eine Akte kann nicht in sich selbst liegen.",
+  household_document_collection_depth: `Akten lassen sich höchstens ${COLLECTION_MAX_DEPTH} Ebenen tief schachteln.`,
+  household_document_collection_parent_invalid:
+    "Unterakten gibt es nur in eigenen (manuellen) Akten.",
+  household_document_collection_scope: "Eine private Akte nimmt nur Belege ihrer Person auf.",
+  household_document_collection_scope_locked:
+    "Die Sichtbarkeit lässt sich nur bei einer leeren Akte ohne Unterakten ändern.",
+  collection_scope_mismatch:
+    "Das Dokument gehört zu keiner oder einer anderen Person als diese private Akte.",
+  reimbursement_source_forbidden:
+    "Quellen für Erstattungen legt der Owner fest oder wer alle Personen verwalten darf.",
+  document_filing_owner_only: "Die KI-Ablage schaltet nur der Owner des Haushalts um.",
+  household_document_not_duplicate: "Dieses Dokument ist nicht als Duplikat markiert.",
+  household_document_read_only:
+    "Dieses Dokument darfst du nur ansehen. Für Gesundheitsbelege braucht es die Verwaltungsfreigabe der Person.",
+  household_document_health_restricted:
+    "Aus Gesundheitsbelegen lassen sich keine Rezepte übernehmen.",
+  household_document_in_reimbursements:
+    "Der Beleg liegt noch in Erstattungen. Entferne ihn dort zuerst.",
+  household_document_no_health_suggestion: "Für dieses Dokument liegt kein Vorschlag mehr vor.",
+  health_person_not_manageable: "Belege dieser Person darfst du nicht verwalten.",
+  insured_person_not_found: "Die versicherte Person wurde nicht gefunden.",
+  health_document_page_limit: "Erstattungen liest höchstens 120 Seiten. Bitte die Datei aufteilen.",
+  household_document_health_person_conflict:
+    "Das Dokument gehört bereits zu einer anderen versicherten Person.",
 };
 
 export function documentErrorMessage(error: unknown): string {
@@ -585,6 +693,10 @@ export interface DocumentListParams {
   entityType?: EntityType | null;
   entityId?: string | null;
   collectionId?: string | null;
+  /** Mit Akte: Unterakten einbeziehen (Standard true). */
+  includeSubfolders?: boolean;
+  duplicates?: DocumentDuplicates;
+  area?: DocumentArea;
   limit?: number;
   offset?: number;
 }
@@ -603,7 +715,12 @@ export function listDocuments(
   if (params.tag) query.set("tag", params.tag);
   if (params.linkState) query.set("link_state", params.linkState);
   if (params.reviewState) query.set("review_state", params.reviewState);
-  if (params.collectionId) query.set("collection_id", params.collectionId);
+  if (params.collectionId) {
+    query.set("collection_id", params.collectionId);
+    if (params.includeSubfolders === false) query.set("include_subfolders", "false");
+  }
+  if (params.duplicates && params.duplicates !== "hide") query.set("duplicates", params.duplicates);
+  if (params.area && params.area !== "all") query.set("area", params.area);
   if (params.entityType && params.entityId) {
     query.set("entity_type", params.entityType);
     query.set("entity_id", params.entityId);
@@ -668,8 +785,28 @@ export function deleteDocumentCollection(
   token: string,
   householdId: string,
   collectionId: string,
+  options: { recursive?: boolean } = {},
 ): Promise<void> {
-  return apiFetch<void>(collectionPath(collectionId), { token, householdId, method: "DELETE" });
+  const suffix = options.recursive ? "?recursive=true" : "";
+  return apiFetch<void>(`${collectionPath(collectionId)}${suffix}`, {
+    token,
+    householdId,
+    method: "DELETE",
+  });
+}
+
+/** Setzt alle Quellakten für Erstattungen in einem Schritt (nur manuelle Akten). */
+export function setReimbursementSources(
+  token: string,
+  householdId: string,
+  collectionIds: string[],
+): Promise<DocumentCollection[]> {
+  return apiFetch<DocumentCollection[]>(`${COLLECTIONS_PATH}/reimbursement-sources`, {
+    token,
+    householdId,
+    method: "PUT",
+    body: JSON.stringify({ collection_ids: collectionIds }),
+  });
 }
 
 export function addDocumentToCollection(
@@ -677,9 +814,11 @@ export function addDocumentToCollection(
   householdId: string,
   collectionId: string,
   documentId: string,
+  options: { assignPerson?: boolean } = {},
 ): Promise<void> {
+  const suffix = options.assignPerson ? "?assign_person=true" : "";
   return apiFetch<void>(
-    `${collectionPath(collectionId)}/documents/${encodeURIComponent(documentId)}`,
+    `${collectionPath(collectionId)}/documents/${encodeURIComponent(documentId)}${suffix}`,
     {
       token,
       householdId,
@@ -753,6 +892,8 @@ export interface DocumentUploadOptions {
   entityId?: string | null;
   role?: string | null;
   supersedesId?: string | null;
+  /** Direkt in diese (manuelle) Akte hochladen, in derselben Transaktion. */
+  collectionId?: string | null;
 }
 
 export function uploadDocument(
@@ -771,6 +912,7 @@ export function uploadDocument(
   }
   if (options.role) form.set("role", options.role);
   if (options.supersedesId) form.set("supersedes_id", options.supersedesId);
+  if (options.collectionId) form.set("collection_id", options.collectionId);
   return apiFetch<HouseholdDocumentUpload>("/v1/documents", {
     token,
     householdId,
@@ -814,6 +956,43 @@ export function deleteDocument(
     householdId,
     method: "DELETE",
   });
+}
+
+/** Als Gesundheitsbeleg einer Person zuordnen; der Beleg wird privat und in Erstattungen geführt. */
+export function assignHealthPerson(
+  token: string,
+  householdId: string,
+  documentId: string,
+  personId: string,
+): Promise<HouseholdDocumentDetail> {
+  return apiFetch<HouseholdDocumentDetail>(
+    `/v1/documents/${encodeURIComponent(documentId)}/health-person`,
+    { token, householdId, method: "PUT", body: JSON.stringify({ person_id: personId }) },
+  );
+}
+
+/** Zuordnung aufheben; scheitert (409), solange der Beleg in Erstattungen liegt. */
+export function unassignHealthPerson(
+  token: string,
+  householdId: string,
+  documentId: string,
+): Promise<HouseholdDocumentDetail> {
+  return apiFetch<HouseholdDocumentDetail>(
+    `/v1/documents/${encodeURIComponent(documentId)}/health-person`,
+    { token, householdId, method: "DELETE" },
+  );
+}
+
+/** „Kein Gesundheitsbeleg“: Vorschlag ablehnen. */
+export function dismissHealthSuggestion(
+  token: string,
+  householdId: string,
+  documentId: string,
+): Promise<HouseholdDocumentDetail> {
+  return apiFetch<HouseholdDocumentDetail>(
+    `/v1/documents/${encodeURIComponent(documentId)}/health-suggestion`,
+    { token, householdId, method: "DELETE" },
+  );
 }
 
 export function reprocessDocument(

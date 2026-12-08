@@ -11,7 +11,7 @@ Vereinbarte Routen (apps/web muss sie bedienen):
   Vertrag              /fixkosten?contract_id=<id>
   Einnahme-Vertrag     /fixkosten?richtung=einnahmen&contract_id=<id>
   Erstattungsfall      /erstattungen?case_id=<id>
-  Privater Belegordner /erstattungen?folder_id=<id>
+  Akte in Erstattungen /erstattungen?collection_id=<id>
   Gesundheitsbeleg     /erstattungen?document_id=<id>
   Police               /versicherungen?policy_id=<id>
   Schadenfall          /versicherungen?claim_id=<id>
@@ -63,11 +63,11 @@ def reimbursement_case(case_id: UUID | str, label: str | None) -> ToolLink:
     )
 
 
-def reimbursement_folder(folder_id: UUID | str, label: str | None) -> ToolLink:
-    """Privater Ordner, dessen ID in einer RLS-Leseabfrage ermittelt wurde."""
+def reimbursement_collection(collection_id: UUID | str, label: str | None) -> ToolLink:
+    """Akte als Filter in Erstattungen (ID aus einer RLS-Leseabfrage)."""
     return ToolLink(
-        label=_label(label, "Privater Belegordner"),
-        path=_path("/erstattungen", folder_id=str(folder_id)),
+        label=_label(label, "Akte"),
+        path=_path("/erstattungen", collection_id=str(collection_id)),
     )
 
 
@@ -113,7 +113,7 @@ def household_document(
 
 def document_collection(collection_id: UUID | str, label: str | None) -> ToolLink:
     return ToolLink(
-        label=_label(label, "Sammlung"),
+        label=_label(label, "Akte"),
         path=_path("/dokumente", collection_id=str(collection_id)),
     )
 

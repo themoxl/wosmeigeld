@@ -43,7 +43,8 @@ function kindOf(pathname: string, params: URLSearchParams): string | null {
     case "/erstattungen":
       if (params.has("case_id")) return "Fall";
       if (params.has("document_id")) return "Beleg";
-      if (params.has("folder_id")) return "Privater Ordner";
+      // folder_id: alte Verweise auf private Belegordner (heute Akten, gleiche IDs).
+      if (params.has("collection_id") || params.has("folder_id")) return "Akte";
       return null;
     case "/versicherungen":
       if (params.has("policy_id")) return "Police";
@@ -53,7 +54,7 @@ function kindOf(pathname: string, params: URLSearchParams): string | null {
       return params.has("transaction_id") ? "Buchung" : null;
     case "/dokumente":
       if (params.has("document_id")) return "Dokument";
-      if (params.has("collection_id")) return "Sammlung";
+      if (params.has("collection_id")) return "Akte";
       return null;
     case "/foerderungen":
       return params.has("program_id")

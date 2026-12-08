@@ -74,6 +74,7 @@ _RESPONSE_FORMAT = answers.json_schema_format(
 )
 _SOURCE = text(
     "select d.title, d.status, d.page_count, p.page_number, "
+    f"not ({household_document_queries.GENERAL_ONLY}) as health_restricted, "
     "p.text as page_text from household_documents d "
     "left join household_document_pages p "
     "on p.household_id = d.household_id and p.document_id = d.id "
@@ -120,6 +121,11 @@ async def _read_source(
     ).all()
     if not rows:
         raise household_document_queries.not_found()
+    if rows[0].health_restricted:
+        # Gesundheitsbelege und offene Vorschlaege gehen nie an ein Sprachmodell.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="household_document_health_restricted"
+        )
     if rows[0].status != "ready":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="household_document_not_ready"
@@ -195,6 +201,8 @@ async def suggest_recipe(
     session: AsyncSession, household_id: UUID, document_id: UUID
 ) -> RecipeDocumentSuggestion:
     title, pages, partial = await _read_source(session, household_id, document_id)
+    # Ab hier liest diese Transaktion keine Gesundheitsbelege mehr.
+    await household_document_queries.restrict_to_general_documents(session)
     prepared = await ai_answers.prepare(
         session, household_id, stage=STAGE, prompt_version=PROMPT_VERSION
     )

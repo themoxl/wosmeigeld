@@ -15,6 +15,7 @@ import {
 import type { AITask, AITaskCreateInput, AITaskDetail, AITaskType } from "../lib/aiTaskTypes";
 import type { AIRuntimeStatus } from "../lib/types";
 import { reimbursementDocumentsQueryKey } from "../lib/reimbursementsApi";
+import { documentsQueryKey } from "../lib/documentsApi";
 
 export const aiTasksQueryKey = (householdId: string) => ["ai-tasks", householdId] as const;
 export const aiTaskQueryKey = (householdId: string, taskId: string) =>
@@ -233,6 +234,12 @@ export function useAiTaskCompletionEffects(tasks: AITask[] | undefined) {
             queryKey: ["scenario-calculation", householdId, projectId, scenarioId],
           });
         }
+      } else if (task.task_type === "document_filing") {
+        // Titel, Tags, Akten und Duplikate haben sich geändert.
+        void queryClient.invalidateQueries({ queryKey: documentsQueryKey(householdId) });
+        void queryClient.invalidateQueries({
+          queryKey: reimbursementDocumentsQueryKey(householdId),
+        });
       } else if (task.task_type === "health_document_extraction") {
         void queryClient.invalidateQueries({
           queryKey: reimbursementDocumentsQueryKey(householdId),

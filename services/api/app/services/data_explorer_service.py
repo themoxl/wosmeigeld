@@ -573,6 +573,7 @@ PURGE_KEEP: Final = frozenset(
         "household_document_history",
         "ai_task_events",
         "contract_merge_changes",
+        "household_document_ai_changes",
     }
 )
 

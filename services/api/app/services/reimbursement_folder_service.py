@@ -1,22 +1,20 @@
-"""Virtuelle Ordner fuer private Belege (keine Storage-Operationen).
+"""Alte virtuelle Ordner fuer private Belege - nur noch lesend.
 
-Sichtbarkeit und Aenderungsrechte bleiben an den versicherten Personen.
-Die zusammengesetzten Fremdschluessel sichern die Dokumentmitgliedschaft
-auch unabhaengig von dieser API ab.
+Die Ordner sind in DMS-Akten umgezogen (gleiche UUIDs, Worker-Job
+migrate_reimbursement_legacy); Schreiben antwortet mit 410. Lesen bleibt ein
+Release lang fuer aeltere Clients. Sichtbarkeit bleibt an den versicherten
+Personen (RLS).
 """
 
 from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.reimbursement_folders import (
     ReimbursementFolder,
-    ReimbursementFolderCreate,
     ReimbursementFolderList,
-    ReimbursementFolderRename,
 )
 
 # All three sources are restricted to the document's household and person, and
@@ -120,157 +118,3 @@ async def get_folder(
     if row is None:
         raise HTTPException(status_code=404, detail="health_document_folder_not_found")
     return ReimbursementFolder(**row._mapping)
-
-
-async def _require_manage_person(
-    session: AsyncSession, household_id: UUID, person_id: UUID, *, active_only: bool = False
-) -> None:
-    row = (
-        await session.execute(
-            text(
-                "select can_edit_household() and health_can_manage_person(id) as can_manage "
-                "from health_insured_persons where household_id = :household_id "
-                "and id = :person_id and (not :active_only or is_active)"
-            ),
-            {
-                "household_id": str(household_id),
-                "person_id": str(person_id),
-                "active_only": active_only,
-            },
-        )
-    ).first()
-    if row is None:
-        raise HTTPException(status_code=404, detail="insured_person_not_found")
-    if not row.can_manage:
-        raise HTTPException(status_code=403, detail="health_document_folder_readonly")
-
-
-async def _require_manage_folder(
-    session: AsyncSession, household_id: UUID, folder_id: UUID
-) -> ReimbursementFolder:
-    folder = await get_folder(session, household_id, folder_id)
-    await _require_manage_person(session, household_id, folder.insured_person_id)
-    return folder
-
-
-async def create_folder(
-    session: AsyncSession, household_id: UUID, payload: ReimbursementFolderCreate
-) -> ReimbursementFolder:
-    await _require_manage_person(session, household_id, payload.insured_person_id, active_only=True)
-    try:
-        result = await session.execute(
-            text(
-                "insert into reimbursement_document_folders "
-                "(household_id, insured_person_id, name, kind, payer_name) "
-                "values (:household_id, :person_id, :name, :kind, :payer_name) returning id"
-            ),
-            {
-                "household_id": str(household_id),
-                "person_id": str(payload.insured_person_id),
-                "name": payload.name,
-                "kind": payload.kind,
-                "payer_name": payload.payer_name,
-            },
-        )
-        folder_id = UUID(str(result.scalar_one()))
-    except IntegrityError as exc:
-        raise HTTPException(status_code=409, detail="health_document_folder_name_exists") from exc
-    return await get_folder(session, household_id, folder_id)
-
-
-async def rename_folder(
-    session: AsyncSession, household_id: UUID, folder_id: UUID, payload: ReimbursementFolderRename
-) -> ReimbursementFolder:
-    folder = await _require_manage_folder(session, household_id, folder_id)
-    if "payer_name" in payload.model_fields_set:
-        if (folder.kind == "smart") != (payload.payer_name is not None):
-            raise HTTPException(status_code=422, detail="health_document_folder_invalid_filter")
-        payer_name = payload.payer_name
-    else:
-        payer_name = folder.payer_name
-    try:
-        result = await session.execute(
-            text(
-                "update reimbursement_document_folders set name = :name, payer_name = :payer_name, "
-                "updated_at = now() "
-                "where household_id = :household_id and id = :folder_id returning id"
-            ),
-            {
-                "household_id": str(household_id),
-                "folder_id": str(folder_id),
-                "name": payload.name,
-                "payer_name": payer_name,
-            },
-        )
-    except IntegrityError as exc:
-        raise HTTPException(status_code=409, detail="health_document_folder_name_exists") from exc
-    if result.first() is None:
-        raise HTTPException(status_code=404, detail="health_document_folder_not_found")
-    return await get_folder(session, household_id, folder_id)
-
-
-async def delete_folder(session: AsyncSession, household_id: UUID, folder_id: UUID) -> None:
-    await _require_manage_folder(session, household_id, folder_id)
-    row = await session.execute(
-        text(
-            "delete from reimbursement_document_folders "
-            "where household_id = :household_id and id = :folder_id returning id"
-        ),
-        {"household_id": str(household_id), "folder_id": str(folder_id)},
-    )
-    if row.first() is None:
-        raise HTTPException(status_code=404, detail="health_document_folder_not_found")
-
-
-async def change_membership(
-    session: AsyncSession,
-    household_id: UUID,
-    folder_id: UUID,
-    document_id: UUID,
-    *,
-    add: bool,
-) -> None:
-    folder = await _require_manage_folder(session, household_id, folder_id)
-    if folder.kind != "manual":
-        raise HTTPException(status_code=409, detail="health_document_folder_smart_membership")
-    params = {
-        "household_id": str(household_id),
-        "person_id": str(folder.insured_person_id),
-        "folder_id": str(folder_id),
-        "document_id": str(document_id),
-    }
-    # Auch bei sichtbaren Belegen einer anderen Person denselben 404 liefern.
-    document = (
-        await session.execute(
-            text(
-                "select id from reimbursement_documents where household_id = :household_id "
-                "and insured_person_id = :person_id and id = :document_id"
-            ),
-            params,
-        )
-    ).first()
-    if document is None:
-        raise HTTPException(status_code=404, detail="health_document_not_found")
-    if add:
-        try:
-            await session.execute(
-                text(
-                    "insert into reimbursement_document_folder_members "
-                    "(household_id, insured_person_id, folder_id, document_id) "
-                    "values (:household_id, :person_id, :folder_id, :document_id) "
-                    "on conflict (household_id, folder_id, document_id) do nothing"
-                ),
-                params,
-            )
-        except IntegrityError as exc:
-            # Gleichzeitige Loeschung des Ordners oder Belegs.
-            raise HTTPException(status_code=409, detail="health_document_folder_changed") from exc
-    else:
-        await session.execute(
-            text(
-                "delete from reimbursement_document_folder_members "
-                "where household_id = :household_id and insured_person_id = :person_id "
-                "and folder_id = :folder_id and document_id = :document_id"
-            ),
-            params,
-        )

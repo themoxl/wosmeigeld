@@ -1,0 +1,226 @@
+/* KI-Ablage im DMS: Abschnitt im Dokument, Duplikat-Banner, Werkzeugleiste
+   und die Karte "Mit KI aufräumen". KI-Inhalte tragen die KI-Farbe (--ki). */
+
+.document-ai-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Chip mit dem Stand der KI-Ablage */
+.document-ai-chip {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--ki, #6e48b5) 55%, var(--color-border));
+  color: var(--ki-text, var(--ki, #6e48b5));
+}
+
+.document-ai-chip--applied {
+  border-style: solid;
+}
+
+.document-ai-chip--failed {
+  border-color: color-mix(in srgb, var(--color-warning-strong) 55%, var(--color-border));
+  color: var(--color-warning-strong);
+}
+
+.document-ai-chip--reverted,
+.document-ai-chip--no_change,
+.document-ai-chip--skipped {
+  border-color: var(--color-border);
+  color: var(--color-text-secondary);
+}
+
+/* Abschnitt in der Seitenleiste des Dokuments */
+.document-ai-filing {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.document-ai-filing p {
+  margin: 0;
+}
+
+.document-ai-filing__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.document-ai-changes {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-inline-start: var(--space-3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.document-ai-change--reverted .document-ai-change__text {
+  color: var(--color-text-secondary);
+  text-decoration: line-through;
+}
+
+/* Duplikat-Banner oben im Dokument */
+.document-duplicate-banner {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.document-duplicate-banner p {
+  margin: 0;
+}
+
+/* Werkzeugleiste: Knopf und aufgeklapptes Feld (wie der Export) */
+.document-ai-filing-control {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.document-ai-filing-panel {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 40rem;
+  padding: var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--ki, #6e48b5) 35%, var(--color-border));
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.document-ai-filing-panel p {
+  margin: 0;
+}
+
+.document-ai-filing-panel__intro {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.document-ai-filing-panel__heading {
+  margin: var(--space-2) 0 0;
+  font-size: 13px;
+}
+
+.document-ai-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2) var(--space-3);
+}
+
+.document-ai-settings > p {
+  flex-basis: 100%;
+}
+
+.document-ai-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: 32px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.document-ai-field {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.document-ai-progress {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px dashed var(--ki, #6e48b5);
+  background: color-mix(in srgb, var(--ki, #6e48b5) 7%, var(--color-surface));
+  font-size: 13px;
+}
+
+.document-ai-progress p {
+  margin: 0;
+}
+
+.document-ai-progress__bar {
+  width: 100%;
+  max-width: 24rem;
+  accent-color: var(--ki, #6e48b5);
+}
+
+.document-ai-runs,
+.document-ai-run__documents {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.document-ai-run {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.document-ai-run__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.document-ai-run__toggle {
+  text-align: start;
+}
+
+.document-ai-run__status--failed {
+  color: var(--color-warning-strong);
+}
+
+.document-ai-run__status--open {
+  border-style: dashed;
+  color: var(--ki-text, var(--ki, #6e48b5));
+}
+
+.document-ai-run__details {
+  display: grid;
+  gap: var(--space-2);
+  padding-inline-start: var(--space-2);
+  border-left: 2px solid var(--color-border);
+}
+
+/* Karte "Mit KI aufräumen" */
+.document-ai-cleanup {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+  padding: var(--space-3);
+  border: 1px dashed color-mix(in srgb, var(--ki, #6e48b5) 55%, var(--color-border));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--ki, #6e48b5) 5%, var(--color-surface));
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.document-ai-cleanup p {
+  margin: 0;
+}
+
+.document-ai-cleanup__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: 14px;
+}
+
+/* Hinweis unter dem Titel im Metadaten-Formular */
+.documents-title-source-hint {
+  margin: 0;
+  color: var(--ki-text, var(--color-text-secondary));
+}

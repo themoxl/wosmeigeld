@@ -23,6 +23,7 @@ from app.schemas.household_document_automation import (
     AutomationRuleUpdate,
 )
 from app.services import household_document_collection_service as collections
+from app.services.household_document_queries import GENERAL_ONLY
 
 _RULES = "household_document_automation_rules"
 _COLUMNS = (
@@ -71,7 +72,9 @@ _PREVIEW_SELECT = (
     f"select d.id, d.title, d.updated_at, d.tags, {_ADD_COLLECTION} as add_to_collection "
     f"from household_documents d join {_RULES} r on r.household_id = d.household_id "
     "and r.id = :rule_id where d.household_id = :household_id "
-    "and d.status = 'ready' and r.active "
+    # Regeln ordnen allgemeine Akten und Schlagworte zu; Gesundheitsbelege und
+    # offene Vorschlaege bleiben aussen vor (auch kein Textabgleich ueber sie).
+    f"and d.status = 'ready' and r.active and {GENERAL_ONLY} "
     f"and {rule_match_sql()} and ({_ADD_COLLECTION} or {_NEW_TAGS} > 0)"
 )
 

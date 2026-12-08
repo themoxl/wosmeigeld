@@ -2,8 +2,8 @@
 //
 // Thea schreibt nie selbst. Uebernimmt der Mensch eine Karte, ruft die
 // Web-App den normalen Endpunkt der Art mit SEINER Sitzung auf (vorhandene
-// Web-Funktionen aus lib/api.ts, lib/reimbursementsApi.ts und
-// lib/documentsApi.ts) - erst nach
+// Web-Funktionen aus lib/api.ts, lib/reimbursementsApi.ts,
+// lib/documentsApi.ts und lib/documentAiApi.ts) - erst nach
 // einem 2xx wird "accepted" gemeldet. Pfadparameter kommen aus params.path,
 // der Koerper aus params.body; beides wird vorher streng geprueft. Passt eine
 // Karte nicht zum Register (unbekannte Art, fehlende oder krumme Parameter),
@@ -23,6 +23,12 @@ import {
   type DocumentReviewChanges,
   type EntityType,
 } from "./documentsApi";
+import {
+  documentCountLabel,
+  moveDocuments,
+  requestFiling,
+  type DocumentFilingRequest,
+} from "./documentAiApi";
 import type { AssistantProposal } from "./assistantTypes";
 
 export interface ProposalApplyContext {
@@ -252,7 +258,7 @@ const addToCollection: ProposalSpec<{
   collectionId: string;
   documentId: string;
 }> = {
-  label: "Dokument in Sammlung ablegen",
+  label: "Dokument in Akte ablegen",
   endpoint: "PUT /v1/documents/collections/{collection_id}/documents/{document_id}",
   parse: (params) => {
     const { path, body } = parts(params);
@@ -379,6 +385,116 @@ const fileDocument: ProposalSpec<{
   invalidate: ["household-documents", "contract*", "insurance*", "transaction*"],
 };
 
+/** Wie FILING_REQUEST_MAX_DOCUMENTS (schemas/household_document_ai.py). */
+const FILING_REQUEST_MAX_DOCUMENTS = 500;
+
+/** params.path fehlt oder ist leer: diese Arten haben keine Pfadparameter. */
+function noPathParams(params: AssistantProposal["params"]): boolean {
+  const raw = asRecord(params)?.path;
+  if (raw === undefined) return true;
+  const path = asRecord(raw);
+  return path !== null && Object.keys(path).length === 0;
+}
+
+/** 1 bis 500 IDs ohne Doppelte, alle im strengen ID-Format. */
+function asIdList(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > FILING_REQUEST_MAX_DOCUMENTS)
+    return null;
+  const ids = value.map(asId);
+  if (ids.some((id) => id === null)) return null;
+  return [...new Set(ids as string[])];
+}
+
+const startDocumentFiling: ProposalSpec<DocumentFilingRequest> = {
+  label: "KI-Ablage starten",
+  endpoint: "POST /v1/documents/ai-filing/requests",
+  parse: (params) => {
+    const { body } = parts(params);
+    // Koerper genau wie DocumentFilingRequest: genau eine Auswahl.
+    if (!noPathParams(params) || !body) return null;
+    if (!onlyKeys(body, ["document_ids", "collection_id", "include_subfolders", "inbox"]))
+      return null;
+    const request: DocumentFilingRequest = {};
+    if (body.document_ids !== undefined) {
+      const ids = asIdList(body.document_ids);
+      if (!ids) return null;
+      request.document_ids = ids;
+    }
+    if (body.collection_id !== undefined) {
+      const collectionId = asId(body.collection_id);
+      if (!collectionId) return null;
+      request.collection_id = collectionId;
+    }
+    if (body.include_subfolders !== undefined) {
+      if (typeof body.include_subfolders !== "boolean" || !request.collection_id) return null;
+      request.include_subfolders = body.include_subfolders;
+    }
+    if (body.inbox !== undefined) {
+      if (typeof body.inbox !== "boolean") return null;
+      if (body.inbox) request.inbox = true;
+    }
+    const chosen = [request.document_ids, request.collection_id, request.inbox].filter(
+      (value) => value !== undefined,
+    );
+    return chosen.length === 1 ? request : null;
+  },
+  apply: async ({ token, householdId }, input) => {
+    const result = await requestFiling(token, householdId, input);
+    return {
+      note:
+        result.requested > 0
+          ? `KI-Ablage gestartet – ${documentCountLabel(result.requested)} angefragt.`
+          : "Kein Dokument angefragt: Für diese Auswahl gibt es gerade nichts, was die KI-Ablage bearbeiten kann.",
+    };
+  },
+  // Dokumente (Stand "wartet auf die KI-Ablage") und die KI-Warteschlange.
+  invalidate: ["household-documents", "ai-task*"],
+};
+
+const moveToCollection: ProposalSpec<{
+  document_ids: string[];
+  collection_id: string;
+  from_collection_id?: string;
+}> = {
+  label: "In Akte verschieben",
+  endpoint: "POST /v1/documents/organize/move",
+  parse: (params) => {
+    const { body } = parts(params);
+    if (!noPathParams(params) || !body) return null;
+    if (!onlyKeys(body, ["document_ids", "collection_id", "from_collection_id"])) return null;
+    const documentIds = asIdList(body.document_ids);
+    const collectionId = asId(body.collection_id);
+    if (!documentIds || !collectionId) return null;
+    if (body.from_collection_id === undefined || body.from_collection_id === null) {
+      return { document_ids: documentIds, collection_id: collectionId };
+    }
+    const fromCollectionId = asId(body.from_collection_id);
+    if (!fromCollectionId) return null;
+    return {
+      document_ids: documentIds,
+      collection_id: collectionId,
+      from_collection_id: fromCollectionId,
+    };
+  },
+  apply: async ({ token, householdId }, input) => {
+    const result = await moveDocuments(token, householdId, input);
+    const verb = input.from_collection_id ? "verschoben" : "abgelegt";
+    const sentences: string[] = [];
+    if (result.moved > 0) sentences.push(`${documentCountLabel(result.moved)} ${verb}.`);
+    if (result.unchanged > 0)
+      sentences.push(
+        `${documentCountLabel(result.unchanged)} ${result.unchanged === 1 ? "lag" : "lagen"} schon dort.`,
+      );
+    if (result.skipped.length > 0)
+      sentences.push(
+        `${documentCountLabel(result.skipped.length)} übersprungen (nicht verwaltbar oder passt nicht zur Akte).`,
+      );
+    return { note: sentences.length ? sentences.join(" ") : "Nichts geändert." };
+  },
+  // Akten, Posteingang und Zugehoerigkeiten.
+  invalidate: ["household-documents"],
+};
+
 /** Register Art -> Aufruf (docs/THEA.md 4.3). Neue Arten auch dort eintragen. */
 export const PROPOSAL_REGISTER = {
   set_category: setCategory,
@@ -388,6 +504,8 @@ export const PROPOSAL_REGISTER = {
   link_document: linkDocument,
   add_document_to_collection: addToCollection,
   file_document: fileDocument,
+  start_document_filing: startDocumentFiling,
+  move_documents_to_collection: moveToCollection,
 } as const;
 
 export type KnownProposalKind = keyof typeof PROPOSAL_REGISTER;
@@ -486,9 +604,12 @@ const ERROR_TEXTS: Record<string, string> = {
   household_document_link_target_not_found:
     "Das Ziel der Verknüpfung gibt es nicht mehr oder es ist nicht mehr sichtbar.",
   household_document_collection_not_found:
-    "Die Sammlung gibt es nicht mehr oder sie ist nicht mehr sichtbar.",
+    "Die Akte gibt es nicht mehr oder sie ist nicht mehr sichtbar.",
   household_document_collection_smart_membership:
-    "Diese Sammlung ist automatisch und hat keine manuell abgelegten Dokumente.",
+    "Diese Akte ist intelligent (über Filter befüllt) und hat keine von Hand abgelegten Dokumente.",
+  household_document_collection_scope: "Eine private Akte nimmt nur Belege ihrer Person auf.",
+  collection_scope_mismatch:
+    "Das Dokument gehört zu keiner oder einer anderen Person als diese private Akte.",
   household_document_review_conflict:
     "Das Dokument wurde seit dem Vorschlag geändert. Prüfe es auf der Dokumentseite oder frag Thea noch einmal.",
   household_document_not_finished:

@@ -30,6 +30,18 @@ def result_rows(*rows: Any) -> Any:
     return SimpleNamespace(all=lambda: list(rows), first=lambda: rows[0] if rows else None)
 
 
+def assert_general_only(session: AsyncMock) -> None:
+    """Erster Aufruf: Gesundheitsbelege fuer die Transaktion ausblenden."""
+    first = str(session.execute.await_args_list[0].args[0])
+    assert "set_config('app.general_documents_only', 'on', true)" in first
+
+
+def assert_rls_only(session: AsyncMock) -> None:
+    """Volltext unter RLS: keine zusaetzliche Sperre der Transaktion."""
+    for call in session.execute.await_args_list:
+        assert "app.general_documents_only" not in str(call.args[0])
+
+
 def hit_row(*, document_id: Any = None, page: int = 1, snippet: str = "Quelle") -> Any:
     return SimpleNamespace(
         document_id=document_id or uuid4(),
@@ -138,10 +150,13 @@ def test_lexical_scope_and_bounded_pages(monkeypatch: pytest.MonkeyPatch) -> Non
     )
     assert found.has_more and len(found.items) == 1 and found.items[0].page == 4
     require.assert_awaited_once_with(session, household, collection)
+    assert_rls_only(session)
     statement, params = session.execute.await_args.args
     sql = str(statement)
     assert "p.household_id = :household_id" in sql
     assert "d.household_id = :household_id" in sql
+    # Gesundheitsbelege findet der Volltext, soweit RLS sie zeigt.
+    assert service.GENERAL_ONLY not in sql
     assert "c.id = :collection_id" in sql and "household_document_collection_members" in sql
     assert "to_tsvector('german', p.text)" in sql and "ts_headline" in sql
     assert params["fetch_limit"] == 2 and params["q"] == "KfW"
@@ -171,7 +186,8 @@ def test_hybrid_falls_back_without_configuration(monkeypatch: pytest.MonkeyPatch
     assert found.semantic_status == "not_configured" and found.items[0].source == "lexical"
     assert not found.has_more
     embed.assert_not_awaited()
-    session.execute.assert_awaited_once()
+    assert session.execute.await_count == 1
+    assert_rls_only(session)
 
 
 def test_hybrid_fuses_semantics_by_page_and_discloses_scan_cap(
@@ -188,13 +204,19 @@ def test_hybrid_fuses_semantics_by_page_and_discloses_scan_cap(
     sem = hit_row(document_id=shared, page=3, snippet="Ausschnitt")
     sem.scanned = service.MAX_VECTOR_SCAN + 1
     only = hit_row(page=7)
-    session.execute.side_effect = [result_rows(lex), result_rows(1), result_rows(sem, only)]
+    session.execute.side_effect = [
+        result_rows(lex),
+        result_rows(1),
+        result_rows(sem, only),
+    ]
     found = run_now(service.search_passages(session, uuid4(), "Frage", mode="hybrid"))
     assert found.semantic_status == "used" and found.scan_capped
     assert [item.source for item in found.items] == ["both", "semantic"]
     assert found.items[0].document_id == shared and found.items[0].snippet == "Original"
     embed.assert_awaited_once_with(config, ["Frage"], timeout=8.0)
     statement, params = session.execute.await_args.args
+    # Der Embedding-Index bleibt ohne Gesundheitsbelege.
+    assert service.GENERAL_ONLY in str(statement)
     assert "e.page_digest = md5(p.text)" in str(statement)
     assert "cardinality(e.embedding) = :dim" in str(statement)
     assert params["scan_limit"] == service.MAX_VECTOR_SCAN + 1
@@ -209,13 +231,16 @@ def test_indexer_embeds_only_selected_pages_and_skips_stale_text(
     monkeypatch.setattr(local, "configured_local_embedding", lambda: config)
     stale = SimpleNamespace(id=uuid4(), document_id=uuid4(), content="Quelle", digest="digest")
     session = AsyncMock()
-    session.execute.side_effect = [result_rows(stale), result_rows()]
+    session.execute.side_effect = [result_rows(), result_rows(stale), result_rows()]
     embed = AsyncMock(return_value=[[1.0] + [0.0] * 7])
     monkeypatch.setattr(local, "embed", embed)
     found = run_now(service.index_next_pages(session, uuid4(), None, 1))
     assert found.indexed_pages == 0 and found.skipped_changed_pages == 1 and found.has_more
     embed.assert_awaited_once_with(config, ["Quelle"])
-    assert session.execute.await_count == 2
+    assert session.execute.await_count == 3
+    # Nur allgemeine Dokumente gehen zum Embedding-Modell.
+    assert_general_only(session)
+    assert service.GENERAL_ONLY in str(session.execute.await_args_list[1].args[0])
     assert "for update of p" in str(session.execute.await_args.args[0])
 
 

@@ -638,6 +638,89 @@ async def _run_health_document_extraction(
         )
 
 
+async def _run_document_filing(
+    session: AsyncSession, household_id: UUID, task_id: UUID
+) -> None:
+    """KI-Ablage (worker/ai/document_filing.py): Titel, Typ, Datum,
+    Schlagwoerter und Akte je Dokument; Duplikate ohne Modellaufruf."""
+    from app.services import household_document_filing_runs as filing_runs
+
+    from worker.ai.document_filing import run_document_filing
+
+    await _stage(
+        session, household_id, task_id, "document_filing", "Dokumente werden abgelegt"
+    )
+
+    async def report_progress(current: int, total: int, message: str) -> None:
+        await session.execute(
+            text(
+                "update ai_tasks set progress_current = :current, progress_total = :total, "
+                "current_stage = 'document_filing', status_message = :message, "
+                "heartbeat_at = now(), updated_at = now() where id = :id "
+                "and household_id = :household_id and status = 'running'"
+            ),
+            {
+                "current": current,
+                "total": total,
+                "message": message,
+                "id": str(task_id),
+                "household_id": str(household_id),
+            },
+        )
+        await session.commit()
+
+    async def is_cancelled() -> bool:
+        return await _cancel_requested(session, household_id, task_id)
+
+    run = await run_document_filing(
+        session, household_id, task_id, report_progress, is_cancelled
+    )
+    summary = run.summary()
+    counts = (
+        f"{run.processed} Dokument(e) bearbeitet: {run.applied} abgelegt, "
+        f"{run.no_change} unverändert, {run.duplicates} Duplikat(e), "
+        f"{run.failed} fehlgeschlagen; {run.folders_created} neue Akte(n)."
+    )
+    if run.ending == "cancelled":
+        await _finish(
+            session, household_id, task_id, "cancelled",
+            f"KI-Ablage wurde abgebrochen. {counts}",
+            summary=summary, model_name=run.model_name,
+        )
+    elif run.ending == "failed":
+        await _finish(
+            session, household_id, task_id, "failed",
+            f"KI-Ablage wurde beendet. {counts}",
+            summary=summary, model_name=run.model_name,
+            error_message=(
+                f"{run.reason_code}: {run.error_message}"
+                if run.reason_code
+                else run.error_message
+            ),
+        )
+    elif run.ending == "yielded":
+        await _finish(
+            session, household_id, task_id, "completed",
+            f"KI-Ablage macht eine Pause und geht gleich weiter. {counts}",
+            summary=summary, model_name=run.model_name,
+        )
+        # Hinten neu einreihen: wartende Aufgaben kommen zuerst dran.
+        await filing_runs.ensure_task(session, household_id, None)
+        await session.commit()
+    elif run.processed:
+        await _finish(
+            session, household_id, task_id, "completed",
+            f"KI-Ablage fertig. {counts}",
+            summary=summary, model_name=run.model_name,
+        )
+    else:
+        await _finish(
+            session, household_id, task_id, "completed",
+            "Keine Dokumente warten auf die KI-Ablage.",
+            summary=summary, model_name=run.model_name,
+        )
+
+
 async def _run_assistant_chat(
     session: AsyncSession, household_id: UUID, task_id: UUID, task_input: dict[str, Any]
 ) -> None:
@@ -740,6 +823,8 @@ async def _execute(session: AsyncSession, household_id: UUID, task: Row[Any]) ->
             await _run_project_cost_estimate(session, household_id, task_id, task_input)
         elif task.task_type == "health_document_extraction":
             await _run_health_document_extraction(session, household_id, task_id, task_input)
+        elif task.task_type == "document_filing":
+            await _run_document_filing(session, household_id, task_id)
         else:
             raise RuntimeError(f"Unbekannter KI-Aufgabentyp: {task.task_type}")
     except Exception as exc:

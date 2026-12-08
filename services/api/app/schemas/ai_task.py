@@ -13,6 +13,9 @@ AITaskType = Literal[
     "contract_transaction_check",
     "project_cost_estimate",
     "health_document_extraction",
+    # KI-Ablage im DMS: entsteht ueber /v1/documents/ai-filing (Anfrage,
+    # Aufraeumen) oder den periodischen Job, nicht ueber POST /v1/ai/tasks.
+    "document_filing",
     # KI-Feld: entsteht nur ueber /v1/assistant (Chat, Lauf, Nachricht) -
     # POST /v1/ai/tasks lehnt den Typ ab.
     "assistant_chat",
@@ -38,6 +41,10 @@ class AITaskCreate(BaseModel):
         if self.task_type == "assistant_chat":
             raise ValueError(
                 "KI-Fragen entstehen ueber /v1/assistant/chats/{id}/messages, nicht hier"
+            )
+        if self.task_type == "document_filing":
+            raise ValueError(
+                "Die KI-Ablage entsteht ueber /v1/documents/ai-filing, nicht hier"
             )
         if self.task_type == "contract_duplicate_crosscheck":
             allowed = {"contract_ids"}

@@ -28,23 +28,42 @@ import {
   updateDocument,
   type ContractFieldKey,
   type ContractFields,
+  type DocTypeSource,
   type DocumentFieldEvidence,
+  type DocumentTitleSource,
   type EntityType,
   type HouseholdDocumentUpdate,
 } from "../../lib/documentsApi";
 import { DocumentFields } from "./DocumentFields";
+import { DocumentAiFilingSection } from "./DocumentAiFilingSection";
 import { DocumentCollectionMembership } from "./DocumentCollectionMembership";
+import { DocumentDuplicateBanner } from "./DocumentDuplicateBanner";
 import { DocumentLinks } from "./DocumentLinks";
 import { DocumentStatusChip } from "./DocumentList";
 import { DocumentMetadataForm } from "./DocumentMetadataForm";
 import { DocumentReviewPanel, type DocumentReviewAction } from "./DocumentReviewPanel";
 import { DocumentAutomation } from "./DocumentAutomation";
+import { DocumentHealthSection } from "./DocumentHealthSection";
 import { DocumentHistory } from "./DocumentHistory";
 import { DocumentRemindersPanel } from "./DocumentRemindersPanel";
 import { DocumentVersionCompare } from "./DocumentVersionCompare";
 import { PageEvidenceViewer, type EvidenceHighlight } from "./PageEvidenceViewer";
 import { useDocumentsContext } from "./useDocumentsContext";
 import "./documents.css";
+
+const TITLE_SOURCE_LABEL: Record<DocumentTitleSource, string> = {
+  model: "von der KI",
+  user: "von dir festgelegt",
+  file: "aus dem Dateinamen",
+};
+
+function sourceBadge(source: DocTypeSource) {
+  return (
+    <span className="documents-source-label" title={DOC_TYPE_SOURCE_LABEL[source]}>
+      {source === "model" ? "KI" : source === "rule" ? "Auto" : "Manuell"}
+    </span>
+  );
+}
 
 function sizeLabel(bytes: number): string {
   return bytes >= 1024 * 1024
@@ -85,7 +104,7 @@ export function DocumentDetail({
   collectionNavigation,
   reviewAction,
 }: DocumentDetailProps) {
-  const { token, householdId, enabled, canEdit } = useDocumentsContext();
+  const { token, householdId, enabled, canEdit: householdCanEdit } = useDocumentsContext();
   const queryClient = useQueryClient();
   const { formatDate, formatDateTime } = useFormatDate();
   const baseId = useId();
@@ -126,6 +145,15 @@ export function DocumentDetail({
   });
   const doc = detailQuery.data ?? null;
   const ready = doc?.status === "ready";
+  // Gesundheitsbelege aendert nur, wer die Person verwalten darf (can_edit
+  // aus der API); sonst bleibt das Dokument lesbar ohne Aktionsschaltflaechen.
+  const canEdit = householdCanEdit && doc?.can_edit !== false;
+  // Die DMS-KI und Thea lesen Gesundheitsbelege unter RLS mit (KI-Vorschlag,
+  // Akten). Ein offener Vorschlag bleibt gesperrt, bis der Mensch im Eingang
+  // entschieden hat.
+  const openHealthSuggestion = Boolean(doc?.health_suggested);
+  // Automatik-Regeln gelten serverseitig nur fuer allgemeine Dokumente.
+  const healthDocument = Boolean(doc?.health_person_id || doc?.health_suggested);
   const extractionQuery = useQuery({
     queryKey: documentExtractionQueryKey(householdId, documentId),
     queryFn: () => getDocumentExtraction(token, householdId, documentId),
@@ -220,6 +248,9 @@ export function DocumentDetail({
   }
 
   const extraction = extractionQuery.data ?? null;
+  // Gleiche Datei (sha256). Das Original eines markierten Duplikats nennt
+  // schon das Banner darueber - kein zweiter Hinweis auf dasselbe Dokument.
+  const sameFileCopies = doc.duplicates.filter((duplicate) => duplicate.id !== doc.duplicate_of_id);
   const evidence = extraction?.field_evidence ?? {};
   const fieldsApply = doc.doc_type ? FIELD_DOC_TYPES.has(doc.doc_type) : false;
   const confirmed = extraction?.status === "confirmed";
@@ -312,6 +343,7 @@ export function DocumentDetail({
           editing={editingDetails}
         />
       )}
+      <DocumentHealthSection doc={doc} canEdit={canEdit} />
       <div className="documents-detail-tools" aria-label="Dokumentwerkzeuge">
         <DocumentRemindersPanel
           documentId={doc.id}
@@ -321,7 +353,7 @@ export function DocumentDetail({
             setActiveField(null);
           }}
         />
-        <DocumentAutomation documentId={doc.id} />
+        {!healthDocument && <DocumentAutomation documentId={doc.id} />}
         <DocumentVersionCompare
           documentId={doc.id}
           documentStatus={doc.status}
@@ -365,10 +397,18 @@ export function DocumentDetail({
         </p>
       )}
 
-      {doc.duplicates.length > 0 && (
+      <DocumentDuplicateBanner
+        key={doc.id}
+        document={doc}
+        canEdit={canEdit}
+        onOpenDocument={(id) => onOpenDocument(id, page)}
+      />
+      {sameFileCopies.length > 0 && (
         <div className="documents-notice" role="note">
-          Gleicher Inhalt liegt schon vor:{" "}
-          {doc.duplicates.map((duplicate, index) => (
+          {doc.duplicate_of_id
+            ? "Gleiche Datei liegt außerdem vor:"
+            : "Dieselbe Datei liegt noch einmal vor:"}{" "}
+          {sameFileCopies.map((duplicate, index) => (
             <span key={duplicate.id}>
               {index > 0 ? ", " : ""}
               <button
@@ -417,7 +457,7 @@ export function DocumentDetail({
             Metadaten bearbeiten
           </button>
         )}
-        {canEdit && ready && !editingDetails && (
+        {canEdit && ready && !editingDetails && !openHealthSuggestion && (
           <button
             ref={suggestDetailsRef}
             type="button"
@@ -529,27 +569,27 @@ export function DocumentDetail({
             ) : (
               <>
                 <dl className="documents-facts">
+                  {doc.title_source && (
+                    <div>
+                      <dt>Titel</dt>
+                      <dd>{TITLE_SOURCE_LABEL[doc.title_source]}</dd>
+                    </div>
+                  )}
                   <div>
                     <dt>Typ</dt>
                     <dd>
                       {doc.doc_type ? DOC_TYPE_LABEL[doc.doc_type] : "noch offen"}
-                      {doc.doc_type_source && (
-                        <span
-                          className="documents-source-label"
-                          title={DOC_TYPE_SOURCE_LABEL[doc.doc_type_source]}
-                        >
-                          {doc.doc_type_source === "model"
-                            ? "KI"
-                            : doc.doc_type_source === "rule"
-                              ? "Auto"
-                              : "Manuell"}
-                        </span>
-                      )}
+                      {doc.doc_type_source && sourceBadge(doc.doc_type_source)}
                     </dd>
                   </div>
                   <div>
                     <dt>Datum</dt>
-                    <dd>{doc.document_date ? formatDate(doc.document_date) : "nicht erkannt"}</dd>
+                    <dd>
+                      {doc.document_date ? formatDate(doc.document_date) : "nicht erkannt"}
+                      {doc.document_date &&
+                        doc.document_date_source &&
+                        sourceBadge(doc.document_date_source)}
+                    </dd>
                   </div>
                   {doc.tags?.length > 0 && (
                     <div>
@@ -600,6 +640,14 @@ export function DocumentDetail({
             )}
           </section>
 
+          <DocumentAiFilingSection
+            key={doc.id}
+            documentId={doc.id}
+            outcome={doc.ai_filing}
+            canEdit={canEdit}
+            onOpenDocument={(id) => onOpenDocument(id, page)}
+          />
+
           <section aria-labelledby={`${baseId}-fields`}>
             <h3 id={`${baseId}-fields`}>Erkannte Felder</h3>
             <DocumentFields
@@ -617,7 +665,13 @@ export function DocumentDetail({
             />
           </section>
 
-          <DocumentCollectionMembership documentId={documentId} />
+          {!openHealthSuggestion && (
+            <DocumentCollectionMembership
+              documentId={documentId}
+              healthPersonId={doc.health_person_id}
+              canEditDocument={doc.can_edit !== false}
+            />
+          )}
           <section aria-labelledby={`${baseId}-links`}>
             <h3 id={`${baseId}-links`}>Verknüpfungen</h3>
             <DocumentLinks

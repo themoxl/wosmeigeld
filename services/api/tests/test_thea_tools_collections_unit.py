@@ -76,7 +76,7 @@ async def test_collection_search_does_not_expand_scope(monkeypatch: pytest.Monke
 
     read.reset_mock()
     read.side_effect = HTTPException(404)
-    with pytest.raises(ToolRejected, match="Sammlung ist nicht verfügbar"):
+    with pytest.raises(ToolRejected, match="Akte ist nicht verfügbar"):
         await documents._search(ctx, {"collection_id": str(collection_id)})
     read.assert_awaited_once()
 
@@ -88,7 +88,9 @@ async def test_collection_proposal_only_reads_and_builds_confirmable_action(
     collection = _collection()
     document_id = uuid4()
     collection_read = AsyncMock(return_value=collection)
-    document_read = AsyncMock(return_value=SimpleNamespace(id=document_id, title="Bescheid"))
+    document_read = AsyncMock(
+        return_value=SimpleNamespace(id=document_id, title="Bescheid", health_person_id=None)
+    )
     memberships_read = AsyncMock(return_value=[])
     monkeypatch.setattr(household_document_collection_service, "get_collection", collection_read)
     monkeypatch.setattr(household_document_queries, "get_document", document_read)

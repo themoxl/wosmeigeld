@@ -19,8 +19,12 @@ Womit die KI laufen kann und was ohne KI geht, beschreibt
 
 1. **Thea liest nur.** Jedes Werkzeug läuft in einer Nur-Lese-Transaktion mit
    den RLS-Rechten des angemeldeten Nutzers (`read_only_session` in
-   `app/assistant/tools/base.py`). Gesundheitsbelege anderer
-   Haushaltsmitglieder bleiben so geschützt, wie die Tabellen es regeln.
+   `app/assistant/tools/base.py`). Gesundheitsbelege im DMS liest Thea genau
+   so weit, wie die Gesundheitsfreigabe des Nutzers reicht: was er im DMS
+   sieht, kann Thea durchsuchen und lesen; Belege anderer Personen ohne
+   Freigabe und fremde offene Vorschläge der Erkennung blendet die RLS aus
+   (docs/DMS.md, „Gesundheitsbelege“). Der Embedding-Index enthält keine
+   Gesundheitsbelege; `mode=hybrid` findet sie nur über den Volltextteil.
 2. **Thea schlägt vor, der Mensch bestätigt.** Änderungen entstehen nur als
    Vorschlagskarte (`suggest_action`, Abschnitt 4.3). Übernehmen ruft die
    normale API mit der Sitzung des Nutzers auf. Es gibt keinen zweiten
@@ -90,12 +94,12 @@ einer Gruppe.
 | `auswertung`     | `describe_fields`, `query_analytics`                                                                                                                   | freie Auswertungen über Buchungen mit Feldkatalog                                                            |
 | `finanzen`       | `list_accounts`, `overview`, `cashflow_trend`, `fixed_costs_trend`, `variable_costs`, `budget`, `budget_year`, `categories`, `transaction`, `insights` | Konten, Monatsübersicht, Cashflow, fixe und variable Kosten, Budget, Kategorien, Einzelbuchung, Empfehlungen |
 | `vertraege`      | `contracts`, `contract`, `contract_summary`, `goals`, `net_worth`, `forecast`, `reserves`                                                              | Verträge mit Kündigungsfristen, Ziele, Rücklagen, Vorschau, Vermögen                                         |
-| `erstattungen`   | `reimbursements_overview`, `reimbursement_cases`, `reimbursement_case`, `reimbursement_folders`, `reimbursement_folder_documents`                      | Erstattungsfälle, Erstattungskette und private Belegordner (4.4)                                             |
+| `erstattungen`   | `reimbursements_overview`, `reimbursement_cases`, `reimbursement_case`, `reimbursement_documents`                                                      | Erstattungsfälle, Erstattungskette und Belege in Akten (4.4)                                                 |
 | `versicherungen` | `insurance_policies`, `insurance_policy`, `insurance_claims`                                                                                           | Policen und Schadenfälle                                                                                     |
 | `vorhaben`       | `projects`, `project`, `funding_programs`, `funding_check`                                                                                             | Vorhaben, Szenarien, Kosten, Finanzierung, Haushaltsbelastung, gespeicherter Förderkatalog und Prüfstatus    |
 | `lebensmittel`   | `grocery_dishes`, `grocery_dish`, `grocery_menu_cost`, `grocery_week_plan`                                                                             | Gerichtskatalog, Zutaten, Preislücken, deterministische Menükalkulation und gespeicherte Essenspläne         |
 | `fristen`        | `deadlines`, `review_inbox`                                                                                                                            | Fristen und Termine, offene Prüfungen der Review-Inbox                                                       |
-| `dokumente`      | `document_collections`, `documents_search`, `document_passages_search`, `document_read`, `contract_document_check`                                     | Wissensordner, Dokumente und konkrete Textfundstellen suchen, Seiten lesen, Vertragsprüfung (4.7)            |
+| `dokumente`      | `document_collections`, `documents_search`, `document_passages_search`, `document_read`, `contract_document_check`                                     | Akten, Dokumente und konkrete Textfundstellen suchen, Seiten lesen, Vertragsprüfung (4.7)                    |
 | `hilfe`          | `app_guide`, `import_status`, `processing_status`                                                                                                      | Bedienung der App (wo, welche Formate, welche Schritte), Stand der Importe und der Verarbeitung (4.9)        |
 | `vorschlaege`    | `suggest_action`                                                                                                                                       | Änderungsvorschläge als Karte (4.3)                                                                          |
 
@@ -126,13 +130,13 @@ sie als Verweise unter der Antwort zeigt.
 | -------------------------- | --------------------------------------------------------------------------- |
 | Vertrag                    | `/fixkosten?contract_id=<id>` (Einnahme: zusätzlich `richtung=einnahmen`)   |
 | Erstattungsfall            | `/erstattungen?case_id=<id>`                                                |
-| Privater Belegordner       | `/erstattungen?folder_id=<id>`                                              |
+| Akte in Erstattungen       | `/erstattungen?collection_id=<id>`                                          |
 | Gesundheitsbeleg           | `/erstattungen?document_id=<id>`                                            |
 | Police                     | `/versicherungen?policy_id=<id>`                                            |
 | Schadenfall                | `/versicherungen?claim_id=<id>`                                             |
 | Buchung                    | `/buchungen?transaction_id=<id>`                                            |
 | Haushaltsdokument          | `/dokumente?document_id=<id>` (optional `&page=<nummer>`)                   |
-| Dokumentensammlung         | `/dokumente?collection_id=<id>`                                             |
+| Akte                       | `/dokumente?collection_id=<id>`                                             |
 | Vorhaben / Szenario        | `/vorhaben/<id>?scenario_id=<id>&tab=kosten` (Tab optional)                 |
 | Förderprogramm             | `/foerderungen?program_id=<id>`                                             |
 | Fördercheck                | `/foerderungen?tab=pruefung&project_id=<id>&scenario_id=<id>`               |
@@ -270,15 +274,17 @@ aus `params.path`, Körper unverändert `params.body`. Unbekannte `kind`: Karte
 zeigen, Übernehmen deaktivieren. Alle Endpunkte verlangen Schreibrecht
 (`require_household_editor`); für Betrachter legt das Werkzeug keine Karte an.
 
-| `kind`                       | Methode und Pfad                                                        | `params.body`                                                                                                         | Web-Funktion                                                 |
-| ---------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `set_category`               | `PUT /v1/transactions/{transaction_id}/category`                        | `{ category_id, expected_version }`                                                                                   | `setTransactionCategory` (`lib/api.ts`)                      |
-| `assign_contract`            | `POST /v1/contracts/transactions/{transaction_id}/reassign`             | `{ target_contract_id }`                                                                                              | `applyContractReassign` (`lib/api.ts`)                       |
-| `allocate_reimbursement`     | `POST /v1/reimbursements/cases/{case_id}/allocations`                   | `{ transaction_id, allocation_type: "reimbursement", amount_minor }`                                                  | `createAllocation` (`lib/reimbursementsApi.ts`)              |
-| `link_document_case`         | `POST /v1/reimbursements/documents/{document_id}/case`                  | `{ case_id, apply_decision: true, expected_case_version, item_index? }`                                               | `linkReimbursementDocumentCase` (`lib/reimbursementsApi.ts`) |
-| `link_document`              | `POST /v1/documents/{document_id}/links`                                | `{ entity_type, entity_id }`                                                                                          | `createDocumentLink` (`lib/documentsApi.ts`)                 |
-| `add_document_to_collection` | `PUT /v1/documents/collections/{collection_id}/documents/{document_id}` | kein Körper                                                                                                           | `addDocumentToCollection` (`lib/documentsApi.ts`)            |
-| `file_document`              | `POST /v1/documents/review`                                             | `{ document_ids: [id], state: "filed", changes: { expected_updated_at, title?, add_tags?, link?, collection_ids? } }` | `reviewDocuments` (`lib/documentsApi.ts`)                    |
+| `kind`                         | Methode und Pfad                                                        | `params.body`                                                                                                         | Web-Funktion                                                 |
+| ------------------------------ | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `set_category`                 | `PUT /v1/transactions/{transaction_id}/category`                        | `{ category_id, expected_version }`                                                                                   | `setTransactionCategory` (`lib/api.ts`)                      |
+| `assign_contract`              | `POST /v1/contracts/transactions/{transaction_id}/reassign`             | `{ target_contract_id }`                                                                                              | `applyContractReassign` (`lib/api.ts`)                       |
+| `allocate_reimbursement`       | `POST /v1/reimbursements/cases/{case_id}/allocations`                   | `{ transaction_id, allocation_type: "reimbursement", amount_minor }`                                                  | `createAllocation` (`lib/reimbursementsApi.ts`)              |
+| `link_document_case`           | `POST /v1/reimbursements/documents/{document_id}/case`                  | `{ case_id, apply_decision: true, expected_case_version, item_index? }`                                               | `linkReimbursementDocumentCase` (`lib/reimbursementsApi.ts`) |
+| `link_document`                | `POST /v1/documents/{document_id}/links`                                | `{ entity_type, entity_id }`                                                                                          | `createDocumentLink` (`lib/documentsApi.ts`)                 |
+| `add_document_to_collection`   | `PUT /v1/documents/collections/{collection_id}/documents/{document_id}` | kein Körper                                                                                                           | `addDocumentToCollection` (`lib/documentsApi.ts`)            |
+| `file_document`                | `POST /v1/documents/review`                                             | `{ document_ids: [id], state: "filed", changes: { expected_updated_at, title?, add_tags?, link?, collection_ids? } }` | `reviewDocuments` (`lib/documentsApi.ts`)                    |
+| `start_document_filing`        | `POST /v1/documents/ai-filing/requests`                                 | genau eins von `{ document_ids }`, `{ collection_id, include_subfolders }`, `{ inbox: true }`                         | `requestFiling` (`lib/documentAiApi.ts`)                     |
+| `move_documents_to_collection` | `POST /v1/documents/organize/move`                                      | `{ document_ids, collection_id, from_collection_id? }`                                                                | `moveDocuments` (`lib/documentAiApi.ts`)                     |
 
 Prüfregeln des Werkzeugs und mögliche Fehler beim Übernehmen je Art:
 
@@ -338,11 +344,39 @@ Prüfregeln des Werkzeugs und mögliche Fehler beim Übernehmen je Art:
   404 `household_document_link_target_not_found`. Links: Dokument, Ziel.
 
 - **`add_document_to_collection`** - Argumente `collection_id` (aus
-  `document_collections`), `document_id` (aus `documents_search`). Sammlung
-  und Haushaltsdokument müssen sichtbar sein. Nur manuelle Sammlungen sind
-  zulässig; bestehende Mitgliedschaft gilt als erledigt. Das Original und
+  `document_collections`), `document_id` (aus `documents_search`). Akte
+  und Haushaltsdokument müssen sichtbar sein. Nur manuelle Akten sind
+  zulässig; bestehende Mitgliedschaft gilt als erledigt. Eine private Akte
+  nimmt nur Belege ihrer Person auf (sonst abgelehnt). Das Original und
   andere Verknüpfungen bleiben erhalten. Erst der bestätigte API-Aufruf
-  (204) legt die zusätzliche Mitgliedschaft an. Links: Dokument, Sammlung.
+  (204) legt die zusätzliche Mitgliedschaft an. Links: Dokument, Akte (mit
+  Pfad, z. B. „Haus / Strom“).
+
+- **`start_document_filing`** - genau eine Auswahl: `document_ids` (aus
+  `documents_search`), `collection_id` (aus `document_collections`, optional
+  `include_subfolders`, Standard ja) oder `inbox=true`. Abgelehnt, wenn die KI
+  im Haushalt ausgeschaltet ist. Die Karte zählt mit derselben Regel wie der
+  Endpunkt (`household_document_filing_runs.count_requestable`: gelesen, kein
+  Duplikat, Gesundheitsperson entschieden, für den Nutzer verwaltbar); bei
+  null entsteht keine Karte. Die Erklärung nennt die Zahl, die
+  Gesundheitsbelege darunter und die Obergrenze von 500 Dokumenten je
+  Anfrage. Übernehmen stellt einen Hintergrundauftrag ein (KI-Ablage,
+  docs/DMS.md); er setzt Titel, Tags, Typ und Datum, sortiert ein und legt
+  bei Bedarf neue Akten an, alles im Journal und rücknehmbar. So legt Thea auf
+  Wunsch Ordnerstrukturen an, ohne selbst Aktennamen zu wählen. Antwort:
+  `DocumentFilingRequestResult` (`run_id`, Zahl `requested`, `task_id`). Links:
+  Dokumente, Akte oder Posteingang.
+
+- **`move_documents_to_collection`** - Argumente `document_ids` (aus
+  `documents_search`), `collection_id` (manuelle Zielakte), optional
+  `from_collection_id` (manuelle Akte, aus der die Dokumente herausgenommen
+  werden). Unsichtbare oder nicht verwaltbare Dokumente fallen weg; bei einer
+  privaten Zielakte auch Belege anderer Personen, die Erklärung nennt beide.
+  Liegen alle schon dort (und nicht mehr in der Quellakte): erledigt. Die
+  Dokumente gelten danach als abgelegt. Beim Übernehmen meldet der Endpunkt
+  `moved`, `unchanged` und `skipped` mit Grund je Dokument (etwa
+  `collection_scope_mismatch`); möglich außerdem 404 und 422
+  `household_document_collection_smart_membership`. Links: Akte, Dokumente.
 
 - **`file_document`** - Argumente `document_id` (Haushaltsdokument im
   Posteingang, aus `documents_search` mit `review_state=inbox`), optional
@@ -449,24 +483,30 @@ approximate}` – `box`, `page_number`, `method` wörtlich aus
 Das Werkzeug `reimbursement_case` gibt dem Modell dieselbe Kette in Euro, die
 Fundstelle nur als Seite und „ungefähr“ (die Box ist für die Oberfläche).
 
-**Private Belegordner:** `reimbursement_folders` entdeckt nur Ordner
-freigegebener Personen. `reimbursement_folder_documents` benötigt eine konkrete
-`folder_id` und liest die Mitglieder dieses Ordners über dieselbe
-Mitgliedschaftsabfrage wie die Oberfläche (auch bei intelligenten Ordnern).
-Die Suche betrifft nur Dateinamen, Dokumenttyp und Bearbeitungsstand. An
-Thea gehen ausschließlich Metadaten (Datum kann noch unbestätigt sein,
-Fall-IDs als Verknüpfungen), kein Gesundheitsbeleg-Volltext oder OCR-Auszug.
-Die Aktion „Thea fragen“ im Ordner bereitet eine bearbeitbare Frage vor,
-sendet diese aber nicht automatisch.
+**Belege in Akten:** `reimbursement_documents(collection_id?,
+include_subfolders?, person_id?, q?, document_type?, processing_status?,
+offset?)` listet die Erstattungsbelege, die der Nutzer sieht, auf Wunsch aus
+einer Akte samt Unterakten (dieselbe Mitgliedschaftsabfrage wie die
+Oberfläche, auch bei intelligenten Akten). `q` sucht in Titel und Dateiname.
+Je Beleg: Titel (DMS-Titel, sonst Dateiname, maskiert), Person, Typ, Datum,
+Bearbeitungsstand, Fall-IDs, DMS-Dokument und direkte Akten. Den Text liest
+Thea über `document_read` am DMS-Dokument, unter derselben RLS. Die Aktion
+„Thea fragen“ an einer Akte bereitet eine bearbeitbare Frage vor, sendet sie
+aber nicht automatisch.
 
 ### 4.5 Haushalts-DMS
 
-Eigene Tabellen neben dem Gesundheits-DMS (Schema-Abschnitt „Haushalts-DMS“ in
-`supabase/migrations/0001_schema.sql`): `household_documents`,
+Die einzige Dateiablage, auch für Gesundheitsbelege (Schema-Abschnitt
+„Haushalts-DMS“ in `supabase/migrations/0001_schema.sql`): `household_documents`,
 `household_document_pages` (Text und Wortgeometrie je Seite),
 `household_document_links`, `household_document_extractions`, dazu
 `household_document_storage_trash` (nur Worker). RLS: Lesen für jedes
-Mitglied, Schreiben über `can_edit_household()`. Dateien liegen im privaten
+Mitglied, Schreiben über `can_edit_household()`. Ein Gesundheitsbeleg
+(`health_person_id` gesetzt) ist nur mit Gesundheitsfreigabe lesbar
+(`health_can_access_person`) und nur mit Verwaltungsrecht änderbar
+(`health_can_manage_person`); die Kindtabellen folgen über
+`household_document_visible()`. Erstattungen führt dazu eine Zeile in
+`reimbursement_documents` mit `household_document_id`. Dateien liegen im privaten
 Bucket bzw. Verzeichnis `household-documents` (`HOUSEHOLD_DOCUMENTS_BUCKET`,
 `HOUSEHOLD_DOCUMENTS_LOCAL_PATH`) und sind nie direkt im Browser adressierbar.
 Schemas: `app/schemas/household_document.py`; Route
@@ -486,6 +526,9 @@ Schemas: `app/schemas/household_document.py`; Route
 | ✎ `POST /v1/documents/{id}/metadata/suggest`                                                                                 | Vorschlag für Titel, Typ, Dokumentdatum und Tags aus dem gelesenen Text. Speichern per `PATCH`.                                                                                                  |
 | ✎ `GET /v1/documents/{id}/filing-suggestions`                                                                                | Schnelle Ablagevorschläge `{title, tags, link, collections}` aus bereits erkannten oder bestätigten Angaben, ohne neuen Modellaufruf.                                                            |
 | ✎ `DELETE /v1/documents/{id}`                                                                                                | 204; Zeile samt Seiten, Verknüpfungen, Extraktionen weg, Datei nach dem Commit                                                                                                                   |
+| ✎ `PUT /v1/documents/{id}/health-person` `{person_id}`                                                                       | Als Gesundheitsbeleg der Person zuordnen und in Erstattungen führen; nur wer die Person verwaltet (403 `health_person_not_manageable`).                                                          |
+| ✎ `DELETE /v1/documents/{id}/health-person`                                                                                  | Zuordnung aufheben; 409 `household_document_in_reimbursements`, solange der Beleg in Erstattungen liegt.                                                                                         |
+| ✎ `DELETE /v1/documents/{id}/health-suggestion`                                                                              | „Kein Gesundheitsbeleg“: offenen Vorschlag der Erkennung ablehnen.                                                                                                                               |
 | `GET /v1/documents/{id}/download?disposition=inline\|attachment`                                                             | Datei, `Cache-Control: private, no-store`, CSP `sandbox`                                                                                                                                         |
 | `GET /v1/documents/{id}/pages/{n}?max_edge=2000`                                                                             | Seite als PNG, 128–2000 px maximale Kantenlänge; Galerie fordert nur 384 px an. 404 `household_document_page_not_found`.                                                                         |
 | `GET /v1/documents/{id}/pages/{n}/text`                                                                                      | `{document_id, title, doc_type, page_number, page_count, method, text}` (erst nach der Verarbeitung)                                                                                             |
@@ -644,11 +687,15 @@ entity_type=None, entity_id=None, collection_id=None, limit=10, offset=0)` →
 Die Werkzeuge `documents_search` und `document_read` nutzen diese Funktionen;
 Dokumenttext wird vor dem Modell entschärft. Link:
 `/dokumente?document_id=<id>` (4.1).
-`document_collections` listet zusätzlich gespeicherte manuelle oder automatische
-Sammlungen mit Filtern und Dokumentzahlen unter RLS. Mit `collection_id`
-beschränkt `documents_search` die Suche auf eine Sammlung; die Kontextaktion
-„Thea fragen“ öffnet hierfür eine bearbeitbare Frage, die noch nicht gesendet
-wird. Aus gesundheitlichen Belegen entsteht dadurch kein Haushaltsdokument.
+`document_collections` listet zusätzlich die Akten mit Filtern, Pfad,
+Elternakte, Privatheit (Person maskiert), Ursprung (Nutzer, KI, Umzug),
+Quellen-Kennzeichen für Erstattungen und Dokumentzahlen unter RLS. Mit
+`collection_id` beschränkt `documents_search` die Suche auf eine Akte, samt
+Unterakten, außer `include_subfolders=false`; die Kontextaktion „Thea fragen“
+öffnet hierfür eine bearbeitbare Frage, die noch nicht gesendet wird.
+`documents_search` blendet Duplikate aus (`duplicates=only` zeigt nur sie) und
+liefert je Dokument die Akten-Pfade, die Titelquelle, ob die KI-Ablage es
+bearbeitet hat, und bei einem Duplikat das Original.
 
 `document_passages_search(q, collection_id?, mode?, offset?)` liefert konkrete
 Fundstellen aus den gelesenen Seiten mit Dokument-ID, Seite, Titel und Ausschnitt.
@@ -658,7 +705,8 @@ mit `document_read` nachlesen. Die Volltextsuche verwendet den PostgreSQL-GIN-In
 der Seiten. Ein optionaler lokaler, ausdrücklich indexierter Vektorbestand
 ermöglicht `mode=hybrid` als begrenzte kombinierte Top-Trefferliste.
 Wenn der lokale Dienst nicht eingerichtet oder erreichbar ist, bleiben die
-Volltexttreffer verfügbar. Die Suche umfasst keine Gesundheitsbelege.
+Volltexttreffer verfügbar. Gesundheitsbelege findet die Volltextsuche, soweit
+die Freigabe des Nutzers reicht; im Vektorbestand sind sie nicht.
 
 ### 4.6 Verfügbarkeit von Thea
 
@@ -932,6 +980,11 @@ Text dann noch nicht da, steht im Hinweis „Text wird noch gelesen“, und Thea
 sagt das offen, statt über den Inhalt zu raten; ein Abbruch beendet das
 Warten sofort.
 
+**Gesundheitsbelege.** Einen angehängten Gesundheitsbeleg liest Thea wie
+jedes andere Dokument, soweit die Freigabe des Verfassers reicht. Ein Beleg,
+den er nicht (mehr) sehen darf, erscheint im Hinweis als „nicht mehr
+verfügbar“.
+
 **Datenschutz.** Der Lauf schickt keinen Dokumentinhalt am Modell vorbei:
 der Hinweis nennt nur Kennung, Titel, Seiten und Stand; den Text liest das
 Modell über dieselben Werkzeuge, mit derselben RLS und an denselben
@@ -990,8 +1043,8 @@ Dazu gehören:
   nur an den eingestellten Modellanbieter; es gibt keinen stillen Wechsel auf
   einen anderen.
 - Mit Anthropic oder einer Adresse außerhalb des Heimnetzes verlassen Fragen,
-  Buchungen, Vertragsdaten und Dokumenttexte – auch Gesundheitsdokumente –
-  das Heimnetz. `GET /v1/ai/availability` meldet das als `local = false`, und
+  Buchungen, Vertragsdaten und Dokumenttexte – auch Gesundheitsbelege, soweit
+  der Nutzer sie sieht – das Heimnetz. `GET /v1/ai/availability` meldet das als `local = false`, und
   der Chat zeigt einen Hinweis. Einzelheiten:
   `docs/KI-BETRIEB.md`, Abschnitt 5.
 - Angehängte Dokumente (4.10) liegen im normalen Haushalts-DMS; ihr Text

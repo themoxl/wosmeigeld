@@ -6,7 +6,7 @@ import { leading, radii, space, useTheme } from "../theme";
 import { updateProposal, type Proposal } from "./api";
 import { AssistantAction } from "./AssistantAction";
 import { SourceLinks } from "./SourceLinks";
-import { proposalOperation } from "./proposals";
+import { proposalOperation, webOnlyProposalLabel } from "./proposals";
 import type { AssistantScope } from "./useAssistantChat";
 
 export function ProposalCard({
@@ -25,6 +25,7 @@ export function ProposalCard({
   const client = useQueryClient();
   const theme = useTheme();
   const operation = proposalOperation(proposal);
+  const webOnly = webOnlyProposalLabel(proposal.kind);
   const [note, setNote] = useState<string | null>(null);
   const lock = useRef(false);
   const appliedKey = ["thea", scope.userId, scope.householdId, "applied", runId, proposal.id];
@@ -104,7 +105,9 @@ export function ProposalCard({
             <Text style={[styles.text, { color: theme.textSecondary }]}>
               {!canEdit
                 ? "Deine Rolle erlaubt hier nur Lesen."
-                : "Für diese Änderung nutze die zugehörige Detailansicht oder die Webversion."}
+                : webOnly
+                  ? `„${webOnly}“ bitte in der Web-App bestätigen.`
+                  : "Für diese Änderung nutze die zugehörige Detailansicht oder die Webversion."}
             </Text>
           ) : null}
           <View style={styles.actions}>

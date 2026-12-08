@@ -123,7 +123,7 @@ def test_groups_partition_the_tool_set() -> None:
     ]
     assert {by_name[name] for name in (
         "reimbursements_overview", "reimbursement_cases", "reimbursement_case",
-        "reimbursement_folders", "reimbursement_folder_documents",
+        "reimbursement_documents",
     )} == {"erstattungen"}
     assert {by_name[name] for name in ("insurance_policies", "insurance_policy",
                                        "insurance_claims")} == {"versicherungen"}

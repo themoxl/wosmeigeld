@@ -28,7 +28,7 @@ describe("safeTheaLink", () => {
     ["/versicherungen?claim_id=s1", "Schaden"],
     ["/buchungen?transaction_id=t1", "Buchung"],
     ["/dokumente?document_id=h1", "Dokument"],
-    ["/dokumente?collection_id=c1", "Sammlung"],
+    ["/dokumente?collection_id=c1", "Akte"],
     ["/review", null],
     ["/erstattungen", null],
     ["/versicherungen", null],

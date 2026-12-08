@@ -24,6 +24,14 @@ const CATEGORY = "c4a70000-0000-4000-8000-000000000003";
 const CASE = "ca5e0000-0000-4000-8000-000000000004";
 const DOC = "d0c00000-0000-4000-8000-000000000005";
 const COLLECTION = "c0130000-0000-4000-8000-000000000006";
+const OTHER_COLLECTION = "c0130000-0000-4000-8000-000000000007";
+const OTHER_DOC = "d0c00000-0000-4000-8000-000000000008";
+// Koerper von move_documents_to_collection (POST /v1/documents/organize/move).
+const MOVE_BODY = {
+  document_ids: [DOC, OTHER_DOC],
+  collection_id: COLLECTION,
+  from_collection_id: OTHER_COLLECTION,
+};
 const FILING_AT = "2026-11-29T14:03:12.123456+00:00";
 // Koerper von file_document wie ihn das Werkzeug baut (POST /v1/documents/review).
 const FILING_BODY = {
@@ -311,6 +319,49 @@ describe("Vorschlagskarte von Thea", () => {
         },
       ],
     ],
+    [
+      "start_document_filing",
+      { path: {}, body: { collection_id: COLLECTION, include_subfolders: false } },
+      [
+        {
+          method: "POST",
+          path: "/v1/documents/ai-filing/requests",
+          body: { collection_id: COLLECTION, include_subfolders: false },
+        },
+      ],
+    ],
+    [
+      "start_document_filing",
+      { path: {}, body: { document_ids: [DOC, OTHER_DOC] } },
+      [
+        {
+          method: "POST",
+          path: "/v1/documents/ai-filing/requests",
+          body: { document_ids: [DOC, OTHER_DOC] },
+        },
+      ],
+    ],
+    [
+      "start_document_filing",
+      { path: {}, body: { inbox: true } },
+      [{ method: "POST", path: "/v1/documents/ai-filing/requests", body: { inbox: true } }],
+    ],
+    [
+      "move_documents_to_collection",
+      { path: {}, body: MOVE_BODY },
+      [{ method: "POST", path: "/v1/documents/organize/move", body: MOVE_BODY }],
+    ],
+    [
+      "move_documents_to_collection",
+      { path: {}, body: { document_ids: [DOC], collection_id: COLLECTION } },
+      [
+        {
+          method: "POST",
+          path: "/v1/documents/organize/move",
+          body: { document_ids: [DOC], collection_id: COLLECTION },
+        },
+      ],
+    ],
   ])(
     "übernimmt %s mit genau dem Aufruf aus dem Register und meldet danach accepted",
     async (kind, params, expected) => {
@@ -586,6 +637,143 @@ describe("Vorschlagskarte von Thea", () => {
     expect(matches(["contracts", "hh-1"])).toBe(true);
     expect(matches(["reimbursement-cases", "hh-1"])).toBe(false);
   });
+
+  it("meldet nach start_document_filing, wie viele Dokumente angefragt sind", async () => {
+    server.proposal = proposal({
+      kind: "start_document_filing",
+      params: { path: {}, body: { inbox: true } },
+    });
+    reply("POST /v1/documents/ai-filing/requests", {
+      status: 200,
+      body: { run_id: "run-ki", requested: 12, task_id: "task-ki" },
+    });
+    const client = renderCards();
+    const spy = vi.spyOn(client, "invalidateQueries");
+    fireEvent.click(await screen.findByRole("button", { name: "Übernehmen" }));
+    expect(
+      await screen.findByText("KI-Ablage gestartet – 12 Dokumente angefragt."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("✓ übernommen")).toBeInTheDocument();
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    const predicate = spy.mock.calls
+      .map(([filters]) => filters?.predicate)
+      .find((value): value is NonNullable<typeof value> => typeof value === "function");
+    expect(predicate).toBeDefined();
+    const matches = (key: unknown[]) =>
+      predicate!({ queryKey: key } as unknown as Parameters<NonNullable<typeof predicate>>[0]);
+    expect(matches(["household-documents", "hh-1", "ai-filing", "settings"])).toBe(true);
+    expect(matches(["ai-tasks", "hh-1"])).toBe(true);
+    expect(matches(["contracts", "hh-1"])).toBe(false);
+  });
+
+  it("sagt bei start_document_filing ohne angefragte Dokumente, dass nichts zu tun war", async () => {
+    server.proposal = proposal({
+      kind: "start_document_filing",
+      params: { path: {}, body: { document_ids: [DOC] } },
+    });
+    reply("POST /v1/documents/ai-filing/requests", {
+      status: 200,
+      body: { run_id: null, requested: 0, task_id: null },
+    });
+    renderCards();
+    fireEvent.click(await screen.findByRole("button", { name: "Übernehmen" }));
+    expect(await screen.findByText(/Kein Dokument angefragt/)).toBeInTheDocument();
+  });
+
+  it("meldet nach move_documents_to_collection Verschobenes, Vorhandenes und Übersprungenes", async () => {
+    server.proposal = proposal({
+      kind: "move_documents_to_collection",
+      params: { path: {}, body: MOVE_BODY },
+    });
+    reply("POST /v1/documents/organize/move", {
+      status: 200,
+      body: {
+        moved: 2,
+        unchanged: 1,
+        skipped: [{ document_id: OTHER_DOC, reason: "household_document_collection_scope" }],
+      },
+    });
+    const client = renderCards();
+    const spy = vi.spyOn(client, "invalidateQueries");
+    fireEvent.click(await screen.findByRole("button", { name: "Übernehmen" }));
+    const note = await screen.findByText(/2 Dokumente verschoben\./);
+    expect(note).toHaveTextContent("1 Dokument lag schon dort.");
+    expect(note).toHaveTextContent("1 Dokument übersprungen");
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    const predicate = spy.mock.calls
+      .map(([filters]) => filters?.predicate)
+      .find((value): value is NonNullable<typeof value> => typeof value === "function");
+    const matches = (key: unknown[]) =>
+      predicate!({ queryKey: key } as unknown as Parameters<NonNullable<typeof predicate>>[0]);
+    expect(matches(["household-documents", "hh-1", "collections", "all"])).toBe(true);
+    expect(matches(["transactions", "hh-1"])).toBe(false);
+  });
+
+  it("sagt bei move_documents_to_collection ohne Herkunftsakte abgelegt", async () => {
+    server.proposal = proposal({
+      kind: "move_documents_to_collection",
+      params: { path: {}, body: { document_ids: [DOC], collection_id: COLLECTION } },
+    });
+    reply("POST /v1/documents/organize/move", {
+      status: 200,
+      body: { moved: 1, unchanged: 0, skipped: [] },
+    });
+    renderCards();
+    fireEvent.click(await screen.findByRole("button", { name: "Übernehmen" }));
+    expect(await screen.findByText("1 Dokument abgelegt.")).toBeInTheDocument();
+  });
+
+  it("erklärt eine verschwundene Akte bei move_documents_to_collection (404)", async () => {
+    server.proposal = proposal({
+      kind: "move_documents_to_collection",
+      params: { path: {}, body: MOVE_BODY },
+    });
+    reply("POST /v1/documents/organize/move", {
+      status: 404,
+      body: { detail: "household_document_collection_not_found" },
+    });
+    renderCards();
+    fireEvent.click(await screen.findByRole("button", { name: "Übernehmen" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Die Akte gibt es nicht mehr oder sie ist nicht mehr sichtbar.",
+    );
+    expect(stateCalls()).toEqual([]);
+  });
+
+  it.each([
+    ["zwei Auswahlen", { path: {}, body: { inbox: true, document_ids: [DOC] } }],
+    ["keine Auswahl", { path: {}, body: {} }],
+    ["Unterakten ohne Akte", { path: {}, body: { inbox: true, include_subfolders: true } }],
+    ["unbekanntes Feld", { path: {}, body: { inbox: true, scope: "all" } }],
+    ["Pfad in der Dokumentliste", { path: {}, body: { document_ids: ["../x"] } }],
+    ["Pfadparameter", { path: { document_id: DOC }, body: { inbox: true } }],
+  ])("bietet start_document_filing mit krummem Körper (%s) nicht an", async (_name, params) => {
+    server.proposal = proposal({ kind: "start_document_filing", params });
+    renderCards();
+    const card = await screen.findByTestId("thea-proposal");
+    expect(within(card).getByText(/unvollständig/)).toBeInTheDocument();
+    expect(within(card).queryByRole("button", { name: "Übernehmen" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["ohne Dokumente", { path: {}, body: { document_ids: [], collection_id: COLLECTION } }],
+    ["ohne Akte", { path: {}, body: { document_ids: [DOC] } }],
+    ["Pfad im Akten-Feld", { path: {}, body: { document_ids: [DOC], collection_id: "../x" } }],
+    [
+      "unbekanntes Feld",
+      { path: {}, body: { document_ids: [DOC], collection_id: COLLECTION, title: "X" } },
+    ],
+    ["Pfadparameter", { path: { collection_id: COLLECTION }, body: MOVE_BODY }],
+  ])(
+    "bietet move_documents_to_collection mit krummem Körper (%s) nicht an",
+    async (_name, params) => {
+      server.proposal = proposal({ kind: "move_documents_to_collection", params });
+      renderCards();
+      const card = await screen.findByTestId("thea-proposal");
+      expect(within(card).getByText(/unvollständig/)).toBeInTheDocument();
+      expect(within(card).queryByRole("button", { name: "Übernehmen" })).not.toBeInTheDocument();
+    },
+  );
 
   it("erklärt ein verschwundenes Ziel bei link_document (404)", async () => {
     server.proposal = proposal({

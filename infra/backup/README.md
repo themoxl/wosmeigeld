@@ -97,9 +97,11 @@ administrative pg_dump sichert sie weiterhin als Teil des Datenbanksnapshots.
 - **Supabase-Speicher:** Das lokale Companion-Verfahren ist nicht fuer einen
   entfernten Supabase-Bucket bestimmt. Die Dateisicherung und der Restore der
   privaten Buckets bleiben Teil der eigenstaendigen Supabase-Betriebsstrategie.
-  Private Gesundheitsbelege duerfen nicht in die Haushalts-DMS-Sicherung
-  oder in einen portablen Export von Originalen geraten; ihr eigener Speicher
-  muss getrennt gesichert werden und seine ACLs erhalten.
+  Gesundheitsbelege liegen seit Version 0.8.0 ebenfalls im DMS-Speicher und
+  sind damit Teil dieser verschluesselten Instanzsicherung, so wie ihre
+  Tabellen im Datenbankabzug. In einen portablen Export (ZIP im Web) geraten
+  sie nie. Nur Altbelege anderer Installationen, die noch im frueheren
+  Gesundheitsspeicher liegen, muessen weiterhin getrennt gesichert werden.
 
 Fuer einen konsistenten Stand von Datenbank und Dateiablage Schreibzugriffe
 und Worker waehrend der Sicherung pausieren. Der Manifestvergleich erkennt

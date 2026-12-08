@@ -20,8 +20,10 @@ from app.schemas.household_document import (
     FIELD_DOC_TYPES,
     HouseholdDocument,
     HouseholdDocumentFilingCollectionSuggestion,
+    HouseholdDocumentFilingHealthSuggestion,
     HouseholdDocumentFilingLinkSuggestion,
     HouseholdDocumentFilingSuggestions,
+    HouseholdDocumentHealthCandidate,
     normalize_document_tags,
 )
 from app.services import household_document_queries as queries
@@ -354,12 +356,48 @@ async def _contract_match(
     )
 
 
+async def _health_suggestion(
+    session: AsyncSession, household_id: UUID, document: HouseholdDocument
+) -> HouseholdDocumentFilingHealthSuggestion:
+    # Nur Personen, deren Belege der Nutzer verwalten darf: die Zuordnung
+    # scheitert sonst an der Schreib-Policy.
+    rows = (
+        await session.execute(
+            text(
+                "select id, display_name from health_insured_persons "
+                "where household_id = :household_id and is_active "
+                "and coalesce(health_can_manage_person(id), false) "
+                "order by lower(display_name), id"
+            ),
+            {"household_id": str(household_id)},
+        )
+    ).all()
+    candidates = [
+        HouseholdDocumentHealthCandidate(person_id=row.id, display_name=row.display_name)
+        for row in rows
+    ]
+    preferred = document.health_suggested_person_id
+    if preferred not in {item.person_id for item in candidates}:
+        preferred = candidates[0].person_id if len(candidates) == 1 else None
+    return HouseholdDocumentFilingHealthSuggestion(
+        person_id=preferred,
+        candidates=candidates,
+        document_type=document.health_document_type,
+    )
+
+
 async def suggest_filing(
     session: AsyncSession, household_id: UUID, document_id: UUID
 ) -> HouseholdDocumentFilingSuggestions:
     document = await queries.get_document(session, household_id, document_id)
     if document.status != "ready" or document.filed_at is not None:
         return HouseholdDocumentFilingSuggestions()
+    if document.health_suggested and document.health_person_id is None:
+        # Ein moeglicher Gesundheitsbeleg gehoert in die Erstattungen; Akten,
+        # Schlagworte und Verknuepfungen des DMS schlagen wir dafuer nicht vor.
+        return HouseholdDocumentFilingSuggestions(
+            health_person=await _health_suggestion(session, household_id, document)
+        )
 
     tag = _TAG_BY_TYPE.get(document.doc_type or "")
     tags = [tag] if tag and not document.tags else []

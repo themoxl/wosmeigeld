@@ -9,13 +9,19 @@ import {
 } from "react";
 import { TabPanel, Tabs, type TabDefinition } from "../components/Tabs";
 import { BankReconciliationPanel } from "../components/reimbursements/BankReconciliationPanel";
-import {
-  ReimbursementFolders,
-  type ReimbursementFolderState,
-} from "../components/reimbursements/ReimbursementFolders";
+import { ReimbursementCollectionFilter } from "../components/reimbursements/ReimbursementCollectionFilter";
+import { ReimbursementSourcesDialog } from "../components/reimbursements/ReimbursementSourcesDialog";
 import { DetailPanel } from "../components/DetailPanel";
 import { useFormatDate } from "../hooks/useProfile";
+import type { DocumentCollection } from "../lib/documentsApi";
 import { formatMinorUnitsAsEuro } from "../lib/money";
+import {
+  WITHOUT_COLLECTION,
+  collectionLabel,
+  filterReceiptsByCollection,
+  receiptLabel,
+  uploadCollectionFor,
+} from "../lib/reimbursementCollections";
 import type {
   ReimbursementAllocation,
   ReimbursementTransactionCandidate,
@@ -83,6 +89,12 @@ export interface ReimbursementDocumentView {
   created_at: string;
   linked_case_ids?: string[];
   linked_items?: { item_index: number | null; case_id: string }[];
+  /** Das DMS-Dokument, auf dem der Beleg liegt; null bei Altbelegen. */
+  household_document_id?: string | null;
+  /** Titel des DMS-Dokuments; angezeigt wird `title ?? original_filename`. */
+  title?: string | null;
+  /** Direkte, sichtbare Akten des DMS-Dokuments. */
+  collection_ids?: string[];
 }
 
 export interface ReimbursementPersonOption {
@@ -97,12 +109,22 @@ export interface ReimbursementsPageProps {
   error?: string | null;
   people?: ReimbursementPersonOption[];
   documents?: ReimbursementDocumentView[];
-  /** Virtuelle, weiterhin personenbezogen geschützte Dokumentordner. */
-  documentFolders?: ReimbursementFolderState;
-  selectedFolderId?: string | null;
-  onSelectFolder?: (folderId: string | null) => void;
+  /** Alle sichtbaren Akten (DMS). Ohne sie gibt es keinen Akten-Filter. */
+  collections?: DocumentCollection[];
+  collectionsLoading?: boolean;
+  collectionsError?: boolean;
+  onRetryCollections?: () => void;
+  /** Gewählte Akte der Belegliste (Deep-Link `?collection_id=`);
+   *  `WITHOUT_COLLECTION` = ohne Akte. Ohne `onSelectCollection` hält die
+   *  Seite die Auswahl selbst. */
+  selectedCollectionId?: string | null;
+  onSelectCollection?: (collectionId: string | null) => void;
+  /** Darf die Quellakten für Erstattungen festlegen (Owner oder wer alle
+   *  Personen verwalten darf); der Server prüft es ohnehin. */
+  canManageReimbursementSources?: boolean;
   onReload?: () => void;
-  onUpload?: (files: File[], personId: string) => Promise<void>;
+  /** `collectionId` nur, wenn neue Belege in die gewählte Akte sollen. */
+  onUpload?: (files: File[], personId: string, collectionId?: string) => Promise<void>;
   /** Ausgewaehltes Dokument der Arbeitsspalte; `null` blendet sie aus. */
   selectedDocumentId?: string | null;
   onBackToCase?: () => void;
@@ -689,9 +711,13 @@ const DOCUMENT_STATUS: Record<
 
 function DocumentsPanel({
   documents,
-  documentFolders,
-  selectedFolderId: controlledFolderId,
-  onSelectFolder,
+  collections,
+  collectionsLoading = false,
+  collectionsError = false,
+  onRetryCollections,
+  selectedCollectionId,
+  onSelectCollection,
+  onManageSources,
   personNames,
   showPersonAttribution,
   personId,
@@ -703,9 +729,13 @@ function DocumentsPanel({
   reprocessAllPending,
 }: {
   documents: ReimbursementDocumentView[];
-  documentFolders?: ReimbursementFolderState;
-  selectedFolderId?: string | null;
-  onSelectFolder?: (folderId: string | null) => void;
+  collections?: DocumentCollection[];
+  collectionsLoading?: boolean;
+  collectionsError?: boolean;
+  onRetryCollections?: () => void;
+  selectedCollectionId: string | null;
+  onSelectCollection: (collectionId: string | null) => void;
+  onManageSources?: () => void;
   personNames: ReadonlyMap<string, string>;
   showPersonAttribution: boolean;
   personId: string;
@@ -717,18 +747,18 @@ function DocumentsPanel({
   reprocessAllPending?: boolean;
 }) {
   const [reprocessArmed, setReprocessArmed] = useState(false);
-  const [ownSelectedFolderId, setSelectedFolderId] = useState<string | null>(null);
-  const selectedFolderId = onSelectFolder ? controlledFolderId : ownSelectedFolderId;
   const { formatDate } = useFormatDate();
-  const folders = (documentFolders?.data?.folders ?? []).filter(
-    (folder) => personId === "all" || folder.insured_person_id === personId,
+  const allCollections = useMemo(() => collections ?? [], [collections]);
+  const selectedCollection =
+    selectedCollectionId && selectedCollectionId !== WITHOUT_COLLECTION
+      ? (allCollections.find((item) => item.id === selectedCollectionId) ?? null)
+      : null;
+  const visibleDocuments = useMemo(
+    () => filterReceiptsByCollection(documents, allCollections, selectedCollectionId),
+    [allCollections, documents, selectedCollectionId],
   );
-  const selectedFolder = folders.find((folder) => folder.id === selectedFolderId) ?? null;
-  const visibleDocuments = selectedFolder
-    ? documents.filter((document) => selectedFolder.document_ids.includes(document.id))
-    : documents;
 
-  if (documents.length === 0 && !documentFolders) {
+  if (documents.length === 0 && !collections) {
     return (
       <div className="reimbursement-foundation-panel">
         <EmptyState title="Noch keine Dokumente">
@@ -742,8 +772,50 @@ function DocumentsPanel({
     );
   }
 
+  const scopeLabel =
+    selectedCollectionId === WITHOUT_COLLECTION
+      ? "Ohne Akte"
+      : selectedCollection
+        ? `Akte „${collectionLabel(allCollections, selectedCollection)}“ mit Unterakten`
+        : selectedCollectionId
+          ? "Verlinkte Akte"
+          : null;
+  const emptyTitle =
+    selectedCollectionId === WITHOUT_COLLECTION
+      ? "Jeder Beleg liegt in einer Akte"
+      : selectedCollectionId
+        ? "In dieser Akte liegen keine Belege"
+        : "Noch keine Dokumente";
+  const emptyText =
+    selectedCollectionId === WITHOUT_COLLECTION
+      ? "Belege ohne Akte erscheinen hier."
+      : selectedCollection?.kind === "smart"
+        ? "Sobald ein Beleg die Regel der Akte erfüllt, erscheint er hier."
+        : selectedCollectionId
+          ? "Ordne Belege in Dokumente dieser Akte zu, oder lade hier neue hoch: sie landen direkt in der Akte."
+          : "Lade eine Rechnung oder Leistungsabrechnung hoch.";
+
   return (
-    <div className="reimbursement-documents-workspace">
+    <div
+      className={
+        collections
+          ? "reimbursement-documents-workspace reimbursement-documents-workspace--with-collections"
+          : "reimbursement-documents-workspace"
+      }
+    >
+      {collections && (
+        <ReimbursementCollectionFilter
+          collections={collections}
+          receipts={documents}
+          selectedId={selectedCollectionId}
+          onSelect={onSelectCollection}
+          personId={personId === "all" ? null : personId}
+          loading={collectionsLoading}
+          error={collectionsError}
+          onRetry={onRetryCollections}
+          onManageSources={onManageSources}
+        />
+      )}
       <div className="reimbursement-documents-panel">
         <div className="reimbursement-documents-heading">
           <div>
@@ -789,26 +861,19 @@ function DocumentsPanel({
               ))}
           </div>
         </div>
-        {documentFolders && (
-          <ReimbursementFolders
-            state={documentFolders}
-            folders={folders}
-            selectedFolder={selectedFolder}
-            selectFolder={onSelectFolder ?? setSelectedFolderId}
-            documents={documents}
-            personNames={personNames}
-            personId={personId}
-          />
+        {scopeLabel && (
+          <p className="reimbursement-collection-scope">
+            {scopeLabel} · {visibleDocuments.length} von {documents.length} Belegen{" "}
+            <button
+              type="button"
+              className="reimbursement-collection-filter-retry"
+              onClick={() => onSelectCollection(null)}
+            >
+              Alle Belege zeigen
+            </button>
+          </p>
         )}
-        {visibleDocuments.length === 0 && (
-          <EmptyState title={selectedFolder ? "Dieser Ordner ist leer" : "Noch keine Dokumente"}>
-            {selectedFolder
-              ? selectedFolder.kind === "smart"
-                ? "Sobald ein Beleg die Kostenträger-Regel erfüllt, erscheint er automatisch hier."
-                : "Ordne vorhandene Dokumente über die Ordneraktionen zu."
-              : "Lade eine Rechnung oder Leistungsabrechnung hoch."}
-          </EmptyState>
-        )}
+        {visibleDocuments.length === 0 && <EmptyState title={emptyTitle}>{emptyText}</EmptyState>}
         <ul className="reimbursement-document-list">
           {visibleDocuments.map((document) => {
             const status = DOCUMENT_STATUS[document.processing_status];
@@ -817,6 +882,7 @@ function DocumentsPanel({
               document.insured_person_name ??
               personNames.get(document.insured_person_id) ??
               "Unbekannte Person";
+            const label = receiptLabel(document);
             const selected = document.id === selectedDocumentId;
             return (
               <li key={document.id}>
@@ -834,12 +900,15 @@ function DocumentsPanel({
                     {document.mime_type === "application/pdf" ? "PDF" : "IMG"}
                   </span>
                   <span className="reimbursement-document-copy">
-                    <span className="reimbursement-document-name">
-                      {document.original_filename}
-                    </span>
+                    <span className="reimbursement-document-name">{label}</span>
                     <span className="reimbursement-document-meta">
                       {showPersonAttribution && (
                         <span className="reimbursement-document-person">{personName} · </span>
+                      )}
+                      {label !== document.original_filename && (
+                        <span className="reimbursement-document-filename">
+                          {document.original_filename} ·{" "}
+                        </span>
                       )}
                       {pageLabel}
                       {new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 }).format(
@@ -1040,9 +1109,13 @@ export function ReimbursementsPage({
   error = null,
   people: providedPeople = [],
   documents = [],
-  documentFolders,
-  selectedFolderId,
-  onSelectFolder,
+  collections,
+  collectionsLoading = false,
+  collectionsError = false,
+  onRetryCollections,
+  selectedCollectionId: controlledCollectionId = null,
+  onSelectCollection,
+  canManageReimbursementSources = false,
   onReload,
   onUpload,
   selectedDocumentId = null,
@@ -1075,11 +1148,21 @@ export function ReimbursementsPage({
     summary?.year ?? (caseYears.length > 0 ? Math.max(...caseYears) : new Date().getFullYear());
   const [selectedYear, setSelectedYear] = useState(initialYear);
   const [personId, setPersonId] = useState("all");
-  const linkedFolder = documentFolders?.data?.folders?.find(
-    (folder) => folder.id === selectedFolderId,
-  );
-  if (linkedFolder && personId !== "all" && personId !== linkedFolder.insured_person_id)
-    setPersonId(linkedFolder.insured_person_id);
+  const [ownCollectionId, setOwnCollectionId] = useState<string | null>(null);
+  const selectedCollectionId = onSelectCollection ? controlledCollectionId : ownCollectionId;
+  const selectCollection = (collectionId: string | null) => {
+    if (onSelectCollection) onSelectCollection(collectionId);
+    else setOwnCollectionId(collectionId);
+  };
+  const selectedCollection =
+    selectedCollectionId && selectedCollectionId !== WITHOUT_COLLECTION
+      ? (collections?.find((item) => item.id === selectedCollectionId) ?? null)
+      : null;
+  // Eine private Akte gehört zu genau einer Person: der Personenfilter folgt ihr.
+  const collectionPersonId = selectedCollection?.health_person_id ?? null;
+  if (collectionPersonId && personId !== "all" && personId !== collectionPersonId)
+    setPersonId(collectionPersonId);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<MainTab>(tabRequest?.tab ?? "cases");
   // Ein Deep-Link schaltet das Register genau einmal je Anforderung um -
   // waehrend des Renderns statt in einem Effekt, damit kein Zwischenstand
@@ -1119,6 +1202,8 @@ export function ReimbursementsPage({
   const [uploadState, setUploadState] = useState<UploadState>("idle");
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadPerson, setUploadPerson] = useState("");
+  /** Pfad der Akte, in die der laufende Upload ablegt. */
+  const [uploadCollectionLabel, setUploadCollectionLabel] = useState<string | null>(null);
   const [personFormOpen, setPersonFormOpen] = useState(false);
   const [newPersonName, setNewPersonName] = useState("");
   const [personError, setPersonError] = useState<string | null>(null);
@@ -1221,11 +1306,18 @@ export function ReimbursementsPage({
     [scopeCases],
   );
 
+  /** Neue Belege landen in der gewählten Akte, wenn die Belegliste offen ist,
+   *  die Akte manuell ist und - bei einer privaten Akte - die Person passt. */
+  const uploadCollection = (uploadPersonId: string) =>
+    activeTab === "documents" ? uploadCollectionFor(selectedCollection, uploadPersonId) : null;
+
   const runUpload = async (files: File[], uploadPersonId: string) => {
     if (!onUpload) return;
+    const target = uploadCollection(uploadPersonId);
+    setUploadCollectionLabel(target ? collectionLabel(collections ?? [], target) : null);
     setUploadState("uploading");
     try {
-      await onUpload(files, uploadPersonId);
+      await (target ? onUpload(files, uploadPersonId, target.id) : onUpload(files, uploadPersonId));
       setUploadState("success");
     } catch (uploadFailure) {
       setUploadState("error");
@@ -1277,6 +1369,7 @@ export function ReimbursementsPage({
     setSelectedFiles([]);
     setUploadState("idle");
     setUploadError(null);
+    setUploadCollectionLabel(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -1322,6 +1415,21 @@ export function ReimbursementsPage({
             : uploadState === "error"
               ? (uploadError ?? "Upload fehlgeschlagen.")
               : "";
+  // Wohin die Belege kommen: nach dem Upload die verwendete Akte, bei der
+  // Personenfrage die gewählte Akte - oder warum sie nicht passt.
+  const selectedLabel = selectedCollection
+    ? collectionLabel(collections ?? [], selectedCollection)
+    : "";
+  const uploadCollectionHint =
+    uploadState === "uploading" || uploadState === "success"
+      ? uploadCollectionLabel && `Ablage in der Akte „${uploadCollectionLabel}“.`
+      : uploadState === "person" && activeTab === "documents" && selectedCollection
+        ? uploadCollection(uploadPerson)
+          ? `Neue Belege kommen in die Akte „${selectedLabel}“.`
+          : selectedCollection.kind !== "manual"
+            ? `Die Akte „${selectedLabel}“ füllt sich über ihre Regel; der Beleg kommt in keine Akte.`
+            : `Die Akte „${selectedLabel}“ ist privat für ${selectedCollection.health_person_name ?? "eine andere Person"}; der Beleg kommt in keine Akte.`
+        : null;
 
   return (
     <section className="page reimbursement-page">
@@ -1373,8 +1481,11 @@ export function ReimbursementsPage({
                 className="form-input"
                 value={activePersonId}
                 onChange={(event) => {
-                  onSelectFolder?.(null);
-                  setPersonId(event.target.value);
+                  const next = event.target.value;
+                  // Eine private Akte einer anderen Person passt nicht mehr zum Filter.
+                  if (collectionPersonId && next !== "all" && next !== collectionPersonId)
+                    selectCollection(null);
+                  setPersonId(next);
                 }}
               >
                 <option value="all">Alle Personen</option>
@@ -1466,7 +1577,12 @@ export function ReimbursementsPage({
         role={uploadState === "error" ? "alert" : "status"}
         hidden={uploadState === "idle"}
       >
-        <span>{uploadMessage}</span>
+        <span>
+          {uploadMessage}
+          {uploadCollectionHint && (
+            <small className="reimbursement-upload-collection">{uploadCollectionHint}</small>
+          )}
+        </span>
         {uploadState === "person" && (
           <form className="reimbursement-upload-person" onSubmit={submitPendingUpload}>
             <label>
@@ -1611,9 +1727,17 @@ export function ReimbursementsPage({
               <DocumentsPanel
                 key={activePersonId}
                 documents={scopedDocuments}
-                documentFolders={documentFolders}
-                selectedFolderId={selectedFolderId}
-                onSelectFolder={onSelectFolder}
+                collections={collections}
+                collectionsLoading={collectionsLoading}
+                collectionsError={collectionsError}
+                onRetryCollections={onRetryCollections}
+                selectedCollectionId={selectedCollectionId}
+                onSelectCollection={selectCollection}
+                onManageSources={
+                  canManageReimbursementSources && collections
+                    ? () => setSourcesOpen(true)
+                    : undefined
+                }
                 personNames={personNames}
                 showPersonAttribution={activePersonId === "all"}
                 personId={activePersonId}
@@ -1686,11 +1810,21 @@ export function ReimbursementsPage({
         <DetailPanel
           size="wide"
           className={openDocument ? "reimbursement-document-panel" : "reimbursement-case-panel"}
-          title={openDocument?.original_filename ?? openCase?.provider_name ?? "Erstattung"}
+          title={
+            openDocument ? receiptLabel(openDocument) : (openCase?.provider_name ?? "Erstattung")
+          }
           subtitle={
             openDocument
-              ? (openDocument.insured_person_name ??
-                personNames.get(openDocument.insured_person_id))
+              ? [
+                  openDocument.insured_person_name ??
+                    personNames.get(openDocument.insured_person_id),
+                  // Mit Titel bleibt der Dateiname als Zusatz sichtbar.
+                  receiptLabel(openDocument) !== openDocument.original_filename
+                    ? openDocument.original_filename
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || undefined
               : caseDescription
           }
           onClose={openDocument ? () => onSelectDocument?.(null) : () => setOpenCase(null)}
@@ -1704,6 +1838,13 @@ export function ReimbursementsPage({
           )}
           {openDocument && documentInspector}
         </DetailPanel>
+      )}
+
+      {sourcesOpen && collections && (
+        <ReimbursementSourcesDialog
+          collections={collections}
+          onClose={() => setSourcesOpen(false)}
+        />
       )}
     </section>
   );

@@ -227,8 +227,10 @@ restore_household_funding() {
     < "$path"
 }
 
-# Abgleich der Originale mit den exakten Datenbankreferenzen. Es werden nur
-# Haushaltsdokumente ausgewaehlt, niemals private Gesundheitsbelege.
+# Abgleich der Originale mit den exakten Datenbankreferenzen. Gemeint sind alle
+# DMS-Dokumente, auch Gesundheitsbelege (health_person_id): die Sicherung ist
+# eine verschluesselte Instanzsicherung wie der Datenbankabzug. Altbelege im
+# frueheren Gesundheitsspeicher sind nicht enthalten.
 document_storage_rows() {
   local psql_fn="$1" path="$2"
   "$psql_fn" -v ON_ERROR_STOP=1 -Atqc "select coalesce(jsonb_agg(jsonb_build_object(

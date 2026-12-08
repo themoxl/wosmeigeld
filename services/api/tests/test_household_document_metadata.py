@@ -113,10 +113,14 @@ async def test_builds_scoped_structured_draft_without_writing_metadata(
     assert suggestion.doc_type == "utility_bill"
     assert suggestion.document_date == date(2026, 11, 9)
     assert suggestion.tags == ["Energie", "Wärme"]
-    session.execute.assert_awaited_once()
-    statement, params = session.execute.await_args.args
+    # Ein Lesevorgang unter RLS: Gesundheitsbelege nur mit Freigabe, ohne
+    # zusaetzliche Sperre fuer den Rest der Transaktion.
+    assert session.execute.await_count == 1
+    (read,) = session.execute.await_args_list
+    statement, params = read.args
     assert str(statement).startswith("select ")
     assert "p.household_id = d.household_id and p.document_id = d.id" in str(statement)
+    assert "general_documents_only" not in str(statement)
     assert params == {
         "household_id": str(ready.scope.household_id),
         "document_id": str(document_id),

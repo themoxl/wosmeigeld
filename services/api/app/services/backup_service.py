@@ -90,7 +90,9 @@ REGENERIERBAR_NICHT_SICHERN: Final = frozenset({"household_document_passage_embe
 # noch DELETE - ein Protokoll, das der Schreiber nachtraeglich aendern kann,
 # waere als Nachweis wertlos. Beim Einspielen werden sie deshalb ergaenzt und
 # nicht ersetzt; vorhandene Zeilen bleiben unangetastet.
-NUR_ERGAENZEN: Final = frozenset({"audit_log", "ai_task_events", "contract_merge_changes"})
+NUR_ERGAENZEN: Final = frozenset(
+    {"audit_log", "ai_task_events", "contract_merge_changes", "household_document_ai_changes"}
+)
 
 # Auf diesen Tabellen ist das DELETE-Recht der Anwendungsrolle entzogen
 # (`revoke delete on categories from authenticated`), ein Leeren vor dem

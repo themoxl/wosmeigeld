@@ -30,6 +30,18 @@ const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d
 
 type FilingChanges = components["schemas"]["HouseholdDocumentReviewChanges"];
 
+/** Vorschläge, die nur die Web-App übernimmt (KI-Ablage starten, Dokumente
+ * in eine Akte verschieben). proposalOperation liefert für sie null; die
+ * Karte nennt die Aktion und verweist zum Bestätigen auf die Web-App. */
+const WEB_ONLY_PROPOSALS = new Map<string, string>([
+  ["start_document_filing", "KI-Ablage starten"],
+  ["move_documents_to_collection", "In Akte verschieben"],
+]);
+
+export function webOnlyProposalLabel(kind: string): string | null {
+  return WEB_ONLY_PROPOSALS.get(kind) ?? null;
+}
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -170,7 +182,7 @@ export function proposalOperation(proposal: Proposal): Operation | null {
       )
         return null;
       return {
-        label: "Zur Sammlung hinzufügen",
+        label: "Zur Akte hinzufügen",
         apply: (scope) => addDocumentToCollection(scope, collectionId, documentId),
         cacheRoots: ["household-documents"],
       };

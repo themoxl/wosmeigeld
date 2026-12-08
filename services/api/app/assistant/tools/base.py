@@ -358,7 +358,12 @@ async def read_only_session(
     """Eigene Transaktion je Werkzeugausfuehrung: READ ONLY als erste
     Anweisung, danach Rolle und Claims des Verfassers (RLS) und die
     verbleibende Laufzeit als statement_timeout. Am Ende immer Rollback -
-    gelesen wird nur."""
+    gelesen wird nur.
+
+    Gesundheitsbelege liest Thea genau so weit wie der Verfasser selbst: die
+    Gesundheitsfreigaben stecken in den RLS-Policies (docs/THEA.md).
+    Home Assistant, Export, Automatik-Regeln, Rezeptimport und
+    Vertragspruefung sperren sie weiterhin mit restrict_to_general_documents."""
     async with session_factory() as session:
         transaction = await session.begin()
         try:

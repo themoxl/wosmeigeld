@@ -47,6 +47,8 @@ class InsuredPerson(BaseModel):
     is_active: bool
     created_at: datetime
     updated_at: datetime
+    # Darf der angemeldete Nutzer Belege dieser Person zuordnen und aendern?
+    can_manage: bool = True
 
 
 class ReimbursementPayerCreate(BaseModel):
@@ -195,6 +197,12 @@ class ReimbursementDocument(BaseModel):
     updated_at: datetime
     linked_case_ids: list[UUID] = Field(default_factory=list)
     linked_items: list[DocumentLinkedItem] = Field(default_factory=list)
+    # Das DMS-Dokument, in dem die Datei liegt. Fehlt nur beim Altbestand
+    # aus der Zeit vor dem gemeinsamen DMS.
+    household_document_id: UUID | None = None
+    # Titel des DMS-Dokuments und seine direkten, sichtbaren Akten.
+    title: str | None = None
+    collection_ids: list[UUID] = Field(default_factory=list)
 
 
 class ReimbursementDocumentUpload(BaseModel):

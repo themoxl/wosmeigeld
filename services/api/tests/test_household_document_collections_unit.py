@@ -109,8 +109,5 @@ def test_sammlungsfilter_wird_mit_anderen_dms_filtern_kombiniert() -> None:
     assert params["household_id"] == str(household_id)
     assert "d.doc_type = :doc_type" in conditions
     assert any("d.search_vector @@" in condition for condition in conditions)
-    assert any(
-        "c.household_id = d.household_id and c.id = :collection_id" in condition
-        and collections.membership_sql() in condition
-        for condition in conditions
-    )
+    # Standard: die Akte samt Unterakten.
+    assert collections.subtree_membership_sql("d") in conditions

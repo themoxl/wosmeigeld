@@ -126,6 +126,8 @@ def test_preview_is_a_bounded_read(monkeypatch: pytest.MonkeyPatch) -> None:
     assert str(statement).startswith("select ")
     assert params["household_id"] == str(household) and params["limit"] == 51
     assert "d.status = 'ready'" in str(statement) and "r.active" in str(statement)
+    # Regeln greifen nie auf Gesundheitsbelege oder offene Vorschlaege.
+    assert service.GENERAL_ONLY in str(statement)
 
 
 def test_apply_rechecks_rule_before_loading_documents(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -303,6 +303,9 @@ Anmeldung nicht, zeigt das Panel einen Hinweis und die normale Anmeldeseite.
 - Home Assistant bekommt nur zusammengefasste Zahlen und kurze Listen
   (höchstens 15 Einträge, z. B. die nächsten Zahlungen) – keine
   Buchungslisten, keine IBANs, keine Dokumente.
+- Gesundheitsbelege im DMS und offene Vorschläge der Erkennung tauchen in
+  Home Assistant gar nicht auf: keine Dokumentfristen daraus, keine Zähler,
+  und auch der Änderungszähler verrät nicht, wann sich ihre Fristen ändern.
 - Was Home Assistant als Sensor speichert, landet in dessen Verlauf. Wer das
   für einzelne Sensoren nicht möchte, schließt sie im `recorder:` aus.
 - Die Integration protokolliert weder Schlüssel noch Fragen, Antworten,

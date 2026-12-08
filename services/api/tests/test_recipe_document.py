@@ -37,9 +37,16 @@ def _session(rows: list) -> AsyncMock:
     return session
 
 
-def _page(text: str, *, status: str = "ready", count: int = 1) -> SimpleNamespace:
+def _page(
+    text: str, *, status: str = "ready", count: int = 1, health: bool = False
+) -> SimpleNamespace:
     return SimpleNamespace(
-        title="Mein Rezept", status=status, page_count=count, page_number=1, page_text=text
+        title="Mein Rezept",
+        status=status,
+        page_count=count,
+        page_number=1,
+        page_text=text,
+        health_restricted=health,
     )
 
 
@@ -62,7 +69,13 @@ def test_rejects_invalid_model_quantities(quantity: object) -> None:
 
 @pytest.mark.parametrize(
     ("rows", "expected_status"),
-    [([], 404), ([_page("recipe", status="processing")], 409), ([_page(" ")], 422)],
+    [
+        ([], 404),
+        ([_page("recipe", status="processing")], 409),
+        ([_page(" ")], 422),
+        # Gesundheitsbeleg oder offener Vorschlag: nie an das Modell.
+        ([_page("recipe", health=True)], 409),
+    ],
 )
 async def test_unavailable_or_unreadable_documents_never_reach_the_model(
     monkeypatch: pytest.MonkeyPatch, rows: list, expected_status: int
@@ -86,6 +99,7 @@ async def test_source_is_household_scoped_and_bounded() -> None:
     statement, params = session.execute.await_args.args
     assert "d.household_id = :household_id" in str(statement)
     assert "p.household_id = d.household_id" in str(statement)
+    assert "as health_restricted" in str(statement)
     assert params["household_id"] == str(household_id)
     assert params["document_id"] == str(document_id)
     assert params["page_limit"] == service.MAX_SOURCE_PAGES + 1
@@ -184,7 +198,10 @@ async def test_model_input_is_document_data_and_does_not_write(
     assert result.document_id == document_id
     assert result.recipe and result.recipe.name == "Linsensuppe"
     assert result.source_pages == [1]
-    session.execute.assert_awaited_once()
+    # Nur lesen: das Dokument, dann die Sperre fuer Gesundheitsbelege.
+    assert session.execute.await_count == 2
+    restrict = session.execute.await_args_list[1].args[0]
+    assert "set_config('app.general_documents_only', 'on', true)" in str(restrict)
     request = model.await_args.args[0]
     assert [message["role"] for message in request.messages] == ["system", "user"]
     assert json.loads(request.messages[-1]["content"])["seiten"][0]["text"] == content

@@ -13,6 +13,8 @@ export interface ReimbursementPerson {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+  /** Darf der Nutzer Belege dieser Person verwalten? Ältere APIs liefern das Feld nicht. */
+  can_manage?: boolean;
 }
 
 export interface ReimbursementDocumentUpload {
@@ -116,14 +118,22 @@ export function getReimbursementSummary(
   });
 }
 
+export interface ReimbursementUploadOptions {
+  /** Legt den neuen Beleg in derselben Transaktion in diese Akte (nur manuelle;
+   *  eine private Akte einer anderen Person lehnt der Server ab). */
+  collectionId?: string | null;
+}
+
 export function uploadReimbursementDocument(
   token: string,
   householdId: string,
   personId: string,
   file: File,
+  options: ReimbursementUploadOptions = {},
 ): Promise<ReimbursementDocumentUpload> {
   const form = new FormData();
   form.set("person_id", personId);
+  if (options.collectionId) form.set("collection_id", options.collectionId);
   form.set("file", file, file.name);
   return apiFetch<ReimbursementDocumentUpload>("/v1/reimbursements/documents", {
     token,
@@ -133,6 +143,8 @@ export function uploadReimbursementDocument(
   });
 }
 
+/** Alle sichtbaren Belege; jeder trägt seine direkten Akten (`collection_ids`),
+ *  nach Akte gefiltert wird im Browser (lib/reimbursementCollections.ts). */
 export function listReimbursementDocuments(
   token: string,
   householdId: string,

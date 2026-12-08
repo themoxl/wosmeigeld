@@ -2,7 +2,9 @@
 
 Volltext liefert direkt Seiten statt einer Dokumentliste. Optionale lokale
 Embeddings werden ausdrücklich, in kleinen Editor-Stapeln pro Seite erstellt.
-Die Suche liest ausschließlich den durch RLS sichtbaren Haushaltsbestand.
+Die Suche liest ausschließlich den durch RLS sichtbaren Haushaltsbestand:
+Gesundheitsbelege findet die Volltextsuche nur mit Gesundheitsfreigabe. Der
+Embedding-Index bleibt ohne Gesundheitsbelege und offene Vorschläge.
 Seiten-ID und Textdigest verhindern veraltete Fundstellen nach neuer OCR.
 """
 
@@ -25,6 +27,7 @@ from app.schemas.document_passages import (
 )
 from app.services import document_local_embeddings as local
 from app.services import household_document_collection_service as collections
+from app.services.household_document_queries import GENERAL_ONLY, restrict_to_general_documents
 
 MAX_QUERY = 300
 MAX_RESULTS = 30
@@ -59,7 +62,11 @@ _INDEXED = (
 
 
 async def _scope(
-    session: AsyncSession, household_id: UUID, collection_id: UUID | None
+    session: AsyncSession,
+    household_id: UUID,
+    collection_id: UUID | None,
+    *,
+    general_only: bool = True,
 ) -> tuple[str, dict[str, Any]]:
     # Doppelte explizite Haushaltseinschränkung zusätzlich zu den
     # RLS-Policies der Seitentabelle, Dokumente und Sammlungen.
@@ -72,12 +79,15 @@ async def _scope(
         # Ein fremder oder gelöschter Ordner ist ein Fehler, kein Fallback
         # auf den gesamten Haushalt.
         await collections.require_collection(session, household_id, collection_id)
-        conditions += (
-            " and exists (select 1 from household_document_collections c "
-            "where c.household_id = d.household_id and c.id = :collection_id "
-            f"and {collections.membership_sql()})"
-        )
+        # Eine Akte umfasst ihre Unterakten - wie die Dokumentliste.
+        conditions += f" and {collections.subtree_membership_sql()}"
         params["collection_id"] = str(collection_id)
+    if general_only:
+        # Gesundheitsbelege und offene Vorschlaege gehen nie zum
+        # Embedding-Modell: fuer den Rest der Transaktion per RLS ausgeblendet,
+        # zusaetzlich ausdruecklich in der Bedingung.
+        await restrict_to_general_documents(session)
+        conditions += f" and {GENERAL_ONLY}"
     return conditions, params
 
 
@@ -279,7 +289,9 @@ async def clear_index(
     session: AsyncSession, household_id: UUID, collection_id: UUID | None
 ) -> None:
     """Nur abgeleitete Vektoren des angegebenen Bereichs zurücksetzen."""
-    where, params = await _scope(session, household_id, collection_id)
+    # Ohne Sperre: liegen noch Vektoren eines spaeteren Gesundheitsbelegs
+    # vor, gehen sie hier mit weg (Loeschen gibt keinen Inhalt heraus).
+    where, params = await _scope(session, household_id, collection_id, general_only=False)
     await session.execute(
         text(
             "delete from household_document_passage_embeddings e "
@@ -380,7 +392,10 @@ async def search_passages(
         or (mode == "hybrid" and offset != 0)
     ):
         raise HTTPException(422, detail="document_passage_query_invalid")
-    where, params = await _scope(session, household_id, collection_id)
+    # Volltext unter RLS (Gesundheitsbelege mit Freigabe); semantisch nur der
+    # allgemeine Index - Gesundheitsbelege haben keine Embeddings.
+    where, params = await _scope(session, household_id, collection_id, general_only=False)
+    semantic_where = f"{where} and {GENERAL_ONLY}"
     hits, more = await _lexical_hits(session, where, params, query, limit, offset)
     result = DocumentPassageResults(
         items=hits, mode=mode, semantic_status="not_requested", offset=offset, has_more=more
@@ -397,7 +412,7 @@ async def search_passages(
     # Ohne Index muss die Suchfrage auch nicht zum lokalen Modell gehen.
     available = (
         await session.execute(
-            text(f"select 1 from {_JOIN} where {where} and {_INDEXED} limit 1"),
+            text(f"select 1 from {_JOIN} where {semantic_where} and {_INDEXED} limit 1"),
             {**params, "model_key": config.model_key},
         )
     ).first()
@@ -409,7 +424,9 @@ async def search_passages(
     except local.LocalEmbeddingError:
         result.semantic_status = "unavailable"
         return result
-    semantic, capped = await _semantic_hits(session, where, params, config, vector, limit)
+    semantic, capped = await _semantic_hits(
+        session, semantic_where, params, config, vector, limit
+    )
     if semantic:
         result.items = fusion(hits, semantic, limit)
         result.semantic_status = "used"

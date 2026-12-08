@@ -8,6 +8,7 @@ import {
   fetchDocumentPage,
   type HouseholdDocumentListItem,
 } from "../../lib/documentsApi";
+import { HealthChip } from "./HealthChip";
 import { useDocumentsContext } from "./useDocumentsContext";
 
 export type DocumentView = "list" | "grid";
@@ -158,8 +159,6 @@ export interface DocumentListProps {
   selectedId: string | null;
   onSelect: (documentId: string, page?: number) => void;
   view: DocumentView;
-  /** Mehrfach vorhandener Inhalt (sha256) innerhalb der geladenen Liste. */
-  duplicateShas: ReadonlySet<string>;
   canEdit: boolean;
   onReprocess: (documentId: string) => void;
   reprocessingId: string | null;
@@ -178,7 +177,6 @@ export function DocumentList({
   selectedId,
   onSelect,
   view,
-  duplicateShas,
   canEdit,
   onReprocess,
   reprocessingId,
@@ -318,12 +316,28 @@ export function DocumentList({
                   ) : (
                     <DocumentStatusChip status={item.status} />
                   )}
-                  {duplicateShas.has(item.sha256) && (
-                    <span className="documents-chip" title="Gleicher Inhalt liegt mehrfach vor">
-                      Dublette
+                  {item.duplicate_of_id && (
+                    <span
+                      className="documents-chip"
+                      title={
+                        item.duplicate_of_title
+                          ? `Duplikat von „${item.duplicate_of_title}“`
+                          : "Duplikat eines anderen Dokuments"
+                      }
+                    >
+                      Duplikat
+                    </span>
+                  )}
+                  {item.ai_filing === "applied" && (
+                    <span
+                      className="documents-chip documents-chip--ai"
+                      title="Von der KI bearbeitet"
+                    >
+                      KI
                     </span>
                   )}
                   {item.is_superseded && <span className="documents-chip">Abgelöst</span>}
+                  <HealthChip document={item} />
                 </span>
               </button>
               {canEdit && item.status === "failed" && (

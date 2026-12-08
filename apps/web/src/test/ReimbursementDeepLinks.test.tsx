@@ -37,6 +37,12 @@ vi.mock("../household/HouseholdProvider", () => ({
   useHousehold: () => ({ selectedHouseholdId: "household-1", dateFormat: "de" }),
 }));
 
+// Akten-Filter der Belegliste: hier ohne Akten (kein Netzwerk im Test).
+vi.mock("../lib/documentsApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/documentsApi")>()),
+  listDocumentCollections: vi.fn(async () => []),
+}));
+
 vi.mock("../lib/reimbursementChain", () => ({
   getReimbursementCaseChain: apiMocks.getChain,
   reimbursementChainQueryKey: (householdId: string, caseId: string) => [

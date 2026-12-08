@@ -230,7 +230,11 @@ async def search_global(
     groups: list[GlobalSearchGroup] = []
     limit = min(max(1, per_domain), 8)
     if scope in ("all", "documents"):
-        result = await documents.list_documents(session, household_id, q=query, limit=limit)
+        # Nur allgemeine Dokumente - Gesundheitsbelege und offene Vorschlaege
+        # bleiben in den Erstattungen, auch wenn die RLS sie zeigen wuerde.
+        result = await documents.list_documents(
+            session, household_id, q=query, area="general", limit=limit
+        )
         if result.items:
             groups.append(
                 GlobalSearchGroup(

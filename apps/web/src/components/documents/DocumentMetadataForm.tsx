@@ -14,6 +14,7 @@ import {
   type HouseholdDocumentUpdate,
 } from "../../lib/documentsApi";
 import { useDocumentsContext } from "./useDocumentsContext";
+import "./documentAi.css";
 
 type MetadataField = keyof DocumentMetadataSuggestion;
 
@@ -62,6 +63,9 @@ export function DocumentMetadataForm({
   const titleRef = useRef<HTMLInputElement>(null);
   const initialRequestStarted = useRef(false);
   const tagInputId = useId();
+  const titleHintId = useId();
+  // Der gespeicherte Titel stammt von der KI und steht noch unverändert im Feld.
+  const modelTitle = original.title_source === "model" && title === original.title;
 
   useLayoutEffect(() => {
     const form = formRef.current;
@@ -193,7 +197,8 @@ export function DocumentMetadataForm({
   return (
     <form ref={formRef} tabIndex={-1} onSubmit={submit} aria-label="Metadaten bearbeiten">
       <fieldset className="documents-fields-form documents-metadata-form" disabled={pending}>
-        {doc.status === "ready" && (
+        {/* Ein offener Gesundheitsbeleg-Vorschlag bleibt gesperrt, bis der Mensch entschieden hat. */}
+        {doc.status === "ready" && !doc.health_suggested && (
           <div className="documents-metadata-ai">
             {choices.length > 0 && suggestion ? (
               <fieldset className="documents-metadata-suggestion">
@@ -268,9 +273,15 @@ export function DocumentMetadataForm({
             value={title}
             maxLength={200}
             onChange={(event) => setTitle(event.target.value)}
+            aria-describedby={modelTitle ? titleHintId : undefined}
             required
           />
         </label>
+        {modelTitle && (
+          <p id={titleHintId} className="documents-muted documents-title-source-hint">
+            Titel von der KI vorgeschlagen – du kannst ihn ändern.
+          </p>
+        )}
         <label className="documents-field-input">
           <span>Typ</span>
           <select

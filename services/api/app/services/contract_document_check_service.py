@@ -181,6 +181,9 @@ async def _reads(session: AsyncSession, household_id: UUID, contract_id: UUID) -
     for document in documents:
         if document.doc_type not in FIELD_DOC_TYPES:
             continue
+        if document.health_person_id is not None or document.health_suggested:
+            # Zusaetzlich zur RLS-Sperre: auch ohne RLS kein Gesundheitsbeleg.
+            continue
         try:
             extraction: HouseholdDocumentExtraction | None = await queries.latest_extraction(
                 session, household_id, document.id
@@ -421,6 +424,9 @@ async def check_contract_documents(
     404 contract_not_found wie die uebrigen Vertragsrouten (fremder Haushalt,
     zusammengefuehrt, unbekannt)."""
     contract = await contract_service.require_contract(session, household_id, contract_id)
+    # Gesundheitsbelege und offene Vorschlaege zaehlen nie als Vertragsdokument:
+    # das Ergebnis geht auch an Thea. Gilt fuer den Rest der Transaktion.
+    await queries.restrict_to_general_documents(session)
     reads = await _reads(session, household_id, contract_id)
     main = _main(reads)
     main_read = main if main is not None and main.values is not None else None

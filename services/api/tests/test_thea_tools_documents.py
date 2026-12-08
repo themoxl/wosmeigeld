@@ -259,9 +259,10 @@ async def test_collection_discovery_and_scoped_search(world: dict[str, Any]) -> 
     assert set(rows) == {world["manual_collection"], world["smart_collection"]}
     manual = rows[world["manual_collection"]]
     smart = rows[world["smart_collection"]]
-    assert manual["name"] == "Renovierung" and manual["kind"] == "manual"
+    assert manual["path"] == "Renovierung" and manual["kind"] == "manual"
+    assert manual["parent_id"] is None and manual["private_for"] is None
     assert manual["description"] == "Rechnungsordner" and manual["document_count"] == 1
-    assert smart["name"] == "Strom" and smart["doc_type"] == "contract"
+    assert smart["path"] == "Strom" and smart["doc_type"] == "contract"
     assert smart["document_count"] == 1
     assert {link.path for link in reply.links} == {
         f"/dokumente?collection_id={world['manual_collection']}",

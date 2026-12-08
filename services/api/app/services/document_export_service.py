@@ -30,7 +30,7 @@ from app.core.config import get_settings
 from app.schemas.document_export import DocumentExportInfo
 from app.schemas.household_document import HouseholdDocument
 from app.services import household_document_collection_service as collections
-from app.services.household_document_queries import DOCUMENT_COLUMNS
+from app.services.household_document_queries import DOCUMENT_COLUMNS, GENERAL_ONLY
 from app.services.household_document_storage import (
     HouseholdDocumentStorage,
     HouseholdDocumentStorageError,
@@ -98,7 +98,9 @@ async def select_documents(
 ) -> ExportSelection:
     if offset < 0 or not 1 <= limit <= MAX_DOCUMENTS:
         raise _error("document_export_invalid_batch", status.HTTP_422_UNPROCESSABLE_ENTITY)
-    where = "d.household_id = :household_id"
+    # Gesundheitsbelege und offene Vorschlaege gehoeren nicht in dieses Format
+    # (Moduldoc) - ausdruecklich, nicht nur ueber die RLS des Nutzers.
+    where = f"d.household_id = :household_id and {GENERAL_ONLY}"
     params: dict[str, Any] = {"household_id": str(household_id)}
     if collection_id is not None:
         await collections.require_collection(session, household_id, collection_id)

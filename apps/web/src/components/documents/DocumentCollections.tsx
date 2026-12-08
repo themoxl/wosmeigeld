@@ -1,7 +1,15 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NavIcon } from "../NavIcon";
+import { useStoredState } from "../../hooks/useStoredState";
 import {
+  collectionDepth,
+  collectionPathLabel,
+  descendantIds,
+  parentOptions,
+} from "../../lib/collectionTree";
+import {
+  COLLECTION_MAX_DEPTH,
   DOC_TYPES,
   DOC_TYPE_LABEL,
   addDocumentToCollection,
@@ -18,12 +26,17 @@ import {
   type DocumentCollectionKind,
   type DocumentCollectionUpdate,
 } from "../../lib/documentsApi";
+import { listReimbursementPeople } from "../../lib/reimbursementsApi";
 import { useDocumentsContext } from "./useDocumentsContext";
 import { CollectionTheaButton } from "./CollectionTheaButton";
+import { CollectionTree } from "./CollectionTree";
 import "./documentCollections.css";
 
 type Editor =
-  { mode: "create"; prefill: string } | { mode: "edit"; collection: DocumentCollection };
+  | { mode: "create"; prefill: string; parentId: string | null }
+  | { mode: "edit"; collection: DocumentCollection };
+
+const ALL_ITEM = "__alle__";
 
 interface DocumentCollectionsProps {
   collections: DocumentCollection[];
@@ -36,9 +49,13 @@ interface DocumentCollectionsProps {
   newCollectionName: string | null;
   onConsumeNewCollection: () => void;
   existingIds: ReadonlySet<string>;
+  /** Unterakten in die Liste einbeziehen (Standard). */
+  includeSubfolders: boolean;
+  onIncludeSubfoldersChange: (include: boolean) => void;
 }
 
-/** Akten sind virtuelle Verzeichnisse. Die Datei selbst bleibt in der DMS-Ablage. */
+/** Akten sind virtuelle Verzeichnisse und bilden einen Baum. Die Datei selbst
+ *  bleibt in der DMS-Ablage; eine Akte kann in mehreren Akten liegen. */
 export function DocumentCollections({
   collections,
   selectedId,
@@ -50,6 +67,8 @@ export function DocumentCollections({
   newCollectionName,
   onConsumeNewCollection,
   existingIds,
+  includeSubfolders,
+  onIncludeSubfoldersChange,
 }: DocumentCollectionsProps) {
   const { token, householdId, enabled, canEdit } = useDocumentsContext();
   const queryClient = useQueryClient();
@@ -57,13 +76,15 @@ export function DocumentCollections({
   const [seenPrefill, setSeenPrefill] = useState<string | null>(null);
   const [pickerId, setPickerId] = useState<string | null>(null);
   const [deleteArmedId, setDeleteArmedId] = useState<string | null>(null);
+  const [treeOpen, setTreeOpen] = useStoredState("dokumente.aktenbaum.offen", true);
+  const [treeFilter, setTreeFilter] = useState("");
   const selected = collections.find((collection) => collection.id === selectedId);
-  const selectId = useId();
+  const treeId = useId();
 
   if (enabled && newCollectionName !== seenPrefill) {
     setSeenPrefill(newCollectionName);
     if (canEdit && newCollectionName !== null)
-      setEditor({ mode: "create", prefill: newCollectionName.slice(0, 120) });
+      setEditor({ mode: "create", prefill: newCollectionName.slice(0, 120), parentId: null });
   }
   useEffect(() => {
     if (newCollectionName !== null && enabled) onConsumeNewCollection();
@@ -75,11 +96,11 @@ export function DocumentCollections({
     mutationFn: (command: { editor: Editor; input: DocumentCollectionCreate }) => {
       if (command.editor.mode === "create")
         return createDocumentCollection(token, householdId, command.input);
-      const { kind: _kind, ...input } = command.input;
+      const { kind: _kind, health_person_id: _person, ...input } = command.input;
       return updateDocumentCollection(token, householdId, command.editor.collection.id, input);
     },
     onSuccess: (collection, command) => {
-      // Die gespeicherte Akte direkt in der Auswahl anbieten, bevor der Refetch endet.
+      // Die gespeicherte Akte direkt im Baum anbieten, bevor der Refetch endet.
       queryClient.setQueryData<DocumentCollection[]>(
         documentCollectionsQueryKey(householdId),
         (old) =>
@@ -93,12 +114,26 @@ export function DocumentCollections({
     },
   });
   const remove = useMutation({
-    mutationFn: (collectionId: string) =>
-      deleteDocumentCollection(token, householdId, collectionId),
-    onSuccess: (_result, collectionId) => {
+    mutationFn: ({ collectionId, recursive }: { collectionId: string; recursive: boolean }) =>
+      deleteDocumentCollection(token, householdId, collectionId, { recursive }),
+    onSuccess: (_result, { collectionId, recursive }) => {
       queryClient.setQueryData<DocumentCollection[]>(
         documentCollectionsQueryKey(householdId),
-        (old) => old?.filter((item) => item.id !== collectionId) ?? [],
+        (old) => {
+          const gone = recursive ? descendantIds(old ?? [], collectionId) : new Set([collectionId]);
+          // Ohne Unterakten haengt der Server die Unterakten eine Ebene hoeher;
+          // die Pfade kommen mit dem Neuladen.
+          const grandparent = old?.find((item) => item.id === collectionId)?.parent_id ?? null;
+          return (
+            old
+              ?.filter((item) => !gone.has(item.id))
+              .map((item) =>
+                item.parent_id && gone.has(item.parent_id)
+                  ? { ...item, parent_id: recursive ? null : grandparent }
+                  : item,
+              ) ?? []
+          );
+        },
       );
       setDeleteArmedId(null);
       onDeleted(collectionId);
@@ -125,37 +160,88 @@ export function DocumentCollections({
     setEditor(next);
   };
   const busy = save.isPending || remove.isPending;
+  const ancestors = selected?.path ?? [];
+  const childCount = selected?.child_count ?? 0;
+  const canNest = selected?.kind === "manual" && collectionDepth(selected) < COLLECTION_MAX_DEPTH;
 
   return (
     <section className="documents-collections" aria-label="Dokumentenakten">
       <div className="documents-collections-bar">
-        <label className="documents-collection-select" htmlFor={selectId}>
-          <span>
-            <NavIcon name="folder" className="documents-icon" /> Akten
-          </span>
-          <select
-            id={selectId}
-            className="form-input"
-            value={selectedId ?? ""}
-            onChange={(event) => switchCollection(event.target.value || null)}
-            disabled={loading || error || busy}
+        <button
+          type="button"
+          className="btn-secondary documents-collection-tree-toggle"
+          aria-expanded={treeOpen}
+          aria-controls={treeId}
+          onClick={() => setTreeOpen(!treeOpen)}
+        >
+          <NavIcon name="folder" className="documents-icon" /> Akten
+          {collections.length > 0 && (
+            <span className="documents-view-count" aria-hidden="true">
+              {collections.length}
+            </span>
+          )}
+        </button>
+        <nav className="documents-collection-breadcrumb" aria-label="Aktenpfad">
+          <button
+            type="button"
+            className="documents-link-button"
+            aria-current={selectedId ? undefined : "page"}
+            disabled={busy}
+            onClick={() => switchCollection(null)}
           >
-            <option value="">{loading ? "Akten werden geladen" : "Keine Akte ausgewählt"}</option>
-            {selectedId && !selected && <option value={selectedId}>Akte nicht verfügbar</option>}
-            {collections.map((collection) => (
-              <option key={collection.id} value={collection.id}>
-                {collection.name} ({collection.document_count})
-                {collection.kind === "smart" ? " · Smart" : ""}
-              </option>
-            ))}
-          </select>
-        </label>
+            Alle Dokumente
+          </button>
+          {selectedId && !selected && !loading && (
+            <>
+              <span aria-hidden="true">›</span>
+              <span className="documents-muted">Akte nicht verfügbar</span>
+            </>
+          )}
+          {ancestors.map((item) => (
+            <span key={item.id} className="documents-collection-crumb">
+              <span aria-hidden="true">›</span>
+              <button
+                type="button"
+                className="documents-link-button"
+                disabled={busy}
+                onClick={() => switchCollection(item.id)}
+              >
+                {item.name}
+              </button>
+            </span>
+          ))}
+          {selected && (
+            <span className="documents-collection-crumb">
+              <span aria-hidden="true">›</span>
+              <strong aria-current="page">{selected.name}</strong>
+              {selected.health_person_id && (
+                <span className="documents-collection-marker" title="Private Akte">
+                  <NavIcon name="lock" className="documents-icon" /> privat ·{" "}
+                  {selected.health_person_name ?? "Person"}
+                </span>
+              )}
+              {selected.origin === "ai" && (
+                <span
+                  className="documents-collection-marker documents-collection-marker--ai"
+                  title="Von der KI angelegt"
+                >
+                  KI
+                </span>
+              )}
+              {selected.reimbursement_source && (
+                <span className="documents-collection-marker" title="Quelle für Erstattungen">
+                  Erstattungen
+                </span>
+              )}
+            </span>
+          )}
+        </nav>
         {canEdit && (
           <button
             type="button"
             className="btn-secondary"
             disabled={busy || error}
-            onClick={() => openEditor({ mode: "create", prefill: "" })}
+            onClick={() => openEditor({ mode: "create", prefill: "", parentId: null })}
           >
             + Neue Akte
           </button>
@@ -182,7 +268,20 @@ export function DocumentCollections({
                 + Dokument hinzufügen
               </button>
             )}
-            <CollectionTheaButton collectionId={selected.id} collectionName={selected.name} />
+            {canEdit && canNest && (
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={busy}
+                onClick={() => openEditor({ mode: "create", prefill: "", parentId: selected.id })}
+              >
+                + Unterakte
+              </button>
+            )}
+            <CollectionTheaButton
+              collectionId={selected.id}
+              collectionName={collectionPathLabel(selected)}
+            />
             {canEdit && (
               <>
                 <button
@@ -211,6 +310,49 @@ export function DocumentCollections({
           </div>
         )}
       </div>
+      {treeOpen && (
+        <div id={treeId} className="documents-collection-tree-panel">
+          {collections.length > 8 && (
+            <label className="documents-collection-tree-filter">
+              <span className="documents-visually-hidden">Akten filtern</span>
+              <input
+                className="form-input"
+                type="search"
+                value={treeFilter}
+                maxLength={120}
+                placeholder="Akte suchen …"
+                onChange={(event) => setTreeFilter(event.target.value)}
+              />
+            </label>
+          )}
+          {loading ? (
+            <p className="documents-muted" role="status">
+              Akten werden geladen …
+            </p>
+          ) : (
+            <CollectionTree
+              mode="navigate"
+              label="Akten"
+              collections={collections}
+              filter={treeFilter}
+              selectedId={selectedId ?? ALL_ITEM}
+              extraItems={[{ id: ALL_ITEM, label: "Alle Dokumente" }]}
+              emptyText="Noch keine Akten."
+              onSelect={(id) => switchCollection(id === ALL_ITEM ? null : id)}
+            />
+          )}
+        </div>
+      )}
+      {selected && selected.kind === "manual" && childCount > 0 && (
+        <label className="documents-collection-subfolders">
+          <input
+            type="checkbox"
+            checked={includeSubfolders}
+            onChange={(event) => onIncludeSubfoldersChange(event.target.checked)}
+          />{" "}
+          Unterakten einbeziehen ({childCount})
+        </label>
+      )}
       {selected && (selected.description || selected.kind === "smart") && (
         <p className="documents-collection-description documents-muted">
           {selected.kind === "smart" && (
@@ -220,6 +362,7 @@ export function DocumentCollections({
                 selected.tag && `Tag ${selected.tag}`,
                 selected.doc_type && DOC_TYPE_LABEL[selected.doc_type],
                 selected.query && `Text „${selected.query}“`,
+                selected.payer_name && `Kostenträger ${selected.payer_name}`,
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -235,15 +378,42 @@ export function DocumentCollections({
           role="group"
           aria-label="Akte löschen bestätigen"
         >
-          <span>„{selected.name}“ löschen? Die Originaldokumente bleiben erhalten.</span>
-          <button
-            type="button"
-            className="btn-danger"
-            disabled={remove.isPending}
-            onClick={() => remove.mutate(selected.id)}
-          >
-            Akte endgültig löschen
-          </button>
+          <span>
+            „{selected.name}“ löschen? Die Originaldokumente bleiben erhalten.
+            {childCount > 0 &&
+              ` Die Akte hat ${childCount} ${childCount === 1 ? "Unterakte" : "Unterakten"}; „Nur diese Akte löschen“ hängt sie eine Ebene höher.`}
+            {selected.reimbursement_source &&
+              " Sie ist eine Quelle für Erstattungen; vorhandene Belege bleiben dort."}
+          </span>
+          {childCount > 0 ? (
+            <>
+              <button
+                type="button"
+                className="btn-danger"
+                disabled={remove.isPending}
+                onClick={() => remove.mutate({ collectionId: selected.id, recursive: true })}
+              >
+                Mit Unterakten löschen
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={remove.isPending}
+                onClick={() => remove.mutate({ collectionId: selected.id, recursive: false })}
+              >
+                Nur diese Akte löschen
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn-danger"
+              disabled={remove.isPending}
+              onClick={() => remove.mutate({ collectionId: selected.id, recursive: false })}
+            >
+              Akte endgültig löschen
+            </button>
+          )}
           <button
             type="button"
             className="btn-secondary"
@@ -263,10 +433,11 @@ export function DocumentCollections({
         <CollectionForm
           key={
             visibleEditor.mode === "create"
-              ? `new:${visibleEditor.prefill}`
+              ? `new:${visibleEditor.prefill}:${visibleEditor.parentId ?? ""}`
               : visibleEditor.collection.id
           }
           editor={visibleEditor}
+          collections={collections}
           saving={save.isPending}
           error={save.error ? documentErrorMessage(save.error) : null}
           onCancel={() => setEditor(null)}
@@ -287,17 +458,20 @@ export function DocumentCollections({
 
 function CollectionForm({
   editor,
+  collections,
   saving,
   error,
   onSave,
   onCancel,
 }: {
   editor: Editor;
+  collections: DocumentCollection[];
   saving: boolean;
   error: string | null;
   onSave: (input: DocumentCollectionCreate) => void;
   onCancel: () => void;
 }) {
+  const { token, householdId, enabled } = useDocumentsContext();
   const existing = editor.mode === "edit" ? editor.collection : undefined;
   const [name, setName] = useState(
     existing?.name ?? (editor.mode === "create" ? editor.prefill : ""),
@@ -307,19 +481,50 @@ function CollectionForm({
   const [tag, setTag] = useState(existing?.tag ?? "");
   const [docType, setDocType] = useState<DocType | "">(existing?.doc_type ?? "");
   const [query, setQuery] = useState(existing?.query ?? "");
+  const [payer, setPayer] = useState(existing?.payer_name ?? "");
+  const [parentId, setParentId] = useState<string>(
+    existing?.parent_id ?? (editor.mode === "create" ? (editor.parentId ?? "") : ""),
+  );
+  const [personId, setPersonId] = useState<string>("");
+  const [source, setSource] = useState(existing?.reimbursement_source ?? false);
+  const parent = collections.find((item) => item.id === parentId);
+  // Unterakten erben die Person einer privaten Elternakte.
+  const inheritedPerson = parent?.health_person_id ?? null;
+  const effectivePerson = existing
+    ? (existing.health_person_id ?? null)
+    : (inheritedPerson ?? (personId || null));
+  const peopleQuery = useQuery({
+    queryKey: ["reimbursement-people", householdId],
+    queryFn: () => listReimbursementPeople(token, householdId),
+    enabled: enabled && !existing,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const people = (peopleQuery.data ?? []).filter(
+    (person) => person.is_active && person.can_manage !== false,
+  );
+  const parents = parentOptions(collections, existing, effectivePerson);
   const valid = Boolean(
-    name.trim() && (kind === "manual" || tag.trim() || docType || query.trim()),
+    name.trim() &&
+    (kind === "manual" || tag.trim() || docType || query.trim() || payer.trim()) &&
+    (!payer.trim() || effectivePerson),
   );
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!valid || saving) return;
+    const smart = kind === "smart";
     const fields: DocumentCollectionUpdate = {
       description: description.trim() || null,
-      tag: kind === "smart" ? tag.trim() || null : null,
-      doc_type: kind === "smart" ? docType || null : null,
-      query: kind === "smart" ? query.trim() || null : null,
+      tag: smart ? tag.trim() || null : null,
+      doc_type: smart ? docType || null : null,
+      query: smart ? query.trim() || null : null,
+      payer_name: smart && effectivePerson ? payer.trim() || null : null,
+      parent_id: parentId || null,
+      reimbursement_source: !smart && source,
     };
-    onSave({ ...fields, name: name.trim(), kind });
+    const input: DocumentCollectionCreate = { ...fields, name: name.trim(), kind };
+    if (!existing && !inheritedPerson && personId) input.health_person_id = personId;
+    onSave(input);
   };
   return (
     <form
@@ -327,7 +532,7 @@ function CollectionForm({
       onSubmit={submit}
       aria-label={existing ? "Akte bearbeiten" : "Neue Akte anlegen"}
     >
-      <strong>{existing ? "Akte bearbeiten" : "Neue Akte"}</strong>
+      <strong>{existing ? "Akte bearbeiten" : parent ? "Neue Unterakte" : "Neue Akte"}</strong>
       <div className="documents-collection-fields">
         <label>
           <span>Name der Akte</span>
@@ -363,7 +568,64 @@ function CollectionForm({
             </select>
           </label>
         )}
+        <label>
+          <span>Übergeordnete Akte</span>
+          <select
+            className="form-input"
+            value={parentId}
+            onChange={(event) => setParentId(event.target.value)}
+          >
+            <option value="">Oberste Ebene</option>
+            {parentId && !parents.some((node) => node.collection.id === parentId) && parent && (
+              <option value={parent.id}>{collectionPathLabel(parent)}</option>
+            )}
+            {parents.map(({ collection }) => (
+              <option key={collection.id} value={collection.id}>
+                {collectionPathLabel(collection)}
+                {collection.health_person_id
+                  ? ` (privat · ${collection.health_person_name ?? "Person"})`
+                  : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!existing && (
+          <label>
+            <span>Sichtbarkeit</span>
+            <select
+              className="form-input"
+              value={inheritedPerson ?? personId}
+              disabled={Boolean(inheritedPerson)}
+              onChange={(event) => setPersonId(event.target.value)}
+            >
+              <option value="">Für alle im Haushalt</option>
+              {inheritedPerson && !people.some((person) => person.id === inheritedPerson) && (
+                <option value={inheritedPerson}>
+                  Privat für {parent?.health_person_name ?? "Person"}
+                </option>
+              )}
+              {people.map((person) => (
+                <option key={person.id} value={person.id}>
+                  Privat für {person.display_name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
+      {!existing && effectivePerson && (
+        <p className="documents-muted">
+          Private Akten sieht nur, wer die Gesundheitsfreigabe für diese Person hat. Sie nehmen nur
+          Belege dieser Person auf
+          {inheritedPerson ? "; die Sichtbarkeit kommt von der übergeordneten Akte" : ""}.
+        </p>
+      )}
+      {existing?.health_person_id && (
+        <p className="documents-muted">
+          Privat für {existing.health_person_name ?? "eine Person"}. Die Sichtbarkeit lässt sich
+          nachträglich nicht ändern.
+        </p>
+      )}
       {kind === "smart" ? (
         <>
           <p className="documents-muted">
@@ -378,7 +640,7 @@ function CollectionForm({
                 maxLength={48}
                 value={tag}
                 onChange={(event) => setTag(event.target.value)}
-                placeholder="z. B. Barmenia"
+                placeholder="z. B. Versicherung"
               />
             </label>
             <label>
@@ -406,13 +668,36 @@ function CollectionForm({
                 placeholder="z. B. KfW"
               />
             </label>
+            {effectivePerson && (
+              <label>
+                <span>Kostenträger</span>
+                <input
+                  className="form-input"
+                  maxLength={160}
+                  value={payer}
+                  onChange={(event) => setPayer(event.target.value)}
+                  placeholder="z. B. Musterkasse"
+                />
+              </label>
+            )}
           </div>
         </>
       ) : (
-        <p className="documents-muted">
-          Füge vorhandene Dokumente hinzu oder lade neue in die Akte hoch. Sie können weiterhin in
-          anderen Akten liegen.
-        </p>
+        <>
+          <p className="documents-muted">
+            Füge vorhandene Dokumente hinzu oder lade neue in die Akte hoch. Sie können weiterhin in
+            anderen Akten liegen.
+          </p>
+          <label className="documents-collection-source">
+            <input
+              type="checkbox"
+              checked={source}
+              onChange={(event) => setSource(event.target.checked)}
+            />{" "}
+            Quelle für Erstattungen: Belege in dieser Akte und ihren Unterakten erscheinen
+            automatisch in Erstattungen.
+          </label>
+        </>
       )}
       {error && (
         <p className="documents-error" role="alert">
@@ -465,6 +750,10 @@ function CollectionDocumentPicker({
       void queryClient.invalidateQueries({ queryKey: documentsQueryKey(householdId) });
     },
   });
+  // Private Akten nehmen nur Belege ihrer Person auf.
+  const items = (candidates.data?.items ?? []).filter(
+    (item) => !collection.health_person_id || item.health_person_id === collection.health_person_id,
+  );
   return (
     <div
       className="documents-collection-picker"
@@ -495,7 +784,7 @@ function CollectionDocumentPicker({
         </p>
       ) : (
         <ul className="documents-collection-picker-results">
-          {(candidates.data?.items ?? []).map((item) => {
+          {items.map((item) => {
             const present = existingIds.has(item.id) || added.has(item.id);
             return (
               <li key={item.id}>
@@ -512,10 +801,14 @@ function CollectionDocumentPicker({
               </li>
             );
           })}
-          {!candidates.data?.items?.length && (
-            <li className="documents-muted">Keine Dokumente gefunden.</li>
-          )}
+          {!items.length && <li className="documents-muted">Keine Dokumente gefunden.</li>}
         </ul>
+      )}
+      {collection.health_person_id && (
+        <p className="documents-muted">
+          Nur Belege von {collection.health_person_name ?? "dieser Person"}; andere Dokumente
+          ordnest du über die Dokumentseite einer Person zu.
+        </p>
       )}
       {add.error && (
         <p className="documents-error" role="alert">

@@ -38,6 +38,13 @@ DocumentSort = Literal[
 ]
 DocumentLinkState = Literal["linked", "unlinked"]
 DocumentReviewState = Literal["inbox", "filed"]
+# Allgemeine Dokumente, Gesundheitsbelege (samt offener Vorschlaege) oder alle.
+DocumentArea = Literal["all", "general", "health"]
+# Duplikate (duplicate_of_id gesetzt) ausblenden, nur sie zeigen oder alle.
+DocumentDuplicates = Literal["hide", "only", "include"]
+TitleSource = Literal["file", "user", "model"]
+DateSource = Literal["user", "rule", "model"]
+AiFilingOutcome = Literal["requested", "applied", "no_change", "skipped", "failed", "reverted"]
 EntityType = Literal[
     "contract",
     "transaction",
@@ -108,6 +115,30 @@ class HouseholdDocument(BaseModel):
     # Es gibt ein neueres Dokument, das dieses ablöst (supersedes_id zeigt hierher).
     is_superseded: bool = False
     link_count: int = 0
+    # Gesundheitsbeleg dieser Person: sichtbar nur mit Gesundheitsfreigabe,
+    # nie im Export, in Home Assistant oder im Embedding-Index.
+    health_person_id: UUID | None = None
+    health_person_name: str | None = None
+    # Die Erkennung haelt das Dokument fuer einen Gesundheitsbeleg, ist sich
+    # aber nicht sicher; der Nutzer entscheidet.
+    health_suggested: bool = False
+    health_suggested_person_id: UUID | None = None
+    # Belegart laut Erkennung (benefit_statement, invoice, ...), falls bekannt.
+    health_document_type: str | None = None
+    # Der Erstattungsbeleg zu diesem Dokument, falls es dort gefuehrt wird.
+    reimbursement_document_id: UUID | None = None
+    # Darf der Nutzer das Dokument aendern? Bei Gesundheitsbelegen nur mit
+    # Verwaltungsfreigabe der Person.
+    can_edit: bool = True
+    # Wer den Titel gesetzt hat (file, user, model); null bei aelteren Dokumenten.
+    title_source: TitleSource | None = None
+    document_date_source: DateSource | None = None
+    # Duplikat dieses Originals (in Listen ausgeblendet). Der Titel bleibt
+    # leer, wenn das Original fuer den Nutzer unsichtbar ist.
+    duplicate_of_id: UUID | None = None
+    duplicate_of_title: str | None = None
+    # Stand der KI-Ablage fuer dieses Dokument, falls sie es schon gesehen hat.
+    ai_filing: AiFilingOutcome | None = None
 
 
 class HouseholdDocumentListItem(HouseholdDocument):
@@ -131,6 +162,10 @@ class HouseholdDocumentSummary(BaseModel):
     inbox_waiting: int
     inbox_failed: int
     failed: int
+    # Offene Vorschlaege "moeglicher Gesundheitsbeleg".
+    health_suggested: int = 0
+    # Als Duplikat ausgeblendete Dokumente.
+    duplicates: int = 0
 
 
 class HouseholdDocumentRef(BaseModel):
@@ -156,6 +191,10 @@ class HouseholdDocumentLink(BaseModel):
     created_at: datetime
 
 
+class HouseholdDocumentHealthPerson(BaseModel):
+    person_id: UUID
+
+
 class HouseholdDocumentLinkCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -177,6 +216,20 @@ class HouseholdDocumentFilingCollectionSuggestion(BaseModel):
     reason: Literal["tag", "title", "text", "rule"]
 
 
+class HouseholdDocumentHealthCandidate(BaseModel):
+    person_id: UUID
+    display_name: str
+
+
+class HouseholdDocumentFilingHealthSuggestion(BaseModel):
+    """Moeglicher Gesundheitsbeleg. candidates enthaelt nur Personen, deren
+    Belege der Nutzer verwalten darf; person_id ist die Vorauswahl."""
+
+    person_id: UUID | None = None
+    candidates: list[HouseholdDocumentHealthCandidate] = Field(default_factory=list)
+    document_type: str | None = None
+
+
 class HouseholdDocumentFilingSuggestions(BaseModel):
     """Schnelle Vorschlaege aus bereits gelesenen Daten, ohne Modellaufruf."""
 
@@ -184,6 +237,7 @@ class HouseholdDocumentFilingSuggestions(BaseModel):
     tags: DocumentTags = Field(default_factory=list)
     link: HouseholdDocumentFilingLinkSuggestion | None = None
     collections: list[HouseholdDocumentFilingCollectionSuggestion] = Field(default_factory=list)
+    health_person: HouseholdDocumentFilingHealthSuggestion | None = None
 
 
 class HouseholdDocumentReviewChanges(BaseModel):
@@ -196,6 +250,8 @@ class HouseholdDocumentReviewChanges(BaseModel):
     add_tags: DocumentTags = Field(default_factory=list)
     link: HouseholdDocumentLinkCreate | None = None
     collection_ids: list[UUID] = Field(default_factory=list, max_length=10)
+    # Nur auf ausdrueckliche Auswahl: als Gesundheitsbeleg dieser Person ablegen.
+    health_person_id: UUID | None = None
 
 
 class HouseholdDocumentReviewRequest(BaseModel):

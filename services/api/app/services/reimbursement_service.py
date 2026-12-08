@@ -118,7 +118,9 @@ async def list_people(session: AsyncSession, household_id: UUID) -> list[Insured
         await session.execute(
             text(
                 "select id, display_name, birth_date, linked_user_id, is_active, "
-                "created_at, updated_at from health_insured_persons "
+                "created_at, updated_at, "
+                "coalesce(health_can_manage_person(id), false) as can_manage "
+                "from health_insured_persons "
                 "where household_id = :household_id and is_active order by lower(display_name)"
             ),
             {"household_id": str(household_id)},

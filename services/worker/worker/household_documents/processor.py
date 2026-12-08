@@ -9,10 +9,15 @@ Ablauf je Dokument:
    Bedingungen wie dort, weil es derselbe Code ist.
 3. Dokumenttyp: zuerst die Stichwortregeln (rules.py); ist die Regel unsicher
    und die KI an, entscheidet das Modell. Eine Nutzerangabe gewinnt immer.
-4. Vertragsfelder nur bei contract, price_change, policy und nur mit KI
+4. Gesundheitsbeleg? (health_detection.py, ohne KI). Ein sicherer Treffer
+   wird als Erstattungsbeleg uebernommen, ein unsicherer vorgeschlagen
+   (health_bridge.py) - in derselben Transaktion wie der Status ready, damit
+   der Text nie als allgemeines Dokument sichtbar ist. Gesundheitsbelege gehen
+   nicht an das Vertragsfeld-Modell; ihre Auslese macht die PKV-Pipeline.
+5. Vertragsfelder nur bei contract, price_change, policy und nur mit KI
    (worker/ai/household_document_fields.py). Ohne KI: Status ready mit Text,
    Felder ausdruecklich leer, keine Fehlermeldung.
-5. Fundstellen: Suche des Zitats bzw. Werts in den gelesenen Woertern
+6. Fundstellen: Suche des Zitats bzw. Werts in den gelesenen Woertern
    (evidence.py) - Koordinaten des Modells werden nie uebernommen.
 
 Der Worker verbindet sich ohne RLS (worker/db.py); jede Anweisung filtert
@@ -33,6 +38,7 @@ from app import llm
 from app.core.config import get_settings
 from app.llm import reasons
 from app.schemas.household_document import CONTRACT_FIELD_KEYS, FIELD_DOC_TYPES, ContractFields
+from app.services import household_document_duplicates as duplicates
 from app.services.household_document_storage import (
     HouseholdDocumentStorage,
     HouseholdDocumentStorageError,
@@ -44,7 +50,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from worker.ai import household_document_fields as model_fields
 from worker.health_documents import reading
 from worker.health_documents.processor import _ModelContext, _read_pages
-from worker.household_documents import evidence, rules
+from worker.household_documents import evidence, health_bridge, rules
 
 logger = logging.getLogger(__name__)
 
@@ -226,7 +232,8 @@ async def _claim(session: AsyncSession, document_id: UUID) -> Row[Any] | None:
             text(
                 "update household_documents set status = 'processing', error = null "
                 "where id = :id and status = 'pending' "
-                "returning id, household_id, storage_key, mime_type, doc_type, doc_type_source"
+                "returning id, household_id, storage_key, mime_type, doc_type, doc_type_source, "
+                "health_person_id, health_detection, uploaded_by, original_filename, title"
             ),
             {"id": str(document_id)},
         )
@@ -283,7 +290,9 @@ async def _store_pages(
     )
 
 
-async def _run(session: AsyncSession, row: Row[Any]) -> None:
+async def _run(session: AsyncSession, row: Row[Any]) -> health_bridge.Applied | None:
+    """Liest und bewertet das Dokument. Liefert das Ergebnis der
+    Gesundheitserkennung, falls sie lief."""
     household_id = UUID(str(row.household_id))
     document_id = UUID(str(row.id))
     content = await HouseholdDocumentStorage(get_settings()).get(str(row.storage_key))
@@ -299,9 +308,32 @@ async def _run(session: AsyncSession, row: Row[Any]) -> None:
     final_type = user_type or (guess.doc_type if guess.confident else None)
     warnings: list[str] = list(read_warnings)
 
+    # Ein Upload aus Erstattungen traegt den Marker schon; sonst entscheidet
+    # die Erkennung. Beides vor dem Modellaufruf: ein Gesundheitsbeleg geht
+    # nicht an das Vertragsfeld-Modell.
+    detection = None
+    if health_bridge.should_detect(row.health_person_id, row.health_detection):
+        detection = health_bridge.detect(
+            texts,
+            await health_bridge.load_context(session, household_id),
+            filename=str(row.original_filename or ""),
+            title=str(row.title or ""),
+            page_count=len(pages),
+            user_doc_type=user_type,
+            # Hochgeladen in eine Quellakte fuer Erstattungen?
+            designated=await health_bridge.in_source_folder(session, household_id, document_id),
+        )
+    health_document = row.health_person_id is not None or (
+        detection is not None and detection.is_health
+    )
+
     reply: model_fields.ModelReply | None = None
     ai_on = context is not None
-    if context is not None and (final_type is None or final_type in FIELD_DOC_TYPES):
+    if (
+        context is not None
+        and not health_document
+        and (final_type is None or final_type in FIELD_DOC_TYPES)
+    ):
         if context.target is None:
             reply = model_fields.ModelReply(None, reason=context.unavailable)
         else:
@@ -321,7 +353,10 @@ async def _run(session: AsyncSession, row: Row[Any]) -> None:
     values = empty_fields() if effective_type in FIELD_DOC_TYPES else {}
     evidence_map: dict[str, Any] = {"_pages": evidence.page_summaries(pages)}
     model_name = reply.model_name if reply is not None else None
-    if not ai_on:
+    if health_document:
+        values = {}
+        status, reason = "skipped", "health_document"
+    elif not ai_on:
         status, reason = "skipped", reasons.AI_DISABLED
     elif effective_type not in FIELD_DOC_TYPES:
         status, reason = "skipped", "not_applicable"
@@ -341,6 +376,8 @@ async def _run(session: AsyncSession, row: Row[Any]) -> None:
 
     document_date = rules.guess_document_date(texts[0] if texts else "")
     await _store_pages(session, household_id, document_id, pages)
+    # Gleicher Inhalt = deterministisches Duplikat (household_document_duplicates).
+    digest = duplicates.content_digest(texts)
     await session.execute(
         text(
             "update household_documents set status = 'ready', error = null, "
@@ -350,10 +387,15 @@ async def _run(session: AsyncSession, row: Row[Any]) -> None:
             "doc_type = case when doc_type_source = 'user' then doc_type else :doc_type end, "
             "doc_type_source = case when doc_type_source = 'user' then doc_type_source "
             "  else :doc_type_source end, "
-            "document_date = coalesce(document_date, :document_date) "
+            "document_date_source = case when document_date is null "
+            "  and cast(:document_date as date) is not null then 'rule' "
+            "  else document_date_source end, "
+            "document_date = coalesce(document_date, :document_date), "
+            "content_digest = :digest "
             "where id = :id and household_id = :household_id"
         ),
         {
+            "digest": digest,
             "page_count": len(pages),
             "text": full_text,
             "strip_from": _STRIP_POSITIONS_FROM,
@@ -387,6 +429,26 @@ async def _run(session: AsyncSession, row: Row[Any]) -> None:
             "warnings": json.dumps(list(dict.fromkeys(warnings)), ensure_ascii=False),
         },
     )
+    if detection is None:
+        return None
+    return await health_bridge.apply(
+        session,
+        household_id=household_id,
+        document_id=document_id,
+        uploaded_by=UUID(str(row.uploaded_by)) if row.uploaded_by else None,
+        detection=detection,
+    )
+
+
+def _wake_ai_queue(household_id: UUID) -> None:
+    """Weckt die KI-Warteschlange fuer die eben eingereihte PKV-Auslese.
+    Klappt das nicht, weckt recover_ai_task_queues sie binnen einer Minute."""
+    try:
+        from worker.actors import drain_ai_task_queue
+
+        drain_ai_task_queue.send(str(household_id))
+    except Exception:
+        logger.warning("KI-Warteschlange nicht sofort geweckt", exc_info=True)
 
 
 async def process_document(session: AsyncSession, document_id: UUID) -> str:
@@ -397,8 +459,10 @@ async def process_document(session: AsyncSession, document_id: UUID) -> str:
     if row is None:
         return "skipped"
     try:
-        await _run(session, row)
+        applied = await _run(session, row)
         await session.commit()
+        if applied is not None and applied.task_enqueued:
+            _wake_ai_queue(UUID(str(row.household_id)))
         return "ready"
     except Exception as exc:
         await session.rollback()

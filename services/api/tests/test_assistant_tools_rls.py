@@ -79,8 +79,7 @@ EXPECTED_TOOLS = [
     "reimbursements_overview",
     "reimbursement_cases",
     "reimbursement_case",
-    "reimbursement_folders",
-    "reimbursement_folder_documents",
+    "reimbursement_documents",
     "insurance_policies",
     "insurance_policy",
     "insurance_claims",
@@ -234,8 +233,10 @@ def world() -> dict[str, Any]:
     )
     assert person_a.status_code == 201, person_a.text
     folder_a = client.post(
-        "/v1/reimbursements/document-folders",
-        json={"insured_person_id": person_a.json()["id"], "name": "Belege A"},
+        "/v1/documents/collections",
+        json={
+            "name": "Belege A", "kind": "manual", "health_person_id": person_a.json()["id"],
+        },
         headers=headers_a,
     )
     assert folder_a.status_code == 201, folder_a.text
@@ -378,7 +379,7 @@ def _args_for(world: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "transaction": {"id": world["tx_small"]},
         "budget": {"year": UNPLANNED_YEAR, "month": UNPLANNED_MONTH},
         "reimbursement_case": {"id": world["case_a"]},
-        "reimbursement_folder_documents": {"folder_id": world["folder_a"]},
+        "reimbursement_documents": {"collection_id": world["folder_a"]},
         "insurance_policy": {"id": world["policy_a"]},
         "document_passages_search": {"q": "Vertrag"},
         "document_read": {"id": world["document_a"]},
@@ -594,9 +595,13 @@ async def test_non_member_sees_nothing_even_with_household_a_context(
     assert _rows(contracts) == []
     goals = await _run("goals", household_a, user, {})
     assert _rows(goals) == []
-    assert _rows(await _run("reimbursement_folders", household_a, user, {})) == []
+    assert _rows(await _run("reimbursement_documents", household_a, user, {})) == []
+    assert all(
+        "Belege A" not in repr(row)
+        for row in _rows(await _run("document_collections", household_a, user, {}))
+    )
     private_folder = await _run(
-        "reimbursement_folder_documents", household_a, user, {"folder_id": world["folder_a"]}
+        "reimbursement_documents", household_a, user, {"collection_id": world["folder_a"]}
     )
     assert private_folder.status == "rejected" and private_folder.links == ()
     projects = await _run("projects", household_a, user, {})

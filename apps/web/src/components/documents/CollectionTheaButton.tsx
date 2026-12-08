@@ -17,7 +17,7 @@ export function CollectionTheaButton({ collectionId, collectionName }: Collectio
       className="btn-secondary"
       onClick={() =>
         askThea(
-          `Nutze ausschließlich die Sammlung ${JSON.stringify(collectionName)} (collection_id: ${collectionId}). Was steht in den darin abgelegten Dokumenten? Gib mir eine Übersicht mit Quellen und Seitenzahlen. Wenn etwas fehlt, sag es offen und suche nicht außerhalb der Sammlung.`,
+          `Nutze ausschließlich die Akte ${JSON.stringify(collectionName)} samt Unterakten (collection_id: ${collectionId}). Was steht in den darin abgelegten Dokumenten? Gib mir eine Übersicht mit Quellen und Seitenzahlen. Wenn etwas fehlt, sag es offen und suche nicht außerhalb der Akte.`,
         )
       }
     >

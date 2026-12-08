@@ -18,6 +18,8 @@ import type {
 import { formatMinorUnitsAsEuro, parseAmountToMinorUnits } from "../../lib/money";
 import { isAiReasonCode } from "../../lib/aiReasons";
 import { AiReasonNotice } from "../AiReasonNotice";
+import { receiptLabel } from "../../lib/reimbursementCollections";
+import { ReceiptCollections } from "./ReceiptCollections";
 import type { ReimbursementDocumentView } from "../../pages/ReimbursementsPage";
 
 export interface DocumentInspectorProps {
@@ -35,7 +37,11 @@ export interface DocumentInspectorProps {
   deletePending: boolean;
   onConfirm: (data: ExtractedDocumentData) => void;
   onReprocess: () => void;
+  /** Bei Belegen aus Dokumente: nur aus Erstattungen entfernen, das Original bleibt. */
   onDelete: () => void;
+  /** Löscht das Original in Dokumente samt Erstattungsbeleg (nur bei Belegen aus Dokumente). */
+  onDeleteOriginal?: () => void;
+  deleteOriginalPending?: boolean;
   /** Vorschläge, zu welchem Vorgang das Dokument gehört. */
   caseCandidates: ReimbursementCaseCandidate[];
   caseCandidatesLoading: boolean;
@@ -760,6 +766,8 @@ export function DocumentInspector({
   onConfirm,
   onReprocess,
   onDelete,
+  onDeleteOriginal,
+  deleteOriginalPending = false,
   caseCandidates,
   caseCandidatesLoading,
   linkedCaseLabel,
@@ -775,7 +783,10 @@ export function DocumentInspector({
   linkedCase,
   focusField = null,
 }: DocumentInspectorProps) {
-  const [deleteArmed, setDeleteArmed] = useState(false);
+  // "remove" nimmt den Beleg aus Erstattungen, "original" loescht die Datei in Dokumente.
+  const [deleteArmed, setDeleteArmed] = useState<false | "remove" | "original">(false);
+  const dmsDocumentId = document.household_document_id ?? null;
+  const label = receiptLabel(document);
   const [location, setLocation] = useState<FieldLocation | null>(null);
   const [locationMessage, setLocationMessage] = useState<string | null>(null);
   const previewRef = useRef<HTMLElement>(null);
@@ -834,10 +845,7 @@ export function DocumentInspector({
 
   return (
     <LocateContext.Provider value={locate}>
-      <article
-        className="reimbursement-inspector"
-        aria-label={`Dokument ${document.original_filename}`}
-      >
+      <article className="reimbursement-inspector" aria-label={`Dokument ${label}`}>
         <div className="reimbursement-inspector-actions">
           <button type="button" className="btn-secondary" onClick={showOriginal}>
             Zum Original
@@ -855,33 +863,83 @@ export function DocumentInspector({
               In neuem Tab
             </a>
           )}
-          {deleteArmed ? (
+          {dmsDocumentId && (
+            <a
+              className="btn-secondary"
+              href={`/dokumente?document_id=${encodeURIComponent(dmsDocumentId)}`}
+            >
+              In Dokumente öffnen
+            </a>
+          )}
+          {deleteArmed === "original" ? (
             <span
               className="reimbursement-inspector-danger"
               role="group"
-              aria-label="Löschen bestätigen"
+              aria-label="Original löschen bestätigen"
             >
-              <strong>Wirklich löschen?</strong>
+              <strong>
+                Original in Dokumente löschen? Auslese und Vorgangsbezug entfallen mit.
+              </strong>
+              <button
+                type="button"
+                className="btn-danger"
+                onClick={onDeleteOriginal}
+                disabled={deleteOriginalPending}
+              >
+                {deleteOriginalPending ? "Wird gelöscht …" : "Ja, endgültig"}
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setDeleteArmed(false)}>
+                Abbrechen
+              </button>
+            </span>
+          ) : deleteArmed === "remove" ? (
+            <span
+              className="reimbursement-inspector-danger"
+              role="group"
+              aria-label={dmsDocumentId ? "Entfernen bestätigen" : "Löschen bestätigen"}
+            >
+              <strong>
+                {dmsDocumentId
+                  ? "Aus Erstattungen entfernen? Das Original bleibt in Dokumente; aus Akten für Erstattungen wird es herausgenommen, damit es nicht wiederkommt."
+                  : "Wirklich löschen?"}
+              </strong>
               <button
                 type="button"
                 className="btn-danger"
                 onClick={onDelete}
                 disabled={deletePending}
               >
-                {deletePending ? "Wird gelöscht …" : "Ja, endgültig"}
+                {deletePending
+                  ? dmsDocumentId
+                    ? "Wird entfernt …"
+                    : "Wird gelöscht …"
+                  : dmsDocumentId
+                    ? "Ja, entfernen"
+                    : "Ja, endgültig"}
               </button>
               <button type="button" className="btn-secondary" onClick={() => setDeleteArmed(false)}>
                 Abbrechen
               </button>
             </span>
           ) : (
-            <button
-              type="button"
-              className="reimbursement-inspector-delete"
-              onClick={() => setDeleteArmed(true)}
-            >
-              Löschen
-            </button>
+            <>
+              <button
+                type="button"
+                className="reimbursement-inspector-delete"
+                onClick={() => setDeleteArmed("remove")}
+              >
+                {dmsDocumentId ? "Aus Erstattungen entfernen" : "Löschen"}
+              </button>
+              {dmsDocumentId && onDeleteOriginal && (
+                <button
+                  type="button"
+                  className="reimbursement-inspector-delete"
+                  onClick={() => setDeleteArmed("original")}
+                >
+                  Original löschen
+                </button>
+              )}
+            </>
           )}
         </div>
 
@@ -951,6 +1009,13 @@ export function DocumentInspector({
           )}
         </section>
 
+        {dmsDocumentId && (
+          <ReceiptCollections
+            householdDocumentId={dmsDocumentId}
+            insuredPersonId={document.insured_person_id}
+          />
+        )}
+
         <section
           ref={previewRef}
           tabIndex={-1}
@@ -986,13 +1051,13 @@ export function DocumentInspector({
                 hidden={Boolean(location && loadPage)}
                 className="reimbursement-inspector-frame"
                 src={location ? `${fileUrl}#page=${location.page_number}` : fileUrl}
-                title={`Original ${document.original_filename}`}
+                title={`Original ${label}`}
               />
             ) : (
               <img
                 className="reimbursement-inspector-image"
                 src={location ? `${fileUrl}#page=${location.page_number}` : fileUrl}
-                alt={`Original ${document.original_filename}`}
+                alt={`Original ${label}`}
               />
             )
           ) : (

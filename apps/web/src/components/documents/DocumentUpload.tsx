@@ -15,7 +15,6 @@ import {
   DOCUMENT_ACCEPT,
   DOC_TYPES,
   DOC_TYPE_LABEL,
-  addDocumentToCollection,
   documentErrorMessage,
   documentsQueryKey,
   uploadDocument,
@@ -118,25 +117,18 @@ export function DocumentUpload({
         if (!key) continue;
         patch(key, { state: "uploading" });
         try {
+          // Mit Akte legt der Server die Mitgliedschaft in derselben Transaktion an.
           const result = await uploadDocument(token, householdId, file, {
             docType: docType || null,
             entityType,
             entityId,
+            collectionId,
           });
-          let collectionError: string | null = null;
-          if (collectionId) {
-            try {
-              await addDocumentToCollection(token, householdId, collectionId, result.document.id);
-            } catch (failure) {
-              // Der eigentliche Upload war erfolgreich. Kein erneutes Hochladen nötig.
-              collectionError = `Datei hochgeladen, aber nicht zur Akte hinzugefügt: ${documentErrorMessage(failure)}`;
-            }
-          }
           patch(key, {
             state: "done",
             documentId: result.document.id,
             duplicates: result.duplicate ? result.duplicates : [],
-            error: collectionError,
+            error: null,
           });
           onUploaded?.(result);
         } catch (failure) {

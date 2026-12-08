@@ -19,6 +19,13 @@ Arten und der Endpunkt, den die Web-App beim Uebernehmen ruft:
   link_document           POST /v1/documents/{document_id}/links
   add_document_to_collection  PUT /v1/documents/collections/{collection_id}/documents/{document_id}
   file_document           POST /v1/documents/review
+  start_document_filing   POST /v1/documents/ai-filing/requests
+  move_documents_to_collection  POST /v1/documents/organize/move
+
+start_document_filing ist der Weg, auf dem Thea Akten-Strukturen anlegen und
+einsortieren laesst: die KI-Ablage im Hintergrund waehlt Pfade und Titel,
+nicht das Modell im Chat; jede Aenderung ist im Journal und
+zuruecknehmbar. Die Karte nennt nur Zahlen und Namen aus der Datenbank.
 
 Die Pruefungen spiegeln die des Endpunkts und nutzen, wo es sie gibt, seine
 lesenden Varianten (resolve_category_id, build_reassign_preview,
@@ -46,6 +53,7 @@ from app.assistant.tools.args import (
     optional_int_arg,
     shown,
     uuid_arg,
+    uuid_list_arg,
 )
 from app.assistant.tools.base import (
     ToolArgs,
@@ -57,12 +65,18 @@ from app.assistant.tools.base import (
     ToolSpec,
     mask_text,
 )
+from app.assistant.tools.documents import collection_path
+from app.assistant.tools.reimbursements import LINK_ROWS_MAX
+from app.schemas.household_document_ai import FILING_REQUEST_MAX_DOCUMENTS, DocumentFilingRequest
+from app.schemas.household_document_collection import HouseholdDocumentCollection
 from app.schemas.reimbursements import DocumentCaseLink, ReimbursementCase
 from app.services import (
+    ai_settings_service,
     category_service,
     contract_service,
     health_document_service,
     household_document_collection_service,
+    household_document_filing_runs,
     household_document_filing_service,
     household_document_queries,
     reimbursement_decisions,
@@ -76,6 +90,8 @@ LINK_DOCUMENT_CASE: Final = "link_document_case"
 LINK_DOCUMENT: Final = "link_document"
 ADD_DOCUMENT_TO_COLLECTION: Final = "add_document_to_collection"
 FILE_DOCUMENT: Final = "file_document"
+START_DOCUMENT_FILING: Final = "start_document_filing"
+MOVE_DOCUMENTS_TO_COLLECTION: Final = "move_documents_to_collection"
 
 KINDS: Final[tuple[str, ...]] = (
     SET_CATEGORY,
@@ -85,6 +101,8 @@ KINDS: Final[tuple[str, ...]] = (
     LINK_DOCUMENT,
     ADD_DOCUMENT_TO_COLLECTION,
     FILE_DOCUMENT,
+    START_DOCUMENT_FILING,
+    MOVE_DOCUMENTS_TO_COLLECTION,
 )
 
 # Pflicht-IDs je Art (in dieser Reihenfolge geprueft) und optionale Felder.
@@ -96,10 +114,15 @@ _REQUIRED: Final[dict[str, tuple[str, ...]]] = {
     LINK_DOCUMENT: ("document_id", "entity_type", "entity_id"),
     ADD_DOCUMENT_TO_COLLECTION: ("collection_id", "document_id"),
     FILE_DOCUMENT: ("document_id",),
+    # Genau eine Auswahl (document_ids, collection_id oder inbox) - prueft der Baustein.
+    START_DOCUMENT_FILING: (),
+    MOVE_DOCUMENTS_TO_COLLECTION: ("document_ids", "collection_id"),
 }
 _OPTIONAL: Final[dict[str, tuple[str, ...]]] = {
     LINK_DOCUMENT_CASE: ("item_index",),
     FILE_DOCUMENT: ("with_link", "with_collections"),
+    START_DOCUMENT_FILING: ("document_ids", "collection_id", "include_subfolders", "inbox"),
+    MOVE_DOCUMENTS_TO_COLLECTION: ("from_collection_id",),
 }
 _ARGS: Final = (
     "kind",
@@ -114,6 +137,10 @@ _ARGS: Final = (
     "collection_id",
     "with_link",
     "with_collections",
+    "document_ids",
+    "include_subfolders",
+    "inbox",
+    "from_collection_id",
 )
 
 # Ziele von link_document (Haushaltsdokument -> Fachobjekt) und ihr Name.
@@ -703,30 +730,31 @@ async def _add_document_to_collection(ctx: ToolContext, args: ToolArgs) -> ToolP
             ctx.session, ctx.household_id, document_id
         )
     except HTTPException as exc:
-        if exc.status_code == 404:
+        if exc.status_code in (403, 404):
             raise ToolRejected(
-                "Dokument oder Sammlung ist nicht verfügbar. Gültige IDs liefern "
+                "Dokument oder Akte ist nicht verfügbar. Gültige IDs liefern "
                 "documents_search und document_collections."
             ) from None
         raise
     if collection.kind != "manual":
         raise ToolRejected(
-            "Die Sammlung ist automatisch (smart). Ihre Dokumente werden durch die "
+            "Die Akte ist intelligent (smart). Ihre Dokumente werden durch die "
             "gespeicherten Filter bestimmt; eine manuelle Ablage ist nicht möglich."
         )
     existing = await household_document_collection_service.list_collections(
         ctx.session, ctx.household_id, document_id=document_id
     )
     title = _name(defuse(document.title), "Dokument")
-    name = _name(defuse(collection.name), "Sammlung")
+    name = collection_path(collection) or "Akte"
     if any(item.id == collection.id for item in existing):
         return _no_card(f'Das Dokument "{title}" liegt bereits in "{name}".')
+    _require_same_scope(collection, [document.health_person_id], title)
     return ToolProposal(
         kind=ADD_DOCUMENT_TO_COLLECTION,
         title=f'Dokument "{title}" in "{name}" ablegen',
         explanation=(
-            "Das Original und alle bisherigen Sammlungen und Verknüpfungen bleiben erhalten. "
-            f'Danach erscheint das Dokument zusätzlich in der Sammlung "{name}".'
+            "Das Original und alle bisherigen Akten und Verknüpfungen bleiben erhalten. "
+            f'Danach erscheint das Dokument zusätzlich in der Akte "{name}".'
         ),
         params={
             "path": {
@@ -870,6 +898,282 @@ async def _file_document(ctx: ToolContext, args: ToolArgs) -> ToolProposal | Too
     )
 
 
+def _require_same_scope(
+    collection: HouseholdDocumentCollection, person_ids: list[UUID | None], title: str
+) -> None:
+    """Eine private Akte nimmt nur Belege ihrer Person auf (Trigger
+    household_document_members_scope_check) - sonst scheitert Uebernehmen."""
+    if collection.health_person_id is None:
+        return
+    if any(person_id != collection.health_person_id for person_id in person_ids):
+        raise ToolRejected(
+            f"„{title}“ gehört nicht zur Person der privaten Akte. Eine private Akte nimmt "
+            "nur Belege dieser Person auf; die Person ordnet der Nutzer auf der "
+            "Dokumentseite zu."
+        )
+
+
+async def _collection_or_reject(
+    ctx: ToolContext, collection_id: UUID
+) -> HouseholdDocumentCollection:
+    try:
+        return await household_document_collection_service.get_collection(
+            ctx.session, ctx.household_id, collection_id
+        )
+    except HTTPException as exc:
+        if exc.status_code in (403, 404):
+            raise ToolRejected(
+                f"Eine Akte {collection_id} ist nicht verfügbar. Gültige IDs liefert "
+                "document_collections."
+            ) from None
+        raise
+
+
+def _documents_word(count: int) -> str:
+    return "1 Dokument" if count == 1 else f"{count} Dokumente"
+
+
+async def _document_rows(ctx: ToolContext, document_ids: list[UUID]) -> list[Row[Any]]:
+    """Die genannten Dokumente, die der Nutzer verwalten darf (RLS und
+    household_document_visible wie beim Endpunkt), in der Reihenfolge der Anfrage."""
+    rows = (
+        await ctx.session.execute(
+            text(
+                "select d.id, d.title, d.health_person_id from household_documents d "
+                "where d.household_id = :household_id and d.id = any(cast(:ids as uuid[])) "
+                "and household_document_visible(d.id, true)"
+            ),
+            {"household_id": str(ctx.household_id), "ids": [str(item) for item in document_ids]},
+        )
+    ).all()
+    by_id = {UUID(str(row.id)): row for row in rows}
+    return [by_id[item] for item in document_ids if item in by_id]
+
+
+async def _start_document_filing(ctx: ToolContext, args: ToolArgs) -> ToolProposal | ToolReply:
+    """KI-Ablage fuer eine Auswahl anstossen: Titel, Tags, Typ, Datum, Akten
+    (auch neue Unterakten) setzt danach der Hintergrund-Task, rücknehmbar."""
+    document_ids = uuid_list_arg(
+        args, "document_ids", source="documents_search", maximum=FILING_REQUEST_MAX_DOCUMENTS
+    )
+    collection_id = (
+        uuid_arg(args, "collection_id", source="document_collections")
+        if args.get("collection_id") is not None
+        else None
+    )
+    inbox = bool_arg(args, "inbox", default=False)
+    include_subfolders = bool_arg(args, "include_subfolders", default=True)
+    if sum((bool(document_ids), collection_id is not None, inbox)) != 1:
+        raise ToolRejected(
+            "Genau eine Auswahl angeben: document_ids (aus documents_search), collection_id "
+            "(Akte aus document_collections, optional include_subfolders) oder inbox=true "
+            "(Posteingang)."
+        )
+    if args.get("include_subfolders") is not None and collection_id is None:
+        raise ToolRejected("include_subfolders gibt es nur zusammen mit collection_id.")
+    settings = await ai_settings_service.resolve(ctx.session, ctx.household_id)
+    if not settings.is_enabled:
+        raise ToolRejected(
+            "Die KI ist in diesem Haushalt ausgeschaltet; die KI-Ablage läuft erst, wenn "
+            "sie in den Einstellungen (KI) eingeschaltet ist. Sag das dem Nutzer."
+        )
+    card_links: list[ToolLink] = []
+    if document_ids:
+        rows = await _document_rows(ctx, document_ids)
+        if not rows:
+            raise ToolRejected(
+                "Keines der genannten Dokumente ist verfügbar oder verwaltbar. Gültige IDs "
+                "liefert documents_search."
+            )
+        document_ids = [UUID(str(row.id)) for row in rows]
+        if len(rows) == 1:
+            subject = f"„{_name(defuse(rows[0].title), 'Dokument')}“"
+        else:
+            subject = _documents_word(len(rows))
+        if len(rows) <= LINK_ROWS_MAX:
+            card_links.extend(
+                links.household_document(row.id, _name(defuse(row.title), "Dokument"))
+                for row in rows
+            )
+        payload = DocumentFilingRequest(document_ids=document_ids)
+    elif collection_id is not None:
+        collection = await _collection_or_reject(ctx, collection_id)
+        name = collection_path(collection) or "Akte"
+        subject = f"Akte „{name}“" + (" samt Unterakten" if include_subfolders else "")
+        card_links.append(links.document_collection(collection.id, name))
+        payload = DocumentFilingRequest(
+            collection_id=collection_id, include_subfolders=include_subfolders
+        )
+    else:
+        subject = "den Posteingang"
+        card_links.append(links.documents_home("Posteingang"))
+        payload = DocumentFilingRequest(inbox=True)
+
+    counted = await household_document_filing_runs.count_requestable(
+        ctx.session, ctx.household_id, payload
+    )
+    if counted.documents == 0:
+        return ToolReply(
+            text=(
+                f"Für {subject} gibt es nichts, was die KI-Ablage jetzt bearbeiten kann "
+                "(fertig gelesen, kein Duplikat, Person entschieden, verwaltbar). Keine "
+                "Karte angelegt."
+            )
+        )
+    sentences = [
+        f"Die KI-Ablage liest {_documents_word(counted.documents)} im Hintergrund, setzt "
+        "Titel, Tags, Typ und Datum, sortiert in passende Akten ein und legt bei Bedarf neue "
+        "(Unter-)Akten an.",
+        "Von Hand gesetzte Werte und eigene Ablagen bleiben. Jede Änderung lässt sich pro "
+        "Dokument oder für den ganzen Lauf zurücknehmen.",
+    ]
+    if counted.health_documents:
+        sentences.append(
+            f"Darunter {counted.health_documents} Gesundheitsbeleg"
+            f"{'' if counted.health_documents == 1 else 'e'}; die KI liest auch deren Text, "
+            "neue Akten dafür sind privat."
+        )
+    if counted.documents > FILING_REQUEST_MAX_DOCUMENTS:
+        sentences.append(
+            f"Ein Lauf nimmt höchstens {FILING_REQUEST_MAX_DOCUMENTS} Dokumente; den Rest "
+            "erfasst eine weitere Anfrage."
+        )
+    body = payload.model_dump(mode="json", exclude_defaults=True)
+    if collection_id is not None:
+        body["include_subfolders"] = include_subfolders
+    return ToolProposal(
+        kind=START_DOCUMENT_FILING,
+        title=f"KI-Ablage für {subject} starten",
+        explanation=" ".join(sentences),
+        params={"path": {}, "body": body},
+        links=links.dedupe(card_links) or (links.documents_home(),),
+    )
+
+
+async def _move_documents_to_collection(
+    ctx: ToolContext, args: ToolArgs
+) -> ToolProposal | ToolReply:
+    """Dokumente in eine vorhandene manuelle Akte legen, optional aus einer
+    anderen heraus (verschieben). Nur IDs - neue Akten legt die KI-Ablage an."""
+    document_ids = uuid_list_arg(
+        args, "document_ids", source="documents_search", maximum=FILING_REQUEST_MAX_DOCUMENTS
+    )
+    if not document_ids:
+        raise ToolRejected("'document_ids' fehlt. Gültige IDs liefert documents_search.")
+    target = await _collection_or_reject(
+        ctx, uuid_arg(args, "collection_id", source="document_collections")
+    )
+    if target.kind != "manual":
+        raise ToolRejected(
+            "Die Zielakte ist intelligent (smart). Ihre Dokumente bestimmen die gespeicherten "
+            "Filter; nimm eine manuelle Akte."
+        )
+    source = None
+    if args.get("from_collection_id") is not None:
+        source = await _collection_or_reject(
+            ctx, uuid_arg(args, "from_collection_id", source="document_collections")
+        )
+        if source.kind != "manual":
+            raise ToolRejected(
+                "Aus einer intelligenten Akte lässt sich nichts herausnehmen; lass "
+                "from_collection_id weg."
+            )
+        if source.id == target.id:
+            source = None
+    rows = await _document_rows(ctx, document_ids)
+    if not rows:
+        raise ToolRejected(
+            "Keines der genannten Dokumente ist verfügbar oder verwaltbar. Gültige IDs "
+            "liefert documents_search."
+        )
+    target_name = collection_path(target) or "Akte"
+    foreign = [
+        row
+        for row in rows
+        if target.health_person_id is not None and row.health_person_id != target.health_person_id
+    ]
+    candidates = [row for row in rows if row not in foreign]
+    if not candidates:
+        _require_same_scope(
+            target, [row.health_person_id for row in rows], _name(defuse(rows[0].title), "Dokument")
+        )
+    memberships = {
+        (str(row.collection_id), str(row.document_id))
+        for row in (
+            await ctx.session.execute(
+                text(
+                    "select m.collection_id, m.document_id "
+                    "from household_document_collection_members m "
+                    "where m.household_id = :household_id "
+                    "and m.collection_id = any(cast(:collections as uuid[])) "
+                    "and m.document_id = any(cast(:ids as uuid[]))"
+                ),
+                {
+                    "household_id": str(ctx.household_id),
+                    "collections": [str(target.id), *([str(source.id)] if source else [])],
+                    "ids": [str(row.id) for row in candidates],
+                },
+            )
+        ).all()
+    }
+
+    def done(row: Row[Any]) -> bool:
+        in_target = (str(target.id), str(row.id)) in memberships
+        in_source = source is not None and (str(source.id), str(row.id)) in memberships
+        return in_target and not in_source
+
+    movable = [row for row in candidates if not done(row)]
+    already = len(candidates) - len(movable)
+    if not movable:
+        if len(candidates) == 1:
+            title = _name(defuse(candidates[0].title), "Dokument")
+            return _no_card(f"„{title}“ liegt bereits in „{target_name}“.")
+        return _no_card(f"Die {len(candidates)} Dokumente liegen bereits in „{target_name}“.")
+    verb = "verschieben" if source is not None else "ablegen"
+    if len(movable) == 1:
+        subject = f"Dokument „{_name(defuse(movable[0].title), 'Dokument')}“"
+    else:
+        subject = _documents_word(len(movable))
+    sentences = [f"Danach liegt {'es' if len(movable) == 1 else 'jedes'} in „{target_name}“"]
+    if source is not None:
+        source_name = collection_path(source) or "Akte"
+        sentences[0] += f" und nicht mehr in „{source_name}“."
+    else:
+        sentences[0] += "; weitere Akten bleiben."
+    sentences.append(
+        "Dokumente aus dem Posteingang gelten danach als abgelegt. Verknüpfungen bleiben."
+    )
+    if already:
+        sentences.append(f"Schon dort: {_documents_word(already)}.")
+    if foreign:
+        sentences.append(
+            f"Nicht dabei: {_documents_word(len(foreign))} einer anderen Person - die private "
+            "Akte nimmt nur Belege ihrer Person auf."
+        )
+    missing = len(document_ids) - len(rows)
+    if missing:
+        sentences.append(f"Nicht verfügbar oder nicht verwaltbar: {_documents_word(missing)}.")
+    body: dict[str, Any] = {
+        "document_ids": [str(row.id) for row in movable],
+        "collection_id": str(target.id),
+    }
+    if source is not None:
+        body["from_collection_id"] = str(source.id)
+    card_links: list[ToolLink] = [links.document_collection(target.id, target_name)]
+    if len(movable) <= LINK_ROWS_MAX:
+        card_links.extend(
+            links.household_document(row.id, _name(defuse(row.title), "Dokument"))
+            for row in movable
+        )
+    return ToolProposal(
+        kind=MOVE_DOCUMENTS_TO_COLLECTION,
+        title=f"{subject} in „{target_name}“ {verb}",
+        explanation=" ".join(sentences),
+        params={"path": {}, "body": body},
+        links=links.dedupe(card_links),
+    )
+
+
 _BUILDERS: Final[
     dict[str, Callable[[ToolContext, ToolArgs], Awaitable[ToolProposal | ToolReply]]]
 ] = {
@@ -880,6 +1184,8 @@ _BUILDERS: Final[
     LINK_DOCUMENT: _link_document,
     ADD_DOCUMENT_TO_COLLECTION: _add_document_to_collection,
     FILE_DOCUMENT: _file_document,
+    START_DOCUMENT_FILING: _start_document_filing,
+    MOVE_DOCUMENTS_TO_COLLECTION: _move_documents_to_collection,
 }
 
 
@@ -922,7 +1228,12 @@ TOOLS: Final[tuple[ToolSpec, ...]] = (
             "add_document_to_collection (collection_id aus "
             "document_collections, document_id aus documents_search; nur manual), "
             "file_document (document_id aus documents_search review_state=inbox: ablegen mit "
-            "den Ablagevorschlägen der App; with_link/with_collections nur auf Wunsch)."
+            "den Ablagevorschlägen der App; with_link/with_collections nur auf Wunsch), "
+            "start_document_filing (KI-Ablage: genau eins von document_ids, collection_id "
+            "mit include_subfolders oder inbox=true; benennt um, vergibt Tags, sortiert ein "
+            "und legt bei Bedarf neue Akten an - so entstehen Ordnerstrukturen), "
+            "move_documents_to_collection (document_ids, collection_id einer manuellen Akte, "
+            "optional from_collection_id zum Verschieben)."
         ),
         parameters={
             "type": "object",
@@ -939,6 +1250,14 @@ TOOLS: Final[tuple[ToolSpec, ...]] = (
                 "collection_id": {"type": "string"},
                 "with_link": {"type": "boolean"},
                 "with_collections": {"type": "boolean"},
+                "document_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": FILING_REQUEST_MAX_DOCUMENTS,
+                },
+                "include_subfolders": {"type": "boolean"},
+                "inbox": {"type": "boolean"},
+                "from_collection_id": {"type": "string"},
             },
             "required": ["kind"],
         },

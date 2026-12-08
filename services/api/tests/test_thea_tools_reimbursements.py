@@ -19,8 +19,9 @@ tests/test_thea_tools_*.py.
 from collections.abc import Iterator
 from datetime import date, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
+import psycopg
 import pytest
 
 from app.assistant.tools import domain_tools
@@ -32,6 +33,7 @@ from app.assistant.tools.base import (
 )
 from app.core.db import get_session_factory
 from tests.test_reimbursement_chain import (
+    DSN,
     INVOICE_DATE,
     add_member,
     allocate,
@@ -59,8 +61,7 @@ NEW_TOOLS = [
     "reimbursements_overview",
     "reimbursement_cases",
     "reimbursement_case",
-    "reimbursement_folders",
-    "reimbursement_folder_documents",
+    "reimbursement_documents",
     "insurance_policies",
     "insurance_policy",
     "insurance_claims",
@@ -397,56 +398,90 @@ async def test_other_household_never_sees_household_a(world: dict[str, Any]) -> 
     assert overview.summary["open_marks"]["count"] == 0
 
 
-async def test_private_folders_apply_health_rls_to_discovery_and_document_scope(
+def _dms_document_for(household: str, person: str, facet_id: str) -> str:
+    """DMS-Dokument zur Facette (wie nach dem Umzug), direkt per SQL."""
+    document_id = str(uuid4())
+    with psycopg.connect(DSN, autocommit=True) as connection:
+        connection.execute(
+            "insert into household_documents (id, household_id, title, title_source, "
+            "original_filename, mime_type, size_bytes, sha256, storage_key, status, "
+            "health_person_id, filed_at) values (%s, %s, 'Rechnung Zahnarzt', 'model', "
+            "'rechnung.pdf', 'application/pdf', 1234, %s, %s, 'ready', %s, now())",
+            (document_id, household, uuid4().hex * 2, f"test/{document_id}", person),
+        )
+        connection.execute(
+            "update reimbursement_documents set household_document_id = %s where id = %s",
+            (document_id, facet_id),
+        )
+    return document_id
+
+
+def _member(household: str, collection_id: str, document_id: str) -> None:
+    with psycopg.connect(DSN, autocommit=True) as connection:
+        connection.execute(
+            "insert into household_document_collection_members "
+            "(household_id, collection_id, document_id) values (%s, %s, %s)",
+            (household, collection_id, document_id),
+        )
+
+
+def _akte(headers: dict[str, str], name: str, **extra: Any) -> str:
+    created = client.post(
+        "/v1/documents/collections", json={"name": name, "kind": "manual", **extra},
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    return str(created.json()["id"])
+
+
+async def test_reimbursement_documents_follow_akten_and_health_rls(
     world: dict[str, Any],
 ) -> None:
-    """Auch eine direkt geratene Ordner-ID eröffnet keine fremden Belege."""
-    base = "/v1/reimbursements/document-folders"
+    """Belege einer Akte samt Unterakten; private Akten und Gesundheitsbelege
+    nur mit Freigabe - auch eine direkt geratene Akten-ID eroeffnet nichts."""
     household, owner = world["household"], world["owner"]
     headers = headers_for(owner, household)
-    anna_result = client.post(
-        base,
-        json={"name": "Anna nur Rechnung", "insured_person_id": world["anna"]},
-        headers=headers,
-    )
-    assert anna_result.status_code == 201, anna_result.text
-    anna_id = anna_result.json()["id"]
-    ben_result = client.post(
-        base,
-        json={"name": "Ben", "insured_person_id": world["ben"]},
-        headers=headers,
-    )
-    assert ben_result.status_code == 201, ben_result.text
-    ben_id = ben_result.json()["id"]
-    path = f"{base}/{anna_id}/documents/{world['invoice_document']}"
-    assert client.put(path, headers=headers).status_code == 204
+    root = _akte(headers, "Belege")
+    anna_akte = _akte(headers, "Anna Zahnarzt", parent_id=root, health_person_id=world["anna"])
+    ben_akte = _akte(headers, "Ben", parent_id=root, health_person_id=world["ben"])
+    invoice = world["invoice_document"]
+    dms = _dms_document_for(household, world["anna"], invoice)
+    _member(household, anna_akte, dms)
 
-    owner_folders = rows_of(await run_tool("reimbursement_folders", household, owner))
-    assert {row["folder_id"] for row in owner_folders} == {anna_id, ben_id}
-    ben_folders = rows_of(await run_tool("reimbursement_folders", household, world["ben_reader"]))
-    assert [row["folder_id"] for row in ben_folders] == [ben_id]
-    assert rows_of(await run_tool("reimbursement_folders", household, world["stranger"])) == []
-
+    tree = await run_tool("reimbursement_documents", household, owner, {"collection_id": root})
+    assert [row["id"] for row in rows_of(tree)] == [invoice]
+    flat = await run_tool(
+        "reimbursement_documents", household, owner,
+        {"collection_id": root, "include_subfolders": False},
+    )
+    assert rows_of(flat) == []
     anna = await run_tool(
-        "reimbursement_folder_documents", household, owner, {"folder_id": anna_id}
+        "reimbursement_documents", household, owner, {"collection_id": anna_akte}
     )
-    assert [row["id"] for row in rows_of(anna)] == [world["invoice_document"]]
+    [row] = rows_of(anna)
+    assert row["title"] == "Rechnung Zahnarzt" and row["household_document_id"] == dms
+    assert row["collection_ids"] == [anna_akte]
     assert paths(anna) == [
-        f"/erstattungen?folder_id={anna_id}",
-        f"/erstattungen?document_id={world['invoice_document']}",
+        f"/erstattungen?collection_id={anna_akte}",
+        f"/erstattungen?document_id={invoice}",
     ]
     assert world["statement_document"] not in repr(anna)
-    empty = await run_tool(
-        "reimbursement_folder_documents", household, world["ben_reader"], {"folder_id": ben_id}
+
+    ben = await run_tool(
+        "reimbursement_documents", household, world["ben_reader"], {"collection_id": ben_akte}
     )
-    assert rows_of(empty) == []
+    assert rows_of(ben) == []
+    general = await run_tool(
+        "reimbursement_documents", household, world["stranger"], {"collection_id": root}
+    )
+    assert rows_of(general) == []
     for reader, scope in (
         (world["stranger"], household),
         (world["ben_reader"], household),
         (world["other_owner"], world["other_household"]),
     ):
         hidden = await run_tool(
-            "reimbursement_folder_documents", scope, reader, {"folder_id": anna_id}
+            "reimbursement_documents", scope, reader, {"collection_id": anna_akte}
         )
         assert hidden.status == "rejected" and hidden.links == ()
         assert "Anna" not in repr(hidden)

@@ -5,6 +5,7 @@ import {
   getDocumentPageText,
   listDocumentCollections,
   listDocuments,
+  normalizeDocumentCollection,
   pickedDocumentMime,
   uploadDocument,
 } from "./documents";
@@ -40,6 +41,7 @@ describe("mobile DMS API", () => {
     const params = new URL(url).searchParams;
     expect(params.get("q")).toBe("KfW & Förderung");
     expect(params.get("collection_id")).toBe("akte-1");
+    expect(params.get("include_subfolders")).toBe("true");
     expect(params.get("offset")).toBe("50");
     expect(init.headers).toEqual(headers);
     expect(url).not.toContain(context.accessToken);
@@ -96,6 +98,104 @@ describe("mobile DMS API", () => {
     const params = new URL(url).searchParams;
     expect(params.get("entity_type")).toBe("transaction");
     expect(params.get("entity_id")).toBe("book-1");
+    expect(params.has("include_subfolders")).toBe(false);
+  });
+
+  it("kann eine Akte ohne ihre Unterakten abfragen", async () => {
+    mockResponse({ items: [], total: 0, offset: 0, limit: 50 });
+    await listDocuments(context, { collectionId: "akte-1", includeSubfolders: false });
+    const [url] = (globalThis.fetch as jest.Mock).mock.calls[0] as [string];
+    expect(new URL(url).searchParams.get("include_subfolders")).toBe("false");
+  });
+
+  it("liest Titelherkunft, Duplikat und KI-Ablage defensiv", async () => {
+    mockResponse({
+      items: [
+        {
+          id: "doc-1",
+          title_source: "model",
+          duplicate_of_id: "doc-0",
+          duplicate_of_title: null,
+          ai_filing: "applied",
+        },
+        { id: "doc-2", title_source: "orakel", duplicate_of_id: 7, ai_filing: "irgendwas" },
+        { id: "doc-3" },
+      ],
+      total: 3,
+      offset: 0,
+      limit: 50,
+    });
+    const list = await listDocuments(context);
+    expect(list.items[0]).toMatchObject({
+      title_source: "model",
+      duplicate_of_id: "doc-0",
+      duplicate_of_title: null,
+      ai_filing: "applied",
+    });
+    for (const item of list.items.slice(1)) {
+      expect(item).toMatchObject({
+        title_source: null,
+        duplicate_of_id: null,
+        duplicate_of_title: null,
+        ai_filing: null,
+      });
+    }
+  });
+
+  it("fragt die Akten eines Dokuments ab und liest den Akten-Baum defensiv", async () => {
+    mockResponse([
+      {
+        id: "akte-2",
+        name: "Zahnarzt",
+        kind: "manual",
+        document_count: 1,
+        total_count: 3,
+        child_count: 1,
+        parent_id: "akte-1",
+        path: [{ id: "akte-1", name: "Gesundheit" }, { id: 5 }],
+        health_person_id: "person-1",
+        health_person_name: " Testperson Beispiel ",
+        origin: "ai",
+        reimbursement_source: true,
+      },
+      null,
+    ]);
+    const items = await listDocumentCollections(context, undefined, { documentId: "doc/1" });
+    expect((globalThis.fetch as jest.Mock).mock.calls[0][0]).toBe(
+      "https://instance.example/v1/documents/collections?document_id=doc%2F1",
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      path: [{ id: "akte-1", name: "Gesundheit" }],
+      total_count: 3,
+      child_count: 1,
+      health_person_name: "Testperson Beispiel",
+      origin: "ai",
+      reimbursement_source: true,
+    });
+  });
+
+  it("ergänzt Vorgaben für Akten älterer Server", () => {
+    expect(
+      normalizeDocumentCollection({
+        id: "akte-1",
+        name: "Steuer",
+        kind: "smart",
+        document_count: 2,
+        created_at: "2026-11-01T08:00:00Z",
+        updated_at: "2026-11-01T08:00:00Z",
+        origin: "unbekannt" as "user",
+      }),
+    ).toMatchObject({
+      parent_id: null,
+      path: [],
+      health_person_id: null,
+      health_person_name: null,
+      origin: "user",
+      reimbursement_source: false,
+      total_count: 2,
+      child_count: 0,
+    });
   });
 
   it("sendet den Upload als authentifizierten Multipart-Request ohne manuelle Boundary", async () => {

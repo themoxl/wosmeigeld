@@ -1,7 +1,7 @@
 import * as DocumentPicker from "expo-document-picker";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import {
   addDocumentToCollection,
@@ -27,7 +27,13 @@ import {
   useHouseholdDocumentContext,
 } from "../../src/hooks/useHouseholdDocuments";
 import { space, typeScale, useTheme } from "../../src/theme";
-import { DOCUMENT_STATUS_TONE } from "../../src/utils/documentPresentation";
+import {
+  collectionPathLabel,
+  collectionSummary,
+  DOCUMENT_STATUS_TONE,
+  documentHealthBadge,
+  sortCollectionsByPath,
+} from "../../src/utils/documentPresentation";
 import { formatDueDate } from "../../src/utils/dates";
 import { formatFileSize } from "../../src/utils/importHelpers";
 
@@ -70,6 +76,19 @@ function DocumentWorkspace({ context }: { context: Context }) {
   const collection = collectionsQuery.isError
     ? undefined
     : collectionsQuery.data?.find((item) => item.id === collectionId);
+  // Akten-Baum als volle Pfade: Unterakten folgen direkt auf ihre Elternakte.
+  const collectionOptions = useMemo(
+    () =>
+      sortCollectionsByPath(collectionsQuery.isError ? [] : (collectionsQuery.data ?? [])).map(
+        (item) => ({
+          value: item.id,
+          label: collectionPathLabel(item),
+          description: collectionSummary(item),
+        }),
+      ),
+    [collectionsQuery.isError, collectionsQuery.data],
+  );
+  // Mit gewählter Akte liefert der Server auch die Dokumente ihrer Unterakten.
   const documentsQuery = useDocumentList(context, { query, collectionId }, online);
   const documents = documentsQuery.isError
     ? []
@@ -141,7 +160,7 @@ function DocumentWorkspace({ context }: { context: Context }) {
             result.document.id,
             controller.signal,
           );
-          message += ` In Akte „${collection.name}“ abgelegt.`;
+          message += ` In Akte „${collectionPathLabel(collection)}“ abgelegt.`;
         } catch {
           message +=
             " Die Zuordnung zur Akte konnte nicht gespeichert werden. Das Dokument ist trotzdem vorhanden.";
@@ -209,7 +228,13 @@ function DocumentWorkspace({ context }: { context: Context }) {
             />
             <PrimaryButton
               variant="secondary"
-              label={collection?.name ?? (collectionId ? "Gewählte Akte" : "Alle Akten")}
+              label={
+                collection
+                  ? collectionPathLabel(collection)
+                  : collectionId
+                    ? "Gewählte Akte"
+                    : "Alle Akten"
+              }
               onPress={() => setCollectionPicker(true)}
               loading={collectionsQuery.isLoading}
               disabled={uploading || picking}
@@ -320,27 +345,40 @@ function DocumentWorkspace({ context }: { context: Context }) {
             ) : null}
           </View>
         }
-        renderItem={({ item }) => (
-          <Card density="compact" padding={space.sm} style={styles.documentCard}>
-            <DataRow
-              title={item.title}
-              subtitle={`${item.doc_type ? DOCUMENT_TYPE_LABEL[item.doc_type] : "Dokument"} · ${formatDueDate(item.document_date ?? item.created_at.slice(0, 10))}`}
-              avatarIcon="document-text-outline"
-              avatarTone="info"
-              trailing={
+        renderItem={({ item }) => {
+          const health = documentHealthBadge(item);
+          return (
+            <Card density="compact" padding={space.sm} style={styles.documentCard}>
+              <DataRow
+                title={item.title}
+                subtitle={`${item.doc_type ? DOCUMENT_TYPE_LABEL[item.doc_type] : "Dokument"} · ${formatDueDate(item.document_date ?? item.created_at.slice(0, 10))}`}
+                avatarIcon="document-text-outline"
+                avatarTone="info"
+                trailing={
+                  <Badge
+                    label={DOCUMENT_STATUS_LABEL[item.status]}
+                    tone={DOCUMENT_STATUS_TONE[item.status]}
+                    size="small"
+                  />
+                }
+                divider={false}
+                showChevron
+                accessibilityRole="link"
+                accessibilityLabel={health ? `${item.title}, ${health.label}` : undefined}
+                onPress={() => openDocument(item.id, item.search_pages?.[0])}
+              />
+              {/* Eigene Zeile: ein langer Personenname soll den Titel nicht verdrängen. */}
+              {health ? (
                 <Badge
-                  label={DOCUMENT_STATUS_LABEL[item.status]}
-                  tone={DOCUMENT_STATUS_TONE[item.status]}
+                  label={health.label}
+                  tone={health.tone}
                   size="small"
+                  style={styles.healthBadge}
                 />
-              }
-              divider={false}
-              showChevron
-              accessibilityRole="link"
-              onPress={() => openDocument(item.id, item.search_pages?.[0])}
-            />
-          </Card>
-        )}
+              ) : null}
+            </Card>
+          );
+        }}
         ListEmptyComponent={
           !documentsQuery.isLoading && !documentsQuery.isError ? (
             <InlineQueryState
@@ -370,13 +408,7 @@ function DocumentWorkspace({ context }: { context: Context }) {
       >
         <ScrollView contentContainerStyle={styles.sheetContent}>
           <OptionList
-            options={[
-              { value: "all", label: "Alle Dokumente" },
-              ...(collectionsQuery.isError ? [] : (collectionsQuery.data ?? [])).map((item) => ({
-                value: item.id,
-                label: `${item.name} · ${item.document_count}${item.kind === "smart" ? " · Intelligent" : ""}`,
-              })),
-            ]}
+            options={[{ value: "all", label: "Alle Dokumente" }, ...collectionOptions]}
             value={collectionId ?? "all"}
             onChange={(id) => {
               setCollectionId(id === "all" ? null : id);
@@ -396,6 +428,8 @@ const styles = StyleSheet.create({
   heading: { marginHorizontal: -space.lg },
   uploadCard: { gap: space.sm },
   documentCard: { marginBottom: space.xs },
+  // Bündig mit dem Zeilentitel (Kachel 42 + Abstand der DataRow).
+  healthBadge: { marginLeft: 42 + space.md, marginTop: -space.md, marginBottom: space.xs },
   fileTitle: { fontSize: typeScale.base, fontWeight: "700" },
   hint: { fontSize: typeScale.body },
   sheetContent: { paddingBottom: space.lg },

@@ -19,6 +19,7 @@ from app.schemas.ai_task import AITaskCreate
 from app.services import reimbursement_service
 from app.services.health_document_security import validate_health_document
 from app.services.health_document_storage import HealthDocumentStorage
+from app.services.household_document_storage import HouseholdDocumentStorage
 from tests.test_household_isolation import _auth_headers, _signup
 
 client = TestClient(app)
@@ -125,9 +126,11 @@ def test_private_pdf_upload_is_deduplicated_and_only_queues_document_id(
     content = _pdf_bytes()
     storage_put = AsyncMock()
     storage_delete = AsyncMock()
+    # Die Datei landet im DMS-Speicher; Erstattungen fuehrt nur die Facette.
     with (
-        patch.object(HealthDocumentStorage, "put", storage_put),
-        patch.object(HealthDocumentStorage, "delete", storage_delete),
+        patch.object(HouseholdDocumentStorage, "put", storage_put),
+        patch.object(HouseholdDocumentStorage, "delete", storage_delete),
+        patch.object(HealthDocumentStorage, "put") as health_put,
         patch("app.api.v1.routes.reimbursements.drain_queue_actor.send") as send,
     ):
         first = client.post(
@@ -152,7 +155,9 @@ def test_private_pdf_upload_is_deduplicated_and_only_queues_document_id(
     assert second.json()["document"]["id"] == first.json()["document"]["id"]
     storage_put.assert_awaited_once()
     storage_delete.assert_not_awaited()
+    health_put.assert_not_called()
     send.assert_called_once()
+    assert first.json()["document"]["household_document_id"] is not None
 
     task = client.get(
         f"/v1/ai/tasks/{first.json()['task_id']}", headers=reimbursement_headers

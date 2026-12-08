@@ -29,6 +29,7 @@ from app.core.db import get_session_factory
 from app.schemas.forecast import ForecastResponse
 from app.schemas.home_assistant import HaAiMode, HaCategory, HaNotification, HaSensor
 from app.services.ha_token_service import CATEGORY_SCOPES
+from app.services.household_document_queries import GENERAL_ONLY
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +92,15 @@ CATEGORY_TABLES: Final[dict[str, tuple[str, ...]]] = {
 CHANGE_TABLES: Final = tuple(
     dict.fromkeys(table for tables in CATEGORY_TABLES.values() for table in tables)
 )
+# Zusatzbedingung je Tabelle im Aenderungszaehler (Alias t). Der Zaehler laeuft
+# ohne RLS; Fristen von Gesundheitsbelegen und offenen Vorschlaegen duerfen
+# Home Assistant nicht einmal verraten, WANN sie sich aendern.
+_CHANGE_FILTERS: Final[dict[str, str]] = {
+    "household_document_reminders": (
+        " and exists (select 1 from household_documents d where d.id = t.document_id "
+        f"and d.household_id = t.household_id and {GENERAL_ONLY})"
+    ),
+}
 
 _CONTRACT_NOTICE_TEXT: Final = {
     "price_change": "Preisänderung",
@@ -244,7 +254,8 @@ async def change_cursor(principal: HaPrincipal, *, today: date) -> str:
         parts = [
             f"select {index} as ord, '{table}:' || count(*) || ':' || "
             f"coalesce(sum(xmin::text::bigint), 0) as part "
-            f"from {table} where household_id = :household_id"
+            f"from {table} t where t.household_id = :household_id"
+            f"{_CHANGE_FILTERS.get(table, '')}"
             for index, table in enumerate(tables)
         ]
         sql = (
@@ -1328,6 +1339,8 @@ async def _notifications(ctx: _Context) -> tuple[list[HaSensor], list[HaNotifica
         until=ctx.today + timedelta(days=14),
         limit=MAX_LIST,
         offset=0,
+        # Keine Fristen von Gesundheitsbelegen nach Home Assistant.
+        general_only=True,
     )
     notifications: list[HaNotification] = []
     if inbox.total_count > 0:

@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import type { DocumentCollection } from "../lib/documentsApi";
 import {
   ReimbursementsPage,
   type ReimbursementCase,
@@ -96,6 +97,50 @@ const cases: ReimbursementCase[] = [
   },
 ];
 
+function akte(
+  id: string,
+  name: string,
+  extra: Partial<DocumentCollection> = {},
+): DocumentCollection {
+  return {
+    id,
+    name,
+    description: null,
+    kind: "manual",
+    tag: null,
+    doc_type: null,
+    query: null,
+    document_count: 0,
+    created_at: "2026-08-01T00:00:00Z",
+    updated_at: "2026-08-01T00:00:00Z",
+    parent_id: null,
+    ...extra,
+  };
+}
+
+function receipt(
+  id: string,
+  person: string,
+  name: string,
+  collectionIds: string[],
+): ReimbursementDocumentView {
+  return {
+    id,
+    insured_person_id: person,
+    original_filename: name,
+    case_id: null,
+    document_type: "invoice",
+    mime_type: "application/pdf",
+    size_bytes: 1024,
+    page_count: 1,
+    processing_status: "confirmed",
+    extraction_confidence: null,
+    error_message: null,
+    created_at: "2026-08-01T00:00:00Z",
+    collection_ids: collectionIds,
+  };
+}
+
 describe("ReimbursementsPage", () => {
   it("zeigt Handlungsurteil und exakte Kennzahlen", () => {
     render(<ReimbursementsPage summary={summary} cases={cases} />);
@@ -190,132 +235,152 @@ describe("ReimbursementsPage", () => {
     expect(container.querySelector(".reimbursement-mobile-cases")).toBeInTheDocument();
   });
 
-  it("filtert private Ordner, erlaubt nur Zuordnungen derselben Person und löscht keine Belege", async () => {
-    const doc = (id: string, person: string, name: string): ReimbursementDocumentView => ({
-      id,
-      insured_person_id: person,
-      original_filename: name,
-      case_id: null,
-      document_type: "invoice",
-      mime_type: "application/pdf",
-      size_bytes: 1024,
-      page_count: 1,
-      processing_status: "confirmed",
-      extraction_confidence: null,
-      error_message: null,
-      created_at: "2026-08-01T00:00:00Z",
-    });
-    const folder = {
-      id: "folder-a",
-      insured_person_id: "person-anna",
-      name: "Barmenia",
-      created_at: "2026-08-01T00:00:00Z",
-      updated_at: "2026-08-01T00:00:00Z",
-      document_ids: ["member"],
-    };
-    const membership = vi.fn(async () => undefined);
-    const remove = vi.fn(async () => undefined);
-    const documents = [
-      doc("member", "person-anna", "barmenia.pdf"),
-      doc("candidate", "person-anna", "rechnung.pdf"),
-      doc("other", "person-luis", "privat-luis.pdf"),
+  it("filtert Belege nach Akte samt Unterakten und zählt im Browser", async () => {
+    const collections = [
+      akte("gesundheit", "Gesundheit", { reimbursement_source: true }),
+      akte("musterkasse", "Musterkasse", { parent_id: "gesundheit" }),
+      akte("jahr", "2026", { parent_id: "musterkasse" }),
+      akte("steuer", "Steuer"),
+      akte("sonstiges", "Sonstiges"),
     ];
-    render(
+    const documents = [
+      receipt("in-jahr", "person-anna", "jahr.pdf", ["jahr"]),
+      receipt("in-gesundheit", "person-anna", "direkt.pdf", ["gesundheit"]),
+      // Liegt in Unterakte und Elternakte: zählt dort trotzdem nur einmal.
+      receipt("doppelt", "person-luis", "doppelt.pdf", ["musterkasse", "gesundheit"]),
+      receipt("sonst", "person-luis", "sonst.pdf", ["sonstiges"]),
+      receipt("ohne", "person-luis", "ohne.pdf", []),
+    ];
+    render(<ReimbursementsPage cases={cases} documents={documents} collections={collections} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: /Dokumente/ }));
+
+    const tree = screen.getByRole("tree", { name: "Belege nach Akte filtern" });
+    const item = (name: RegExp) => within(tree).getByRole("treeitem", { name });
+    expect(within(item(/^Alle Belege/)).getByLabelText("5 Dokumente")).toBeInTheDocument();
+    expect(within(item(/^Ohne Akte/)).getByLabelText("1 Dokument")).toBeInTheDocument();
+    expect(within(item(/^Gesundheit/)).getByLabelText("3 Dokumente")).toBeInTheDocument();
+    expect(within(item(/^Musterkasse/)).getByLabelText("2 Dokumente")).toBeInTheDocument();
+    expect(within(item(/^2026/)).getByLabelText("1 Dokument")).toBeInTheDocument();
+    // Keine Quelle, aber ein Beleg liegt darin.
+    expect(within(item(/^Sonstiges/)).getByLabelText("1 Dokument")).toBeInTheDocument();
+    // Weder Quelle noch Belege: bleibt aus dem Filter.
+    expect(within(tree).queryByRole("treeitem", { name: /^Steuer/ })).not.toBeInTheDocument();
+
+    const panel = screen.getByRole("tabpanel", { name: /Dokumente/ });
+    await user.click(item(/^Musterkasse/));
+    expect(item(/^Musterkasse/)).toHaveAttribute("aria-selected", "true");
+    expect(within(panel).getByText("jahr.pdf")).toBeInTheDocument();
+    expect(within(panel).getByText("doppelt.pdf")).toBeInTheDocument();
+    expect(within(panel).queryByText("direkt.pdf")).not.toBeInTheDocument();
+    expect(within(panel).queryByText("ohne.pdf")).not.toBeInTheDocument();
+    expect(within(panel).getByText(/2 von 5 Belegen/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "In Dokumente verwalten" })).toHaveAttribute(
+      "href",
+      "/dokumente?collection_id=musterkasse",
+    );
+
+    await user.click(item(/^Ohne Akte/));
+    expect(within(panel).getByText("ohne.pdf")).toBeInTheDocument();
+    expect(within(panel).queryByText("jahr.pdf")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "In Dokumente verwalten" })).toHaveAttribute(
+      "href",
+      "/dokumente",
+    );
+
+    await user.click(within(panel).getByRole("button", { name: "Alle Belege zeigen" }));
+    expect(within(panel).getByText("jahr.pdf")).toBeInTheDocument();
+    expect(within(panel).getByText("ohne.pdf")).toBeInTheDocument();
+  });
+
+  it("zeigt den DMS-Titel statt des Dateinamens und behält den Dateinamen als Zusatz", async () => {
+    const documents = [
+      { ...receipt("titled", "person-anna", "scan_0001.pdf", []), title: "Rechnung Musterpraxis" },
+      { ...receipt("untitled", "person-anna", "beleg.pdf", []), title: null },
+    ];
+    const { rerender } = render(<ReimbursementsPage cases={cases} documents={documents} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: /Dokumente/ }));
+
+    const titled = screen.getByRole("button", { name: /Rechnung Musterpraxis/ });
+    expect(within(titled).getByText("Rechnung Musterpraxis")).toHaveClass(
+      "reimbursement-document-name",
+    );
+    expect(within(titled).getByText(/scan_0001\.pdf/)).toHaveClass(
+      "reimbursement-document-filename",
+    );
+    expect(
+      within(screen.getByRole("button", { name: /beleg\.pdf/ })).getByText("beleg.pdf"),
+    ).toHaveClass("reimbursement-document-name");
+
+    rerender(
       <ReimbursementsPage
         cases={cases}
         documents={documents}
-        documentFolders={{
-          data: { folders: [folder], manageable_person_ids: ["person-anna"] },
-          loading: false,
-          error: false,
-          refresh: vi.fn(),
-          create: vi.fn(async () => folder),
-          rename: vi.fn(async () => folder),
-          remove,
-          membership,
-        }}
+        selectedDocumentId="titled"
+        documentInspector={<p>Inspektor</p>}
       />,
     );
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("tab", { name: /Dokumente/ }));
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Privaten Ordner auswählen" }),
-      "folder-a",
-    );
-    const panel = screen.getByRole("tabpanel", { name: /Dokumente/ });
-    expect(within(panel).getByText("barmenia.pdf")).toBeInTheDocument();
-    expect(within(panel).queryByText("rechnung.pdf")).not.toBeInTheDocument();
-    expect(within(panel).queryByText("privat-luis.pdf")).not.toBeInTheDocument();
-
-    await user.click(within(panel).getByRole("button", { name: "Dokumente zuordnen" }));
-    const add = within(panel).getByRole("combobox", { name: "Dokument zum Hinzufügen" });
-    expect(within(add).getByRole("option", { name: "rechnung.pdf" })).toBeInTheDocument();
-    expect(within(add).queryByRole("option", { name: "privat-luis.pdf" })).not.toBeInTheDocument();
-    await user.selectOptions(add, "candidate");
-    await user.click(within(panel).getByRole("button", { name: "Hinzufügen" }));
-    expect(membership).toHaveBeenCalledWith(folder.id, "candidate", true);
-    await user.selectOptions(
-      within(panel).getByRole("combobox", { name: "Dokument zum Entfernen" }),
-      "member",
-    );
-    await user.click(within(panel).getByRole("button", { name: "Entfernen" }));
-    expect(membership).toHaveBeenCalledWith(folder.id, "member", false);
-    await user.click(within(panel).getByRole("button", { name: "Ordner löschen" }));
-    expect(within(panel).getByText(/Alle Originale bleiben erhalten/)).toBeInTheDocument();
-    await user.click(within(panel).getByRole("button", { name: "Ja, Ordner löschen" }));
-    expect(remove).toHaveBeenCalledWith(folder.id);
-    await waitFor(() => expect(within(panel).getByText("privat-luis.pdf")).toBeInTheDocument());
-    expect(within(panel).getByText("barmenia.pdf")).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Rechnung Musterpraxis" });
+    expect(within(dialog).getByText(/scan_0001\.pdf/)).toBeInTheDocument();
   });
 
-  it("legt intelligente Kostenträger-Ordner an und bearbeitet ihre Regel statt einzelner Mitglieder", async () => {
-    const folder = {
-      id: "smart-folder",
-      insured_person_id: "person-anna",
-      name: "Versicherung",
-      kind: "smart" as const,
-      payer_name: "Barmenia",
-      created_at: "2026-08-01T00:00:00Z",
-      updated_at: "2026-08-01T00:00:00Z",
-      document_ids: [],
-    };
-    const create = vi.fn(async () => folder);
-    const rename = vi.fn(async () => folder);
-    const membership = vi.fn(async () => undefined);
-    render(
+  it("legt Uploads in die gewählte manuelle Akte, aber nicht in die private Akte einer anderen Person", async () => {
+    const collections = [
+      akte("musterkasse", "Musterkasse", { reimbursement_source: true }),
+      akte("privat-luis", "Musterkasse privat", {
+        reimbursement_source: true,
+        health_person_id: "person-luis",
+        health_person_name: "Testperson Beispiel",
+      }),
+      akte("regel", "Nach Regel", { kind: "smart", reimbursement_source: false }),
+    ];
+    const onUpload = vi.fn(
+      async (_files: File[], _personId: string, _collectionId?: string) => undefined,
+    );
+    const { container } = render(
       <ReimbursementsPage
         cases={cases}
-        documentFolders={{
-          data: { folders: [folder], manageable_person_ids: ["person-anna"] },
-          loading: false,
-          error: false,
-          refresh: vi.fn(),
-          create,
-          rename,
-          remove: vi.fn(async () => undefined),
-          membership,
-          payerNames: ["Barmenia"],
-        }}
+        documents={[receipt("regel-beleg", "person-anna", "regel.pdf", ["regel"])]}
+        collections={collections}
+        onUpload={onUpload}
       />,
     );
     const user = userEvent.setup();
+    const input = container.querySelector<HTMLInputElement>("#reimbursement-document-input");
+    const file = new File(["invoice"], "rechnung.pdf", { type: "application/pdf" });
     await user.click(screen.getByRole("tab", { name: /Dokumente/ }));
-    await user.click(screen.getByRole("button", { name: "+ Neuer Ordner" }));
-    await user.selectOptions(screen.getByLabelText("Ordnertyp"), "smart");
-    await user.type(screen.getByLabelText("Ordnername"), "Versicherung");
-    expect(screen.getByRole("button", { name: "Ordner anlegen" })).toBeDisabled();
-    await user.type(screen.getByLabelText("Kostenträger (genauer Name)"), "Barmenia");
-    await user.click(screen.getByRole("button", { name: "Ordner anlegen" }));
+    // Der Personenfilter baut die Liste neu auf: den Baum jedes Mal neu suchen.
+    const tree = () => screen.getByRole("tree", { name: "Belege nach Akte filtern" });
+
+    // Manuelle Akte: der Beleg landet direkt darin.
+    await user.click(within(tree()).getByRole("treeitem", { name: /^Musterkasse(?! privat)/ }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Person" }), "person-anna");
+    await user.upload(input!, [file]);
     await waitFor(() =>
-      expect(create).toHaveBeenCalledWith("person-anna", "Versicherung", "Barmenia"),
+      expect(onUpload).toHaveBeenLastCalledWith([file], "person-anna", "musterkasse"),
     );
-    expect(screen.queryByRole("button", { name: "Dokumente zuordnen" })).not.toBeInTheDocument();
-    expect(screen.getByText(/erscheint er automatisch/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Regel bearbeiten" }));
-    await user.clear(screen.getByLabelText("Kostenträger (genauer Name)"));
-    await user.type(screen.getByLabelText("Kostenträger (genauer Name)"), "Beihilfe");
-    await user.click(screen.getByRole("button", { name: "Speichern" }));
-    expect(rename).toHaveBeenCalledWith(folder.id, "Versicherung", "Beihilfe");
-    expect(membership).not.toHaveBeenCalled();
+    expect(await screen.findByText("Ablage in der Akte „Musterkasse“.")).toBeInTheDocument();
+
+    // Private Akte einer anderen Person: Hinweis, keine Akte beim Upload.
+    await user.selectOptions(screen.getByRole("combobox", { name: "Person" }), "all");
+    await user.click(within(tree()).getByRole("treeitem", { name: /^Musterkasse privat/ }));
+    await user.upload(input!, [file]);
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Versicherte Person" }),
+      "person-anna",
+    );
+    expect(
+      screen.getByText(/ist privat für Testperson Beispiel; der Beleg kommt in keine Akte/),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Hochladen" }));
+    await waitFor(() => expect(onUpload).toHaveBeenLastCalledWith([file], "person-anna"));
+
+    // Intelligente Akte: füllt sich über ihre Regel, kein collection_id.
+    await user.click(within(tree()).getByRole("treeitem", { name: /^Nach Regel/ }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Person" }), "person-anna");
+    await user.upload(input!, [file]);
+    await waitFor(() => expect(onUpload).toHaveBeenCalledTimes(3));
+    expect(onUpload).toHaveBeenLastCalledWith([file], "person-anna");
   });
 });

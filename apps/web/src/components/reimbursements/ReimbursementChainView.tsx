@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useFormatDate } from "../../hooks/useProfile";
 import { formatMinorUnitsAsEuro } from "../../lib/money";
+import { receiptLabel } from "../../lib/reimbursementCollections";
 import type {
   ChainBankEntry,
   ChainDecision,
@@ -17,6 +18,8 @@ import { EvidencePageViewer, type FieldLocation } from "./EvidencePageViewer";
 /** Was die Kette ueber einen Beleg wissen muss, um seine Seite zu zeigen. */
 export interface ChainDocumentMeta {
   original_filename: string;
+  /** DMS-Titel; ohne ihn steht der Dateiname. */
+  title?: string | null;
   mime_type: string;
   page_count: number | null;
 }
@@ -218,8 +221,11 @@ export function ReimbursementChainView({
   const money = (minor: number) => formatMinorUnitsAsEuro(minor, chain.currency || "EUR");
   const single = chain.lines.length === 1;
   const hasDecision = chain.lines.some((line) => line.decisions.length > 0);
-  const documentName = (documentId: string | null) =>
-    documentId ? (documents?.get(documentId)?.original_filename ?? "Beleg") : null;
+  const documentName = (documentId: string | null) => {
+    if (!documentId) return null;
+    const meta = documents?.get(documentId);
+    return meta ? receiptLabel(meta) : "Beleg";
+  };
 
   const submittedText = chain.submitted_on
     ? `Eingereicht am ${formatDate(chain.submitted_on)}${

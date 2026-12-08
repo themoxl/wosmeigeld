@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useFormatDate } from "../../hooks/useProfile";
 import {
+  HEALTH_DOCUMENT_TYPE_LABELS,
   documentFilingSuggestionsQueryKey,
   getDocumentFilingSuggestions,
   type DocumentReviewChanges,
@@ -35,6 +36,9 @@ export function DocumentReviewPanel({
   const [skipTags, setSkipTags] = useState(false);
   const [takeLinkId, setTakeLinkId] = useState<string | null>(null);
   const [takeCollections, setTakeCollections] = useState<Set<string>>(() => new Set());
+  // Gesundheitsbeleg nur auf ausdrueckliche Auswahl zuordnen (standardmaessig aus).
+  const [takeHealth, setTakeHealth] = useState(false);
+  const [healthPersonId, setHealthPersonId] = useState("");
   const ready = doc.status === "ready";
   const filed = Boolean(doc.filed_at);
   const finished = ready || doc.status === "failed";
@@ -49,7 +53,15 @@ export function DocumentReviewPanel({
   const tags = draft?.tags ?? [];
   const collections = draft?.collections ?? [];
   const linkKey = draft?.link ? `${draft.link.entity_type}:${draft.link.entity_id}` : null;
-  const hasSuggestions = Boolean(draft?.title || tags.length || draft?.link || collections.length);
+  const healthCandidates = draft?.health_person?.candidates ?? [];
+  const chosenHealth =
+    healthPersonId || draft?.health_person?.person_id || healthCandidates[0]?.person_id || "";
+  const healthKind = draft?.health_person?.document_type
+    ? HEALTH_DOCUMENT_TYPE_LABELS[draft.health_person.document_type]
+    : undefined;
+  const hasSuggestions = Boolean(
+    draft?.title || tags.length || draft?.link || collections.length || healthCandidates.length,
+  );
   const changes: DocumentReviewChanges = { expected_updated_at: doc.updated_at };
   if (draft?.title && !skipTitle) changes.title = draft.title;
   if (tags.length && !skipTags) changes.add_tags = tags;
@@ -61,6 +73,7 @@ export function DocumentReviewPanel({
   const selectedCollections = collections.filter((item) => takeCollections.has(item.collection_id));
   if (selectedCollections.length)
     changes.collection_ids = selectedCollections.map((item) => item.collection_id);
+  if (takeHealth && chosenHealth) changes.health_person_id = chosenHealth;
   const hasChanges = Object.keys(changes).length > 1;
   const locked = action.pending || editing;
 
@@ -119,6 +132,37 @@ export function DocumentReviewPanel({
           <legend>
             <NavIcon name="sparkles" className="documents-icon" /> Ablagevorschläge
           </legend>
+          {healthCandidates.length > 0 && (
+            <div className="documents-review-health">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={takeHealth}
+                  onChange={(event) => setTakeHealth(event.target.checked)}
+                />
+                <span>
+                  <small>Möglicher Gesundheitsbeleg{healthKind ? ` · ${healthKind}` : ""}</small>
+                  Als Gesundheitsbeleg zuordnen und in Erstattungen führen
+                </span>
+              </label>
+              {healthCandidates.length > 1 && (
+                <select
+                  aria-label="Versicherte Person"
+                  value={chosenHealth}
+                  onChange={(event) => setHealthPersonId(event.target.value)}
+                >
+                  {healthCandidates.map((person) => (
+                    <option key={person.person_id} value={person.person_id}>
+                      {person.display_name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {healthCandidates.length === 1 && (
+                <span className="documents-muted">für {healthCandidates[0]?.display_name}</span>
+              )}
+            </div>
+          )}
           {draft?.title && (
             <label>
               <input

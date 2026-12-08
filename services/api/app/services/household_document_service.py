@@ -15,7 +15,7 @@ import hashlib
 import io
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
@@ -78,6 +78,36 @@ def _http(code: int, detail: str) -> HTTPException:
     return HTTPException(status_code=code, detail=detail)
 
 
+async def require_editable(
+    session: AsyncSession, household_id: UUID, document_ids: list[UUID]
+) -> None:
+    """404, wenn ein Dokument fehlt; 403, wenn es nur lesbar ist.
+
+    Ein Schreibzugriff auf einen Gesundheitsbeleg ohne Verwaltungsfreigabe
+    trifft per RLS 0 Zeilen. Die Aufrufer fragen deshalb erst nach, wenn ihr
+    Sperren, Aendern oder Loeschen nichts getroffen hat, und melden dann 403
+    statt "nicht gefunden" oder einer stillen Nullwirkung. Dieselbe Regel wie
+    die Schreib-Policy, siehe household_document_queries.DOCUMENT_COLUMNS
+    (can_edit).
+    """
+    rows = (
+        await session.execute(
+            text(
+                "select d.id, case when d.health_person_id is null "
+                "then coalesce(can_edit_household(), false) "
+                "else coalesce(health_can_manage_person(d.health_person_id), false) end "
+                "as can_edit from household_documents d "
+                "where d.household_id = :household_id and d.id = any(cast(:ids as uuid[]))"
+            ),
+            {"household_id": str(household_id), "ids": [str(item) for item in document_ids]},
+        )
+    ).all()
+    if len(rows) != len(set(document_ids)):
+        raise queries.not_found()
+    if not all(row.can_edit for row in rows):
+        raise _http(status.HTTP_403_FORBIDDEN, "household_document_read_only")
+
+
 async def _lock_document(session: AsyncSession, household_id: UUID, document_id: UUID) -> None:
     """Gleiche Sperr-Reihenfolge wie review_documents bei Aenderungen an Links/Feldern."""
     found = (
@@ -90,6 +120,8 @@ async def _lock_document(session: AsyncSession, household_id: UUID, document_id:
         )
     ).first()
     if found is None:
+        # FOR UPDATE liefert unter RLS nur aenderbare Zeilen.
+        await require_editable(session, household_id, [document_id])
         raise queries.not_found()
 
 
@@ -211,27 +243,82 @@ async def upload_document(
         await _require_superseded(session, household_id, supersedes_id, None)
     sha256 = hashlib.sha256(content).hexdigest()
     duplicates = await queries.duplicates_of(session, household_id, sha256)
+    document_id = await store_document(
+        session,
+        household_id,
+        user_id,
+        validated=validated,
+        content=content,
+        sha256=sha256,
+        title=title,
+        doc_type=doc_type,
+        link=link,
+        supersedes_id=supersedes_id,
+    )
+    return HouseholdDocumentUpload(
+        document=await queries.get_document_detail(session, household_id, document_id),
+        duplicate=bool(duplicates),
+        duplicates=duplicates,
+    )
 
+
+class _ValidatedFile(Protocol):
+    # Nur lesend: die Pruefergebnisse beider Ablagen sind eingefrorene Dataclasses.
+    @property
+    def filename(self) -> str: ...
+    @property
+    def mime_type(self) -> str: ...
+    @property
+    def extension(self) -> str: ...
+    @property
+    def page_count(self) -> int | None: ...
+
+
+async def store_document(
+    session: AsyncSession,
+    household_id: UUID,
+    user_id: UUID | None,
+    *,
+    validated: _ValidatedFile,
+    content: bytes,
+    sha256: str,
+    title: str | None = None,
+    doc_type: str | None = None,
+    link: HouseholdDocumentLinkCreate | None = None,
+    supersedes_id: UUID | None = None,
+    health_person_id: UUID | None = None,
+    health_detection: dict[str, Any] | None = None,
+    filed: bool = False,
+) -> UUID:
+    """Datei ablegen und Zeile anlegen; bei einem Fehler verschwindet die Datei.
+
+    Ein Gesundheitsbeleg (health_person_id) entsteht direkt mit Person, nie
+    erst haushaltsweit sichtbar und danach eingeschraenkt. Verarbeitung und
+    Einreihen beim Worker sind Sache des Aufrufers (nach dem Commit).
+    """
     document_id = uuid4()
     storage_key = storage_key_for(household_id, document_id, validated.extension)
-    storage = HouseholdDocumentStorage(settings)
+    storage = HouseholdDocumentStorage(get_settings())
     await storage.put(storage_key, content, validated.mime_type)
     try:
         async with session.begin_nested():
             await session.execute(
                 text(
                     "insert into household_documents (id, household_id, uploaded_by, title, "
-                    "doc_type, doc_type_source, original_filename, mime_type, size_bytes, "
-                    "sha256, storage_key, page_count, supersedes_id) values (:id, "
-                    ":household_id, :user_id, :title, :doc_type, :doc_type_source, :filename, "
-                    ":mime_type, :size_bytes, :sha256, :storage_key, :page_count, "
-                    ":supersedes_id)"
+                    "title_source, doc_type, doc_type_source, original_filename, mime_type, "
+                    "size_bytes, sha256, storage_key, page_count, supersedes_id, "
+                    "health_person_id, health_detection, filed_at) values (:id, "
+                    ":household_id, :user_id, :title, :title_source, :doc_type, "
+                    ":doc_type_source, :filename, :mime_type, :size_bytes, :sha256, "
+                    ":storage_key, :page_count, :supersedes_id, :health_person_id, "
+                    "cast(:health_detection as jsonb), case when :filed then now() end)"
                 ),
                 {
                     "id": str(document_id),
                     "household_id": str(household_id),
-                    "user_id": str(user_id),
+                    "user_id": str(user_id) if user_id else None,
                     "title": (title or "").strip() or _default_title(validated.filename),
+                    "title_source": "user" if (title or "").strip() else "file",
                     "doc_type": doc_type,
                     "doc_type_source": "user" if doc_type else None,
                     "filename": validated.filename,
@@ -241,18 +328,21 @@ async def upload_document(
                     "storage_key": storage_key,
                     "page_count": validated.page_count,
                     "supersedes_id": str(supersedes_id) if supersedes_id else None,
+                    "health_person_id": str(health_person_id) if health_person_id else None,
+                    "health_detection": (
+                        json.dumps(health_detection) if health_detection is not None else None
+                    ),
+                    "filed": filed,
                 },
             )
             if link is not None:
+                if user_id is None:
+                    raise ValueError("household_document_link_requires_user")
                 await _insert_link(session, household_id, user_id, document_id, link)
     except Exception:
         await storage.delete(storage_key)
         raise
-    return HouseholdDocumentUpload(
-        document=await queries.get_document_detail(session, household_id, document_id),
-        duplicate=bool(duplicates),
-        duplicates=duplicates,
-    )
+    return document_id
 
 
 async def update_document(
@@ -261,7 +351,7 @@ async def update_document(
     document_id: UUID,
     payload: HouseholdDocumentUpdate,
 ) -> HouseholdDocumentDetail:
-    await queries.get_document(session, household_id, document_id)
+    await _lock_document(session, household_id, document_id)
     provided = payload.model_fields_set
     assignments: list[str] = []
     params: dict[str, Any] = {"id": str(document_id), "household_id": str(household_id)}
@@ -269,6 +359,7 @@ async def update_document(
         if payload.title is None or not payload.title.strip():
             raise _http(status.HTTP_422_UNPROCESSABLE_ENTITY, "household_document_title_required")
         assignments.append("title = :title")
+        assignments.append("title_source = 'user'")
         params["title"] = payload.title.strip()
     if "doc_type" in provided:
         if payload.doc_type is None:
@@ -279,6 +370,10 @@ async def update_document(
         params["doc_type"] = payload.doc_type
     if "document_date" in provided:
         assignments.append("document_date = :document_date")
+        assignments.append(
+            "document_date_source = case when cast(:document_date as date) is null "
+            "then null else 'user' end"
+        )
         params["document_date"] = payload.document_date
     if "notes" in provided:
         assignments.append("notes = :notes")
@@ -340,6 +435,8 @@ async def review_documents(
         )
     ).all()
     if len(rows) != len(ids):
+        # FOR UPDATE liefert unter RLS nur aenderbare Zeilen.
+        await require_editable(session, household_id, ids)
         raise queries.not_found()
     if payload.state == "filed" and any(
         row.filed_at is None and row.status not in ("ready", "failed") for row in rows
@@ -362,6 +459,7 @@ async def review_documents(
                     status.HTTP_422_UNPROCESSABLE_ENTITY, "household_document_title_required"
                 )
             assignments.append("title = :title")
+            assignments.append("title_source = 'user'")
             params["title"] = changes.title.strip()
         if changes.add_tags:
             merged = normalize_document_tags([*row.tags, *changes.add_tags])
@@ -415,7 +513,11 @@ async def delete_document(
 ) -> DeletedDocument:
     """Loescht die Zeile (samt Seiten, Verknuepfungen, Extraktionen). Die Datei
     loescht der Aufrufer NACH dem Commit; scheitert das, raeumt der Worker sie
-    ueber household_document_storage_trash ab."""
+    ueber household_document_storage_trash ab.
+
+    Bei einem Gesundheitsbeleg verschwindet mit der Kaskade auch der
+    Erstattungsbeleg samt Auslese und Vorgangsbezug.
+    """
     row = (
         await session.execute(
             text(
@@ -426,6 +528,7 @@ async def delete_document(
         )
     ).first()
     if row is None:
+        await require_editable(session, household_id, [document_id])
         raise queries.not_found()
     return DeletedDocument(storage_key=str(row.storage_key))
 
@@ -538,7 +641,10 @@ async def reprocess_document(
     reset = (
         await session.execute(
             text(
-                "update household_documents set status = 'pending', error = null, filed_at = null "
+                # Ein Gesundheitsbeleg bleibt abgelegt: er gehoert nicht in den
+                # Eingang, nur weil er neu gelesen wird.
+                "update household_documents set status = 'pending', error = null, "
+                "filed_at = case when health_person_id is not null then filed_at end "
                 "where id = :id and household_id = :household_id "
                 "and status <> 'processing' returning id"
             ),
@@ -546,6 +652,7 @@ async def reprocess_document(
         )
     ).first()
     if reset is None:
+        await require_editable(session, household_id, [document_id])
         raise _http(status.HTTP_409_CONFLICT, "household_document_processing")
     return await queries.get_document_detail(session, household_id, document_id)
 

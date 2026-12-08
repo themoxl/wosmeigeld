@@ -56,45 +56,6 @@
   gap: var(--space-4);
 }
 
-.reimbursement-folders {
-  display: grid;
-  gap: var(--space-2);
-  padding-block: var(--space-2);
-  border-bottom: 1px solid var(--color-border);
-}
-
-.reimbursement-folder-bar,
-.reimbursement-folder-edit {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-2);
-}
-
-.reimbursement-folder-bar label,
-.reimbursement-folder-edit label {
-  display: grid;
-  gap: var(--space-1);
-  min-width: 0;
-  flex: 1 1 12rem;
-}
-
-.reimbursement-folder-bar label span,
-.reimbursement-folder-edit label span,
-.reimbursement-folder-edit small {
-  color: var(--color-text-secondary);
-}
-
-.reimbursement-folder-edit {
-  padding: var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-
-.reimbursement-folder-edit small {
-  flex-basis: 100%;
-}
-
 .reimbursement-documents-panel {
   display: grid;
   gap: var(--space-4);

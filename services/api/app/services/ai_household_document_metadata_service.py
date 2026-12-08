@@ -70,8 +70,10 @@ _RESPONSE_FORMAT = answers.json_schema_format(
 )
 
 # Auch die Statusprüfung stammt aus demselben Lesestand wie der OCR-Text.
+# Gesundheitsbelege nur, soweit die Freigabe des Nutzers reicht (RLS).
 _DOCUMENT_PAGES = text(
-    "select d.status, p.page_number, p.text from household_documents d "
+    "select d.status, p.page_number, p.text "
+    "from household_documents d "
     "left join household_document_pages p "
     "on p.household_id = d.household_id and p.document_id = d.id "
     "where d.household_id = :household_id and d.id = :document_id "
@@ -95,9 +97,9 @@ async def _read_pages(session: AsyncSession, household_id: UUID, document_id: UU
             status_code=status.HTTP_409_CONFLICT, detail="household_document_not_ready"
         )
     pages = [
-        (number, page_text)
-        for _, number, page_text in rows
-        if number is not None and page_text and page_text.strip()
+        (row.page_number, row.text)
+        for row in rows
+        if row.page_number is not None and row.text and row.text.strip()
     ]
     if not pages:
         raise HTTPException(

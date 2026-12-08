@@ -10,7 +10,13 @@ from worker.ai.task_orchestrator import drain_queue, recover_queues
 from worker.bank.runner import enqueue_due_fetches, fail_stale_bank_runs, run_bank_job
 from worker.broker import setup_broker
 from worker.contracts.orchestrator import run_reconcile, run_reconcile_all
-from worker.household_documents.orchestrator import process_document, recover_documents
+from worker.household_documents.orchestrator import (
+    detect_health_backlog,
+    enqueue_document_filing_due,
+    migrate_reimbursement_legacy,
+    process_document,
+    recover_documents,
+)
 from worker.imports.orchestrator import process_import_run
 from worker.imports.processor import fail_stale_import_runs
 from worker.insurance.scan import run_insurance_scan_all
@@ -183,6 +189,49 @@ def recover_household_documents() -> None:
     Explorer geleert, Sicherung eingespielt). Idempotent; max_retries=0 wie
     recover_ai_task_queues, der naechste Lauf kommt ohnehin."""
     for document_id in asyncio.run(recover_documents()):
+        process_household_document.send(str(document_id))
+
+
+@dramatiq.actor(
+    queue_name="maintenance", max_retries=0, time_limit=5 * 60 * 1000,
+    periodic=cron("*/5 * * * *"),
+)
+def detect_health_documents() -> None:
+    """Alle 5 Minuten: gelesene DMS-Dokumente ohne Ergebnis der
+    Gesundheitserkennung pruefen - etwa Dokumente, die vor dem Update auf das
+    gemeinsame DMS hochgeladen wurden (siehe
+    worker/household_documents/health_bridge.py). Nur Datenbankarbeit aus dem
+    gespeicherten Seitentext, keine neue Texterkennung. Wurde dabei eine
+    PKV-Auslese eingereiht, wird die KI-Warteschlange des Haushalts geweckt."""
+    for household_id in asyncio.run(detect_health_backlog()):
+        drain_ai_task_queue.send(str(household_id))
+
+
+@dramatiq.actor(
+    queue_name="maintenance", max_retries=0, time_limit=5 * 60 * 1000,
+    periodic=cron("*/5 * * * *"),
+)
+def enqueue_document_filing() -> None:
+    """Alle 5 Minuten: KI-Ablage einreihen, wenn Anfragen offen sind oder die
+    eingeschaltete Ablage Dokumente im Umfang hat - nicht bei ausgeschalteter
+    KI, nicht neben einem offenen Ablage-Task und nach Fehlschlaegen mit
+    wachsender Wartezeit (siehe worker/ai/document_filing.py). Nach einem
+    Abbruch zaehlen nur neue Anfragen und neu hochgeladene Dokumente."""
+    for household_id in asyncio.run(enqueue_document_filing_due()):
+        drain_ai_task_queue.send(str(household_id))
+
+
+@dramatiq.actor(
+    queue_name="maintenance", max_retries=0, time_limit=30 * 60 * 1000,
+    periodic=cron("*/15 * * * *"),
+)
+def migrate_reimbursement_documents() -> None:
+    """Alle 15 Minuten (bald nach jedem Start): Erstattungs-Altbestand in das
+    eine Ordnersystem umziehen - Belege mit eigener Datei ins DMS, alte
+    Erstattungsordner zu Akten mit derselben ID (siehe
+    worker/household_documents/legacy_migration.py). Idempotent; ohne
+    Altbestand nur zwei leere Abfragen. Neue DMS-Dokumente werden gelesen."""
+    for document_id in asyncio.run(migrate_reimbursement_legacy()):
         process_household_document.send(str(document_id))
 
 

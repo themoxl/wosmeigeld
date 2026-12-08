@@ -172,5 +172,26 @@ def test_thea_only_uses_confirmed_due_rows_with_no_ocr_text(
     assert "Nicht an Thea senden" not in str(rows[0].record())
     assert rows[0].link.path == f"/dokumente?document_id={document}"
     query.assert_awaited_once_with(
-        db, household, today=today, status_filter="open", until=date(2026, 12, 15)
+        db,
+        household,
+        today=today,
+        status_filter="open",
+        until=date(2026, 12, 15),
     )
+
+
+@pytest.mark.parametrize("general_only", [True, False])
+def test_general_only_hides_reminders_of_health_documents(general_only: bool) -> None:
+    # Home Assistant und Thea: ausdruecklich ohne Gesundheitsbelege; die eigene
+    # DMS-Ansicht zeigt, was die RLS freigibt.
+    db = AsyncMock()
+    db.execute.side_effect = [
+        SimpleNamespace(one=lambda: SimpleNamespace(total=0, overdue_count=0, upcoming_count=0)),
+        SimpleNamespace(all=lambda: []),
+    ]
+    _run_now(
+        service.list_reminders(db, uuid4(), today=NOW.date(), general_only=general_only)
+    )
+    statements = [str(call.args[0]) for call in db.execute.await_args_list]
+    assert len(statements) == 2
+    assert all((service.GENERAL_ONLY in sql) is general_only for sql in statements)

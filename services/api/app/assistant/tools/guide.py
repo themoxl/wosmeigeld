@@ -624,6 +624,7 @@ AI_TASK_TYPES: Final = {
     "contract_transaction_check": "Vertrag und Buchungen prüfen",
     "project_cost_estimate": "Kostenschätzung für ein Vorhaben",
     "health_document_extraction": "Gesundheitsbeleg auslesen",
+    "document_filing": "Dokumente mit KI ablegen",
 }
 AI_TASK_STATES: Final = {
     "queued": "wartet",
@@ -644,13 +645,14 @@ def _day(value: datetime | date | None) -> str | None:
 
 
 async def _failed_documents(ctx: ToolContext) -> list[Any]:
+    # Gesundheitsbelege nur, soweit die Freigabe des Verfassers reicht (RLS).
     return list(
         (
             await ctx.session.execute(
                 text(
-                    "select id, title, error, created_at from household_documents "
-                    "where household_id = :household_id and status = 'failed' "
-                    "order by created_at desc limit :limit"
+                    "select d.id, d.title, d.error, d.created_at from household_documents d "
+                    "where d.household_id = :household_id and d.status = 'failed' "
+                    "order by d.created_at desc limit :limit"
                 ),
                 {"household_id": str(ctx.household_id), "limit": FIRST_PER_AREA},
             )

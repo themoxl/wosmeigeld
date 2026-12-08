@@ -36,12 +36,12 @@ from app.core.config import get_settings
 from app.llm import reasons
 from app.schemas.reimbursements import ExtractedDocumentData, ExtractionConfirmation
 from app.services import health_document_service
-from app.services.health_document_storage import HealthDocumentStorage
+from app.services.health_document_files import read_original
 from app.services.reimbursement_service import _person_name_match
 from sqlalchemy import Row, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from worker.health_documents import reading
+from worker.health_documents import reading, vocabulary
 
 StageCallback = Callable[[str, str], Awaitable[None]]
 CancelCallback = Callable[[], Awaitable[bool]]
@@ -182,32 +182,13 @@ def _document_number(content: str) -> str | None:
 
 _METADATA_LINE = re.compile(r"^[A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß -]{2,24}:\s*\S")
 
-# Die Belegtabelle einer Leistungsabrechnung hat ein festes Format:
-#   "01 Ambulante Vorsorgeuntersuchung TAR2+ 200,00 200,00 200,00 2025"
-#    Nr Leistungsart              Tarif  Re.-Betrag  erstattungsf.  Erstattung  Jahr
-# Nicht erstattete Positionen tragen nur den Rechnungsbetrag:
-#   "01 nicht abgerechnete Kosten, siehe Erlaeuterung 50,00"
-# Das ist verlaesslich genug fuer Regeln - anders als eine freie Rechnung.
-_MONEY = r"(?:\d{1,3}(?:\.\d{3})*|\d+),\d{2}"
-_BELEG_LINE = re.compile(
-    rf"^(\d{{2}})\s+.+?\s+({_MONEY})(?:\s+({_MONEY}))?(?:\s+({_MONEY}))?(?:\s+(\d{{4}}))?\s*$",
-    re.MULTILINE,
-)
-_PATIENT_LINE = re.compile(
-    r"^([A-ZÄÖÜ][\wÄÖÜäöüß.\-]+(?: [A-ZÄÖÜ][\wÄÖÜäöüß.\-]+)+),\s*geb\.\s*\d{1,2}\.\d{1,2}\.\d{4}",
-    re.MULTILINE,
-)
-# Die dritte Spalte der Belegzeile ist die Erstattung *nach Tarif*, also vor
-# Abzug des Selbstbehalts. Danach folgt ggf. eine "-- Selbstbehalt"-Zeile und
-# erst die Summenzeile nennt, was wirklich fliesst:
-#   "Summe der Rechnungsbetraege / Erstattung 400,00 250,00"
-# Wer die Belegzeile als Erstattung nimmt, meldet Geld als erstattet, das der
-# Selbstbehalt aufgezehrt hat. Das Zeichen zwischen "betr" und "ge" wird
-# tolerant behandelt, weil Umlaute je nach PDF-Schrift verloren gehen.
-_SUM_LINE = re.compile(
-    rf"Summe der Rechnungsbetr.{{0,3}}ge\s*/\s*Erstattung\s+({_MONEY})\s+({_MONEY})"
-)
-_PAYOUT_LINE = re.compile(rf"Auszahlungsbetrag\s+({_MONEY})", re.IGNORECASE)
+# Belegtabelle, Patient, Summen- und Auszahlungszeile: gemeinsame Muster mit
+# der DMS-Erkennung, Erklaerung der Formate in vocabulary.py.
+_MONEY = vocabulary.MONEY
+_BELEG_LINE = vocabulary.BELEG_LINE
+_PATIENT_LINE = vocabulary.PATIENT_LINE
+_SUM_LINE = vocabulary.SUM_LINE
+_PAYOUT_LINE = vocabulary.PAYOUT_LINE
 
 
 def _patient_name(match: re.Match[str]) -> str:
@@ -287,18 +268,16 @@ def _statement_items(content: str, person_name: str | None) -> list[dict[str, An
 
 def _deterministic_fields(content: str) -> dict[str, Any]:
     lowered = content.lower()
-    if any(term in lowered for term in ("leistungsabrechnung", "erstattungsbetrag",
-                                       "beihilfebescheid", "beihilfefestsetzung",
-                                       "festsetzungsbescheid")):
+    if any(term in lowered for term in vocabulary.BENEFIT_TERMS):
         document_type = "benefit_statement"
-    elif "rezept" in lowered or "verordnung" in lowered:
+    elif any(term in lowered for term in vocabulary.PRESCRIPTION_TERMS):
         document_type = "prescription"
-    elif "nachforderung" in lowered or "weitere unterlagen" in lowered:
+    elif any(term in lowered for term in vocabulary.REQUEST_TERMS):
         document_type = "request_for_documents"
-    elif any(term in lowered for term in ("einreichung", "eingangsdatum")):
+    elif any(term in lowered for term in vocabulary.SUBMISSION_TERMS):
         # Die Belegfotos aus der Versicherungs-App tragen genau diesen Kopf.
         document_type = "submission_receipt"
-    elif "rechnung" in lowered or "honorar" in lowered:
+    elif any(term in lowered for term in vocabulary.INVOICE_TERMS):
         document_type = "invoice"
     else:
         document_type = "unknown"
@@ -1245,11 +1224,16 @@ async def _next_document(
     return (
         await session.execute(
             text(
-                "select id, object_key, mime_type, page_count, created_by, insured_person_id "
-                "from reimbursement_documents "
-                "where household_id = :household_id and processing_status = 'queued' "
-                "order by case when id = :preferred_id then 0 else 1 end, created_at "
-                "for update skip locked limit 1"
+                # Die Datei liegt im DMS (household_document_id gesetzt) oder,
+                # beim Altbestand, in der eigenen Gesundheitsablage.
+                "select r.id, r.object_key, r.mime_type, r.page_count, r.created_by, "
+                "r.insured_person_id, r.household_document_id, d.storage_key "
+                "from reimbursement_documents r "
+                "left join household_documents d on d.id = r.household_document_id "
+                "and d.household_id = r.household_id "
+                "where r.household_id = :household_id and r.processing_status = 'queued' "
+                "order by case when r.id = :preferred_id then 0 else 1 end, r.created_at "
+                "for update of r skip locked limit 1"
             ),
             {
                 "household_id": str(household_id),
@@ -1318,7 +1302,12 @@ async def process_queued_documents(
         )
         await report_stage("document_text", "Dokumenttext wird sicher ausgelesen")
         try:
-            content = await HealthDocumentStorage(get_settings()).get(str(row.object_key))
+            content = await read_original(
+                get_settings(),
+                household_document_id=row.household_document_id,
+                storage_key=row.storage_key,
+                object_key=str(row.object_key),
+            )
             if not context_ready:
                 model_context = await _model_context(session, household_id, ai_task_id)
                 context_ready = True

@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router-dom";
-import { listReimbursementFolders } from "../lib/reimbursementFoldersApi";
+import { MemoryRouter, useLocation, useNavigationType } from "react-router-dom";
+import type { DocumentCollection } from "../lib/documentsApi";
 import type { DocumentExtraction } from "../lib/reimbursementsApi";
 import type {
   ReimbursementCase,
@@ -32,6 +32,7 @@ const apiMocks = vi.hoisted(() => ({
   previewCase: vi.fn(),
   unlinkCase: vi.fn(),
   fetchPage: vi.fn(),
+  listCollections: vi.fn(),
 }));
 
 vi.mock("../auth/AuthProvider", () => ({
@@ -42,9 +43,9 @@ vi.mock("../household/HouseholdProvider", () => ({
   useHousehold: () => ({ selectedHouseholdId: "household-1" }),
 }));
 
-vi.mock("../lib/reimbursementFoldersApi", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../lib/reimbursementFoldersApi")>()),
-  listReimbursementFolders: vi.fn(async () => ({ folders: [], manageable_person_ids: [] })),
+vi.mock("../lib/documentsApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/documentsApi")>()),
+  listDocumentCollections: apiMocks.listCollections,
 }));
 
 vi.mock("../lib/reimbursementsApi", () => ({
@@ -206,6 +207,52 @@ const extraction: DocumentExtraction = {
   created_at: `${summary.year}-08-03T10:00:00Z`,
 };
 
+function collection(
+  id: string,
+  name: string,
+  extra: Partial<DocumentCollection> = {},
+): DocumentCollection {
+  return {
+    id,
+    name,
+    description: null,
+    kind: "manual",
+    tag: null,
+    doc_type: null,
+    query: null,
+    document_count: 0,
+    created_at: "2026-01-01T10:00:00Z",
+    updated_at: "2026-01-01T10:00:00Z",
+    parent_id: null,
+    reimbursement_source: false,
+    ...extra,
+  };
+}
+
+const musterkasse = collection("akte-musterkasse", "Musterkasse", { reimbursement_source: true });
+const musterkasse2026 = collection("akte-2026", "2026", { parent_id: "akte-musterkasse" });
+
+function LocationProbe() {
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  return (
+    <>
+      <span data-testid="location">{`${location.pathname}${location.search}`}</span>
+      <span data-testid="navigation-type">{navigationType}</span>
+    </>
+  );
+}
+
+function renderAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <ReimbursementsRoutePage />
+      <LocationProbe />
+    </MemoryRouter>,
+    { wrapper: TestQueryProvider },
+  );
+}
+
 function TestQueryProvider({ children }: { children: ReactNode }) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -236,10 +283,7 @@ describe("ReimbursementsRoutePage", () => {
     apiMocks.listCases.mockResolvedValue(cases);
     apiMocks.getSummary.mockResolvedValue(summary);
     apiMocks.listDocuments.mockResolvedValue(documents);
-    vi.mocked(listReimbursementFolders).mockResolvedValue({
-      folders: [],
-      manageable_person_ids: [],
-    });
+    apiMocks.listCollections.mockResolvedValue([]);
     apiMocks.getExtraction.mockResolvedValue(extraction);
     apiMocks.confirmExtraction.mockResolvedValue({ extraction, case: cases[0] });
     apiMocks.getCaseCandidates.mockResolvedValue([
@@ -293,43 +337,97 @@ describe("ReimbursementsRoutePage", () => {
     });
   });
 
-  it("öffnet eine freigegebene private Akte per Deep-Link", async () => {
-    vi.mocked(listReimbursementFolders).mockResolvedValue({
-      folders: [
-        {
-          id: "folder-anna",
-          insured_person_id: "person-anna",
-          name: "Barmenia",
-          kind: "smart",
-          payer_name: "Barmenia",
-          document_ids: ["document-anna"],
-          created_at: "2026-01-01T10:00:00Z",
-          updated_at: "2026-01-01T10:00:00Z",
-        },
-      ],
-      manageable_person_ids: [],
-    });
-    render(
-      <MemoryRouter initialEntries={["/erstattungen?folder_id=folder-anna"]}>
-        <ReimbursementsRoutePage />
-      </MemoryRouter>,
-      { wrapper: TestQueryProvider },
-    );
+  it("filtert per Deep-Link nach einer Akte samt Unterakten", async () => {
+    apiMocks.listCollections.mockResolvedValue([musterkasse, musterkasse2026]);
+    apiMocks.listDocuments.mockResolvedValue([
+      { ...documents[0], collection_ids: ["akte-2026"] },
+      { ...documents[1], collection_ids: [] },
+    ]);
+    const user = userEvent.setup();
+    renderAt("/erstattungen?collection_id=akte-musterkasse");
+
+    const tree = await screen.findByRole("tree", { name: "Belege nach Akte filtern" });
     await waitFor(() =>
-      expect(screen.getByRole("combobox", { name: "Privaten Ordner auswählen" })).toHaveValue(
-        "folder-anna",
+      expect(within(tree).getByRole("treeitem", { name: /^Musterkasse/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
       ),
     );
     const panel = screen.getByRole("tabpanel", { name: /Dokumente/ });
     expect(within(panel).getByText("anna-rechnung.pdf")).toBeInTheDocument();
     expect(within(panel).queryByText("luis-leistung.pdf")).not.toBeInTheDocument();
-    expect(
-      within(panel).queryByRole("button", { name: "Regel bearbeiten" }),
-    ).not.toBeInTheDocument();
-    await userEvent
-      .setup()
-      .selectOptions(screen.getByRole("combobox", { name: "Privaten Ordner auswählen" }), "");
+    expect(screen.getByRole("link", { name: "In Dokumente verwalten" })).toHaveAttribute(
+      "href",
+      "/dokumente?collection_id=akte-musterkasse",
+    );
+
+    await user.click(within(tree).getByRole("treeitem", { name: /^Ohne Akte/ }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/erstattungen?collection_id=none");
     expect(within(panel).getByText("luis-leistung.pdf")).toBeInTheDocument();
+    expect(within(panel).queryByText("anna-rechnung.pdf")).not.toBeInTheDocument();
+
+    await user.click(within(tree).getByRole("treeitem", { name: /^Alle Belege/ }));
+    expect(screen.getByTestId("location").textContent).toBe("/erstattungen");
+    expect(within(panel).getByText("luis-leistung.pdf")).toBeInTheDocument();
+    expect(within(panel).getByText("anna-rechnung.pdf")).toBeInTheDocument();
+  });
+
+  it("schreibt einen alten folder_id-Verweis ohne neuen Verlaufseintrag auf collection_id um", async () => {
+    apiMocks.listCollections.mockResolvedValue([musterkasse]);
+    apiMocks.listDocuments.mockResolvedValue([
+      { ...documents[0], collection_ids: ["akte-musterkasse"] },
+      documents[1],
+    ]);
+    renderAt("/erstattungen?folder_id=akte-musterkasse");
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location").textContent).toBe(
+        "/erstattungen?collection_id=akte-musterkasse",
+      ),
+    );
+    expect(screen.getByTestId("navigation-type")).toHaveTextContent("REPLACE");
+    const tree = await screen.findByRole("tree", { name: "Belege nach Akte filtern" });
+    await waitFor(() =>
+      expect(within(tree).getByRole("treeitem", { name: /^Musterkasse/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      ),
+    );
+    const panel = screen.getByRole("tabpanel", { name: /Dokumente/ });
+    expect(within(panel).queryByText("luis-leistung.pdf")).not.toBeInTheDocument();
+  });
+
+  it("meldet eine nicht verfügbare Akte und hebt den Filter beim Ausblenden auf", async () => {
+    apiMocks.listCollections.mockResolvedValue([musterkasse]);
+    const user = userEvent.setup();
+    renderAt("/erstattungen?collection_id=akte-weg");
+
+    expect(await screen.findByText(/Die verlinkte Akte ist nicht verfügbar/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Hinweis ausblenden" }));
+    expect(screen.getByTestId("location").textContent).toBe("/erstattungen");
+    expect(screen.queryByText(/Die verlinkte Akte ist nicht verfügbar/)).not.toBeInTheDocument();
+  });
+
+  it("legt neue Belege beim Upload in die gewählte manuelle Akte", async () => {
+    apiMocks.listCollections.mockResolvedValue([musterkasse]);
+    const user = userEvent.setup();
+    const { container } = renderAt("/erstattungen?collection_id=akte-musterkasse");
+    await screen.findByRole("tree", { name: "Belege nach Akte filtern" });
+    await user.selectOptions(screen.getByRole("combobox", { name: "Person" }), "person-anna");
+
+    const input = container.querySelector<HTMLInputElement>("#reimbursement-document-input");
+    await user.upload(input!, [new File(["invoice"], "rechnung.pdf", { type: "application/pdf" })]);
+
+    await waitFor(() =>
+      expect(apiMocks.uploadDocument).toHaveBeenCalledWith(
+        "test-token",
+        "household-1",
+        "person-anna",
+        expect.any(File),
+        { collectionId: "akte-musterkasse" },
+      ),
+    );
+    expect(await screen.findByText("Ablage in der Akte „Musterkasse“.")).toBeInTheDocument();
   });
 
   it("zeigt die Mehrzahl im echten Routenfluss und verständliche Dokumentstatus", async () => {

@@ -7,11 +7,10 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import HTTPException, status
 from sqlalchemy import Row, text
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -30,19 +29,37 @@ from app.schemas.reimbursements import (
     ReimbursementDocument,
     ReimbursementDocumentUpload,
 )
-from app.services import reimbursement_decisions, reimbursement_service
+from app.services import (
+    health_document_adoption,
+    household_document_service,
+    reimbursement_decisions,
+    reimbursement_service,
+)
+from app.services import household_document_collection_service as collections
+from app.services.health_document_files import read_original
 from app.services.health_document_security import validate_health_document
 from app.services.health_document_storage import HealthDocumentStorage
 
 _DOCUMENT_COLUMNS = (
     "id, insured_person_id, case_id, document_type, original_filename, sha256, "
     "mime_type, size_bytes, page_count, processing_status, extraction_confidence, "
-    "error_code, error_message, created_at, updated_at, "
+    "error_code, error_message, created_at, updated_at, household_document_id, "
     "coalesce((select jsonb_agg(distinct l.case_id) from reimbursement_document_links l "
     "where l.document_id = reimbursement_documents.id), '[]'::jsonb) as linked_case_ids, "
     "coalesce((select jsonb_agg(jsonb_build_object('case_id', l.case_id, "
     "'item_index', nullif(l.item_index, -1))) from reimbursement_document_links l "
-    "where l.document_id = reimbursement_documents.id), '[]'::jsonb) as linked_items"
+    "where l.document_id = reimbursement_documents.id), '[]'::jsonb) as linked_items, "
+    "(select hd.title from household_documents hd "
+    "where hd.household_id = reimbursement_documents.household_id "
+    "and hd.id = reimbursement_documents.household_document_id) as title, "
+    # Direkte manuelle Akten des DMS-Dokuments, soweit sichtbar (RLS auf
+    # Akten und Mitgliedschaften).
+    "coalesce((select jsonb_agg(m.collection_id order by m.collection_id) "
+    "from household_document_collection_members m join household_document_collections hc "
+    "on hc.id = m.collection_id and hc.household_id = m.household_id "
+    "where m.household_id = reimbursement_documents.household_id "
+    "and m.document_id = reimbursement_documents.household_document_id), "
+    "'[]'::jsonb) as collection_ids"
 )
 _EXTRACTION_COLUMNS = (
     "id, document_id, extractor_version, schema_version, model_name, status, confidence, "
@@ -94,9 +111,29 @@ async def list_documents(
     person_id: UUID | None = None,
     case_id: UUID | None = None,
     document_ids: Sequence[UUID] | None = None,
+    collection_id: UUID | None = None,
+    include_subfolders: bool = True,
 ) -> list[ReimbursementDocument]:
     conditions = ["household_id = :household_id"]
     params: dict[str, object] = {"household_id": str(household_id)}
+    if collection_id is not None:
+        # Eine fremde oder unsichtbare Akte ist ein Fehler, kein Fallback.
+        await collections.require_collection(session, household_id, collection_id)
+        member = (
+            collections.subtree_membership_sql("d")
+            if include_subfolders
+            else (
+                "exists (select 1 from household_document_collections c "
+                "where c.household_id = d.household_id and c.id = :collection_id "
+                f"and {collections.membership_sql('d', 'c')})"
+            )
+        )
+        conditions.append(
+            "exists (select 1 from household_documents d "
+            "where d.household_id = reimbursement_documents.household_id "
+            f"and d.id = reimbursement_documents.household_document_id and {member})"
+        )
+        params["collection_id"] = str(collection_id)
     if person_id is not None:
         conditions.append("insured_person_id = :person_id")
         params["person_id"] = str(person_id)
@@ -136,9 +173,11 @@ async def get_document(
     return ReimbursementDocument(**row._mapping)
 
 
-async def _enqueue_extraction_task(
-    session: AsyncSession, household_id: UUID, user_id: UUID, document_id: UUID
+async def enqueue_extraction_task(
+    session: AsyncSession, household_id: UUID, user_id: UUID | None, document_id: UUID
 ) -> UUID:
+    """Reiht die PKV-Auslese ein. user_id fehlt, wenn der Worker uebernimmt
+    und der Hochladende nicht mehr bekannt ist."""
     # Derselbe Advisory-Key wie der Worker-Claim. Der Upload-Commit und das
     # finale "Queue leer" des Workers koennen dadurch nicht aneinander
     # vorbeilaufen und ein spaet hochgeladenes Dokument liegen lassen.
@@ -173,7 +212,7 @@ async def _enqueue_extraction_task(
                     {
                         "household_id": str(household_id),
                         "input": json.dumps({"document_id": str(document_id)}),
-                        "created_by": str(user_id),
+                        "created_by": str(user_id) if user_id else None,
                     },
                 )
             ).scalar_one()
@@ -215,86 +254,93 @@ async def upload_document(
     settings = get_settings()
     validated = validate_health_document(content, filename, settings)
     sha256 = hashlib.sha256(content).hexdigest()
-    duplicate = (
+    duplicate = await _same_file(session, household_id, person_id, sha256)
+    if duplicate is not None:
+        return ReimbursementDocumentUpload(
+            document=ReimbursementDocument(**duplicate._mapping), duplicate=True
+        )
+
+    # Die Datei landet im DMS; Erstattungen fuehrt nur die Facette dazu. Liegt
+    # dieselbe Datei dort schon als allgemeines Dokument (oder als Beleg dieser
+    # Person ohne Facette), wird sie uebernommen statt ein zweites Mal abgelegt.
+    existing = (
+        await session.execute(
+            text(
+                "select id from household_documents where household_id = :household_id "
+                "and sha256 = :sha256 and (health_person_id is null "
+                "or health_person_id = :person_id) "
+                "order by (health_person_id is not null) desc, created_at limit 1"
+            ),
+            {"household_id": str(household_id), "sha256": sha256, "person_id": str(person_id)},
+        )
+    ).first()
+    detection = health_document_adoption.detection_payload(
+        "uploaded", by="upload", person_id=person_id
+    )
+    if existing is not None:
+        household_document_id = UUID(str(existing.id))
+    else:
+        household_document_id = await household_document_service.store_document(
+            session,
+            household_id,
+            user_id,
+            validated=validated,
+            content=content,
+            sha256=sha256,
+            health_person_id=person_id,
+            health_detection=detection,
+            filed=True,
+        )
+    try:
+        adoption = await health_document_adoption.adopt(
+            session,
+            household_id=household_id,
+            document_id=household_document_id,
+            person_id=person_id,
+            detection=detection,
+            actor_id=user_id,
+            max_pages=settings.health_document_max_pages,
+            case_id=case_id,
+        )
+    except health_document_adoption.AdoptionError as exc:
+        raise _adoption_http_error(exc) from exc
+
+    row = await _document_row(session, household_id, adoption.reimbursement_document_id)
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="health_document_upload_conflict"
+        )
+    return ReimbursementDocumentUpload(
+        document=ReimbursementDocument(**row._mapping),
+        duplicate=adoption.outcome != "adopted",
+        task_id=adoption.task_id,
+    )
+
+
+async def _same_file(
+    session: AsyncSession, household_id: UUID, person_id: UUID, sha256: str
+) -> Row[Any] | None:
+    return (
         await session.execute(
             text(
                 f"select {_DOCUMENT_COLUMNS} from reimbursement_documents "
                 "where household_id = :household_id and insured_person_id = :person_id "
                 "and sha256 = :sha256"
             ),
-            {
-                "household_id": str(household_id),
-                "person_id": str(person_id),
-                "sha256": sha256,
-            },
+            {"household_id": str(household_id), "person_id": str(person_id), "sha256": sha256},
         )
     ).first()
-    if duplicate is not None:
-        return ReimbursementDocumentUpload(
-            document=ReimbursementDocument(**duplicate._mapping), duplicate=True
-        )
 
-    document_id = uuid4()
-    object_key = (
-        f"households/{household_id}/health/{person_id}/{document_id}/original{validated.extension}"
-    )
-    storage = HealthDocumentStorage(settings)
-    await storage.put(object_key, content, validated.mime_type)
-    try:
-        async with session.begin_nested():
-            row = (
-                await session.execute(
-                    text(
-                        "insert into reimbursement_documents "
-                        "(id, household_id, insured_person_id, case_id, original_filename, "
-                        "object_key, sha256, mime_type, size_bytes, page_count, created_by) "
-                        "values (:id, :household_id, :person_id, :case_id, :filename, "
-                        ":object_key, :sha256, :mime_type, :size_bytes, :page_count, :user_id) "
-                        f"returning {_DOCUMENT_COLUMNS}"
-                    ),
-                    {
-                        "id": str(document_id),
-                        "household_id": str(household_id),
-                        "person_id": str(person_id),
-                        "case_id": str(case_id) if case_id else None,
-                        "filename": validated.filename,
-                        "object_key": object_key,
-                        "sha256": sha256,
-                        "mime_type": validated.mime_type,
-                        "size_bytes": len(content),
-                        "page_count": validated.page_count,
-                        "user_id": str(user_id),
-                    },
-                )
-            ).one()
-    except IntegrityError:
-        await storage.delete(object_key)
-        duplicate = (
-            await session.execute(
-                text(
-                    f"select {_DOCUMENT_COLUMNS} from reimbursement_documents "
-                    "where household_id = :household_id and insured_person_id = :person_id "
-                    "and sha256 = :sha256"
-                ),
-                {
-                    "household_id": str(household_id),
-                    "person_id": str(person_id),
-                    "sha256": sha256,
-                },
-            )
-        ).first()
-        if duplicate is None:
-            raise
-        return ReimbursementDocumentUpload(
-            document=ReimbursementDocument(**duplicate._mapping), duplicate=True
-        )
-    except Exception:
-        await storage.delete(object_key)
-        raise
 
-    task_id = await _enqueue_extraction_task(session, household_id, user_id, document_id)
-    return ReimbursementDocumentUpload(
-        document=ReimbursementDocument(**row._mapping), task_id=task_id
+def _adoption_http_error(exc: health_document_adoption.AdoptionError) -> HTTPException:
+    codes = {
+        "household_document_not_found": status.HTTP_404_NOT_FOUND,
+        "household_document_health_person_conflict": status.HTTP_409_CONFLICT,
+        "health_document_page_limit": status.HTTP_422_UNPROCESSABLE_ENTITY,
+        "health_document_not_found": status.HTTP_404_NOT_FOUND,
+    }
+    return HTTPException(
+        status_code=codes.get(exc.code, status.HTTP_409_CONFLICT), detail=exc.code
     )
 
 
@@ -314,8 +360,31 @@ async def get_authorized_content(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="health_document_not_found"
         )
+    storage_key = None
+    if row.household_document_id is not None:
+        storage_key = (
+            await session.execute(
+                text(
+                    "select storage_key from household_documents "
+                    "where household_id = :household_id and id = :document_id"
+                ),
+                {
+                    "household_id": str(household_id),
+                    "document_id": str(row.household_document_id),
+                },
+            )
+        ).scalar_one_or_none()
+        if storage_key is None:
+            raise HTTPException(
+                status_code=status.HTTP_410_GONE, detail="health_document_object_missing"
+            )
     try:
-        content = await HealthDocumentStorage(get_settings()).get(str(row.object_key))
+        content = await read_original(
+            get_settings(),
+            household_document_id=row.household_document_id,
+            storage_key=storage_key,
+            object_key=str(row.object_key),
+        )
     except FileNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_410_GONE, detail="health_document_object_missing"
@@ -333,7 +402,7 @@ async def reprocess_document(
 ) -> ReimbursementDocumentUpload:
     document = await get_document(session, household_id, document_id)
     if document.processing_status in {"queued", "extracting"}:
-        task_id = await _enqueue_extraction_task(
+        task_id = await enqueue_extraction_task(
             session, household_id, user_id, document_id
         )
         return ReimbursementDocumentUpload(document=document, task_id=task_id)
@@ -345,7 +414,7 @@ async def reprocess_document(
         ),
         {"document_id": str(document_id), "household_id": str(household_id)},
     )
-    task_id = await _enqueue_extraction_task(session, household_id, user_id, document_id)
+    task_id = await enqueue_extraction_task(session, household_id, user_id, document_id)
     queued = await get_document(session, household_id, document_id)
     return ReimbursementDocumentUpload(document=queued, task_id=task_id)
 
@@ -374,7 +443,7 @@ async def reprocess_all_documents(
     ).all()
     if not rows:
         return ReimbursementBulkReprocess(queued=0, task_id=None)
-    task_id = await _enqueue_extraction_task(
+    task_id = await enqueue_extraction_task(
         session, household_id, user_id, UUID(str(rows[0].id))
     )
     return ReimbursementBulkReprocess(queued=len(rows), task_id=task_id)
@@ -383,10 +452,17 @@ async def reprocess_all_documents(
 async def delete_document(
     session: AsyncSession, household_id: UUID, document_id: UUID
 ) -> None:
+    """Nimmt einen Beleg aus Erstattungen heraus.
+
+    Liegt die Datei im DMS, bleibt sie dort (privat, als Beleg der Person);
+    nur Auslese und Vorgangsbezug fallen weg. Das Original loescht man im DMS.
+    Beim Altbestand mit eigener Datei wird erst die Zeile geloescht - das
+    prueft die Freigabe per RLS - und danach die Datei.
+    """
     row = (
         await session.execute(
             text(
-                "select object_key from reimbursement_documents "
+                "select object_key, household_document_id from reimbursement_documents "
                 "where household_id = :household_id and id = :document_id"
             ),
             {"household_id": str(household_id), "document_id": str(document_id)},
@@ -396,7 +472,16 @@ async def delete_document(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="health_document_not_found"
         )
-    await HealthDocumentStorage(get_settings()).delete(str(row.object_key))
+    if row.household_document_id is not None:
+        try:
+            await health_document_adoption.release(
+                session, household_id=household_id, reimbursement_document_id=document_id
+            )
+        except health_document_adoption.AdoptionError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="health_document_delete_conflict"
+            ) from exc
+        return
     deleted = await session.execute(
         text(
             "delete from reimbursement_documents where household_id = :household_id "
@@ -408,6 +493,10 @@ async def delete_document(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="health_document_delete_conflict"
         )
+    # Die Zeile ist geloescht und die Freigabe damit geprueft. Scheitert der
+    # Commit danach doch, bleibt eine Zeile ohne Datei zurueck - wie bisher.
+    await session.flush()
+    await HealthDocumentStorage(get_settings()).delete(str(row.object_key))
 
 
 async def latest_extraction(

@@ -39,6 +39,7 @@ from app.services.ha_token_service import (
     looks_like_token,
     token_status,
 )
+from app.services.household_document_queries import restrict_to_general_documents
 
 # Grosszuegig fuer eine Integration, die alle 30 s nach Aenderungen fragt;
 # eng genug, dass eine aus dem Ruder gelaufene Automation die API nicht
@@ -308,6 +309,9 @@ async def ha_session(
             text("select set_config('statement_timeout', :timeout, true)"),
             {"timeout": str(max(1000, timeout_ms))},
         )
+        # Home Assistant bekommt nie etwas aus Gesundheitsbelegen oder offenen
+        # Gesundheitsvorschlaegen des DMS (docs/DMS.md): per RLS ausgeblendet.
+        await restrict_to_general_documents(session)
         # Die Mitgliedschaft kann sich seit der Anmeldung geaendert haben
         # (Millisekunden, aber ehrlich ist ehrlich): RLS prueft ohnehin, hier
         # die Rolle fuer Dienstfunktionen, die sie aus Session.info lesen.

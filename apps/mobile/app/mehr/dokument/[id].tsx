@@ -25,6 +25,7 @@ import {
 import { useConnectivity } from "../../../src/hooks/useConnectivity";
 import {
   documentQueryPrefix,
+  useCollectionsOfDocument,
   useDocumentDetail,
   useDocumentExtraction,
   useDocumentPageImage,
@@ -38,9 +39,16 @@ import {
   type ExtractionField,
 } from "../../../src/utils/documentEvidence";
 import {
+  collectionPathLabel,
+  collectionTraits,
   DOCUMENT_LINK_LABEL,
   DOCUMENT_STATUS_TONE,
+  documentDuplicateNotice,
   documentEntityHref,
+  documentHealthBadge,
+  isHealthDocument,
+  sortCollectionsByPath,
+  titleSourceNote,
 } from "../../../src/utils/documentPresentation";
 import { formatFileSize } from "../../../src/utils/importHelpers";
 
@@ -98,6 +106,7 @@ function DocumentDetail({
   const text = useDocumentPageText(context, id, page, showingText);
   const image = useDocumentPageImage(context, id, page, canPreview && !showingText);
   const extraction = useDocumentExtraction(context, id, canPreview);
+  const collections = useCollectionsOfDocument(context, id, online && !!doc);
   const retryProcessing = useMutation({
     mutationFn: () => reprocessDocument(context, id),
     onSuccess: (updated) => {
@@ -139,6 +148,12 @@ function DocumentDetail({
 
   const fields = extraction.data ? documentExtractionFields(extraction.data, pageCount) : [];
   const rotation = doc.pages?.find((item) => item.page_number === page)?.rotation ?? 0;
+  const health = documentHealthBadge(doc);
+  const duplicateNotice = documentDuplicateNotice(doc);
+  const titleNote = titleSourceNote(doc);
+  const akten = sortCollectionsByPath(collections.data ?? []);
+  // Gesundheitsbeleg ohne Verwaltungsrecht: nur ansehen.
+  const canEditDocument = context.canEdit && doc.can_edit !== false;
 
   const openDocument = (id: string) =>
     router.push({ pathname: "/mehr/dokument/[id]", params: { id } });
@@ -161,7 +176,13 @@ function DocumentDetail({
       ref={scrollRef}
       contentContainerStyle={styles.content}
       refreshControl={
-        <RefreshControl refreshing={detail.isRefetching} onRefresh={() => void detail.refetch()} />
+        <RefreshControl
+          refreshing={detail.isRefetching}
+          onRefresh={() => {
+            void detail.refetch();
+            void collections.refetch();
+          }}
+        />
       }
     >
       <Card style={styles.details}>
@@ -174,6 +195,9 @@ function DocumentDetail({
             <Text selectable style={[styles.body, { color: theme.textSecondary }]}>
               {doc.original_filename}
             </Text>
+            {titleNote ? (
+              <Text style={[styles.body, { color: theme.textSecondary }]}>{titleNote}</Text>
+            ) : null}
           </View>
         </View>
         <View style={styles.badges}>
@@ -183,6 +207,7 @@ function DocumentDetail({
           />
           <Badge label={doc.doc_type ? DOCUMENT_TYPE_LABEL[doc.doc_type] : "Dokument"} />
           {doc.is_superseded ? <Badge label="Ältere Version" tone="highlight" /> : null}
+          {health ? <Badge label={health.label} tone={health.tone} /> : null}
         </View>
         <Text style={[styles.body, { color: theme.textSecondary }]}>
           {doc.filed_at ? "Abgelegt" : "Eingang"}
@@ -191,13 +216,35 @@ function DocumentDetail({
             ? ` · ${doc.page_count} ${doc.page_count === 1 ? "Seite" : "Seiten"}`
             : ""}
         </Text>
-        {doc.status === "ready" ? <DetailTheaLink entityType="document" entityId={doc.id} /> : null}
+        {doc.reimbursement_document_id ? (
+          <Text style={[styles.body, { color: theme.textSecondary }]}>Liegt in Erstattungen</Text>
+        ) : null}
+        {/* Thea sieht Gesundheitsbelege und Vorschläge nicht. */}
+        {doc.status === "ready" && !isHealthDocument(doc) ? (
+          <DetailTheaLink entityType="document" entityId={doc.id} />
+        ) : null}
       </Card>
+
+      {duplicateNotice ? (
+        <Card tone="highlight" density="compact" style={styles.details}>
+          <CardLabel>Duplikat</CardLabel>
+          <Text style={[styles.body, { color: theme.textPrimary }]}>{duplicateNotice}</Text>
+          {/* Ohne Titel ist das Original für dich nicht sichtbar: kein Link. */}
+          {doc.duplicate_of_id && doc.duplicate_of_title ? (
+            <PrimaryButton
+              label="Original öffnen"
+              variant="secondary"
+              size="compact"
+              onPress={() => doc.duplicate_of_id && openDocument(doc.duplicate_of_id)}
+            />
+          ) : null}
+        </Card>
+      ) : null}
 
       {doc.status === "failed" ? (
         <Card tone="warning" density="compact">
           <CardLabel>Verarbeitung fehlgeschlagen</CardLabel>
-          {context.canEdit ? (
+          {canEditDocument ? (
             <PrimaryButton
               label="Verarbeitung erneut starten"
               variant="secondary"
@@ -362,6 +409,32 @@ function DocumentDetail({
             {doc.notes}
           </Text>
         ) : null}
+      </Card>
+
+      <Card density="compact" style={styles.details}>
+        <CardLabel>Akten</CardLabel>
+        {collections.isError ? (
+          <InlineQueryState
+            status="error"
+            title="Akten nicht verfügbar"
+            onRetry={() => void collections.refetch()}
+          />
+        ) : collections.isLoading ? (
+          <InlineQueryState status="loading" skeletonRows={1} />
+        ) : !akten.length ? (
+          <Text style={[styles.body, { color: theme.textSecondary }]}>Liegt in keiner Akte.</Text>
+        ) : (
+          akten.map((item, index) => (
+            <DataRow
+              key={item.id}
+              title={collectionPathLabel(item)}
+              subtitle={collectionTraits(item) || undefined}
+              avatarIcon="folder-outline"
+              avatarTone="info"
+              divider={index < akten.length - 1}
+            />
+          ))
+        )}
       </Card>
 
       <Card density="compact" style={styles.details}>

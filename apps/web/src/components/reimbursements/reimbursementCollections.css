@@ -1,0 +1,134 @@
+/* Akten in Erstattungen: Filter neben der Belegliste und Quellen-Dialog. */
+
+.reimbursement-documents-workspace--with-collections {
+  grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr);
+  align-items: start;
+}
+
+.reimbursement-collection-filter {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.reimbursement-collection-filter-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.reimbursement-collection-filter-head h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.reimbursement-collection-filter-tree {
+  min-width: 0;
+  max-height: 28rem;
+  overflow-y: auto;
+}
+
+.reimbursement-collection-filter-note {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+}
+
+.reimbursement-collection-filter-retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-highlight);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
+
+.reimbursement-collection-filter-search .form-input {
+  width: 100%;
+}
+
+.reimbursement-collection-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.reimbursement-collection-filter-link {
+  color: var(--color-highlight);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.reimbursement-collection-scope {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.85rem;
+}
+
+.reimbursement-document-filename {
+  overflow-wrap: anywhere;
+}
+
+.reimbursement-sources-dialog-tree {
+  max-height: 22rem;
+  overflow-y: auto;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.reimbursement-sources-dialog-intro,
+.reimbursement-sources-dialog-note {
+  margin: 0;
+}
+
+.reimbursement-sources-dialog-note {
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+}
+
+.reimbursement-sources-dialog-error {
+  margin: 0;
+  color: var(--color-warning-strong);
+  font-size: 13px;
+}
+
+.reimbursement-upload-collection {
+  display: block;
+  color: var(--color-text-secondary);
+  font-size: 0.85rem;
+}
+
+@container reimbursement-main (max-width: 56rem) {
+  .reimbursement-documents-workspace--with-collections {
+    grid-template-columns: 1fr;
+  }
+
+  .reimbursement-collection-filter-tree {
+    max-height: 16rem;
+  }
+}
+
+.reimbursement-inspector-collections {
+  min-width: 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.reimbursement-inspector-collections h3 {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+}

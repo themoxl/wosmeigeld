@@ -4,6 +4,7 @@ Jedes Werkzeug ruft dieselben Lesefunktionen wie die Routen - keine zweite
 Regel:
 
   document_collections     household_document_collection_service.list_collections
+                           (Akten als Baum: Pfad, privat, Ursprung, Quelle)
   documents_search         household_document_queries.list_documents
                            (GET /v1/documents, Volltext und Filter)
   document_passages_search document_passage_service.search_passages
@@ -33,6 +34,7 @@ from sqlalchemy import text
 from app.assistant import links
 from app.assistant.text import defuse
 from app.assistant.tools.args import (
+    bool_arg,
     check_keys,
     choice_arg,
     int_arg,
@@ -61,10 +63,12 @@ from app.schemas.household_document import (
     DOC_TYPES,
     DOCUMENT_TAG_MAX_LENGTH,
     ENTITY_TYPES,
+    DocumentDuplicates,
     DocumentReviewState,
     DocumentSort,
     normalize_document_tag,
 )
+from app.schemas.household_document_collection import HouseholdDocumentCollection
 from app.services import contract_document_check_service
 from app.services import document_passage_service as passages
 from app.services import household_document_collection_service as collections
@@ -78,6 +82,13 @@ _SOURCE: Final = "documents_search"
 _COLLECTION_SOURCE: Final = "document_collections"
 _DOCUMENT_SORTS: Final[tuple[str, ...]] = get_args(DocumentSort)
 _REVIEW_STATES: Final[tuple[str, ...]] = get_args(DocumentReviewState)
+_DUPLICATES: Final[tuple[str, ...]] = get_args(DocumentDuplicates)
+_ORIGIN_LABELS: Final = {"user": "Nutzer", "ai": "KI-Ablage", "migration": "Umzug"}
+
+
+def collection_path(item: HouseholdDocumentCollection) -> str:
+    """Pfad einer Akte von oben, entschaerft und maskiert (Namen sind Nutzertext)."""
+    return " / ".join(clean(name) for name in [*(p.name for p in item.path), item.name])
 
 
 def clean(value: str | None) -> str:
@@ -97,7 +108,7 @@ def _not_found(document_id: UUID) -> ToolRejected:
 
 
 async def _collections(ctx: ToolContext, args: ToolArgs) -> ToolReply:
-    """Gespeicherte Sammlungen und ihre sichtbaren Dokumentzahlen unter RLS."""
+    """Sichtbare Akten als Baum (Pfad, Privatheit, Ursprung) unter RLS."""
     check_keys(args, ("offset",))
     offset = int_arg(args, "offset", default=0, minimum=0)
     found = await collections.list_collections(ctx.session, ctx.household_id)
@@ -105,33 +116,74 @@ async def _collections(ctx: ToolContext, args: ToolArgs) -> ToolReply:
     rows = [
         {
             "id": item.id,
-            "name": clean(item.name),
+            "path": collection_path(item),
+            "parent_id": item.parent_id,
             "description": clean(item.description) if item.description else None,
             "kind": item.kind,
+            "private_for": (
+                clean(item.health_person_name or "Person")
+                if item.health_person_id is not None
+                else None
+            ),
+            "origin": _ORIGIN_LABELS.get(item.origin, item.origin),
+            "reimbursement_source": item.reimbursement_source,
             "tag": clean(item.tag) if item.tag else None,
             "doc_type": item.doc_type,
             "query": clean(item.query) if item.query else None,
+            "payer_name": clean(item.payer_name) if item.payer_name else None,
             "document_count": item.document_count,
+            "total_count": item.total_count,
+            "child_count": item.child_count,
         }
         for item in page
     ]
     note = (
-        "manual = manuell abgelegte Dokumente; smart = Dokumente passend zu den "
-        "gespeicherten Filtern. Mit documents_search und collection_id kannst du "
-        "ausschließlich Dokumente dieser Sammlung suchen."
+        "Akten bilden einen Baum (path von oben, parent_id). manual = manuell oder von "
+        "der KI-Ablage abgelegte Dokumente; smart = Dokumente passend zu den gespeicherten "
+        "Filtern. private_for = private Akte einer Person (nur mit Gesundheitsfreigabe "
+        "sichtbar). reimbursement_source = Quelle für Erstattungen. document_count zählt "
+        "direkte Dokumente, total_count samt Unterakten. documents_search mit "
+        "collection_id sucht in einer Akte (standardmäßig samt Unterakten)."
     )
     if offset + len(rows) < len(found):
-        note += f" Weitere Sammlungen mit offset={offset + len(rows)}."
+        note += f" Weitere Akten mit offset={offset + len(rows)}."
     return ToolReply(
         text=note,
         summary={"total": len(found), "offset": offset, "shown": len(rows)},
         table=table_of(records(rows)),
         links=(
-            tuple(links.document_collection(item.id, clean(item.name)) for item in page)
+            tuple(links.document_collection(item.id, collection_path(item)) for item in page)
             if len(page) <= LINK_ROWS_MAX
             else ()
         ),
     )
+
+
+async def _akten_of(ctx: ToolContext, document_ids: list[UUID]) -> dict[UUID, list[str]]:
+    """Pfade der sichtbaren Akten, in denen die gezeigten Dokumente direkt
+    liegen (unter RLS: private Akten ohne Freigabe fehlen)."""
+    if not document_ids:
+        return {}
+    rows = await ctx.session.execute(
+        text(
+            "select m.document_id, m.collection_id from household_document_collection_members m "
+            "where m.household_id = :household_id "
+            "and m.document_id = any(cast(:ids as uuid[]))"
+        ),
+        {"household_id": str(ctx.household_id), "ids": [str(item) for item in document_ids]},
+    )
+    memberships = [(UUID(str(row.document_id)), UUID(str(row.collection_id))) for row in rows]
+    if not memberships:
+        return {}
+    paths = {
+        item.id: collection_path(item)
+        for item in await collections.list_collections(ctx.session, ctx.household_id)
+    }
+    out: dict[UUID, list[str]] = {}
+    for document_id, collection_id in memberships:
+        if collection_id in paths:
+            out.setdefault(document_id, []).append(paths[collection_id])
+    return {key: sorted(value) for key, value in out.items()}
 
 
 async def _links_of(ctx: ToolContext, document_ids: list[UUID]) -> dict[UUID, list[dict[str, Any]]]:
@@ -163,10 +215,14 @@ async def _search(ctx: ToolContext, args: ToolArgs) -> ToolReply:
         args,
         (
             "q", "doc_type", "entity_type", "entity_id", "tag", "sort", "review_state",
-            "collection_id", "offset",
+            "collection_id", "include_subfolders", "duplicates", "offset",
         ),
     )
     query = text_arg(args, "q")
+    include_subfolders = bool_arg(args, "include_subfolders", default=True)
+    duplicates = cast(
+        DocumentDuplicates, choice_arg(args, "duplicates", _DUPLICATES) or "hide"
+    )
     tag = text_arg(args, "tag")
     if tag is not None:
         try:
@@ -206,17 +262,21 @@ async def _search(ctx: ToolContext, args: ToolArgs) -> ToolReply:
             sort=sort,
             review_state=review_state,
             collection_id=collection_id,
+            include_subfolders=include_subfolders,
+            duplicates=duplicates,
             limit=_LIST_LIMIT,
             offset=offset,
         )
     except HTTPException as exc:
-        if collection_id is not None and exc.status_code == 404:
+        if collection_id is not None and exc.status_code in (403, 404):
             raise ToolRejected(
-                "Diese Sammlung ist nicht verfügbar. Gültige IDs liefert "
+                "Diese Akte ist nicht verfügbar. Gültige IDs liefert "
                 f"{_COLLECTION_SOURCE}."
             ) from None
         raise
-    linked = await _links_of(ctx, [item.id for item in found.items])
+    shown_ids = [item.id for item in found.items]
+    linked = await _links_of(ctx, shown_ids)
+    akten = await _akten_of(ctx, shown_ids)
     rows: list[dict[str, Any]] = []
     for item in found.items:
         row: dict[str, Any] = {
@@ -224,9 +284,12 @@ async def _search(ctx: ToolContext, args: ToolArgs) -> ToolReply:
             "title": clean(item.title),
             "doc_type": item.doc_type,
             "document_date": item.document_date,
+            "title_source": item.title_source,
             "tags": [clean(tag) for tag in item.tags],
             "status": item.status,
             "review_state": "filed" if item.filed_at else "inbox",
+            "akten": akten.get(item.id, []),
+            "ai_filed": item.ai_filing == "applied",
             "superseded": item.is_superseded,
             "page_count": item.page_count,
             "linked": [
@@ -234,6 +297,11 @@ async def _search(ctx: ToolContext, args: ToolArgs) -> ToolReply:
                 for link in linked.get(item.id, [])
             ],
         }
+        if item.duplicate_of_id is not None:
+            row["duplicate_of"] = {
+                "id": item.duplicate_of_id,
+                "title": clean(item.duplicate_of_title) if item.duplicate_of_title else None,
+            }
         if query:
             row["hit_pages"] = item.search_pages
             row["snippet"] = clean(item.search_snippet) if item.search_snippet else None
@@ -243,7 +311,13 @@ async def _search(ctx: ToolContext, args: ToolArgs) -> ToolReply:
     if shown < found.total:
         note += f" Weitere mit offset={shown}."
     if collection_id is not None:
-        note += " Ergebnisse sind auf die angegebene Sammlung begrenzt."
+        note += (
+            " Ergebnisse sind auf die angegebene Akte"
+            + (" samt Unterakten" if include_subfolders else " (ohne Unterakten)")
+            + " begrenzt."
+        )
+    if duplicates == "hide":
+        note += " Ausgeblendete Duplikate zeigt duplicates=only."
     return ToolReply(
         text=note.strip() or None,
         summary={"total": found.total, "offset": offset, "shown": len(rows)},
@@ -286,7 +360,7 @@ async def _passages(ctx: ToolContext, args: ToolArgs) -> ToolReply:
     except HTTPException as exc:
         if collection_id is not None and exc.status_code == 404:
             raise ToolRejected(
-                "Diese Sammlung ist nicht verfügbar. IDs liefert document_collections."
+                "Diese Akte ist nicht verfügbar. IDs liefert document_collections."
             ) from None
         raise
     rows = [
@@ -316,7 +390,7 @@ async def _passages(ctx: ToolContext, args: ToolArgs) -> ToolReply:
     if found.has_more:
         note += f" Weitere Volltexttreffer mit offset={found.offset + len(rows)}."
     if collection_id is not None:
-        note += " Suche ist auf die angegebene Sammlung begrenzt."
+        note += " Suche ist auf die angegebene Akte begrenzt."
     return ToolReply(
         text=note,
         summary={
@@ -486,9 +560,10 @@ TOOLS: Final[tuple[ToolSpec, ...]] = (
     ToolSpec(
         name="document_collections",
         description=(
-            "Gespeicherte Haushaltsdokument-Sammlungen (Wissensordner) auflisten: "
-            "Name, ID, Beschreibung, Art, Filter und Dokumentzahl. Verwende die ID "
-            "als collection_id bei documents_search, um in einem Ordner zu suchen."
+            "Akten (Ordner) des Haushalts-DMS als Baum auflisten: ID, Pfad, übergeordnete "
+            "Akte, Art, privat für eine Person, Ursprung (Nutzer/KI-Ablage), Quelle für "
+            "Erstattungen, Filter und Dokumentzahlen. Die ID dient als collection_id bei "
+            "documents_search, document_passages_search und reimbursement_documents."
         ),
         parameters=object_schema({"offset": {"type": "integer", "minimum": 0}}),
         handler=_collections,
@@ -498,10 +573,11 @@ TOOLS: Final[tuple[ToolSpec, ...]] = (
         description=(
             "Haushaltsdokumente (Verträge, Policen, Rechnungen …) suchen: q Volltext, Filter "
             "doc_type, tag, review_state (inbox = Eingang, filed = abgelegt) und "
-            "entity_type+entity_id, collection_id (Sammlung aus document_collections). "
-            "Bei Fragen zu einer bestimmten Sammlung collection_id immer setzen. "
-            "sort ordnet nach Upload, "
-            "Dokumentdatum oder Titel. Treffer enthalten Tags, Typ, Datum, Status, "
+            "entity_type+entity_id, collection_id (Akte aus document_collections; "
+            "include_subfolders=false nur die Akte selbst). Bei Fragen zu einer bestimmten "
+            "Akte collection_id immer setzen. duplicates: hide (Standard), only, include. "
+            "sort ordnet nach Upload, Dokumentdatum oder Titel. Treffer enthalten Tags, Typ, "
+            "Datum, Status, Akten-Pfade, Titelquelle, KI-Ablage, Duplikat-Original, "
             "Verknüpfungen und Trefferseiten mit Ausschnitt."
         ),
         parameters=object_schema(
@@ -514,6 +590,8 @@ TOOLS: Final[tuple[ToolSpec, ...]] = (
                 "sort": {"type": "string", "enum": list(_DOCUMENT_SORTS)},
                 "review_state": {"type": "string", "enum": list(_REVIEW_STATES)},
                 "collection_id": {"type": "string"},
+                "include_subfolders": {"type": "boolean"},
+                "duplicates": {"type": "string", "enum": list(_DUPLICATES)},
                 "offset": {"type": "integer", "minimum": 0},
             }
         ),
@@ -523,7 +601,7 @@ TOOLS: Final[tuple[ToolSpec, ...]] = (
         name="document_passages_search",
         description=(
             "Konkrete Textfundstellen mit Dokument-ID und Seitenzahl suchen. "
-            "q: Suchbegriffe; collection_id: angegebener Wissensordner immer setzen. "
+            "q: Suchbegriffe; collection_id: angegebene Akte immer setzen. "
             "mode=lexical (Volltext) oder hybrid (optional lokaler, begrenzter Embedding-Index). "
             "Für belegbare Antworten über Dokumentinhalte; document_read für weiteren Kontext."
         ),

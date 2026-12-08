@@ -178,9 +178,22 @@ let filingSuggestions: Record<string, DocumentFilingSuggestions> = {};
 let reviewFailure: string | null = null;
 let collections: DocumentCollection[] = [];
 let collectionMembers: Record<string, Set<string>> = {};
+let filingSettings: Record<string, unknown> | null = null;
 
-function collectionContains(collection: DocumentCollection, item: HouseholdDocumentListItem) {
-  if (collection.kind === "manual") return collectionMembers[collection.id]?.has(item.id) ?? false;
+function subtreeIds(rootId: string): string[] {
+  const children = collections.filter((entry) => entry.parent_id === rootId);
+  return [rootId, ...children.flatMap((child) => subtreeIds(child.id))];
+}
+
+function collectionContains(
+  collection: DocumentCollection,
+  item: HouseholdDocumentListItem,
+  includeSubfolders = false,
+) {
+  if (collection.kind === "manual") {
+    const ids = includeSubfolders ? subtreeIds(collection.id) : [collection.id];
+    return ids.some((id) => collectionMembers[id]?.has(item.id) ?? false);
+  }
   return (
     (!collection.tag ||
       item.tags.some((tag) => tag.toLowerCase() === collection.tag?.toLowerCase())) &&
@@ -189,10 +202,18 @@ function collectionContains(collection: DocumentCollection, item: HouseholdDocum
   );
 }
 
+function pathOf(collection: DocumentCollection): { id: string; name: string }[] {
+  const parent = collections.find((entry) => entry.id === collection.parent_id);
+  return parent ? [...pathOf(parent), { id: parent.id, name: parent.name }] : [];
+}
+
 function counted(collection: DocumentCollection) {
   return {
     ...collection,
     document_count: listItems.filter((item) => collectionContains(collection, item)).length,
+    total_count: listItems.filter((item) => collectionContains(collection, item, true)).length,
+    child_count: collections.filter((entry) => entry.parent_id === collection.id).length,
+    path: pathOf(collection),
   };
 }
 const metadataSuggestion: DocumentMetadataSuggestion = {
@@ -243,11 +264,16 @@ function installFetch() {
         const reviewState = url.searchParams.get("review_state");
         const collectionId = url.searchParams.get("collection_id");
         const collection = collections.find((entry) => entry.id === collectionId);
+        const includeSubfolders = url.searchParams.get("include_subfolders") !== "false";
+        const duplicates = url.searchParams.get("duplicates") ?? "hide";
         const limit = Number(url.searchParams.get("limit") ?? 50);
         const offset = Number(url.searchParams.get("offset") ?? 0);
         const found = listItems.filter(
           (item) =>
-            (!collectionId || (collection && collectionContains(collection, item))) &&
+            (!collectionId ||
+              (collection && collectionContains(collection, item, includeSubfolders))) &&
+            (duplicates === "include" ||
+              (duplicates === "only" ? Boolean(item.duplicate_of_id) : !item.duplicate_of_id)) &&
             (!tag || item.tags.includes(tag)) &&
             (!status || item.status === status) &&
             (!type || item.doc_type === type) &&
@@ -271,6 +297,22 @@ function installFetch() {
           total: found.length,
           limit,
           offset,
+        });
+      }
+      if (path === "/v1/documents/ai-filing/settings" && method === "GET") {
+        return filingSettings ? respond(filingSettings) : respond({ detail: "not_found" }, 404);
+      }
+      if (path === "/v1/documents/ai-filing/runs" && method === "GET") {
+        return respond({ items: [] });
+      }
+      if (path === "/v1/ai/settings" && method === "GET") {
+        return respond({
+          is_enabled: true,
+          provider: "local",
+          providers: [
+            { id: "local", name: "Lokales Modell", leaves_house: false, key_required: false },
+          ],
+          privacy: { leaves_home: false, target: null },
         });
       }
       if (path === "/v1/documents/tags" && method === "GET") {
@@ -306,6 +348,7 @@ function installFetch() {
             tag: body.tag ?? null,
             doc_type: body.doc_type ?? null,
             query: body.query ?? null,
+            parent_id: body.parent_id ?? null,
             document_count: 0,
             created_at: "2026-11-29T12:00:00Z",
             updated_at: "2026-11-29T12:00:00Z",
@@ -355,6 +398,7 @@ function installFetch() {
           ).length,
           inbox_failed: inbox.filter((item) => item.status === "failed").length,
           failed: listItems.filter((item) => item.status === "failed").length,
+          duplicates: listItems.filter((item) => item.duplicate_of_id).length,
         });
       }
       if (path === "/v1/documents/review" && method === "POST") {
@@ -407,6 +451,11 @@ function installFetch() {
         });
         listItems = [...listItems, created];
         detailById[created.id] = created;
+        // Mit Akte legt der Server die Mitgliedschaft in derselben Transaktion an.
+        const collectionId = form.get("collection_id");
+        if (typeof collectionId === "string") {
+          (collectionMembers[collectionId] ??= new Set()).add(created.id);
+        }
         return respond(
           {
             document: created,
@@ -498,6 +547,10 @@ describe("DokumentePage", () => {
     reviewFailure = null;
     collections = [];
     collectionMembers = {};
+    filingSettings = null;
+    // Gespeicherte Ansichten (etwa der eingeklappte Akten-Baum) nicht in den
+    // nächsten Test mitnehmen.
+    window.localStorage.clear();
     installFetch();
     URL.createObjectURL = vi.fn(() => "blob:seite");
     URL.revokeObjectURL = vi.fn();
@@ -579,6 +632,141 @@ describe("DokumentePage", () => {
     const payload = JSON.parse(String(patch?.body));
     expect(payload.doc_type).toBeNull();
     expect(payload.kind).toBeUndefined();
+  });
+
+  it("zeigt den Aktenpfad, bezieht Unterakten ein und legt Unterakten an", async () => {
+    const user = userEvent.setup();
+    const akte = (id: string, name: string, parent_id: string | null = null) => ({
+      id,
+      name,
+      kind: "manual" as const,
+      description: null,
+      doc_type: null,
+      tag: null,
+      query: null,
+      parent_id,
+      document_count: 0,
+      created_at: "2026-11-29",
+      updated_at: "2026-11-29",
+    });
+    collections = [akte("haus", "Haus"), akte("strom", "Strom", "haus")];
+    listItems = [
+      baseDocument({ id: "doc-haus", title: "Grundsteuer", filed_at: "2026-11-02T10:00:00Z" }),
+      baseDocument({ id: "doc-strom", title: "Abschlag Strom", filed_at: "2026-11-02T10:00:00Z" }),
+    ];
+    collectionMembers = { haus: new Set(["doc-haus"]), strom: new Set(["doc-strom"]) };
+    renderAt("/dokumente?collection_id=strom");
+    const path = await screen.findByRole("navigation", { name: "Aktenpfad" });
+    await waitFor(() =>
+      expect(within(path).getByRole("button", { name: "Haus" })).toBeInTheDocument(),
+    );
+    expect(within(path).getByText("Strom")).toHaveAttribute("aria-current", "page");
+    await user.click(within(path).getByRole("button", { name: "Haus" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("collection_id=haus"),
+    );
+    expect(await screen.findByRole("button", { name: /Abschlag Strom/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Grundsteuer/ })).toBeInTheDocument();
+
+    const subfolders = screen.getByRole("checkbox", { name: "Unterakten einbeziehen (1)" });
+    expect(subfolders).toBeChecked();
+    await user.click(subfolders);
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("subfolders=0"));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /Abschlag Strom/ })).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("button", { name: /Grundsteuer/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "+ Unterakte" }));
+    expect(screen.getByLabelText("Übergeordnete Akte")).toHaveValue("haus");
+    await user.type(screen.getByLabelText("Name der Akte"), "Gas");
+    await user.click(screen.getByRole("button", { name: "Akte anlegen" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("collection_id=akte-3"),
+    );
+    const post = calls.find(
+      (call) => call.method === "POST" && call.path === "/v1/documents/collections",
+    );
+    expect(JSON.parse(String(post?.body))).toMatchObject({ name: "Gas", parent_id: "haus" });
+    expect(
+      within(screen.getByRole("navigation", { name: "Aktenpfad" })).getByRole("button", {
+        name: "Haus",
+      }),
+    ).toBeInTheDocument();
+
+    const tree = screen.getByRole("tree", { name: "Akten" });
+    await user.click(within(tree).getByRole("treeitem", { name: /Strom/ }));
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent("collection_id=strom"),
+    );
+    const toggle = screen.getByRole("button", { name: /^Akten/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await user.click(toggle);
+    expect(screen.queryByRole("tree", { name: "Akten" })).not.toBeInTheDocument();
+  });
+
+  it("bietet das Aufräumen mit KI in der Gesamtansicht an und öffnet die KI-Ablage", async () => {
+    const user = userEvent.setup();
+    filingSettings = {
+      enabled: false,
+      scope: "new",
+      new_folder_share: 0.25,
+      enabled_at: null,
+      can_change: true,
+      pending: 0,
+      task_id: null,
+    };
+    collections = [
+      {
+        id: "akte-1",
+        name: "Rechnungen",
+        kind: "manual",
+        description: null,
+        doc_type: null,
+        tag: null,
+        query: null,
+        document_count: 0,
+        created_at: "2026-11-29",
+        updated_at: "2026-11-29",
+      },
+    ];
+    renderAt();
+    expect(await screen.findByRole("region", { name: "Mit KI aufräumen" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "KI-Ablage" }));
+    expect(screen.getByRole("button", { name: "KI-Ablage" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    const tree = screen.getByRole("tree", { name: "Akten" });
+    await user.click(within(tree).getByRole("treeitem", { name: /Rechnungen/ }));
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Mit KI aufräumen" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("blendet Duplikate aus und zeigt sie in einer eigenen Ansicht", async () => {
+    const user = userEvent.setup();
+    listItems = [
+      baseDocument(),
+      baseDocument({
+        id: "doc-doppelt",
+        title: "Mietvertrag Kopie",
+        duplicate_of_id: "doc-miete",
+        duplicate_of_title: "Mietvertrag Wohnung",
+      }),
+    ];
+    renderAt();
+    expect(await screen.findByRole("button", { name: /Mietvertrag Wohnung/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Mietvertrag Kopie/ })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: /Duplikate/ }));
+    expect(await screen.findByRole("button", { name: /Mietvertrag Kopie/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Mietvertrag Wohnung/ })).not.toBeInTheDocument();
+    expect(screen.getByTitle("Duplikat von „Mietvertrag Wohnung“")).toHaveTextContent("Duplikat");
+    expect(
+      calls.some(
+        (call) => call.path === "/v1/documents" && call.search.get("duplicates") === "only",
+      ),
+    ).toBe(true);
   });
 
   it("lädt in eine ausgewählte eigene Akte hoch und löscht später nur die Akte", async () => {
@@ -1188,7 +1376,11 @@ describe("DokumentePage", () => {
     await screen.findByText("Mietvertrag Wohnung");
     expect(calls.some(({ path }) => path.startsWith("/v1/documents/automation"))).toBe(false);
     await user.click(screen.getByRole("button", { name: "Wissen & Werkzeuge" }));
-    expect(await screen.findByRole("button", { name: "E-Mail-Anhänge" })).toBeInTheDocument();
+    // Der Werkzeug-Chunk wird erst jetzt geladen; im vollen Testlauf dauert
+    // der dynamische Import unter Last länger als die übliche Sekunde.
+    expect(
+      await screen.findByRole("button", { name: "E-Mail-Anhänge" }, { timeout: 5000 }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Wissen & Werkzeuge" })).toHaveAttribute(
       "aria-expanded",
       "true",

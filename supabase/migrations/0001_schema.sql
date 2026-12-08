@@ -6867,7 +6867,8 @@ create table if not exists ai_tasks (
                              'contract_transaction_check',
                              'project_cost_estimate',
                              'health_document_extraction',
-                             'assistant_chat'
+                             'assistant_chat',
+                             'document_filing'
                            )),
   status                   text not null default 'queued' check (status in (
                              'queued', 'running', 'awaiting_confirmation',
@@ -6907,7 +6908,8 @@ alter table ai_tasks add constraint ai_tasks_task_type_check check (task_type in
   'contract_transaction_check',
   'project_cost_estimate',
   'health_document_extraction',
-  'assistant_chat'
+  'assistant_chat',
+  'document_filing'
 ));
 -- Additiv fuer die bereits laufende Entwicklungsdatenbank: Zeitpunkt der
 -- Abbruchbitte. `updated_at` taugt dafuer nicht - jeder Fortschrittsschritt
@@ -11304,17 +11306,21 @@ comment on column health_insured_persons.died_on is
 -- ============================================================================
 -- Haushalts-DMS: Dokumente zu Vertraegen, Buchungen, Policen und Vorhaben
 -- ============================================================================
--- Bis hierher gab es Dokumente nur fuer Gesundheitsbelege
--- (reimbursement_documents). Die haengen an der versicherten Person und folgen
--- deren engerer Sichtbarkeit (health_can_access_person). Ein Mietvertrag, eine
--- Police oder ein Preisanpassungsschreiben gehoert dagegen dem ganzen
--- Haushalt. Deshalb eigene Tabellen NEBEN dem Gesundheits-DMS statt einer
--- Verallgemeinerung: Gesundheitstabellen und ihre Zugriffsregeln bleiben
--- unberuehrt. Gemeinsam ist nur die Lese-Pipeline im Worker (Textebene, OCR,
--- Bildlesung, Fundstellen).
+-- Das DMS ist die einzige Ablage, auch fuer Gesundheitsbelege. Ein Mietvertrag,
+-- eine Police oder ein Preisanpassungsschreiben gehoert dem ganzen Haushalt.
+-- Eine Arztrechnung, ein Rezept, eine Einreichung oder eine Leistungsabrechnung
+-- gehoert dagegen genau einer versicherten Person (health_person_id) und folgt
+-- deren engerer Sichtbarkeit (health_can_access_person) - samt Seiten, Feldern,
+-- Verknuepfungen, Akten-Mitgliedschaften, Wiedervorlagen und Verlauf. Der
+-- Erstattungsteil eines solchen Belegs (Auslese, Vorgang, Bescheid) liegt in
+-- reimbursement_documents und verweist ueber household_document_id hierher.
+-- Aeltere Installationen koennen dort noch Belege mit eigener Datei im Bucket
+-- "health-documents" haben (household_document_id null).
 --
--- Anders als bei den Gesundheitsbelegen wird der gelesene Text gespeichert:
--- Volltextsuche und das spaetere Nachlesen durch Thea brauchen ihn. Die Datei
+-- Der gelesene Text wird gespeichert: Volltextsuche, Viewer und das spaetere
+-- Nachlesen durch Thea brauchen ihn. Bei Gesundheitsbelegen ist er wie das
+-- Dokument personenbezogen geschuetzt; Thea und alle anderen Modellzugriffe
+-- schliessen ihn ueber general_documents_only() aus. Die Datei
 -- selbst liegt im privaten Bucket bzw. Verzeichnis "household-documents"
 -- (HOUSEHOLD_DOCUMENTS_*), nie in Postgres.
 --
@@ -11377,6 +11383,82 @@ alter table household_documents
 -- Bestehende Dokumente bleiben im Eingang, bis sie wirklich abgelegt wurden.
 -- NULL ist auch beim Einspielen aelterer Sicherungen ein gueltiger Zustand.
 alter table household_documents add column if not exists filed_at timestamptz;
+-- Gesundheitsbeleg dieser versicherten Person. NO ACTION statt RESTRICT: eine
+-- Person mit Belegen bleibt unloeschbar, beim Loeschen eines ganzen Haushalts
+-- prueft Postgres erst am Ende des Statements. Nie "set null" - sonst wuerde
+-- ein Gesundheitsbeleg ohne Entscheidung haushaltsweit sichtbar.
+alter table household_documents add column if not exists health_person_id uuid;
+alter table household_documents drop constraint if exists household_documents_health_person_fk;
+alter table household_documents add constraint household_documents_health_person_fk
+  foreign key (health_person_id, household_id)
+  references health_insured_persons(id, household_id);
+-- Ergebnis der Gesundheitserkennung oder einer Nutzerentscheidung; NULL heisst
+-- "noch nicht geprueft". Enthaelt nur Schluesselwort-IDs, nie Text oder Namen.
+-- outcome: uploaded (in Erstattungen hochgeladen), adopted (erkannt und
+-- zugeordnet), duplicate (bitgleich zu einem vorhandenen Beleg der Person),
+-- suggested (Vorschlag im Posteingang), not_health, released (aus Erstattungen
+-- entfernt), dismissed ("Kein Gesundheitsbeleg"). released und dismissed sind
+-- Nutzerentscheidungen, die keine erneute Erkennung ueberschreibt.
+alter table household_documents add column if not exists health_detection jsonb;
+alter table household_documents drop constraint if exists household_documents_health_detection_check;
+alter table household_documents add constraint household_documents_health_detection_check
+  check (health_detection is null or (
+    jsonb_typeof(health_detection) = 'object'
+    and octet_length(health_detection::text) <= 4096
+    and coalesce(health_detection->>'outcome', '') in (
+      'uploaded', 'adopted', 'duplicate', 'suggested', 'not_health', 'released', 'dismissed')));
+-- Ziel des Fremdschluessels aus reimbursement_documents: Erstattungsteil und
+-- DMS-Dokument nennen dieselbe Person.
+alter table household_documents drop constraint if exists household_documents_health_key;
+alter table household_documents add constraint household_documents_health_key
+  unique (id, health_person_id, household_id);
+create index if not exists household_documents_health_person_idx
+  on household_documents (household_id, health_person_id) where health_person_id is not null;
+create index if not exists household_documents_health_backlog_idx
+  on household_documents (household_id, created_at)
+  where health_detection is null and status = 'ready';
+-- Wer Titel und Dokumentdatum gesetzt hat: file (Dateiname), user, rule oder
+-- model (KI-Ablage). NULL bei aelteren Dokumenten - die KI-Ablage leitet den
+-- Ursprung dann aus Titel und Verlauf ab. Eine Nutzerangabe ueberschreibt sie nie.
+alter table household_documents add column if not exists title_source text;
+alter table household_documents drop constraint if exists household_documents_title_source_check;
+alter table household_documents add constraint household_documents_title_source_check
+  check (title_source is null or title_source in ('file', 'user', 'model'));
+alter table household_documents add column if not exists document_date_source text;
+alter table household_documents drop constraint if exists household_documents_date_source_check;
+alter table household_documents add constraint household_documents_date_source_check
+  check (document_date_source is null or document_date_source in ('user', 'rule', 'model'));
+-- Inhaltsgleiches Dokument: zeigt auf das behaltene Original und blendet sich
+-- in Listen aus. Rueckgaengig ueber "Kein Duplikat". Verschwindet das Original,
+-- ist die Zeile wieder ein normales Dokument (Muster supersedes_id).
+alter table household_documents add column if not exists duplicate_of_id uuid;
+alter table household_documents drop constraint if exists household_documents_duplicate_fk;
+alter table household_documents add constraint household_documents_duplicate_fk
+  foreign key (duplicate_of_id, household_id)
+  references household_documents(id, household_id) on delete set null (duplicate_of_id);
+alter table household_documents drop constraint if exists household_documents_duplicate_self_check;
+alter table household_documents add constraint household_documents_duplicate_self_check
+  check (duplicate_of_id is null or duplicate_of_id <> id);
+-- SHA-256 des normalisierten Seitentexts. Erkennt dieselben Inhalte auch bei
+-- anderer Datei (erneuter Download aus einem Portal); NULL bei zu wenig Text.
+alter table household_documents add column if not exists content_digest text;
+alter table household_documents drop constraint if exists household_documents_content_digest_check;
+alter table household_documents add constraint household_documents_content_digest_check
+  check (content_digest is null or content_digest ~ '^[0-9a-f]{64}$');
+create index if not exists household_documents_digest_idx
+  on household_documents (household_id, content_digest) where content_digest is not null;
+create index if not exists household_documents_duplicate_idx
+  on household_documents (household_id, duplicate_of_id) where duplicate_of_id is not null;
+-- Erstattungsteil eines Gesundheitsbelegs. Die Datei liegt im DMS; object_key
+-- traegt dort den storage_key des DMS-Dokuments. Aeltere Belege mit eigener
+-- Datei im Gesundheits-Bucket behalten household_document_id = null.
+alter table reimbursement_documents add column if not exists household_document_id uuid;
+alter table reimbursement_documents drop constraint if exists reimbursement_documents_household_document_fk;
+alter table reimbursement_documents add constraint reimbursement_documents_household_document_fk
+  foreign key (household_document_id, insured_person_id, household_id)
+  references household_documents(id, health_person_id, household_id) on delete cascade;
+create unique index if not exists reimbursement_documents_household_document_uniq
+  on reimbursement_documents (household_document_id) where household_document_id is not null;
 create index if not exists household_documents_list_idx
   on household_documents (household_id, created_at desc);
 create index if not exists household_documents_inbox_idx
@@ -11427,6 +11509,79 @@ drop trigger if exists household_documents_search on household_documents;
 create trigger household_documents_search
   before insert or update on household_documents
   for each row execute function household_documents_search_refresh();
+
+-- Schalter fuer Zugriffe, die Dokumenttext an ein Modell geben koennen (Thea,
+-- Wissenssuche, Rezeptimport, KI-Metadaten ...): Die API setzt
+-- app.general_documents_only = 'on' in solchen Sitzungen. Dann sind
+-- Gesundheitsbelege und offene Gesundheitsvorschlaege samt Seiten und Feldern
+-- unsichtbar - auch fuer den Owner.
+create or replace function general_documents_only()
+returns boolean
+language sql
+stable
+set search_path = public
+as $$
+  select coalesce(current_setting('app.general_documents_only', true), '') = 'on'
+$$;
+
+-- Sichtbarkeit eines DMS-Dokuments fuer die Policies seiner Kindtabellen
+-- (Seiten, Passagen, Verknuepfungen, Felder, Wiedervorlagen, Akten-
+-- Mitgliedschaften, Verlauf). SECURITY DEFINER liest household_documents ohne
+-- erneute RLS-Auswertung. Fuer ein nicht (mehr) vorhandenes Dokument liefert
+-- die Lesepruefung true, damit der Verlauf geloeschter Dokumente in der
+-- Haushaltssicherung bleibt; die Schreibpruefung liefert dann false.
+-- Offener Gesundheitsvorschlag (outcome suggested, noch keine Person): sehen
+-- duerfen ihn der Owner, wer ihn hochgeladen hat und wer eine der vorgeschlagenen
+-- Personen sehen darf. Alle anderen Mitglieder sehen ihn erst wieder, wenn er
+-- als "Kein Gesundheitsbeleg" abgelehnt ist.
+create or replace function health_suggestion_visible(p_detection jsonb, p_uploaded_by uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select current_household_role() = 'owner'
+    or (p_uploaded_by is not null and p_uploaded_by = auth.uid())
+    or exists (
+      select 1 from health_access_grants g
+      where g.household_id = current_household_id()
+        and g.user_id = auth.uid()
+        and (g.insured_person_id::text = p_detection->>'person_id'
+             or g.insured_person_id::text in (
+               select jsonb_array_elements_text(
+                 case when jsonb_typeof(p_detection->'candidates') = 'array'
+                   then p_detection->'candidates' else '[]'::jsonb end)))
+    )
+$$;
+revoke all on function health_suggestion_visible(jsonb, uuid) from public, anon;
+grant execute on function health_suggestion_visible(jsonb, uuid) to authenticated;
+
+create or replace function household_document_visible(p_document_id uuid, p_manage boolean default false)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce((
+    select case
+      when general_documents_only() then
+        d.health_person_id is null
+        and coalesce(d.health_detection->>'outcome', '') <> 'suggested'
+      when d.health_person_id is null
+           and coalesce(d.health_detection->>'outcome', '') = 'suggested'
+        then health_suggestion_visible(d.health_detection, d.uploaded_by)
+      when d.health_person_id is null then true
+      when p_manage then health_can_manage_person(d.health_person_id)
+      else health_can_access_person(d.health_person_id)
+    end
+    from household_documents d
+    where d.id = p_document_id and d.household_id = current_household_id()
+  ), not p_manage)
+$$;
+revoke all on function household_document_visible(uuid, boolean) from public, anon;
+grant execute on function household_document_visible(uuid, boolean) to authenticated;
 
 -- Gelesene Seiten: Text und Wortgeometrie. Die Fundstellen einer Extraktion
 -- entstehen durch Suchen in genau diesen Woertern; nach einer Korrektur des
@@ -11488,15 +11643,16 @@ drop policy if exists household_document_passage_embeddings_read
   on household_document_passage_embeddings;
 create policy household_document_passage_embeddings_read on household_document_passage_embeddings
   for select to authenticated
-  using (household_id = current_household_id() and is_household_member(household_id));
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and household_document_visible(document_id));
 drop policy if exists household_document_passage_embeddings_write
   on household_document_passage_embeddings;
 create policy household_document_passage_embeddings_write on household_document_passage_embeddings
   for all to authenticated
   using (household_id = current_household_id() and is_household_member(household_id)
-         and can_edit_household())
+         and can_edit_household() and household_document_visible(document_id, true))
   with check (household_id = current_household_id() and is_household_member(household_id)
-              and can_edit_household());
+              and can_edit_household() and household_document_visible(document_id, true));
 grant select, insert, update, delete on household_document_passage_embeddings to authenticated;
 
 -- Verknuepfungen zu den Fachobjekten. Bewusst ohne Fremdschluessel auf die
@@ -11556,14 +11712,15 @@ alter table household_document_reminders enable row level security;
 drop policy if exists household_document_reminders_read on household_document_reminders;
 create policy household_document_reminders_read on household_document_reminders
   for select to authenticated
-  using (household_id = current_household_id() and is_household_member(household_id));
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and household_document_visible(document_id));
 drop policy if exists household_document_reminders_write on household_document_reminders;
 create policy household_document_reminders_write on household_document_reminders
   for all to authenticated
   using (household_id = current_household_id() and is_household_member(household_id)
-         and can_edit_household())
+         and can_edit_household() and household_document_visible(document_id, true))
   with check (household_id = current_household_id() and is_household_member(household_id)
-              and can_edit_household());
+              and can_edit_household() and household_document_visible(document_id, true));
 grant select, insert, update, delete on household_document_reminders to authenticated;
 -- Bestehende Installationen behalten alle bisherigen Verknuepfungsarten;
 -- lediglich die CHECK-Liste wird um die beiden Fachobjekte erweitert.
@@ -11620,32 +11777,298 @@ create table if not exists household_document_collection_members (
 create index if not exists household_document_collection_members_document_idx
   on household_document_collection_members (household_id, document_id);
 
+-- Akten bilden einen Baum: manuelle Akten koennen Unterakten haben,
+-- intelligente Akten sind Blaetter. Der zusammengesetzte FK ueber parent_kind
+-- erzwingt "Eltern sind manuell". SET NULL statt Kaskade: wer eine allgemeine
+-- Akte loescht, darf keine private Unterakte mitloeschen, die er nicht sieht -
+-- die API loescht nur den sichtbaren Teilbaum.
+-- health_person_id macht eine Akte privat: sichtbar nur mit Gesundheitsfreigabe
+-- fuer diese Person, Unterakten erben das, und sie nimmt nur Belege dieser
+-- Person auf. Eine allgemeine Akte darf Gesundheitsbelege enthalten; deren
+-- Mitgliedschaften sieht nur, wer den Beleg sehen darf.
+-- reimbursement_source: Erstattungen nutzt diese Akte samt Unterakten als
+-- Quelle. payer_name: intelligenter Kostentraegerfilter einer privaten Akte.
+-- origin: user, ai (KI-Ablage) oder migration (aus Erstattungsordnern).
+alter table household_document_collections add column if not exists parent_id uuid;
+alter table household_document_collections add column if not exists parent_kind text not null default 'manual';
+alter table household_document_collections add column if not exists health_person_id uuid;
+alter table household_document_collections add column if not exists reimbursement_source boolean not null default false;
+alter table household_document_collections add column if not exists payer_name text;
+alter table household_document_collections add column if not exists origin text not null default 'user';
+alter table household_document_collections add column if not exists ai_run_id uuid;
+alter table household_document_collections drop constraint if exists household_document_collections_parent_kind_check;
+alter table household_document_collections add constraint household_document_collections_parent_kind_check
+  check (parent_kind = 'manual');
+alter table household_document_collections drop constraint if exists household_document_collections_parent_fk;
+alter table household_document_collections add constraint household_document_collections_parent_fk
+  foreign key (parent_id, household_id, parent_kind)
+  references household_document_collections(id, household_id, kind) on delete set null (parent_id);
+alter table household_document_collections drop constraint if exists household_document_collections_not_self_check;
+alter table household_document_collections add constraint household_document_collections_not_self_check
+  check (parent_id is null or parent_id <> id);
+alter table household_document_collections drop constraint if exists household_document_collections_person_fk;
+alter table household_document_collections add constraint household_document_collections_person_fk
+  foreign key (health_person_id, household_id)
+  references health_insured_persons(id, household_id) on delete cascade;
+alter table household_document_collections drop constraint if exists household_document_collections_source_check;
+alter table household_document_collections add constraint household_document_collections_source_check
+  check (not reimbursement_source or kind = 'manual');
+alter table household_document_collections drop constraint if exists household_document_collections_payer_check;
+alter table household_document_collections add constraint household_document_collections_payer_check
+  check (payer_name is null or (health_person_id is not null
+                                and length(btrim(payer_name)) between 1 and 160));
+alter table household_document_collections drop constraint if exists household_document_collections_origin_check;
+alter table household_document_collections add constraint household_document_collections_origin_check
+  check (origin in ('user', 'ai', 'migration'));
+-- Der Filter-Check der Tabelle (automatischer Name ..._check) laesst nun auch
+-- den Kostentraegerfilter zu.
+alter table household_document_collections drop constraint if exists household_document_collections_check;
+alter table household_document_collections drop constraint if exists household_document_collections_filter_check;
+alter table household_document_collections add constraint household_document_collections_filter_check
+  check ((kind = 'manual' and tag is null and doc_type is null and query is null and payer_name is null)
+      or (kind = 'smart' and (tag is not null or doc_type is not null or query is not null
+                              or payer_name is not null)));
+create index if not exists household_document_collections_tree_idx
+  on household_document_collections (household_id, parent_id, lower(name));
+create index if not exists household_document_collections_person_idx
+  on household_document_collections (household_id, health_person_id)
+  where health_person_id is not null;
+
+alter table household_document_collection_members add column if not exists origin text not null default 'user';
+alter table household_document_collection_members add column if not exists ai_run_id uuid;
+alter table household_document_collection_members drop constraint if exists household_document_collection_members_origin_check;
+alter table household_document_collection_members add constraint household_document_collection_members_origin_check
+  check (origin in ('user', 'ai', 'migration'));
+
+-- Baumregeln (Tiefe hoechstens 6 Ebenen, keine Zyklen, Privatheit erbt sich).
+-- Der Advisory-Lock serialisiert gleichzeitiges Verschieben im Haushalt, das
+-- sonst einen Zyklus bilden koennte; jede Abfrage danach sieht den neuen Stand.
+-- Fehlt die Elternakte, entscheidet der FK - beim Einspielen einer Sicherung
+-- kommen Zeilen in beliebiger Reihenfolge.
+create or replace function household_document_collections_tree_check()
+returns trigger language plpgsql security definer set search_path = public, pg_temp
+as $$
+declare
+  parent_person uuid;
+  depth int := 1;
+  height int := 0;
+  cursor_id uuid;
+  steps int := 0;
+  max_depth constant int := 6;
+begin
+  if tg_op = 'UPDATE' and new.parent_id is not distinct from old.parent_id
+     and new.health_person_id is not distinct from old.health_person_id then
+    return new;
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('dms-collections:' || new.household_id::text, 0));
+  if tg_op = 'UPDATE' and new.health_person_id is distinct from old.health_person_id
+     and (exists (select 1 from household_document_collection_members m where m.collection_id = new.id)
+          or exists (select 1 from household_document_collections c where c.parent_id = new.id)) then
+    raise exception 'household_document_collection_scope_locked' using errcode = '23514';
+  end if;
+  if new.parent_id is null then
+    return new;
+  end if;
+  select c.health_person_id into parent_person from household_document_collections c
+   where c.id = new.parent_id and c.household_id = new.household_id;
+  if not found then
+    return new;
+  end if;
+  if parent_person is not null then
+    if new.health_person_id is null then
+      if tg_op = 'UPDATE' and (
+           exists (select 1 from household_document_collection_members m where m.collection_id = new.id)
+           or exists (select 1 from household_document_collections c where c.parent_id = new.id)) then
+        raise exception 'household_document_collection_scope' using errcode = '23514';
+      end if;
+      new.health_person_id := parent_person;
+    elsif new.health_person_id <> parent_person then
+      raise exception 'household_document_collection_scope' using errcode = '23514';
+    end if;
+  end if;
+  cursor_id := new.parent_id;
+  while cursor_id is not null loop
+    if cursor_id = new.id then
+      raise exception 'household_document_collection_cycle' using errcode = '23514';
+    end if;
+    depth := depth + 1;
+    steps := steps + 1;
+    if depth > max_depth or steps > 64 then
+      raise exception 'household_document_collection_depth' using errcode = '23514';
+    end if;
+    select c.parent_id into cursor_id from household_document_collections c
+     where c.id = cursor_id and c.household_id = new.household_id;
+  end loop;
+  if tg_op = 'UPDATE' then
+    with recursive sub(id, lvl) as (
+      select c.id, 1 from household_document_collections c
+       where c.parent_id = new.id and c.household_id = new.household_id
+      union all
+      select c.id, s.lvl + 1 from household_document_collections c
+        join sub s on c.parent_id = s.id
+       where s.lvl < max_depth + 1
+    )
+    select coalesce(max(lvl), 0) into height from sub;
+    if depth + height > max_depth then
+      raise exception 'household_document_collection_depth' using errcode = '23514';
+    end if;
+  end if;
+  return new;
+end
+$$;
+revoke all on function household_document_collections_tree_check() from public, anon, authenticated;
+drop trigger if exists household_document_collections_tree on household_document_collections;
+create trigger household_document_collections_tree
+  before insert or update of parent_id, health_person_id on household_document_collections
+  for each row execute function household_document_collections_tree_check();
+
+-- Eine private Akte nimmt nur Belege ihrer Person auf.
+create or replace function household_document_members_scope_check()
+returns trigger language plpgsql security definer set search_path = public, pg_temp
+as $$
+declare
+  akte_person uuid;
+  doc_person uuid;
+begin
+  select c.health_person_id into akte_person from household_document_collections c
+   where c.id = new.collection_id and c.household_id = new.household_id;
+  if not found or akte_person is null then
+    return new;
+  end if;
+  select d.health_person_id into doc_person from household_documents d
+   where d.id = new.document_id and d.household_id = new.household_id;
+  if not found then
+    return new;
+  end if;
+  if doc_person is distinct from akte_person then
+    raise exception 'household_document_collection_scope' using errcode = '23514';
+  end if;
+  return new;
+end
+$$;
+revoke all on function household_document_members_scope_check() from public, anon, authenticated;
+drop trigger if exists household_document_members_scope on household_document_collection_members;
+create trigger household_document_members_scope
+  before insert or update of collection_id, document_id on household_document_collection_members
+  for each row execute function household_document_members_scope_check();
+
+-- Ein Duplikat zeigt nur auf ein Original im selben Bereich (allgemein oder
+-- dieselbe Person). Wechselt die Person spaeter, loest sich der Bezug.
+create or replace function household_documents_duplicate_check()
+returns trigger language plpgsql security definer set search_path = public, pg_temp
+as $$
+declare
+  keeper_person uuid;
+begin
+  if new.duplicate_of_id is null then
+    return new;
+  end if;
+  select d.health_person_id into keeper_person from household_documents d
+   where d.id = new.duplicate_of_id and d.household_id = new.household_id;
+  if not found then
+    return new;
+  end if;
+  if keeper_person is distinct from new.health_person_id then
+    if tg_op = 'UPDATE' and new.duplicate_of_id is not distinct from old.duplicate_of_id then
+      new.duplicate_of_id := null;
+    else
+      raise exception 'household_document_duplicate_scope' using errcode = '23514';
+    end if;
+  end if;
+  return new;
+end
+$$;
+revoke all on function household_documents_duplicate_check() from public, anon, authenticated;
+drop trigger if exists household_documents_duplicate on household_documents;
+create trigger household_documents_duplicate
+  before insert or update of duplicate_of_id, health_person_id on household_documents
+  for each row execute function household_documents_duplicate_check();
+
+-- Aendert sich die Person eines Dokuments, verlaesst es private Akten anderer
+-- Personen, und Duplikate, die darauf zeigen, werden wieder normale Dokumente.
+create or replace function household_documents_scope_sync()
+returns trigger language plpgsql security definer set search_path = public, pg_temp
+as $$
+begin
+  if new.health_person_id is not distinct from old.health_person_id then
+    return null;
+  end if;
+  delete from household_document_collection_members m
+   using household_document_collections c
+   where m.document_id = new.id and m.household_id = new.household_id
+     and c.id = m.collection_id and c.household_id = m.household_id
+     and c.health_person_id is not null
+     and c.health_person_id is distinct from new.health_person_id;
+  update household_documents d set duplicate_of_id = null
+   where d.household_id = new.household_id and d.duplicate_of_id = new.id
+     and d.health_person_id is distinct from new.health_person_id;
+  return null;
+end
+$$;
+revoke all on function household_documents_scope_sync() from public, anon, authenticated;
+drop trigger if exists household_documents_scope on household_documents;
+create trigger household_documents_scope
+  after update of health_person_id on household_documents
+  for each row execute function household_documents_scope_sync();
+
+-- Sichtbarkeit einer Akte fuer Policies anderer Tabellen. Anders als bei
+-- Dokumenten liefert eine fehlende Akte false.
+create or replace function household_document_collection_visible(p_collection_id uuid, p_manage boolean default false)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce((
+    select case
+      when c.health_person_id is null then true
+      when general_documents_only() then false
+      when p_manage then health_can_manage_person(c.health_person_id)
+      else health_can_access_person(c.health_person_id)
+    end
+    from household_document_collections c
+    where c.id = p_collection_id and c.household_id = current_household_id()
+  ), false)
+$$;
+revoke all on function household_document_collection_visible(uuid, boolean) from public, anon;
+grant execute on function household_document_collection_visible(uuid, boolean) to authenticated;
+
 alter table household_document_collections enable row level security;
 alter table household_document_collection_members enable row level security;
 
 drop policy if exists household_document_collections_read on household_document_collections;
 create policy household_document_collections_read on household_document_collections
   for select to authenticated
-  using (household_id = current_household_id() and is_household_member(household_id));
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and (health_person_id is null
+              or (not general_documents_only() and health_can_access_person(health_person_id))));
 drop policy if exists household_document_collections_write on household_document_collections;
 create policy household_document_collections_write on household_document_collections
   for all to authenticated
   using (household_id = current_household_id() and is_household_member(household_id)
-         and can_edit_household())
+         and can_edit_household()
+         and (health_person_id is null
+              or (not general_documents_only() and health_can_manage_person(health_person_id))))
   with check (household_id = current_household_id() and is_household_member(household_id)
-              and can_edit_household());
+              and can_edit_household()
+              and (health_person_id is null
+                   or (not general_documents_only() and health_can_manage_person(health_person_id))));
 
 drop policy if exists household_document_collection_members_read on household_document_collection_members;
 create policy household_document_collection_members_read on household_document_collection_members
   for select to authenticated
-  using (household_id = current_household_id() and is_household_member(household_id));
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and household_document_visible(document_id));
 drop policy if exists household_document_collection_members_write on household_document_collection_members;
 create policy household_document_collection_members_write on household_document_collection_members
   for all to authenticated
   using (household_id = current_household_id() and is_household_member(household_id)
-         and can_edit_household())
+         and can_edit_household() and household_document_visible(document_id, true)
+         and household_document_collection_visible(collection_id, true))
   with check (household_id = current_household_id() and is_household_member(household_id)
-              and can_edit_household());
+              and can_edit_household() and household_document_visible(document_id, true)
+              and household_document_collection_visible(collection_id, true));
 
 grant select, insert, update, delete on
   household_document_collections, household_document_collection_members to authenticated;
@@ -11675,7 +12098,8 @@ alter table household_document_history enable row level security;
 drop policy if exists household_document_history_read on household_document_history;
 create policy household_document_history_read on household_document_history
   for select to authenticated
-  using (household_id = current_household_id() and is_household_member(household_id));
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and household_document_visible(document_id));
 revoke all on household_document_history from public, anon, authenticated;
 grant select on household_document_history to authenticated;
 
@@ -11691,6 +12115,8 @@ declare
   operation text;
   fields text[];
   details jsonb := '{}'::jsonb;
+  origin_label text;
+  run_label text;
 begin
   if tg_table_name = 'household_documents' then
     if tg_op = 'DELETE' then
@@ -11712,7 +12138,12 @@ begin
         case when old.tags is distinct from new.tags then 'tags' end,
         case when old.supersedes_id is distinct from new.supersedes_id then 'supersedes_id' end,
         case when old.status is distinct from new.status then 'status' end,
-        case when old.filed_at is distinct from new.filed_at then 'filed_at' end
+        case when old.filed_at is distinct from new.filed_at then 'filed_at' end,
+        -- Nur der Feldname: die Person selbst gehoert nicht in den Verlauf.
+        case when old.health_person_id is distinct from new.health_person_id then 'health_person_id' end,
+        case when old.title_source is distinct from new.title_source then 'title_source' end,
+        case when old.document_date_source is distinct from new.document_date_source then 'document_date_source' end,
+        case when old.duplicate_of_id is distinct from new.duplicate_of_id then 'duplicate_of_id' end
       ], null);
       if cardinality(fields) = 0 then return null; end if;
       details := jsonb_build_object('fields', fields,
@@ -11792,6 +12223,17 @@ begin
     select 1 from public.household_documents where id = doc and household_id = hh
   ) then return null; end if;
 
+  -- Herkunft einer Aenderung (KI-Ablage, Thea, Umzug) als Etikett, keine
+  -- Sicherheitsgrenze: nur bekannte Werte und nur mit einem Lauf des Haushalts.
+  origin_label := nullif(current_setting('app.change_origin', true), '');
+  run_label := nullif(current_setting('app.change_run_id', true), '');
+  if origin_label in ('ai', 'thea', 'migration')
+     and run_label ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     and exists (select 1 from public.household_document_ai_runs r
+                 where r.id = run_label::uuid and r.household_id = hh) then
+    details := details || jsonb_build_object('origin', origin_label, 'run_id', run_label);
+  end if;
+
   insert into public.household_document_history
     (household_id, document_id, actor_user_id, event, facts)
   values (hh, doc, auth.uid(), operation, jsonb_strip_nulls(details));
@@ -11812,6 +12254,173 @@ create trigger household_document_members_history after insert or update or dele
 drop trigger if exists household_document_reminders_history on household_document_reminders;
 create trigger household_document_reminders_history after insert or update or delete on household_document_reminders
   for each row execute function household_document_history_capture();
+
+-- KI-Ablage: Laeufe, rueckgaengig machbares Journal und Stand pro Dokument.
+-- Ein Lauf buendelt Aenderungen der KI-Ablage (auto: automatische Ablage, ein
+-- Lauf pro Tag; request: angefordert in Dokumente; assistant: ueber Thea).
+create table if not exists household_document_ai_runs (
+  id              uuid primary key default gen_random_uuid(),
+  household_id    uuid not null references households(id) on delete cascade
+                    default current_household_id(),
+  origin          text not null check (origin in ('auto', 'request', 'assistant')),
+  ai_task_id      uuid references ai_tasks(id) on delete set null,
+  requested_by    uuid references auth.users(id) on delete set null,
+  status          text not null default 'open'
+                    check (status in ('open', 'completed', 'failed', 'reverted', 'partially_reverted')),
+  model_name      text check (model_name is null or length(model_name) <= 200),
+  prompt_version  text check (prompt_version is null or length(prompt_version) <= 80),
+  counts          jsonb not null default '{}'::jsonb
+                    check (jsonb_typeof(counts) = 'object' and octet_length(counts::text) <= 2048),
+  created_at      timestamptz not null default now(),
+  completed_at    timestamptz,
+  reverted_at     timestamptz,
+  reverted_by     uuid references auth.users(id) on delete set null,
+  unique (id, household_id)
+);
+create index if not exists household_document_ai_runs_list_idx
+  on household_document_ai_runs (household_id, created_at desc);
+
+-- Jede einzelne Aenderung mit Vorher/Nachher. Nur anhaengen: Rueckgaengig ist
+-- eine neue Zeile (kind revert), die auf die zurueckgenommene zeigt; der
+-- Unique-Index verhindert ein doppeltes Zuruecknehmen. before/after koennen den
+-- alten Titel oder Aktennamen enthalten - deshalb dieselbe Sichtbarkeit wie
+-- Dokument und Akte und Kaskade beim Loeschen beider.
+create table if not exists household_document_ai_changes (
+  id                 uuid primary key default gen_random_uuid(),
+  household_id       uuid not null references households(id) on delete cascade
+                       default current_household_id(),
+  run_id             uuid not null,
+  seq                bigint generated by default as identity,
+  document_id        uuid,
+  collection_id      uuid references household_document_collections(id) on delete cascade,
+  kind               text not null check (kind in (
+                       'title', 'doc_type', 'document_date', 'tags_added',
+                       'membership_added', 'membership_removed', 'collection_created',
+                       'filed', 'duplicate_marked', 'revert')),
+  before             jsonb check (before is null or (
+                       jsonb_typeof(before) = 'object' and octet_length(before::text) <= 4096)),
+  after              jsonb check (after is null or (
+                       jsonb_typeof(after) = 'object' and octet_length(after::text) <= 4096)),
+  reverts_change_id  uuid references household_document_ai_changes(id) on delete cascade,
+  revert_status      text check (revert_status is null or revert_status in ('applied', 'conflict', 'skipped')),
+  created_by         uuid references auth.users(id) on delete set null default auth.uid(),
+  created_at         timestamptz not null default clock_timestamp(),
+  foreign key (run_id, household_id)
+    references household_document_ai_runs(id, household_id) on delete cascade,
+  foreign key (document_id, household_id)
+    references household_documents(id, household_id) on delete cascade
+);
+create index if not exists household_document_ai_changes_run_idx
+  on household_document_ai_changes (household_id, run_id, seq);
+create index if not exists household_document_ai_changes_document_idx
+  on household_document_ai_changes (household_id, document_id, seq) where document_id is not null;
+create unique index if not exists household_document_ai_changes_revert_uniq
+  on household_document_ai_changes (reverts_change_id) where reverts_change_id is not null;
+
+-- Stand der KI-Ablage pro Dokument. Eine eigene Tabelle statt einer Spalte:
+-- ein "nichts zu tun" oder "fehlgeschlagen" soll weder updated_at des Dokuments
+-- aendern noch dessen Zeile sperren. reverted bleibt stehen, damit die
+-- automatische Ablage ein zurueckgenommenes Dokument nicht erneut ablegt.
+create table if not exists household_document_ai_filing (
+  document_id            uuid primary key,
+  household_id           uuid not null references households(id) on delete cascade
+                           default current_household_id(),
+  outcome                text not null check (outcome in (
+                           'requested', 'applied', 'no_change', 'skipped', 'failed', 'reverted')),
+  run_id                 uuid references household_document_ai_runs(id) on delete set null,
+  reason                 text check (reason is null or length(reason) <= 64),
+  possible_duplicate_of  uuid references household_documents(id) on delete set null,
+  model_name             text check (model_name is null or length(model_name) <= 200),
+  prompt_version         text check (prompt_version is null or length(prompt_version) <= 80),
+  checked_at             timestamptz not null default now(),
+  foreign key (document_id, household_id)
+    references household_documents(id, household_id) on delete cascade
+);
+create index if not exists household_document_ai_filing_outcome_idx
+  on household_document_ai_filing (household_id, outcome);
+
+-- Schalter der KI-Ablage pro Haushalt. Einschalten darf nur der Owner: die
+-- Ablage liest im Worker auch Gesundheitsbelege aller Personen.
+-- scope new: nur Dokumente ab dem Einschalten; all: auch der Bestand.
+-- new_folder_share: hoechstens so viele neue Akten je abgelegtem Dokument.
+create table if not exists household_document_filing_settings (
+  household_id      uuid primary key references households(id) on delete cascade
+                      default current_household_id(),
+  enabled           boolean not null default false,
+  scope             text not null default 'new' check (scope in ('new', 'all')),
+  new_folder_share  numeric not null default 0.25 check (new_folder_share between 0 and 1),
+  enabled_by        uuid references auth.users(id) on delete set null,
+  enabled_at        timestamptz,
+  updated_at        timestamptz not null default now()
+);
+
+alter table household_document_collections drop constraint if exists household_document_collections_ai_run_fk;
+alter table household_document_collections add constraint household_document_collections_ai_run_fk
+  foreign key (ai_run_id) references household_document_ai_runs(id) on delete set null;
+alter table household_document_collection_members drop constraint if exists household_document_collection_members_ai_run_fk;
+alter table household_document_collection_members add constraint household_document_collection_members_ai_run_fk
+  foreign key (ai_run_id) references household_document_ai_runs(id) on delete set null;
+
+alter table household_document_ai_runs enable row level security;
+alter table household_document_ai_changes enable row level security;
+alter table household_document_ai_filing enable row level security;
+alter table household_document_filing_settings enable row level security;
+
+drop policy if exists household_document_ai_runs_read on household_document_ai_runs;
+create policy household_document_ai_runs_read on household_document_ai_runs
+  for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists household_document_ai_runs_write on household_document_ai_runs;
+create policy household_document_ai_runs_write on household_document_ai_runs
+  for all to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and can_edit_household())
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and can_edit_household());
+
+drop policy if exists household_document_ai_changes_read on household_document_ai_changes;
+create policy household_document_ai_changes_read on household_document_ai_changes
+  for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and (document_id is null or household_document_visible(document_id))
+         and (collection_id is null or household_document_collection_visible(collection_id)));
+drop policy if exists household_document_ai_changes_insert on household_document_ai_changes;
+create policy household_document_ai_changes_insert on household_document_ai_changes
+  for insert to authenticated
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and can_edit_household()
+              and (document_id is null or household_document_visible(document_id, true))
+              and (collection_id is null or household_document_collection_visible(collection_id, true)));
+
+drop policy if exists household_document_ai_filing_read on household_document_ai_filing;
+create policy household_document_ai_filing_read on household_document_ai_filing
+  for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and household_document_visible(document_id));
+drop policy if exists household_document_ai_filing_write on household_document_ai_filing;
+create policy household_document_ai_filing_write on household_document_ai_filing
+  for all to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and can_edit_household() and household_document_visible(document_id, true))
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and can_edit_household() and household_document_visible(document_id, true));
+
+drop policy if exists household_document_filing_settings_read on household_document_filing_settings;
+create policy household_document_filing_settings_read on household_document_filing_settings
+  for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists household_document_filing_settings_write on household_document_filing_settings;
+create policy household_document_filing_settings_write on household_document_filing_settings
+  for all to authenticated
+  using (household_id = current_household_id() and current_household_role() = 'owner')
+  with check (household_id = current_household_id() and current_household_role() = 'owner');
+
+grant select, insert, update on household_document_ai_runs to authenticated;
+grant select, insert on household_document_ai_changes to authenticated;
+grant select, insert, update, delete on household_document_ai_filing to authenticated;
+grant select, insert, update on household_document_filing_settings to authenticated;
+revoke all on household_document_ai_runs, household_document_ai_changes,
+  household_document_ai_filing, household_document_filing_settings from anon;
 
 -- Explizit gemerkte Ablageregeln. Eine Regel erzeugt nur Vorschlaege;
 -- Stapel-Aenderungen verlangen eine aktuelle Vorschau und Bestaetigung.
@@ -11895,53 +12504,92 @@ alter table household_document_pages enable row level security;
 alter table household_document_links enable row level security;
 alter table household_document_extractions enable row level security;
 
+-- Gesundheitsbelege (health_person_id gesetzt) sieht nur, wer die Person sehen
+-- darf; aendern, zuordnen, aufheben und loeschen nur, wer sie verwalten darf
+-- (USING prueft die alte, WITH CHECK die neue Zeile). Fuer Gesundheitsbelege
+-- genuegt die Verwaltungsfreigabe der Person, wie bei reimbursement_documents;
+-- alle anderen Dokumente brauchen Schreibrecht im Haushalt. Offene
+-- Gesundheitsvorschlaege sieht nur, wen health_suggestion_visible() nennt. Bei
+-- gesetztem general_documents_only() sind Gesundheitsbelege und offene
+-- Vorschlaege unsichtbar, siehe oben.
 drop policy if exists household_documents_read on household_documents;
 create policy household_documents_read on household_documents
   for select to authenticated
-  using (household_id = current_household_id() and is_household_member(household_id));
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and case
+           when general_documents_only() then
+             health_person_id is null
+             and coalesce(health_detection->>'outcome', '') <> 'suggested'
+           when health_person_id is null
+                and coalesce(health_detection->>'outcome', '') = 'suggested'
+             then health_suggestion_visible(health_detection, uploaded_by)
+           when health_person_id is null then true
+           else health_can_access_person(health_person_id)
+         end);
 drop policy if exists household_documents_write on household_documents;
 create policy household_documents_write on household_documents
   for all to authenticated
   using (household_id = current_household_id() and is_household_member(household_id)
-         and can_edit_household())
+         and case
+           when general_documents_only() then
+             can_edit_household() and health_person_id is null
+             and coalesce(health_detection->>'outcome', '') <> 'suggested'
+           when health_person_id is null
+                and coalesce(health_detection->>'outcome', '') = 'suggested'
+             then can_edit_household() and health_suggestion_visible(health_detection, uploaded_by)
+           when health_person_id is null then can_edit_household()
+           else health_can_manage_person(health_person_id)
+         end)
   with check (household_id = current_household_id() and is_household_member(household_id)
-              and can_edit_household());
+              and case
+                when general_documents_only() then
+                  can_edit_household() and health_person_id is null
+                  and coalesce(health_detection->>'outcome', '') <> 'suggested'
+                when health_person_id is null
+                     and coalesce(health_detection->>'outcome', '') = 'suggested'
+                  then can_edit_household() and health_suggestion_visible(health_detection, uploaded_by)
+                when health_person_id is null then can_edit_household()
+                else health_can_manage_person(health_person_id)
+              end);
 
 drop policy if exists household_document_pages_read on household_document_pages;
 create policy household_document_pages_read on household_document_pages
   for select to authenticated
-  using (household_id = current_household_id() and is_household_member(household_id));
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and household_document_visible(document_id));
 drop policy if exists household_document_pages_write on household_document_pages;
 create policy household_document_pages_write on household_document_pages
   for all to authenticated
   using (household_id = current_household_id() and is_household_member(household_id)
-         and can_edit_household())
+         and can_edit_household() and household_document_visible(document_id, true))
   with check (household_id = current_household_id() and is_household_member(household_id)
-              and can_edit_household());
+              and can_edit_household() and household_document_visible(document_id, true));
 
 drop policy if exists household_document_links_read on household_document_links;
 create policy household_document_links_read on household_document_links
   for select to authenticated
-  using (household_id = current_household_id() and is_household_member(household_id));
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and household_document_visible(document_id));
 drop policy if exists household_document_links_write on household_document_links;
 create policy household_document_links_write on household_document_links
   for all to authenticated
   using (household_id = current_household_id() and is_household_member(household_id)
-         and can_edit_household())
+         and can_edit_household() and household_document_visible(document_id, true))
   with check (household_id = current_household_id() and is_household_member(household_id)
-              and can_edit_household());
+              and can_edit_household() and household_document_visible(document_id, true));
 
 drop policy if exists household_document_extractions_read on household_document_extractions;
 create policy household_document_extractions_read on household_document_extractions
   for select to authenticated
-  using (household_id = current_household_id() and is_household_member(household_id));
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and household_document_visible(document_id));
 drop policy if exists household_document_extractions_write on household_document_extractions;
 create policy household_document_extractions_write on household_document_extractions
   for all to authenticated
   using (household_id = current_household_id() and is_household_member(household_id)
-         and can_edit_household())
+         and can_edit_household() and household_document_visible(document_id, true))
   with check (household_id = current_household_id() and is_household_member(household_id)
-              and can_edit_household());
+              and can_edit_household() and household_document_visible(document_id, true));
 
 grant select, insert, update, delete on
   household_documents, household_document_pages, household_document_links,
@@ -12875,3 +13523,17 @@ create policy reimbursement_document_folder_members_write on reimbursement_docum
 grant select, insert, update, delete on reimbursement_document_folders to authenticated;
 grant select, insert, delete on reimbursement_document_folder_members to authenticated;
 revoke all on reimbursement_document_folders, reimbursement_document_folder_members from anon;
+
+-- Umzug in das eine Ordnersystem: Erstattungsordner werden Akten (mit
+-- derselben ID), Belege mit eigener Datei ziehen ins DMS. Beide Jobs laufen im
+-- Worker, idempotent; hier steht nur, was schon umgezogen ist.
+alter table reimbursement_document_folders add column if not exists migrated_collection_id uuid;
+alter table reimbursement_document_folders drop constraint if exists reimbursement_document_folders_migrated_fk;
+alter table reimbursement_document_folders add constraint reimbursement_document_folders_migrated_fk
+  foreign key (migrated_collection_id) references household_document_collections(id) on delete set null;
+-- {v, legacy_key, migrated_at, error}: alter Speicherschluessel und Stand des Umzugs.
+alter table reimbursement_documents add column if not exists dms_migration jsonb;
+alter table reimbursement_documents drop constraint if exists reimbursement_documents_dms_migration_check;
+alter table reimbursement_documents add constraint reimbursement_documents_dms_migration_check
+  check (dms_migration is null or (jsonb_typeof(dms_migration) = 'object'
+                                   and octet_length(dms_migration::text) <= 1024));

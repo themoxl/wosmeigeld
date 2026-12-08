@@ -118,7 +118,8 @@ def test_preview_scopes_collection_and_fingerprints_current_selection(
         assert "household_document_collections" in sql
         assert params["household_id"] == str(household_id)
         assert params["collection_id"] == str(collection_id)
-        assert "health" not in sql
+        # Gesundheitsbelege und offene Vorschlaege gehoeren nicht in den Export.
+        assert service.GENERAL_ONLY in sql
     assert len(selection.info.selection) == 64
     assert selection.info.selection != service._fingerprint(
         selection.documents,

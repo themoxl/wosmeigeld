@@ -94,7 +94,7 @@ def tool_groups() -> list[ToolGroup]:
         ),
         ToolGroup(
             "erstattungen",
-            "Erstattungsfälle, private Belegordner, Kette Rechnung/Bescheid/Bank abgeglichen",
+            "Erstattungsfälle, Belege in Akten, Kette Rechnung/Bescheid/Bank abgeglichen",
             reimbursements.TOOLS,
         ),
         ToolGroup("versicherungen", "Policen und Schadenfälle", insurance.TOOLS),
@@ -115,7 +115,7 @@ def tool_groups() -> list[ToolGroup]:
         ),
         ToolGroup(
             "dokumente",
-            "Haushaltsdokumente und Wissensordner suchen, Seiten lesen, Vertragsprüfung "
+            "Haushaltsdokumente und Akten suchen, Seiten lesen, Vertragsprüfung "
             "Dokument/Vertrag/Bank",
             documents.TOOLS,
         ),

@@ -20,6 +20,7 @@ const TYPE_LABEL: Record<AITaskType, string> = {
   contract_transaction_check: "Freie Vertragsbuchungen prüfen",
   project_cost_estimate: "Vorhabenkosten schätzen",
   health_document_extraction: "Gesundheitsdokumente auswerten",
+  document_filing: "Dokumente mit KI ablegen",
   assistant_chat: "KI-Frage beantworten",
 };
 

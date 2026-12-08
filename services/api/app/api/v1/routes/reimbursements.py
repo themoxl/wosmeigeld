@@ -11,6 +11,7 @@ from uuid import UUID
 
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
     Depends,
     File,
     Form,
@@ -32,10 +33,7 @@ from app.auth.jwt import AuthenticatedUser
 from app.core.config import get_settings
 from app.schemas.reimbursement_chain import ReimbursementChain
 from app.schemas.reimbursement_folders import (
-    ReimbursementFolder,
-    ReimbursementFolderCreate,
     ReimbursementFolderList,
-    ReimbursementFolderRename,
 )
 from app.schemas.reimbursements import (
     BulkReimbursementMarkInput,
@@ -76,6 +74,12 @@ from app.services import (
     reimbursement_folder_service,
     reimbursement_mark_service,
     reimbursement_service,
+)
+from app.services import (
+    household_document_collection_service as collections,
+)
+from app.services import (
+    household_document_dispatch as dispatch,
 )
 
 logger = logging.getLogger(__name__)
@@ -173,10 +177,17 @@ async def list_documents(
     session_ctx: HouseholdSession,
     person_id: UUID | None = None,
     case_id: UUID | None = None,
+    collection_id: UUID | None = None,
+    include_subfolders: bool = True,
 ) -> list[ReimbursementDocument]:
     db, household_id = session_ctx
     return await health_document_service.list_documents(
-        db, household_id, person_id=person_id, case_id=case_id
+        db,
+        household_id,
+        person_id=person_id,
+        case_id=case_id,
+        collection_id=collection_id,
+        include_subfolders=include_subfolders,
     )
 
 
@@ -186,57 +197,29 @@ async def list_document_folders(session_ctx: HouseholdSession) -> ReimbursementF
     return await reimbursement_folder_service.list_folders(db, household_id)
 
 
-@router.post(
-    "/document-folders", response_model=ReimbursementFolder, status_code=status.HTTP_201_CREATED
-)
-async def create_document_folder(
-    payload: ReimbursementFolderCreate, session_ctx: HouseholdEditorSession
-) -> ReimbursementFolder:
-    db, household_id = session_ctx
-    return await reimbursement_folder_service.create_folder(db, household_id, payload)
-
-
-@router.patch("/document-folders/{folder_id}", response_model=ReimbursementFolder)
-async def rename_document_folder(
-    folder_id: UUID, payload: ReimbursementFolderRename, session_ctx: HouseholdEditorSession
-) -> ReimbursementFolder:
-    db, household_id = session_ctx
-    return await reimbursement_folder_service.rename_folder(db, household_id, folder_id, payload)
-
-
-@router.delete("/document-folders/{folder_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_document_folder(folder_id: UUID, session_ctx: HouseholdEditorSession) -> Response:
-    db, household_id = session_ctx
-    await reimbursement_folder_service.delete_folder(db, household_id, folder_id)
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-@router.put(
+_FOLDERS_RETIRED = (
+    "/document-folders",
+    "/document-folders/{folder_id}",
     "/document-folders/{folder_id}/documents/{document_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
 )
-async def add_document_to_folder(
-    folder_id: UUID, document_id: UUID, session_ctx: HouseholdEditorSession
-) -> Response:
-    db, household_id = session_ctx
-    await reimbursement_folder_service.change_membership(
-        db, household_id, folder_id, document_id, add=True
-    )
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.delete(
-    "/document-folders/{folder_id}/documents/{document_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-)
-async def remove_document_from_folder(
-    folder_id: UUID, document_id: UUID, session_ctx: HouseholdEditorSession
-) -> Response:
-    db, household_id = session_ctx
-    await reimbursement_folder_service.change_membership(
-        db, household_id, folder_id, document_id, add=False
+async def _folders_retired(_session_ctx: HouseholdEditorSession) -> Response:
+    """Die alten Belegordner sind DMS-Akten geworden (gleiche IDs): Ordner
+    und Zuordnungen pflegt Dokumente, Erstattungen waehlt Quellakten."""
+    raise HTTPException(status_code=status.HTTP_410_GONE, detail="reimbursement_folders_retired")
+
+
+for _path, _methods in zip(
+    _FOLDERS_RETIRED, (["POST"], ["PATCH", "DELETE"], ["PUT", "DELETE"]), strict=True
+):
+    router.add_api_route(
+        _path,
+        _folders_retired,
+        methods=_methods,
+        status_code=status.HTTP_410_GONE,
+        include_in_schema=False,
     )
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 async def _read_limited(upload: UploadFile) -> bytes:
@@ -262,15 +245,42 @@ async def _read_limited(upload: UploadFile) -> bytes:
 async def upload_document(
     session_ctx: HouseholdEditorSession,
     user: CurrentUser,
+    background: BackgroundTasks,
     person_id: Annotated[UUID, Form()],
     file: Annotated[UploadFile, File()],
     case_id: Annotated[UUID | None, Form()] = None,
+    collection_id: Annotated[UUID | None, Form()] = None,
 ) -> ReimbursementDocumentUpload:
     db, household_id = session_ctx
+    if collection_id is not None:
+        # Vor dem Ablegen der Datei pruefen, damit keine verwaiste Datei bleibt:
+        # unsichtbare, intelligente und fremde private Akten lehnen vorab ab.
+        target = await collections.require_collection(db, household_id, collection_id)
+        if target.kind != "manual":
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="household_document_collection_smart_membership",
+            )
+        target_person = await collections.collection_person(db, household_id, collection_id)
+        if target_person is not None and target_person != person_id:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="collection_scope_mismatch"
+            )
     content = await _read_limited(file)
     result = await health_document_service.upload_document(
         db, household_id, user.id, person_id, case_id, file.filename, content
     )
+    if collection_id is not None and result.document.household_document_id is not None:
+        # In dieselbe Transaktion wie der Upload: eine private Akte einer
+        # anderen Person lehnt der Trigger ab, dann bleibt auch kein Beleg.
+        await collections.set_membership(
+            db, household_id, collection_id, result.document.household_document_id, member=True
+        )
+    if result.document.household_document_id is not None:
+        # Die Datei liegt im DMS; dessen Verarbeitung (Seiten, Suche, Vorschau)
+        # startet nach dem Commit. Fuer ein schon verarbeitetes Dokument tut
+        # sie nichts.
+        background.add_task(dispatch.enqueue_processing, result.document.household_document_id)
     if result.task_id is not None:
         try:
             drain_queue_actor.send(str(household_id))

@@ -21,6 +21,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.household_document import (
+    DocumentArea,
+    DocumentDuplicates,
     DocumentLinkState,
     DocumentReviewState,
     DocumentSort,
@@ -45,7 +47,33 @@ DOCUMENT_COLUMNS = (
     "exists (select 1 from household_documents n where n.supersedes_id = d.id "
     "  and n.household_id = d.household_id) as is_superseded, "
     "(select count(*) from household_document_links l where l.document_id = d.id "
-    "  and l.household_id = d.household_id)::int as link_count"
+    "  and l.household_id = d.household_id)::int as link_count, "
+    "d.health_person_id, "
+    "(select p.display_name from health_insured_persons p where p.id = d.health_person_id "
+    "  and p.household_id = d.household_id) as health_person_name, "
+    "coalesce(d.health_detection->>'outcome' = 'suggested', false) as health_suggested, "
+    "case when d.health_detection->>'outcome' = 'suggested' "
+    "  then cast(nullif(d.health_detection->>'person_id', '') as uuid) end "
+    "  as health_suggested_person_id, "
+    "d.health_detection->>'document_type' as health_document_type, "
+    "(select r.id from reimbursement_documents r where r.household_document_id = d.id "
+    "  and r.household_id = d.household_id) as reimbursement_document_id, "
+    # Dieselbe Regel wie die Schreib-Policy auf household_documents.
+    "case when d.health_person_id is null then coalesce(can_edit_household(), false) "
+    "  else coalesce(health_can_manage_person(d.health_person_id), false) end as can_edit, "
+    "d.title_source, d.document_date_source, d.duplicate_of_id, "
+    # Unter RLS: ein unsichtbares Original liefert keinen Titel.
+    "(select o.title from household_documents o where o.id = d.duplicate_of_id "
+    "  and o.household_id = d.household_id) as duplicate_of_title, "
+    "(select f.outcome from household_document_ai_filing f where f.document_id = d.id "
+    "  and f.household_id = d.household_id) as ai_filing"
+)
+# Wo nur allgemeine Dokumente gemeint sind (Suche ueber alles, Export,
+# Home Assistant), steht diese Bedingung ausdruecklich - zusaetzlich zur
+# RLS, die Gesundheitsbelege nur Berechtigten zeigt.
+GENERAL_ONLY = (
+    "d.health_person_id is null "
+    "and coalesce(d.health_detection->>'outcome', '') <> 'suggested'"
 )
 _EXTRACTION_COLUMNS = (
     "id, document_id, extractor_version, status, reason, doc_type_guess, doc_type_source, "
@@ -112,6 +140,18 @@ def not_found() -> HTTPException:
     )
 
 
+async def restrict_to_general_documents(session: AsyncSession) -> None:
+    """Blendet Gesundheitsbelege und offene Vorschlaege fuer den Rest der
+    Transaktion aus - per RLS, in household_documents und allen Kindtabellen.
+
+    Fuer jeden Weg, auf dem Dokumenttext ein Sprachmodell, einen Index oder
+    einen Export erreicht (Thea, Wissenssuche, KI-Metadaten, Rezeptimport,
+    Vertragspruefung). Gilt nur bis zum Ende der Transaktion; wer committet
+    und weiterliest, ruft die Funktion erneut auf.
+    """
+    await session.execute(text("select set_config('app.general_documents_only', 'on', true)"))
+
+
 def _like(value: str) -> str:
     escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     return f"%{escaped}%"
@@ -129,9 +169,23 @@ def _filters(
     link_state: DocumentLinkState | None,
     review_state: DocumentReviewState | None = None,
     collection_id: UUID | None = None,
+    area: DocumentArea | None = None,
+    include_subfolders: bool = True,
+    duplicates: DocumentDuplicates = "hide",
 ) -> tuple[list[str], dict[str, Any]]:
     conditions = ["d.household_id = :household_id"]
     params: dict[str, Any] = {"household_id": str(household_id)}
+    if duplicates == "hide":
+        conditions.append("d.duplicate_of_id is null")
+    elif duplicates == "only":
+        conditions.append("d.duplicate_of_id is not null")
+    if area == "general":
+        conditions.append(GENERAL_ONLY)
+    elif area == "health":
+        conditions.append(
+            "(d.health_person_id is not null "
+            "or coalesce(d.health_detection->>'outcome', '') = 'suggested')"
+        )
     if entity_type is not None and entity_id is not None:
         conditions.append(
             "exists (select 1 from household_document_links l where l.document_id = d.id "
@@ -158,9 +212,13 @@ def _filters(
         )
     if collection_id is not None:
         conditions.append(
-            "exists (select 1 from household_document_collections c "
-            "where c.household_id = d.household_id and c.id = :collection_id "
-            f"and {collections.membership_sql()})"
+            collections.subtree_membership_sql()
+            if include_subfolders
+            else (
+                "exists (select 1 from household_document_collections c "
+                "where c.household_id = d.household_id and c.id = :collection_id "
+                f"and {collections.membership_sql()})"
+            )
         )
         params["collection_id"] = str(collection_id)
     if q:
@@ -222,6 +280,9 @@ async def list_documents(
     link_state: DocumentLinkState | None = None,
     review_state: DocumentReviewState | None = None,
     collection_id: UUID | None = None,
+    area: DocumentArea | None = None,
+    include_subfolders: bool = True,
+    duplicates: DocumentDuplicates = "hide",
     limit: int = 50,
     offset: int = 0,
 ) -> HouseholdDocumentList:
@@ -239,6 +300,9 @@ async def list_documents(
         link_state=link_state,
         review_state=review_state,
         collection_id=collection_id,
+        area=area,
+        include_subfolders=include_subfolders,
+        duplicates=duplicates,
     )
     where = " and ".join(conditions)
     total = int(
@@ -292,7 +356,10 @@ async def document_summary(session: AsyncSession, household_id: UUID) -> Househo
                 "count(*) filter (where filed_at is null and status in ('pending','processing')) "
                 "as inbox_waiting, "
                 "count(*) filter (where filed_at is null and status = 'failed') as inbox_failed, "
-                "count(*) filter (where status = 'failed') as failed "
+                "count(*) filter (where status = 'failed') as failed, "
+                "count(*) filter (where health_detection->>'outcome' = 'suggested') "
+                "as health_suggested, "
+                "count(*) filter (where duplicate_of_id is not null) as duplicates "
                 "from household_documents where household_id = :household_id"
             ),
             {"household_id": str(household_id)},

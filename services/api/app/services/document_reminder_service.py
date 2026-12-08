@@ -29,7 +29,7 @@ from app.schemas.document_reminder import (
     ReminderKind,
     ReminderStatus,
 )
-from app.services.household_document_queries import not_found
+from app.services.household_document_queries import GENERAL_ONLY, not_found
 
 MAX_PAGES: Final = 80
 MAX_PAGE_CHARS: Final = 24_000
@@ -214,11 +214,20 @@ async def list_reminders(
     until: date | None = None,
     limit: int = MAX_REMINDER_LIST,
     offset: int = 0,
+    general_only: bool = False,
 ) -> DocumentReminderList:
+    """general_only=True fuer Wege ausserhalb der eigenen DMS-Ansicht (Home
+    Assistant, Thea): ohne Fristen von Gesundheitsbelegen und offenen
+    Vorschlaegen. Die DMS-Ansicht selbst zeigt, was die RLS freigibt."""
     if document_id is not None:
         await _require_document(session, household_id, document_id)
     clauses = ["r.household_id = :household_id"]
     params: dict[str, Any] = {"household_id": str(household_id), "today": today}
+    if general_only:
+        clauses.append(
+            "exists (select 1 from household_documents d where d.id = r.document_id "
+            f"and d.household_id = r.household_id and {GENERAL_ONLY})"
+        )
     if document_id is not None:
         clauses.append("r.document_id = :document_id")
         params["document_id"] = str(document_id)

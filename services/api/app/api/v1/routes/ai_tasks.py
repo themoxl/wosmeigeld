@@ -102,6 +102,8 @@ def _base_route(task_type: str, task_input: dict[str, Any] | None = None) -> str
         return f"/vorhaben/{task_input['project_id']}"
     if task_type == "health_document_extraction":
         return "/erstattungen"
+    if task_type == "document_filing":
+        return "/dokumente"
     return "/fixkosten"
 
 

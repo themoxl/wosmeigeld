@@ -4,6 +4,8 @@ import { MIN_TOUCH, radii, space, typeScale, useTheme } from "../theme";
 export type Option<T extends string> = {
   value: T;
   label: string;
+  /** Optionale zweite Zeile, z. B. Anzahl und Kennzeichen einer Akte. */
+  description?: string;
 };
 
 type Props<T extends string> = {
@@ -42,7 +44,9 @@ export function OptionList<T extends string>({
             key={option.value}
             accessibilityRole="radio"
             accessibilityState={{ selected }}
-            accessibilityLabel={option.label}
+            accessibilityLabel={
+              option.description ? `${option.label}, ${option.description}` : option.label
+            }
             onPress={() => onChange(option.value)}
             style={({ pressed }) => [
               styles.row,
@@ -59,12 +63,32 @@ export function OptionList<T extends string>({
             >
               {"✓"}
             </Text>
-            <Text
-              style={[styles.label, { color: selected ? theme.positive : theme.textPrimary }]}
-              numberOfLines={2}
-            >
-              {option.label}
-            </Text>
+            {option.description ? (
+              <View style={styles.text}>
+                <Text
+                  style={[
+                    styles.labelText,
+                    { color: selected ? theme.positive : theme.textPrimary },
+                  ]}
+                  numberOfLines={2}
+                >
+                  {option.label}
+                </Text>
+                <Text
+                  style={[styles.description, { color: theme.textSecondary }]}
+                  numberOfLines={2}
+                >
+                  {option.description}
+                </Text>
+              </View>
+            ) : (
+              <Text
+                style={[styles.label, { color: selected ? theme.positive : theme.textPrimary }]}
+                numberOfLines={2}
+              >
+                {option.label}
+              </Text>
+            )}
           </Pressable>
         );
       })}
@@ -95,5 +119,16 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: typeScale.base,
     fontWeight: "600",
+  },
+  text: {
+    flex: 1,
+    gap: 2,
+  },
+  labelText: {
+    fontSize: typeScale.base,
+    fontWeight: "600",
+  },
+  description: {
+    fontSize: typeScale.caption,
   },
 });

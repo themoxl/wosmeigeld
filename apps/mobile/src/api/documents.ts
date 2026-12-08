@@ -7,6 +7,7 @@ export type HouseholdDocumentList = Schemas["HouseholdDocumentList"];
 export type HouseholdDocumentListItem = HouseholdDocumentList["items"][number];
 export type HouseholdDocumentDetail = Schemas["HouseholdDocumentDetail"];
 export type HouseholdDocumentCollection = Schemas["HouseholdDocumentCollection"];
+export type CollectionPathItem = Schemas["CollectionPathItem"];
 export type HouseholdDocumentUpload = Schemas["HouseholdDocumentUpload"];
 export type HouseholdDocumentPageText = Schemas["HouseholdDocumentPageText"];
 export type HouseholdDocumentLink = NonNullable<HouseholdDocumentDetail["links"]>[number];
@@ -97,11 +98,83 @@ async function request<T>(path: string, options: Request): Promise<T> {
   return (await response.json()) as T;
 }
 
-export function listDocuments(
+const TITLE_SOURCES = ["file", "user", "model"] as const;
+const AI_FILING_STATES = [
+  "requested",
+  "applied",
+  "no_change",
+  "skipped",
+  "failed",
+  "reverted",
+] as const;
+const COLLECTION_ORIGINS = ["user", "ai", "migration"] as const;
+
+function oneOf<T extends string>(values: readonly T[], value: unknown): T | null {
+  return typeof value === "string" && (values as readonly string[]).includes(value)
+    ? (value as T)
+    : null;
+}
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+function count(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : fallback;
+}
+
+type DocumentMarkers = Pick<
+  HouseholdDocumentDetail,
+  "title_source" | "duplicate_of_id" | "duplicate_of_title" | "ai_filing"
+>;
+
+/** Die neueren Felder (Titelherkunft, Duplikat, KI-Ablage) defensiv lesen:
+ * ältere Server liefern sie nicht, unbekannte Werte werden zu null. */
+export function normalizeDocument<T extends DocumentMarkers>(doc: T): T {
+  if (!doc || typeof doc !== "object") return doc;
+  return {
+    ...doc,
+    title_source: oneOf(TITLE_SOURCES, doc.title_source),
+    duplicate_of_id: text(doc.duplicate_of_id),
+    duplicate_of_title: text(doc.duplicate_of_title),
+    ai_filing: oneOf(AI_FILING_STATES, doc.ai_filing),
+  };
+}
+
+/** Akten-Baum defensiv lesen: ohne Pfad gilt eine Akte als oberste Ebene,
+ * ohne Gesamtzahl zählen die direkt enthaltenen Dokumente, unbekannte
+ * Herkunft gilt als vom Nutzer angelegt. */
+export function normalizeDocumentCollection(
+  collection: HouseholdDocumentCollection,
+): HouseholdDocumentCollection {
+  const path = Array.isArray(collection.path)
+    ? collection.path.filter(
+        (item): item is CollectionPathItem =>
+          !!item && typeof item.id === "string" && typeof item.name === "string",
+      )
+    : [];
+  const documentCount = count(collection.document_count, 0);
+  return {
+    ...collection,
+    document_count: documentCount,
+    parent_id: text(collection.parent_id),
+    path,
+    health_person_id: text(collection.health_person_id),
+    health_person_name: text(collection.health_person_name)?.trim() ?? null,
+    origin: oneOf(COLLECTION_ORIGINS, collection.origin) ?? "user",
+    reimbursement_source: collection.reimbursement_source === true,
+    total_count: count(collection.total_count, documentCount),
+    child_count: count(collection.child_count, 0),
+  };
+}
+
+export async function listDocuments(
   context: Context,
   options: {
     query?: string;
     collectionId?: string;
+    /** Mit gewählter Akte auch die Dokumente ihrer Unterakten (Vorgabe). */
+    includeSubfolders?: boolean;
     entity?: DocumentEntity;
     offset?: number;
     signal?: AbortSignal;
@@ -113,26 +186,45 @@ export function listDocuments(
   });
   const query = options.query?.trim().slice(0, 200);
   if (query) params.set("q", query);
-  if (options.collectionId) params.set("collection_id", options.collectionId);
+  if (options.collectionId) {
+    params.set("collection_id", options.collectionId);
+    params.set("include_subfolders", String(options.includeSubfolders ?? true));
+  }
   if (options.entity) {
     params.set("entity_type", options.entity.type);
     params.set("entity_id", options.entity.id);
   }
-  return request(`/v1/documents?${params.toString()}`, { ...context, signal: options.signal });
+  const list = await request<HouseholdDocumentList>(`/v1/documents?${params.toString()}`, {
+    ...context,
+    signal: options.signal,
+  });
+  return { ...list, items: Array.isArray(list?.items) ? list.items.map(normalizeDocument) : [] };
 }
 
-export function listDocumentCollections(context: Context, signal?: AbortSignal) {
-  return request<HouseholdDocumentCollection[]>("/v1/documents/collections", {
+/** Alle sichtbaren Akten oder mit documentId nur die Akten, in denen dieses
+ * Dokument liegt. */
+export async function listDocumentCollections(
+  context: Context,
+  signal?: AbortSignal,
+  options: { documentId?: string } = {},
+): Promise<HouseholdDocumentCollection[]> {
+  const suffix = options.documentId ? `?document_id=${encodeURIComponent(options.documentId)}` : "";
+  const items = await request<HouseholdDocumentCollection[]>(`/v1/documents/collections${suffix}`, {
     ...context,
     signal,
   });
+  return Array.isArray(items)
+    ? items.filter((item) => !!item && typeof item === "object").map(normalizeDocumentCollection)
+    : [];
 }
 
-export function getDocument(context: Context, id: string, signal?: AbortSignal) {
-  return request<HouseholdDocumentDetail>(`/v1/documents/${encodeURIComponent(id)}`, {
-    ...context,
-    signal,
-  });
+export async function getDocument(context: Context, id: string, signal?: AbortSignal) {
+  return normalizeDocument(
+    await request<HouseholdDocumentDetail>(`/v1/documents/${encodeURIComponent(id)}`, {
+      ...context,
+      signal,
+    }),
+  );
 }
 
 /** Geschuetzter OCR-Seitentext, kein Bildcache, kein Token in der URL. */
@@ -200,11 +292,13 @@ export async function getDocumentExtraction(
   }
 }
 
-export function reprocessDocument(context: Context, id: string) {
-  return request<HouseholdDocumentDetail>(`/v1/documents/${encodeURIComponent(id)}/reprocess`, {
-    ...context,
-    method: "POST",
-  });
+export async function reprocessDocument(context: Context, id: string) {
+  return normalizeDocument(
+    await request<HouseholdDocumentDetail>(`/v1/documents/${encodeURIComponent(id)}/reprocess`, {
+      ...context,
+      method: "POST",
+    }),
+  );
 }
 
 export function uploadDocument(context: Context, file: PickedDocument, signal?: AbortSignal) {

@@ -49,7 +49,8 @@ def test_documents_reuse_fulltext_and_exact_page(monkeypatch: pytest.MonkeyPatch
     result = _run_now(
         service.search_global(db, household, "Förder", scope="documents", per_domain=5)
     )
-    fulltext.assert_awaited_once_with(db, household, q="Förder", limit=5)
+    # Gesundheitsbelege und offene Vorschlaege gehoeren nicht in die Suche ueber alles.
+    fulltext.assert_awaited_once_with(db, household, q="Förder", area="general", limit=5)
     assert [group.kind for group in result.groups] == ["document", "collection"]
     assert result.groups[0].has_more
     assert result.groups[0].items[0].path == f"/dokumente?document_id={document_id}&page=417"

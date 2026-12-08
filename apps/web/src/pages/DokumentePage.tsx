@@ -18,6 +18,8 @@ import {
 } from "@tanstack/react-query";
 import { DocumentDetail } from "../components/documents/DocumentDetail";
 import { DocumentCollections } from "../components/documents/DocumentCollections";
+import { DocumentAiCleanupCard } from "../components/documents/DocumentAiCleanupCard";
+import { DocumentAiFilingButton } from "../components/documents/DocumentAiFilingButton";
 import { DocumentReminderOverview } from "../components/documents/DocumentReminderOverview";
 import { DocumentList, type DocumentView } from "../components/documents/DocumentList";
 import { DocumentUpload } from "../components/documents/DocumentUpload";
@@ -43,6 +45,7 @@ import {
   reprocessDocument,
   reviewDocuments,
   type DocType,
+  type DocumentArea,
   type DocumentLinkState,
   type DocumentReviewChanges,
   type DocumentReviewInput,
@@ -51,6 +54,7 @@ import {
   type DocumentStatus,
   type HouseholdDocumentDetail,
 } from "../lib/documentsApi";
+import { collectionPathLabel } from "../lib/collectionTree";
 import "../components/documents/documents.css";
 import "../components/documents/documentsAdvanced.css";
 
@@ -74,7 +78,7 @@ const SORT_OPTIONS: { value: DocumentSort; label: string }[] = [
 
 type DocumentPosition = { id: string; page?: number };
 type DocumentNavigation = DocumentPosition & { previous: DocumentPosition[] };
-type QuickView = "all" | "inbox" | "filed" | "unlinked" | "failed";
+type QuickView = "all" | "inbox" | "filed" | "unlinked" | "failed" | "duplicates";
 type ReviewCommand = {
   input: DocumentReviewInput;
   originId?: string;
@@ -113,6 +117,8 @@ function DocumentWorkspace({
       ? Number(pageParam)
       : undefined;
   const selectedCollectionId = searchParams.get("collection_id");
+  // Eine Akte umfasst standardmaessig ihre Unterakten; subfolders=0 nur die Akte selbst.
+  const includeSubfolders = searchParams.get("subfolders") !== "0";
   const newCollectionName =
     searchParams.get("new_collection") === "1" ? (searchParams.get("collection_name") ?? "") : null;
   const selectedIdRef = useRef(selectedId);
@@ -126,6 +132,10 @@ function DocumentWorkspace({
   const [reviewState, setReviewState] = useState<DocumentReviewState | "">("");
   const [sort, setSort] = useState<DocumentSort | "">("");
   const [tag, setTag] = useState("");
+  // Allgemeine Dokumente oder Gesundheitsbelege (samt offener Vorschlaege).
+  const [area, setArea] = useState<DocumentArea | "">("");
+  // Ausgeblendete Duplikate als eigene Ansicht.
+  const [duplicatesOnly, setDuplicatesOnly] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const toolsId = useId();
@@ -156,9 +166,24 @@ function DocumentWorkspace({
       reviewState: reviewState || undefined,
       sort: sort || undefined,
       tag: tag || undefined,
+      area: area || undefined,
       collectionId: selectedCollectionId,
+      includeSubfolders: selectedCollectionId ? includeSubfolders : undefined,
+      duplicates: duplicatesOnly ? ("only" as const) : undefined,
     }),
-    [search, docType, status, linkState, reviewState, sort, tag, selectedCollectionId],
+    [
+      search,
+      docType,
+      status,
+      linkState,
+      reviewState,
+      sort,
+      tag,
+      area,
+      selectedCollectionId,
+      includeSubfolders,
+      duplicatesOnly,
+    ],
   );
   const scope = JSON.stringify(params);
   const scopeRef = useRef(scope);
@@ -233,28 +258,30 @@ function DocumentWorkspace({
     [listQuery.data],
   );
   const total = listQuery.data?.pages[0]?.total ?? 0;
+  // Nur ohne Unterakten zeigt die Liste genau die direkten Mitglieder der Akte.
+  const listShowsDirectMembers = !includeSubfolders || (activeCollection?.child_count ?? 0) === 0;
   const existingCollectionIds = useMemo(
-    () => new Set(listQuery.isPlaceholderData ? [] : items.map((item) => item.id)),
-    [items, listQuery.isPlaceholderData],
+    () =>
+      new Set(
+        listQuery.isPlaceholderData || !listShowsDirectMembers ? [] : items.map((item) => item.id),
+      ),
+    [items, listQuery.isPlaceholderData, listShowsDirectMembers],
   );
-  const duplicateShas = useMemo(() => {
-    const seen = new Map<string, number>();
-    for (const item of items) seen.set(item.sha256, (seen.get(item.sha256) ?? 0) + 1);
-    return new Set([...seen].filter(([, count]) => count > 1).map(([sha]) => sha));
-  }, [items]);
-  const filtersActive = Boolean(search || docType || status || linkState || tag);
+  const filtersActive = Boolean(search || docType || status || linkState || tag || area);
   const filtered = filtersActive || Boolean(reviewState || selectedCollectionId);
-  const extraFilterCount = [docType, linkState, status, tag].filter(Boolean).length;
+  const extraFilterCount = [docType, linkState, status, tag, area].filter(Boolean).length;
   const quickView = selectedCollectionId
     ? null
-    : reviewState ||
-      (status === "failed" && !linkState
-        ? "failed"
-        : linkState === "unlinked" && !status
-          ? "unlinked"
-          : !status && !linkState
-            ? "all"
-            : null);
+    : duplicatesOnly
+      ? "duplicates"
+      : reviewState ||
+        (status === "failed" && !linkState
+          ? "failed"
+          : linkState === "unlinked" && !status
+            ? "unlinked"
+            : !status && !linkState
+              ? "all"
+              : null);
   const selectQuickView = (next: QuickView) => {
     if (selectedCollectionId) {
       setSearchParams(
@@ -269,7 +296,18 @@ function DocumentWorkspace({
     setStatus(next === "failed" ? "failed" : "");
     setLinkState(next === "unlinked" ? "unlinked" : "");
     setReviewState(next === "inbox" || next === "filed" ? next : "");
+    setDuplicatesOnly(next === "duplicates");
   };
+  const setIncludeSubfolders = (include: boolean) =>
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (include) next.delete("subfolders");
+        else next.set("subfolders", "0");
+        return next;
+      },
+      { replace: true },
+    );
   const resetFilters = () => {
     setSearchDraft("");
     setSearch("");
@@ -278,6 +316,7 @@ function DocumentWorkspace({
     setLinkState("");
     setSort("");
     setTag("");
+    setArea("");
   };
 
   // Akten wechseln ist bewusst unabhängig von den normalen Inbox-Filtern.
@@ -288,11 +327,13 @@ function DocumentWorkspace({
     if (selectedCollectionId) {
       resetFilters();
       setReviewState("");
+      setDuplicatesOnly(false);
     }
   }
   const selectCollection = (collectionId: string | null) => {
     resetFilters();
     setReviewState("");
+    setDuplicatesOnly(false);
     selectedIdRef.current = null;
     setNavigation(null);
     setSearchParams(
@@ -300,6 +341,7 @@ function DocumentWorkspace({
         const next = new URLSearchParams(current);
         next.delete("document_id");
         next.delete("page");
+        next.delete("subfolders");
         if (collectionId) next.set("collection_id", collectionId);
         else next.delete("collection_id");
         return next;
@@ -497,6 +539,11 @@ function DocumentWorkspace({
   const activeFilters = [
     docType && { key: "type", label: DOC_TYPE_LABEL[docType], clear: () => setDocType("") },
     tag && { key: "tag", label: tag, clear: () => setTag("") },
+    area && {
+      key: "area",
+      label: area === "health" ? "Gesundheitsbelege" : "Allgemeine Dokumente",
+      clear: () => setArea(""),
+    },
     status &&
       quickView !== "failed" && {
         key: "status",
@@ -545,7 +592,7 @@ function DocumentWorkspace({
             workspaceDropTarget={workspaceRef}
             collection={
               activeCollection?.kind === "manual"
-                ? { id: activeCollection.id, name: activeCollection.name }
+                ? { id: activeCollection.id, name: collectionPathLabel(activeCollection) }
                 : undefined
             }
             onOpenDocument={(documentId) => select(documentId)}
@@ -622,6 +669,19 @@ function DocumentWorkspace({
               </span>
             )}
           </button>
+          {Boolean(summary?.duplicates) && (
+            <button
+              type="button"
+              aria-pressed={quickView === "duplicates"}
+              onClick={() => selectQuickView("duplicates")}
+              title="Ausgeblendete Duplikate (gleicher Inhalt wie ein anderes Dokument)"
+            >
+              <NavIcon name="file-text" className="documents-icon" /> Duplikate
+              <span className="documents-view-count" aria-hidden="true">
+                {summary?.duplicates}
+              </span>
+            </button>
+          )}
         </nav>
         <div className="documents-toolbar-controls">
           {summary && canEdit && (
@@ -702,7 +762,10 @@ function DocumentWorkspace({
         newCollectionName={newCollectionName}
         onConsumeNewCollection={consumeNewCollection}
         existingIds={existingCollectionIds}
+        includeSubfolders={includeSubfolders}
+        onIncludeSubfoldersChange={setIncludeSubfolders}
       />
+      {!selectedCollectionId && <DocumentAiCleanupCard documentCount={summary?.total} />}
       <div className="documents-advanced-toolbar">
         <button
           type="button"
@@ -713,6 +776,7 @@ function DocumentWorkspace({
         >
           <NavIcon name="sparkles" className="documents-icon" /> Wissen & Werkzeuge
         </button>
+        <DocumentAiFilingButton onOpenDocument={(documentId) => select(documentId)} />
         <DocumentReminderOverview onOpenDocument={(id, page) => select(id, page)} />
       </div>
       {toolsOpen && (
@@ -768,6 +832,21 @@ function DocumentWorkspace({
                     {value}
                   </option>
                 ))}
+              </select>
+            </label>
+            <label className="documents-filter-field">
+              <span>Bereich</span>
+              <select
+                className="form-input"
+                value={area}
+                onChange={(event) => setArea(event.target.value as DocumentArea | "")}
+              >
+                <option value="">Alle Dokumente</option>
+                <option value="general">Allgemeine Dokumente</option>
+                <option value="health">
+                  Gesundheitsbelege
+                  {summary?.health_suggested ? ` (${summary.health_suggested} Vorschläge)` : ""}
+                </option>
               </select>
             </label>
             <label className="documents-filter-field">
@@ -1044,7 +1123,6 @@ function DocumentWorkspace({
               selectedId={selectedId}
               onSelect={select}
               view={view}
-              duplicateShas={duplicateShas}
               canEdit={canEdit}
               onReprocess={(documentId) => reprocess.mutate(documentId)}
               reprocessingId={reprocess.isPending ? (reprocess.variables ?? null) : null}

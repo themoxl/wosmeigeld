@@ -95,6 +95,31 @@ erwarteten Umgebungsvariablen).
 
 ## PKV-Bescheide und Bankeingang
 
+Die Dateien der Erstattungsbelege liegen im Haushalts-DMS. Eine Zeile in
+`reimbursement_documents` verweist ueber `household_document_id` auf das
+DMS-Dokument; ein zusammengesetzter Fremdschluessel erzwingt dieselbe Person
+(`household_documents.health_person_id`). Ein Upload unter Erstattungen legt
+das DMS-Dokument an oder uebernimmt ein vorhandenes mit gleicher Pruefsumme
+(`app/services/health_document_adoption.py`). `DELETE
+/v1/reimbursements/documents/{id}` entfernt nur den Erstattungsbeleg; das
+Original bleibt privat im DMS. Altbelege ohne DMS-Dokument liest
+`app/services/health_document_files.py` weiter aus dem frueheren Speicher,
+bis der Worker-Actor `migrate_reimbursement_documents` sie ins DMS umgezogen
+hat (ebenso die frueheren Erstattungsordner, die zu Akten mit derselben ID
+werden). Erstattungen nutzt die DMS-Akten als einziges Ordnersystem:
+`PUT /v1/documents/collections/reimbursement-sources` waehlt die Quellakten,
+`GET /v1/reimbursements/documents?collection_id=` filtert nach Akte samt
+Unterakten, und der Upload nimmt optional `collection_id`.
+
+Die KI-Ablage (docs/DMS.md) trennt Modellaufruf und Anwenden:
+`household_document_organize.py` wendet einen Plan
+feldweise an, schreibt das Journal (`household_document_ai_changes`) und nimmt
+Aenderungen zurueck; `household_document_duplicates.py` erkennt Duplikate
+deterministisch; `household_document_filing_runs.py` verwaltet Einstellungen,
+Anfragen und Laeufe (`/v1/documents/ai-filing/...`). Nur
+`ai_document_filing_service.py` ruft das Modell; der Worker-Actor
+`enqueue_document_filing` stellt den KI-Task `document_filing` ein.
+
 PDF-Angaben zu Auszahlungen sind bewilligte Betraege, keine Bankeingaenge.
 Bestaetigte Bescheide werden pro Rechnung und Kostentraeger gespeichert;
 dieselbe Bescheidreferenz aktualisiert eine Entscheidung und erhaelt ihre

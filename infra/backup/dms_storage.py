@@ -1,8 +1,10 @@
 """Storage companion for a whole-instance encrypted database backup.
 
 Operates on an explicitly supplied local household-DMS root and a manifest of
-database rows. No health files, credentials, network, existing-directory merge
-or service-specific export. The output becomes part of the age archive.
+database rows. Health documents stored in the DMS are included like any other
+document; legacy files in the old health storage are not. No credentials,
+network, existing-directory merge or service-specific export. The output
+becomes part of the age archive.
 """
 
 from __future__ import annotations

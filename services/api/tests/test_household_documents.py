@@ -1179,6 +1179,8 @@ def test_eingang_ablage_sammelaktion_und_neuverarbeitung() -> None:
         "inbox_waiting": 2,
         "inbox_failed": 0,
         "failed": 0,
+        "health_suggested": 0,
+        "duplicates": 0,
     }
     _process()
     pending = _upload(owner, _pdf(CONTRACT_LINES), filename="Wartet.pdf").json()["document"]

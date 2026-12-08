@@ -41,6 +41,16 @@ export function useDocumentCollections(context: DocumentContext, online: boolean
   });
 }
 
+/** Die Akten, in denen ein Dokument liegt (manuell oder per Regel). */
+export function useCollectionsOfDocument(context: DocumentContext, id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...documentQueryPrefix(context), "collections", "document", id],
+    queryFn: ({ signal }) => listDocumentCollections(context, signal, { documentId: id }),
+    enabled: context.enabled && enabled && !!id,
+    gcTime: 0,
+  });
+}
+
 export function useDocumentList(
   context: DocumentContext,
   filters: { query: string; collectionId: string | null; entity?: DocumentEntity },

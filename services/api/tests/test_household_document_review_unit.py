@@ -140,6 +140,8 @@ def test_summary_is_one_household_scoped_aggregate_and_filters_are_independent()
         "inbox_waiting": 1,
         "inbox_failed": 1,
         "failed": 2,
+        "health_suggested": 0,
+        "duplicates": 1,
     }
     session.execute.return_value = SimpleNamespace(one=lambda: SimpleNamespace(_mapping=values))
     result = _run_now(queries.document_summary(session, household))
@@ -205,7 +207,11 @@ def test_batch_validates_all_documents_before_any_write(problem: str, code: int)
             )
         )
     assert failure.value.status_code == code
-    session.execute.assert_awaited_once()
+    # Vor dem Fehler wird nur gelesen - beim fehlenden Dokument zusaetzlich die
+    # Rechtepruefung, die "nicht gefunden" von "nur lesbar" unterscheidet.
+    statements = [str(call.args[0]) for call in session.execute.await_args_list]
+    assert len(statements) == (2 if problem == "missing" else 1)
+    assert not any("update household_documents" in statement for statement in statements)
 
 
 def test_selected_changes_merge_tags_and_link_atomically(

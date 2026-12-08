@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.assistant import attachments
+from app.assistant import attachments, prompts
 from app.assistant.events import MemoryBus, get_event_bus
 from app.assistant.runner import execute_run
 from app.assistant.tools import tool_groups
@@ -408,3 +408,16 @@ async def test_compact_mode_opens_the_document_tools_for_an_attachment(
     opened = next(event for event in log["events"] if event["kind"] == "tools_opened")
     assert "angehängte Dokumente" in opened["message"]
     assert log["tools"][0]["status"] == "ok"
+
+
+def test_an_invisible_attachment_is_named_without_title() -> None:
+    # Ein Dokument ausserhalb der Freigabe des Verfassers (RLS) erscheint nur
+    # mit Kennung als nicht verfuegbar - kein Titel, keine Seiten, kein Warten.
+    state = attachments.AttachmentState(document_id="d1", available=False)
+    item = state.prompt_item()
+    assert item == {"id": "d1", "title": "", "pages": None, "state": "missing"}
+    assert not state.waiting
+    note = prompts.attachment_note([item], question_empty=True)
+    assert "id d1 · nicht mehr verfügbar (gelöscht oder nicht sichtbar)" in note
+    history = prompts.attachment_history_note([item])
+    assert history == "[Angehängt: nicht mehr verfügbar (id d1)]"

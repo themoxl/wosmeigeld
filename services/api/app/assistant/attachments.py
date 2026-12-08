@@ -17,6 +17,8 @@ wartet der Lauf begrenzt darauf und meldet das im Laufprotokoll
 
 Den Stand liest der Lauf in READ-ONLY-Sitzungen des Verfassers: ein Dokument,
 das er nicht (mehr) sehen darf, erscheint als "nicht mehr verfuegbar".
+Gesundheitsbelege liest Thea genau so weit, wie die Gesundheitsfreigabe des
+Verfassers reicht (RLS, docs/THEA.md).
 """
 
 import asyncio
@@ -116,6 +118,8 @@ async def load_states(
         user_id=run.created_by,
         timeout_ms=timeout_ms,
     ) as session:
+        # Gesundheitsbelege genau so weit, wie die Freigabe des Verfassers
+        # reicht (RLS); ein unsichtbares Dokument gilt als nicht verfuegbar.
         rows = await store.attachment_documents(session, run.household_id, document_ids)
     return {item: _state(item, rows.get(item)) for item in document_ids}
 

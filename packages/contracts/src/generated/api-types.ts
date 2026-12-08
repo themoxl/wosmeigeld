@@ -3337,45 +3337,8 @@ export interface paths {
     /** List Document Folders */
     get: operations["list_document_folders_v1_reimbursements_document_folders_get"];
     put?: never;
-    /** Create Document Folder */
-    post: operations["create_document_folder_v1_reimbursements_document_folders_post"];
+    post?: never;
     delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/v1/reimbursements/document-folders/{folder_id}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    post?: never;
-    /** Delete Document Folder */
-    delete: operations["delete_document_folder_v1_reimbursements_document_folders__folder_id__delete"];
-    options?: never;
-    head?: never;
-    /** Rename Document Folder */
-    patch: operations["rename_document_folder_v1_reimbursements_document_folders__folder_id__patch"];
-    trace?: never;
-  };
-  "/v1/reimbursements/document-folders/{folder_id}/documents/{document_id}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    /** Add Document To Folder */
-    put: operations["add_document_to_folder_v1_reimbursements_document_folders__folder_id__documents__document_id__put"];
-    post?: never;
-    /** Remove Document From Folder */
-    delete: operations["remove_document_from_folder_v1_reimbursements_document_folders__folder_id__documents__document_id__delete"];
     options?: never;
     head?: never;
     patch?: never;
@@ -4210,6 +4173,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/documents/collections/reimbursement-sources": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set Reimbursement Sources
+     * @description Akten, deren Inhalt Erstattungen nutzt. Belege darin werden erkannt und
+     *     uebernommen (Worker, detect_health_documents).
+     */
+    put: operations["set_reimbursement_sources_v1_documents_collections_reimbursement_sources_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/documents/collections/{collection_id}": {
     parameters: {
       query?: never;
@@ -4236,7 +4220,12 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    /** Add Collection Document */
+    /**
+     * Add Collection Document
+     * @description Legt ein Dokument in eine Akte. Eine private Akte nimmt nur Belege ihrer
+     *     Person auf; mit assign_person wird ein allgemeines Dokument dabei dieser
+     *     Person zugeordnet (und in Erstattungen gefuehrt).
+     */
     put: operations["add_collection_document_v1_documents_collections__collection_id__documents__document_id__put"];
     post?: never;
     /** Remove Collection Document */
@@ -4257,6 +4246,126 @@ export interface paths {
     put?: never;
     /** Review Documents */
     post: operations["review_documents_v1_documents_review_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/ai-filing/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Filing Settings */
+    get: operations["get_filing_settings_v1_documents_ai_filing_settings_get"];
+    /** Update Filing Settings */
+    put: operations["update_filing_settings_v1_documents_ai_filing_settings_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/ai-filing/cleanup": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start Filing Cleanup */
+    post: operations["start_filing_cleanup_v1_documents_ai_filing_cleanup_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/ai-filing/requests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Request Filing */
+    post: operations["request_filing_v1_documents_ai_filing_requests_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/ai-filing/runs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List Filing Runs */
+    get: operations["list_filing_runs_v1_documents_ai_filing_runs_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/ai-filing/runs/{run_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Filing Run */
+    get: operations["get_filing_run_v1_documents_ai_filing_runs__run_id__get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/ai-filing/runs/{run_id}/revert": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Revert Filing Run */
+    post: operations["revert_filing_run_v1_documents_ai_filing_runs__run_id__revert_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/organize/move": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Move Documents */
+    post: operations["move_documents_v1_documents_organize_move_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -4296,6 +4405,103 @@ export interface paths {
      * @description Schlaegt Angaben aus dem gelesenen Dokumenttext vor.
      */
     post: operations["suggest_document_metadata_v1_documents__document_id__metadata_suggest_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/{document_id}/health-person": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Assign Health Person
+     * @description Ordnet das Dokument als Gesundheitsbeleg einer Person zu: es wird
+     *     privat (nur mit Gesundheitsfreigabe sichtbar) und in Erstattungen
+     *     gefuehrt, die PKV-Auslese startet nach dem Commit.
+     */
+    put: operations["assign_health_person_v1_documents__document_id__health_person_put"];
+    post?: never;
+    /**
+     * Unassign Health Person
+     * @description Hebt die Zuordnung auf; 409, solange der Beleg in Erstattungen liegt.
+     */
+    delete: operations["unassign_health_person_v1_documents__document_id__health_person_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/{document_id}/health-suggestion": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Dismiss Health Suggestion
+     * @description Kein Gesundheitsbeleg: Vorschlag ablehnen.
+     */
+    delete: operations["dismiss_health_suggestion_v1_documents__document_id__health_suggestion_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/{document_id}/ai-filing": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Document Ai Filing */
+    get: operations["get_document_ai_filing_v1_documents__document_id__ai_filing_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/{document_id}/ai-filing/revert": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Revert Document Ai Filing */
+    post: operations["revert_document_ai_filing_v1_documents__document_id__ai_filing_revert_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/documents/{document_id}/not-duplicate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Mark Not Duplicate */
+    post: operations["mark_not_duplicate_v1_documents__document_id__not_duplicate_post"];
     delete?: never;
     options?: never;
     head?: never;
@@ -10426,6 +10632,7 @@ export interface components {
         | "contract_transaction_check"
         | "project_cost_estimate"
         | "health_document_extraction"
+        | "document_filing"
         | "assistant_chat";
       /**
        * Status
@@ -10501,6 +10708,7 @@ export interface components {
         | "contract_transaction_check"
         | "project_cost_estimate"
         | "health_document_extraction"
+        | "document_filing"
         | "assistant_chat";
       /** Request Id */
       request_id?: string | null;
@@ -10525,6 +10733,7 @@ export interface components {
         | "contract_transaction_check"
         | "project_cost_estimate"
         | "health_document_extraction"
+        | "document_filing"
         | "assistant_chat";
       /**
        * Status
@@ -12089,6 +12298,8 @@ export interface components {
       role?: string | null;
       /** Supersedes Id */
       supersedes_id?: string | null;
+      /** Collection Id */
+      collection_id?: string | null;
     };
     /** Body_upload_document_v1_reimbursements_documents_post */
     Body_upload_document_v1_reimbursements_documents_post: {
@@ -12104,6 +12315,8 @@ export interface components {
       file: string;
       /** Case Id */
       case_id?: string | null;
+      /** Collection Id */
+      collection_id?: string | null;
     };
     /** Body_upload_import_v1_imports_upload_post */
     Body_upload_import_v1_imports_upload_post: {
@@ -14476,6 +14689,16 @@ export interface components {
       closed_at: string;
       /** Rollovers Created */
       rollovers_created: number;
+    };
+    /** CollectionPathItem */
+    CollectionPathItem: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Name */
+      name: string;
     };
     /** ColumnInfo */
     ColumnInfo: {
@@ -18187,6 +18410,197 @@ export interface components {
       /** Sort Order */
       sort_order?: number | null;
     };
+    /** DocumentAiChange */
+    DocumentAiChange: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Run Id
+       * Format: uuid
+       */
+      run_id: string;
+      /** Seq */
+      seq: number;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind:
+        | "title"
+        | "doc_type"
+        | "document_date"
+        | "tags_added"
+        | "membership_added"
+        | "membership_removed"
+        | "collection_created"
+        | "filed"
+        | "duplicate_marked"
+        | "revert";
+      /** Document Id */
+      document_id?: string | null;
+      /** Collection Id */
+      collection_id?: string | null;
+      /** Before */
+      before?: Record<string, never> | null;
+      /** After */
+      after?: Record<string, never> | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Revert Status */
+      revert_status?: ("applied" | "conflict" | "skipped") | null;
+      /** Reverts Change Id */
+      reverts_change_id?: string | null;
+      /** Reverted */
+      reverted?: ("applied" | "conflict" | "skipped") | null;
+      /** Document Title */
+      document_title?: string | null;
+      /** Collection Name */
+      collection_name?: string | null;
+    };
+    /** DocumentAiFilingState */
+    DocumentAiFilingState: {
+      /** Outcome */
+      outcome?: ("requested" | "applied" | "no_change" | "skipped" | "failed" | "reverted") | null;
+      /** Reason */
+      reason?: string | null;
+      /** Run Id */
+      run_id?: string | null;
+      /** Possible Duplicate Of */
+      possible_duplicate_of?: string | null;
+      /** Possible Duplicate Title */
+      possible_duplicate_title?: string | null;
+      /** Checked At */
+      checked_at?: string | null;
+      /** Changes */
+      changes?: components["schemas"]["DocumentAiChange"][];
+      /**
+       * Can Revert
+       * @default false
+       */
+      can_revert?: boolean;
+    };
+    /** DocumentAiRevertResult */
+    DocumentAiRevertResult: {
+      /** Applied */
+      applied: number;
+      /** Conflicts */
+      conflicts: number;
+      /** Skipped */
+      skipped: number;
+    };
+    /** DocumentAiRun */
+    DocumentAiRun: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Origin
+       * @enum {string}
+       */
+      origin: "auto" | "request" | "assistant";
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "open" | "completed" | "failed" | "reverted" | "partially_reverted";
+      /** Model Name */
+      model_name?: string | null;
+      /** Prompt Version */
+      prompt_version?: string | null;
+      /** Counts */
+      counts?: {
+        [key: string]: number;
+      };
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Completed At */
+      completed_at?: string | null;
+      /** Reverted At */
+      reverted_at?: string | null;
+      /**
+       * Change Count
+       * @default 0
+       */
+      change_count?: number;
+      /**
+       * Open Change Count
+       * @default 0
+       */
+      open_change_count?: number;
+      /**
+       * Document Count
+       * @default 0
+       */
+      document_count?: number;
+    };
+    /** DocumentAiRunDetail */
+    DocumentAiRunDetail: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Origin
+       * @enum {string}
+       */
+      origin: "auto" | "request" | "assistant";
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "open" | "completed" | "failed" | "reverted" | "partially_reverted";
+      /** Model Name */
+      model_name?: string | null;
+      /** Prompt Version */
+      prompt_version?: string | null;
+      /** Counts */
+      counts?: {
+        [key: string]: number;
+      };
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Completed At */
+      completed_at?: string | null;
+      /** Reverted At */
+      reverted_at?: string | null;
+      /**
+       * Change Count
+       * @default 0
+       */
+      change_count?: number;
+      /**
+       * Open Change Count
+       * @default 0
+       */
+      open_change_count?: number;
+      /**
+       * Document Count
+       * @default 0
+       */
+      document_count?: number;
+      /** Changes */
+      changes?: components["schemas"]["DocumentAiChange"][];
+    };
+    /** DocumentAiRunList */
+    DocumentAiRunList: {
+      /** Runs */
+      runs: components["schemas"]["DocumentAiRun"][];
+    };
     /** DocumentCaseLink */
     DocumentCaseLink: {
       /**
@@ -18369,6 +18783,77 @@ export interface components {
       /** Previous Confirmed Data */
       previous_confirmed_data?: Record<string, never> | null;
     };
+    /**
+     * DocumentFilingRequest
+     * @description Genau eine Auswahl: Dokumente, eine Akte (samt Unterakten) oder der Eingang.
+     */
+    DocumentFilingRequest: {
+      /** Document Ids */
+      document_ids?: string[];
+      /** Collection Id */
+      collection_id?: string | null;
+      /**
+       * Include Subfolders
+       * @default true
+       */
+      include_subfolders?: boolean;
+      /**
+       * Inbox
+       * @default false
+       */
+      inbox?: boolean;
+    };
+    /** DocumentFilingRequestResult */
+    DocumentFilingRequestResult: {
+      /** Run Id */
+      run_id?: string | null;
+      /** Requested */
+      requested: number;
+      /** Task Id */
+      task_id?: string | null;
+    };
+    /** DocumentFilingSettings */
+    DocumentFilingSettings: {
+      /**
+       * Enabled
+       * @default false
+       */
+      enabled?: boolean;
+      /**
+       * Scope
+       * @default new
+       * @enum {string}
+       */
+      scope?: "new" | "all";
+      /**
+       * New Folder Share
+       * @default 0.25
+       */
+      new_folder_share?: number;
+      /** Enabled At */
+      enabled_at?: string | null;
+      /**
+       * Can Change
+       * @default false
+       */
+      can_change?: boolean;
+      /**
+       * Pending
+       * @default 0
+       */
+      pending?: number;
+      /** Task Id */
+      task_id?: string | null;
+    };
+    /** DocumentFilingSettingsUpdate */
+    DocumentFilingSettingsUpdate: {
+      /** Enabled */
+      enabled?: boolean | null;
+      /** Scope */
+      scope?: ("new" | "all") | null;
+      /** New Folder Share */
+      new_folder_share?: number | null;
+    };
     /** DocumentHistoryEvent */
     DocumentHistoryEvent: {
       /**
@@ -18464,6 +18949,37 @@ export interface components {
        * Format: uuid
        */
       case_id: string;
+    };
+    /** DocumentMoveRequest */
+    DocumentMoveRequest: {
+      /** Document Ids */
+      document_ids: string[];
+      /**
+       * Collection Id
+       * Format: uuid
+       */
+      collection_id: string;
+      /** From Collection Id */
+      from_collection_id?: string | null;
+    };
+    /** DocumentMoveResult */
+    DocumentMoveResult: {
+      /** Moved */
+      moved: number;
+      /** Unchanged */
+      unchanged: number;
+      /** Skipped */
+      skipped?: components["schemas"]["DocumentMoveSkip"][];
+    };
+    /** DocumentMoveSkip */
+    DocumentMoveSkip: {
+      /**
+       * Document Id
+       * Format: uuid
+       */
+      document_id: string;
+      /** Reason */
+      reason: string;
     };
     /** DocumentPassageHit */
     DocumentPassageHit: {
@@ -21256,6 +21772,8 @@ export interface components {
         | null;
       /** Query */
       query?: string | null;
+      /** Payer Name */
+      payer_name?: string | null;
       /** Name */
       name: string;
       /**
@@ -21263,6 +21781,15 @@ export interface components {
        * @enum {string}
        */
       kind: "manual" | "smart";
+      /** Parent Id */
+      parent_id?: string | null;
+      /** Health Person Id */
+      health_person_id?: string | null;
+      /**
+       * Reimbursement Source
+       * @default false
+       */
+      reimbursement_source?: boolean;
       /**
        * Id
        * Format: uuid
@@ -21280,6 +21807,26 @@ export interface components {
       updated_at: string;
       /** Document Count */
       document_count: number;
+      /**
+       * Total Count
+       * @default 0
+       */
+      total_count?: number;
+      /**
+       * Origin
+       * @default user
+       * @enum {string}
+       */
+      origin?: "user" | "ai" | "migration";
+      /** Health Person Name */
+      health_person_name?: string | null;
+      /** Path */
+      path?: components["schemas"]["CollectionPathItem"][];
+      /**
+       * Child Count
+       * @default 0
+       */
+      child_count?: number;
     };
     /** HouseholdDocumentCollectionCreate */
     HouseholdDocumentCollectionCreate: {
@@ -21304,6 +21851,8 @@ export interface components {
         | null;
       /** Query */
       query?: string | null;
+      /** Payer Name */
+      payer_name?: string | null;
       /** Name */
       name: string;
       /**
@@ -21311,6 +21860,15 @@ export interface components {
        * @enum {string}
        */
       kind: "manual" | "smart";
+      /** Parent Id */
+      parent_id?: string | null;
+      /** Health Person Id */
+      health_person_id?: string | null;
+      /**
+       * Reimbursement Source
+       * @default false
+       */
+      reimbursement_source?: boolean;
     };
     /** HouseholdDocumentCollectionUpdate */
     HouseholdDocumentCollectionUpdate: {
@@ -21335,10 +21893,16 @@ export interface components {
         | null;
       /** Query */
       query?: string | null;
+      /** Payer Name */
+      payer_name?: string | null;
       /** Name */
       name?: string | null;
       /** Kind */
       kind?: ("manual" | "smart") | null;
+      /** Parent Id */
+      parent_id?: string | null;
+      /** Reimbursement Source */
+      reimbursement_source?: boolean | null;
     };
     /** HouseholdDocumentDetail */
     HouseholdDocumentDetail: {
@@ -21417,6 +21981,37 @@ export interface components {
        * @default 0
        */
       link_count?: number;
+      /** Health Person Id */
+      health_person_id?: string | null;
+      /** Health Person Name */
+      health_person_name?: string | null;
+      /**
+       * Health Suggested
+       * @default false
+       */
+      health_suggested?: boolean;
+      /** Health Suggested Person Id */
+      health_suggested_person_id?: string | null;
+      /** Health Document Type */
+      health_document_type?: string | null;
+      /** Reimbursement Document Id */
+      reimbursement_document_id?: string | null;
+      /**
+       * Can Edit
+       * @default true
+       */
+      can_edit?: boolean;
+      /** Title Source */
+      title_source?: ("file" | "user" | "model") | null;
+      /** Document Date Source */
+      document_date_source?: ("user" | "rule" | "model") | null;
+      /** Duplicate Of Id */
+      duplicate_of_id?: string | null;
+      /** Duplicate Of Title */
+      duplicate_of_title?: string | null;
+      /** Ai Filing */
+      ai_filing?:
+        ("requested" | "applied" | "no_change" | "skipped" | "failed" | "reverted") | null;
       /** Links */
       links?: components["schemas"]["HouseholdDocumentLink"][];
       /** Duplicates */
@@ -21525,6 +22120,19 @@ export interface components {
        */
       reason: "tag" | "title" | "text" | "rule";
     };
+    /**
+     * HouseholdDocumentFilingHealthSuggestion
+     * @description Moeglicher Gesundheitsbeleg. candidates enthaelt nur Personen, deren
+     *     Belege der Nutzer verwalten darf; person_id ist die Vorauswahl.
+     */
+    HouseholdDocumentFilingHealthSuggestion: {
+      /** Person Id */
+      person_id?: string | null;
+      /** Candidates */
+      candidates?: components["schemas"]["HouseholdDocumentHealthCandidate"][];
+      /** Document Type */
+      document_type?: string | null;
+    };
     /** HouseholdDocumentFilingLinkSuggestion */
     HouseholdDocumentFilingLinkSuggestion: {
       /**
@@ -21557,6 +22165,25 @@ export interface components {
       link?: components["schemas"]["HouseholdDocumentFilingLinkSuggestion"] | null;
       /** Collections */
       collections?: components["schemas"]["HouseholdDocumentFilingCollectionSuggestion"][];
+      health_person?: components["schemas"]["HouseholdDocumentFilingHealthSuggestion"] | null;
+    };
+    /** HouseholdDocumentHealthCandidate */
+    HouseholdDocumentHealthCandidate: {
+      /**
+       * Person Id
+       * Format: uuid
+       */
+      person_id: string;
+      /** Display Name */
+      display_name: string;
+    };
+    /** HouseholdDocumentHealthPerson */
+    HouseholdDocumentHealthPerson: {
+      /**
+       * Person Id
+       * Format: uuid
+       */
+      person_id: string;
     };
     /** HouseholdDocumentLink */
     HouseholdDocumentLink: {
@@ -21715,6 +22342,37 @@ export interface components {
        * @default 0
        */
       link_count?: number;
+      /** Health Person Id */
+      health_person_id?: string | null;
+      /** Health Person Name */
+      health_person_name?: string | null;
+      /**
+       * Health Suggested
+       * @default false
+       */
+      health_suggested?: boolean;
+      /** Health Suggested Person Id */
+      health_suggested_person_id?: string | null;
+      /** Health Document Type */
+      health_document_type?: string | null;
+      /** Reimbursement Document Id */
+      reimbursement_document_id?: string | null;
+      /**
+       * Can Edit
+       * @default true
+       */
+      can_edit?: boolean;
+      /** Title Source */
+      title_source?: ("file" | "user" | "model") | null;
+      /** Document Date Source */
+      document_date_source?: ("user" | "rule" | "model") | null;
+      /** Duplicate Of Id */
+      duplicate_of_id?: string | null;
+      /** Duplicate Of Title */
+      duplicate_of_title?: string | null;
+      /** Ai Filing */
+      ai_filing?:
+        ("requested" | "applied" | "no_change" | "skipped" | "failed" | "reverted") | null;
       /** Search Rank */
       search_rank?: number | null;
       /** Search Snippet */
@@ -21833,6 +22491,8 @@ export interface components {
       link?: components["schemas"]["HouseholdDocumentLinkCreate"] | null;
       /** Collection Ids */
       collection_ids?: string[];
+      /** Health Person Id */
+      health_person_id?: string | null;
     };
     /** HouseholdDocumentReviewItem */
     HouseholdDocumentReviewItem: {
@@ -21883,6 +22543,16 @@ export interface components {
       inbox_failed: number;
       /** Failed */
       failed: number;
+      /**
+       * Health Suggested
+       * @default 0
+       */
+      health_suggested?: number;
+      /**
+       * Duplicates
+       * @default 0
+       */
+      duplicates?: number;
     };
     /**
      * HouseholdDocumentUpdate
@@ -24131,6 +24801,11 @@ export interface components {
        * Format: date-time
        */
       updated_at: string;
+      /**
+       * Can Manage
+       * @default true
+       */
+      can_manage?: boolean;
     };
     /** InsuredPersonCreate */
     InsuredPersonCreate: {
@@ -27966,6 +28641,12 @@ export interface components {
       linked_case_ids?: string[];
       /** Linked Items */
       linked_items?: components["schemas"]["DocumentLinkedItem"][];
+      /** Household Document Id */
+      household_document_id?: string | null;
+      /** Title */
+      title?: string | null;
+      /** Collection Ids */
+      collection_ids?: string[];
     };
     /** ReimbursementDocumentUpload */
     ReimbursementDocumentUpload: {
@@ -28015,37 +28696,12 @@ export interface components {
       /** Document Count */
       readonly document_count: number;
     };
-    /** ReimbursementFolderCreate */
-    ReimbursementFolderCreate: {
-      /** Name */
-      name: string;
-      /**
-       * Insured Person Id
-       * Format: uuid
-       */
-      insured_person_id: string;
-      /**
-       * Kind
-       * @default manual
-       * @enum {string}
-       */
-      kind?: "manual" | "smart";
-      /** Payer Name */
-      payer_name?: string | null;
-    };
     /** ReimbursementFolderList */
     ReimbursementFolderList: {
       /** Folders */
       folders: components["schemas"]["ReimbursementFolder"][];
       /** Manageable Person Ids */
       manageable_person_ids: string[];
-    };
-    /** ReimbursementFolderRename */
-    ReimbursementFolderRename: {
-      /** Name */
-      name: string;
-      /** Payer Name */
-      payer_name?: string | null;
     };
     /** ReimbursementMark */
     ReimbursementMark: {
@@ -28153,6 +28809,11 @@ export interface components {
       payer_type: "pkv" | "beihilfe" | "supplementary" | "other";
       /** Name */
       name: string;
+    };
+    /** ReimbursementSourcesUpdate */
+    ReimbursementSourcesUpdate: {
+      /** Collection Ids */
+      collection_ids?: string[];
     };
     /** ReimbursementSummary */
     ReimbursementSummary: {
@@ -38948,6 +39609,8 @@ export interface operations {
       query?: {
         person_id?: string | null;
         case_id?: string | null;
+        collection_id?: string | null;
+        include_subfolders?: boolean;
       };
       header?: {
         "X-Household-Id"?: string | null;
@@ -39034,178 +39697,6 @@ export interface operations {
         content: {
           "application/json": components["schemas"]["ReimbursementFolderList"];
         };
-      };
-      /** @description Validation Error */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-    };
-  };
-  create_document_folder_v1_reimbursements_document_folders_post: {
-    parameters: {
-      query?: never;
-      header?: {
-        "X-Household-Id"?: string | null;
-        authorization?: string | null;
-      };
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["ReimbursementFolderCreate"];
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ReimbursementFolder"];
-        };
-      };
-      /** @description Validation Error */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-    };
-  };
-  delete_document_folder_v1_reimbursements_document_folders__folder_id__delete: {
-    parameters: {
-      query?: never;
-      header?: {
-        "X-Household-Id"?: string | null;
-        authorization?: string | null;
-      };
-      path: {
-        folder_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Validation Error */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-    };
-  };
-  rename_document_folder_v1_reimbursements_document_folders__folder_id__patch: {
-    parameters: {
-      query?: never;
-      header?: {
-        "X-Household-Id"?: string | null;
-        authorization?: string | null;
-      };
-      path: {
-        folder_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["ReimbursementFolderRename"];
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ReimbursementFolder"];
-        };
-      };
-      /** @description Validation Error */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-    };
-  };
-  add_document_to_folder_v1_reimbursements_document_folders__folder_id__documents__document_id__put: {
-    parameters: {
-      query?: never;
-      header?: {
-        "X-Household-Id"?: string | null;
-        authorization?: string | null;
-      };
-      path: {
-        folder_id: string;
-        document_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
-      };
-      /** @description Validation Error */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["HTTPValidationError"];
-        };
-      };
-    };
-  };
-  remove_document_from_folder_v1_reimbursements_document_folders__folder_id__documents__document_id__delete: {
-    parameters: {
-      query?: never;
-      header?: {
-        "X-Household-Id"?: string | null;
-        authorization?: string | null;
-      };
-      path: {
-        folder_id: string;
-        document_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      204: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content?: never;
       };
       /** @description Validation Error */
       422: {
@@ -41003,6 +41494,9 @@ export interface operations {
         link_state?: ("linked" | "unlinked") | null;
         review_state?: ("inbox" | "filed") | null;
         collection_id?: string | null;
+        include_subfolders?: boolean;
+        duplicates?: "hide" | "only" | "include";
+        area?: ("all" | "general" | "health") | null;
         limit?: number;
         offset?: number;
       };
@@ -41139,6 +41633,7 @@ export interface operations {
     parameters: {
       query?: {
         document_id?: string | null;
+        reimbursement_source?: boolean | null;
       };
       header?: {
         "X-Household-Id"?: string | null;
@@ -41205,9 +41700,47 @@ export interface operations {
       };
     };
   };
-  delete_collection_v1_documents_collections__collection_id__delete: {
+  set_reimbursement_sources_v1_documents_collections_reimbursement_sources_put: {
     parameters: {
       query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReimbursementSourcesUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HouseholdDocumentCollection"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_collection_v1_documents_collections__collection_id__delete: {
+    parameters: {
+      query?: {
+        recursive?: boolean;
+      };
       header?: {
         "X-Household-Id"?: string | null;
         authorization?: string | null;
@@ -41277,7 +41810,9 @@ export interface operations {
   };
   add_collection_document_v1_documents_collections__collection_id__documents__document_id__put: {
     parameters: {
-      query?: never;
+      query?: {
+        assign_person?: boolean;
+      };
       header?: {
         "X-Household-Id"?: string | null;
         authorization?: string | null;
@@ -41364,6 +41899,280 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HouseholdDocumentReviewResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_filing_settings_v1_documents_ai_filing_settings_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentFilingSettings"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_filing_settings_v1_documents_ai_filing_settings_put: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentFilingSettingsUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentFilingSettings"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  start_filing_cleanup_v1_documents_ai_filing_cleanup_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentFilingRequestResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  request_filing_v1_documents_ai_filing_requests_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentFilingRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentFilingRequestResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_filing_runs_v1_documents_ai_filing_runs_get: {
+    parameters: {
+      query?: {
+        limit?: number;
+      };
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentAiRunList"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_filing_run_v1_documents_ai_filing_runs__run_id__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentAiRunDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  revert_filing_run_v1_documents_ai_filing_runs__run_id__revert_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentAiRevertResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  move_documents_v1_documents_organize_move_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentMoveRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentMoveResult"];
         };
       };
       /** @description Validation Error */
@@ -41502,6 +42311,214 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["HouseholdDocumentMetadataSuggestion"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  assign_health_person_v1_documents__document_id__health_person_put: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HouseholdDocumentHealthPerson"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HouseholdDocumentDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  unassign_health_person_v1_documents__document_id__health_person_delete: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HouseholdDocumentDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  dismiss_health_suggestion_v1_documents__document_id__health_suggestion_delete: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HouseholdDocumentDetail"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_document_ai_filing_v1_documents__document_id__ai_filing_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentAiFilingState"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  revert_document_ai_filing_v1_documents__document_id__ai_filing_revert_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentAiRevertResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  mark_not_duplicate_v1_documents__document_id__not_duplicate_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentAiRevertResult"];
         };
       };
       /** @description Validation Error */

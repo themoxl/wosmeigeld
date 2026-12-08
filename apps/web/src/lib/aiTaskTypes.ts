@@ -5,6 +5,7 @@ export type AITaskType =
   | "contract_transaction_check"
   | "project_cost_estimate"
   | "health_document_extraction"
+  | "document_filing"
   | "assistant_chat";
 
 export type AITaskStatus =

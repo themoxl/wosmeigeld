@@ -124,7 +124,7 @@ async def test_every_new_tool_runs_read_only_without_data(world: dict[str, Any])
     lehnen die fehlende ID ab) - und scheitert nie an READ ONLY."""
     for name in NEW_TOOLS:
         reply = await run_tool(name, world["other_household"], world["other_owner"])
-        if name in ("reimbursement_case", "reimbursement_folder_documents", "insurance_policy"):
+        if name in ("reimbursement_case", "insurance_policy"):
             assert reply.status == "rejected", name
         else:
             assert reply.status == "ok", f"{name}: {reply.text}"

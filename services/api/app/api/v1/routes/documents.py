@@ -42,6 +42,8 @@ from app.core.config import get_settings
 from app.schemas.household_document import (
     DOCUMENT_TAG_MAX_LENGTH,
     DocType,
+    DocumentArea,
+    DocumentDuplicates,
     DocumentLinkState,
     DocumentReviewState,
     DocumentSort,
@@ -51,6 +53,7 @@ from app.schemas.household_document import (
     HouseholdDocumentExtraction,
     HouseholdDocumentExtractionConfirm,
     HouseholdDocumentFilingSuggestions,
+    HouseholdDocumentHealthPerson,
     HouseholdDocumentLink,
     HouseholdDocumentLinkCreate,
     HouseholdDocumentList,
@@ -63,15 +66,30 @@ from app.schemas.household_document import (
     HouseholdDocumentUpload,
     normalize_document_tag,
 )
+from app.schemas.household_document_ai import (
+    DocumentAiFilingState,
+    DocumentAiRevertResult,
+    DocumentAiRunDetail,
+    DocumentAiRunList,
+    DocumentFilingRequest,
+    DocumentFilingRequestResult,
+    DocumentFilingSettings,
+    DocumentFilingSettingsUpdate,
+    DocumentMoveRequest,
+    DocumentMoveResult,
+)
 from app.schemas.household_document_collection import (
     HouseholdDocumentCollection,
     HouseholdDocumentCollectionCreate,
     HouseholdDocumentCollectionUpdate,
+    ReimbursementSourcesUpdate,
 )
 from app.services import ai_answers, ai_household_document_metadata_service
 from app.services import household_document_collection_service as collections
 from app.services import household_document_dispatch as dispatch
+from app.services import household_document_filing_runs as filing_runs
 from app.services import household_document_filing_service as filing
+from app.services import household_document_health_service as health
 from app.services import household_document_queries as queries
 from app.services import household_document_service as service
 
@@ -112,6 +130,9 @@ async def list_documents(
     link_state: DocumentLinkState | None = None,
     review_state: DocumentReviewState | None = None,
     collection_id: UUID | None = None,
+    include_subfolders: bool = True,
+    duplicates: DocumentDuplicates = "hide",
+    area: DocumentArea | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> HouseholdDocumentList:
@@ -141,6 +162,9 @@ async def list_documents(
         link_state=link_state,
         review_state=review_state,
         collection_id=collection_id,
+        include_subfolders=include_subfolders,
+        duplicates=duplicates,
+        area=area,
         limit=limit,
         offset=offset,
     )
@@ -160,10 +184,30 @@ async def document_summary(session_ctx: HouseholdSession) -> HouseholdDocumentSu
 
 @router.get("/collections", response_model=list[HouseholdDocumentCollection])
 async def list_collections(
-    session_ctx: HouseholdSession, document_id: UUID | None = None
+    session_ctx: HouseholdSession,
+    document_id: UUID | None = None,
+    reimbursement_source: bool | None = None,
 ) -> list[HouseholdDocumentCollection]:
     db, household_id = session_ctx
-    return await collections.list_collections(db, household_id, document_id=document_id)
+    return await collections.list_collections(
+        db, household_id, document_id=document_id, reimbursement_source=reimbursement_source
+    )
+
+
+@router.put(
+    "/collections/reimbursement-sources", response_model=list[HouseholdDocumentCollection]
+)
+async def set_reimbursement_sources(
+    payload: ReimbursementSourcesUpdate,
+    session_ctx: HouseholdEditorSession,
+    background: BackgroundTasks,
+) -> list[HouseholdDocumentCollection]:
+    """Akten, deren Inhalt Erstattungen nutzt. Belege darin werden erkannt und
+    uebernommen (Worker, detect_health_documents)."""
+    db, household_id = session_ctx
+    result = await collections.set_reimbursement_sources(db, household_id, payload.collection_ids)
+    background.add_task(dispatch.wake_health_detection)
+    return result
 
 
 @router.post(
@@ -187,9 +231,11 @@ async def update_collection(
 
 
 @router.delete("/collections/{collection_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_collection(collection_id: UUID, session_ctx: HouseholdEditorSession) -> Response:
+async def delete_collection(
+    collection_id: UUID, session_ctx: HouseholdEditorSession, recursive: bool = False
+) -> Response:
     db, household_id = session_ctx
-    await collections.delete_collection(db, household_id, collection_id)
+    await collections.delete_collection(db, household_id, collection_id, recursive=recursive)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -197,9 +243,26 @@ async def delete_collection(collection_id: UUID, session_ctx: HouseholdEditorSes
     "/collections/{collection_id}/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT
 )
 async def add_collection_document(
-    collection_id: UUID, document_id: UUID, session_ctx: HouseholdEditorSession
+    collection_id: UUID,
+    document_id: UUID,
+    session_ctx: HouseholdEditorSession,
+    user: CurrentUser,
+    background: BackgroundTasks,
+    assign_person: bool = False,
 ) -> Response:
+    """Legt ein Dokument in eine Akte. Eine private Akte nimmt nur Belege ihrer
+    Person auf; mit assign_person wird ein allgemeines Dokument dabei dieser
+    Person zugeordnet (und in Erstattungen gefuehrt)."""
     db, household_id = session_ctx
+    person_id = await collections.collection_person(db, household_id, collection_id)
+    if person_id is not None and assign_person:
+        current = await queries.get_document(db, household_id, document_id)
+        if current.health_person_id is None:
+            assignment = await health.assign_health_person(
+                db, household_id, user.id, document_id, person_id
+            )
+            if assignment.task_id is not None:
+                background.add_task(dispatch.wake_health_extraction, household_id)
     await collections.set_membership(db, household_id, collection_id, document_id, member=True)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -217,10 +280,102 @@ async def remove_collection_document(
 
 @router.post("/review", response_model=HouseholdDocumentReviewResult)
 async def review_documents(
-    payload: HouseholdDocumentReviewRequest, session_ctx: HouseholdEditorSession, user: CurrentUser
+    payload: HouseholdDocumentReviewRequest,
+    session_ctx: HouseholdEditorSession,
+    user: CurrentUser,
+    background: BackgroundTasks,
 ) -> HouseholdDocumentReviewResult:
     db, household_id = session_ctx
-    return await service.review_documents(db, household_id, user.id, payload)
+    result = await service.review_documents(db, household_id, user.id, payload)
+    if payload.changes is not None and payload.changes.health_person_id is not None:
+        # In derselben Transaktion: scheitert die Zuordnung, bleibt auch die
+        # Ablage ungeschehen.
+        assignment = await health.assign_health_person(
+            db, household_id, user.id, payload.document_ids[0], payload.changes.health_person_id
+        )
+        if assignment.task_id is not None:
+            background.add_task(dispatch.wake_health_extraction, household_id)
+    return result
+
+
+# ---------------------------------------------------------------- KI-Ablage
+# Statische Pfade vor /{document_id}, sonst greift dort die UUID-Pruefung.
+
+
+@router.get("/ai-filing/settings", response_model=DocumentFilingSettings)
+async def get_filing_settings(session_ctx: HouseholdSession) -> DocumentFilingSettings:
+    db, household_id = session_ctx
+    return await filing_runs.get_settings(db, household_id)
+
+
+@router.put("/ai-filing/settings", response_model=DocumentFilingSettings)
+async def update_filing_settings(
+    payload: DocumentFilingSettingsUpdate,
+    session_ctx: HouseholdEditorSession,
+    user: CurrentUser,
+    background: BackgroundTasks,
+) -> DocumentFilingSettings:
+    db, household_id = session_ctx
+    result = await filing_runs.update_settings(db, household_id, user.id, payload)
+    if result.enabled:
+        # Der periodische Job stellt den Task ein; geweckt wird nur die Schlange.
+        background.add_task(dispatch.wake_ai_queue, household_id)
+    return result
+
+
+@router.post("/ai-filing/cleanup", response_model=DocumentFilingRequestResult)
+async def start_filing_cleanup(
+    session_ctx: HouseholdEditorSession, user: CurrentUser, background: BackgroundTasks
+) -> DocumentFilingRequestResult:
+    db, household_id = session_ctx
+    result = await filing_runs.cleanup(db, household_id, user.id)
+    if result.task_id is not None:
+        background.add_task(dispatch.wake_ai_queue, household_id)
+    return result
+
+
+@router.post("/ai-filing/requests", response_model=DocumentFilingRequestResult)
+async def request_filing(
+    payload: DocumentFilingRequest,
+    session_ctx: HouseholdEditorSession,
+    user: CurrentUser,
+    background: BackgroundTasks,
+) -> DocumentFilingRequestResult:
+    db, household_id = session_ctx
+    result = await filing_runs.request_filing(db, household_id, user.id, payload)
+    if result.task_id is not None:
+        background.add_task(dispatch.wake_ai_queue, household_id)
+    return result
+
+
+@router.get("/ai-filing/runs", response_model=DocumentAiRunList)
+async def list_filing_runs(
+    session_ctx: HouseholdSession, limit: Annotated[int, Query(ge=1, le=100)] = 20
+) -> DocumentAiRunList:
+    db, household_id = session_ctx
+    return await filing_runs.list_runs(db, household_id, limit=limit)
+
+
+@router.get("/ai-filing/runs/{run_id}", response_model=DocumentAiRunDetail)
+async def get_filing_run(run_id: UUID, session_ctx: HouseholdSession) -> DocumentAiRunDetail:
+    db, household_id = session_ctx
+    return await filing_runs.get_run(db, household_id, run_id)
+
+
+@router.post("/ai-filing/runs/{run_id}/revert", response_model=DocumentAiRevertResult)
+async def revert_filing_run(
+    run_id: UUID, session_ctx: HouseholdEditorSession, user: CurrentUser
+) -> DocumentAiRevertResult:
+    db, household_id = session_ctx
+    return await filing_runs.revert_run(db, household_id, user.id, run_id)
+
+
+@router.post("/organize/move", response_model=DocumentMoveResult)
+async def move_documents(
+    payload: DocumentMoveRequest, session_ctx: HouseholdEditorSession
+) -> DocumentMoveResult:
+    db, household_id = session_ctx
+    return await filing_runs.move_documents(db, household_id, payload)
 
 
 @router.post("", response_model=HouseholdDocumentUpload, status_code=status.HTTP_201_CREATED)
@@ -235,6 +390,7 @@ async def upload_document(
     entity_id: Annotated[UUID | None, Form()] = None,
     role: Annotated[str | None, Form(max_length=60)] = None,
     supersedes_id: Annotated[UUID | None, Form()] = None,
+    collection_id: Annotated[UUID | None, Form()] = None,
 ) -> HouseholdDocumentUpload:
     if (entity_type is None) != (entity_id is None):
         raise HTTPException(
@@ -250,6 +406,14 @@ async def upload_document(
         if entity_type is not None and entity_id is not None
         else None
     )
+    if collection_id is not None:
+        # Vor dem Ablegen der Datei pruefen, damit keine verwaiste Datei bleibt.
+        target = await collections.require_collection(db, household_id, collection_id)
+        if target.kind != "manual":
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="household_document_collection_smart_membership",
+            )
     result = await service.upload_document(
         db,
         household_id,
@@ -261,6 +425,26 @@ async def upload_document(
         link=link,
         supersedes_id=supersedes_id,
     )
+    if collection_id is not None:
+        # In derselben Transaktion: scheitert die Ablage in der Akte, entsteht
+        # auch kein Dokument. Eine private Akte macht es zum Beleg ihrer Person.
+        person_id = await collections.collection_person(db, household_id, collection_id)
+        if person_id is not None:
+            assignment = await health.assign_health_person(
+                db, household_id, user.id, result.document.id, person_id
+            )
+            if assignment.task_id is not None:
+                background.add_task(dispatch.wake_health_extraction, household_id)
+        await collections.set_membership(
+            db, household_id, collection_id, result.document.id, member=True
+        )
+        result = result.model_copy(
+            update={
+                "document": await queries.get_document_detail(
+                    db, household_id, result.document.id
+                )
+            }
+        )
     background.add_task(dispatch.enqueue_processing, result.document.id)
     return result
 
@@ -294,6 +478,68 @@ async def suggest_document_metadata(
         )
     except ai_answers.AIStepError as exc:
         return exc.response()
+
+
+@router.put("/{document_id}/health-person", response_model=HouseholdDocumentDetail)
+async def assign_health_person(
+    document_id: UUID,
+    payload: HouseholdDocumentHealthPerson,
+    session_ctx: HouseholdEditorSession,
+    user: CurrentUser,
+    background: BackgroundTasks,
+) -> HouseholdDocumentDetail:
+    """Ordnet das Dokument als Gesundheitsbeleg einer Person zu: es wird
+    privat (nur mit Gesundheitsfreigabe sichtbar) und in Erstattungen
+    gefuehrt, die PKV-Auslese startet nach dem Commit."""
+    db, household_id = session_ctx
+    result = await health.assign_health_person(
+        db, household_id, user.id, document_id, payload.person_id
+    )
+    if result.task_id is not None:
+        background.add_task(dispatch.wake_health_extraction, household_id)
+    return result.document
+
+
+@router.delete("/{document_id}/health-person", response_model=HouseholdDocumentDetail)
+async def unassign_health_person(
+    document_id: UUID, session_ctx: HouseholdEditorSession
+) -> HouseholdDocumentDetail:
+    """Hebt die Zuordnung auf; 409, solange der Beleg in Erstattungen liegt."""
+    db, household_id = session_ctx
+    return await health.unassign_health_person(db, household_id, document_id)
+
+
+@router.delete("/{document_id}/health-suggestion", response_model=HouseholdDocumentDetail)
+async def dismiss_health_suggestion(
+    document_id: UUID, session_ctx: HouseholdEditorSession
+) -> HouseholdDocumentDetail:
+    """Kein Gesundheitsbeleg: Vorschlag ablehnen."""
+    db, household_id = session_ctx
+    return await health.dismiss_health_suggestion(db, household_id, document_id)
+
+
+@router.get("/{document_id}/ai-filing", response_model=DocumentAiFilingState)
+async def get_document_ai_filing(
+    document_id: UUID, session_ctx: HouseholdSession
+) -> DocumentAiFilingState:
+    db, household_id = session_ctx
+    return await filing_runs.document_state(db, household_id, document_id)
+
+
+@router.post("/{document_id}/ai-filing/revert", response_model=DocumentAiRevertResult)
+async def revert_document_ai_filing(
+    document_id: UUID, session_ctx: HouseholdEditorSession, user: CurrentUser
+) -> DocumentAiRevertResult:
+    db, household_id = session_ctx
+    return await filing_runs.revert_document(db, household_id, user.id, document_id)
+
+
+@router.post("/{document_id}/not-duplicate", response_model=DocumentAiRevertResult)
+async def mark_not_duplicate(
+    document_id: UUID, session_ctx: HouseholdEditorSession, user: CurrentUser
+) -> DocumentAiRevertResult:
+    db, household_id = session_ctx
+    return await filing_runs.not_duplicate(db, household_id, user.id, document_id)
 
 
 @router.get("/{document_id}/filing-suggestions", response_model=HouseholdDocumentFilingSuggestions)
