@@ -200,9 +200,10 @@ def _positions_of(row: Any) -> list[Position]:
     created = row.created_at.date() if isinstance(row.created_at, datetime) else date.today()
     currency = str(data.get("currency") or "EUR").upper()
     items = [item for item in (data.get("items") or []) if isinstance(item, dict)]
-    base = {"document_id": UUID(str(row.id)), "person_id": UUID(str(row.insured_person_id)),
-            "document_type": str(data.get("document_type")), "currency": currency,
-            "document_data": data}
+    base: dict[str, Any] = {
+        "document_id": UUID(str(row.id)), "person_id": UUID(str(row.insured_person_id)),
+        "document_type": str(data.get("document_type")), "currency": currency,
+        "document_data": data}
     if data.get("document_type") == "submission_receipt":
         day = _day(data.get("submission_date")) or created
         reference = data.get("external_reference")
@@ -669,7 +670,9 @@ async def _place_receipts(session: AsyncSession, state: ChainState, result: Chai
     for position in receipts:
         case_id = pairs.get(position.key)
         if case_id is not None:
-            async def link(position: Position = position, case_id: UUID = case_id) -> None:
+            target: UUID = case_id
+
+            async def link(position: Position = position, case_id: UUID = target) -> None:
                 case = await reimbursement_service.get_case(session, state.household_id, case_id)
                 await reimbursement_decisions.link_item(
                     session, state.household_id, position.document_id, case,
@@ -730,7 +733,9 @@ async def _place_statements(
             evidence = (f"Rechnungsbetrag gleich, Abrechnung {days} Tage nach "
                         + ("dem Eingang" if case.origin_kind == "receipt" else "der Rechnung"))
 
-            async def apply(position: Position = position, case_id: UUID = case_id,
+            target: UUID = case_id
+
+            async def apply(position: Position = position, case_id: UUID = target,
                             evidence: str = evidence) -> None:
                 await decide(session, state, position, case_id, source="auto",
                              evidence=evidence)
@@ -851,7 +856,9 @@ async def _place_bank(session: AsyncSession, state: ChainState, result: ChainRes
                       f"{days_between(payout.day, row.booked_date)} Tage nach der Abrechnung",
         }
 
-        async def apply(payout: Payout = payout, transaction_id: UUID = transaction_id,
+        booking: UUID = transaction_id
+
+        async def apply(payout: Payout = payout, transaction_id: UUID = booking,
                         evidence: dict[str, Any] = evidence) -> None:
             await allocate(session, state, payout, transaction_id, source="rule",
                            evidence=evidence)
@@ -1030,8 +1037,8 @@ async def forget_document(session: AsyncSession, household_id: UUID, document_id
         "and decision_source = 'document' and status = 'decided' returning case_id"
     ), {"household_id": str(household_id), "document_id": str(document_id)})).all()
     for row in {UUID(str(row.case_id)) for row in affected}:
-        case = await reimbursement_service.get_case(session, household_id, row)
-        await reimbursement_decisions.refresh_case(session, household_id, case)
+        fresh = await reimbursement_service.get_case(session, household_id, row)
+        await reimbursement_decisions.refresh_case(session, household_id, fresh)
 
 
 async def has_user_dependants(

@@ -9,7 +9,7 @@ pruefen das Verwalten-Recht auf die Person ausdruecklich, zusaetzlich zur RLS.
 from __future__ import annotations
 
 from datetime import date
-from typing import Any
+from typing import Any, cast, get_args
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -25,6 +25,8 @@ from app.schemas.reimbursements import (
     PatientChoice,
     PatientChoiceResult,
     PatientHint,
+    ReceiptKind,
+    ReceiptStatus,
     ReimbursementOverview,
     ReimbursementSummary,
     SuggestionAccept,
@@ -97,6 +99,14 @@ async def _providers(session: AsyncSession, household_id: UUID) -> dict[UUID, st
     }
 
 
+_RECEIPT_KINDS = frozenset(get_args(ReceiptKind))
+
+
+def _kind(value: str | None) -> ReceiptKind | None:
+    """Belegart aus gelesenen Daten - nur bekannte Werte, sonst keine."""
+    return cast(ReceiptKind, value) if value in _RECEIPT_KINDS else None
+
+
 async def with_open_work(
     session: AsyncSession, household_id: UUID, summary: ReimbursementSummary,
 ) -> ReimbursementSummary:
@@ -149,7 +159,7 @@ async def _suggestions(session: AsyncSession, state: chain.ChainState) -> list[M
                 label=_case_label(state, case, providers.get(case.id, "Vorgang")),
                 day=chain.case_reference_day(state, case),
                 billed_minor=case.billed if case.billed_known else None,
-                receipt_kind=chain.case_kind(state, case),
+                receipt_kind=_kind(chain.case_kind(state, case)),
                 submission_reference=origin.reference if origin is not None
                 and origin.document_type == "submission_receipt" else None,
                 page_number=origin.item.get("page_number") if origin is not None else None,
@@ -160,7 +170,7 @@ async def _suggestions(session: AsyncSession, state: chain.ChainState) -> list[M
             kind="link", document_id=position.document_id, item_index=position.item_index,
             person_id=position.person_id, statement_number=position.reference,
             statement_date=position.day, billed_minor=position.billed,
-            approved_minor=position.approved, receipt_kind=position.kind,
+            approved_minor=position.approved, receipt_kind=_kind(position.kind),
             patient_name=position.patient,
             current_case_id=position.case_id if movable else None, candidates=scored,
         ))
@@ -250,8 +260,10 @@ async def reject(
         position = state.position(key)
         if position is None:
             raise HTTPException(status_code=404, detail="statement_item_not_found")
-        targets = [case.id for case in chain.statement_candidates(state, position)] \
+        targets: list[UUID | None] = (
+            [case.id for case in chain.statement_candidates(state, position)]
             if payload.none_of_them else [payload.case_id]
+        )
         for case_id in targets:
             await chain._reject(session, household_id, person_id, "link", payload.document_id,
                                 payload.item_index, case_id=case_id, user_id=user_id)
@@ -260,8 +272,10 @@ async def reject(
                   None)
     if payout is None:
         raise HTTPException(status_code=404, detail="payout_not_open")
-    transactions = [UUID(str(row.id)) for row in await chain.bank_candidates(
-        session, state, payout)] if payload.none_of_them else [payload.transaction_id]
+    transactions: list[UUID | None] = (
+        [UUID(str(row.id)) for row in await chain.bank_candidates(session, state, payout)]
+        if payload.none_of_them else [payload.transaction_id]
+    )
     for transaction_id in transactions:
         await chain._reject(session, household_id, person_id, "bank", payload.document_id, -1,
                             transaction_id=transaction_id, user_id=user_id)
@@ -302,7 +316,9 @@ async def _case_rows(session: AsyncSession, household_id: UUID) -> dict[UUID, An
     }
 
 
-def _receipt_status(case: Any, decided: bool, open_match: bool, duplicate: bool) -> str:
+def _receipt_status(
+    case: Any, decided: bool, open_match: bool, duplicate: bool,
+) -> ReceiptStatus:
     if not decided:
         return "open_match" if open_match else "waiting"
     if case.expected_minor == 0:
@@ -351,7 +367,7 @@ async def overview(session: AsyncSession, household_id: UUID, year: int) -> Reim
         info = state.cases.get(case_id) if case_id else None
         if case is None or info is None:
             return OverviewReceipt(status="no_case", **known)
-        statement = statement_of.get(case_id)
+        statement = statement_of.get(case.id)
         link = evidence.get(statement.key) if statement is not None else None
         decided = info.decided
         return OverviewReceipt(
@@ -389,7 +405,7 @@ async def overview(session: AsyncSession, household_id: UUID, year: int) -> Reim
         group.receipts.append(receipt(
             position.case_id, document_id=position.document_id,
             item_index=position.item_index, page_number=position.item.get("page_number"),
-            label=label, receipt_kind=position.kind, since=position.day,
+            label=label, receipt_kind=_kind(position.kind), since=position.day,
             submitted_on=position.day, submission_reference=position.reference,
         ))
         if position.case_id:

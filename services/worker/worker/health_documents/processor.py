@@ -288,9 +288,10 @@ def _beleg_items(content: str, person_name: str | None) -> list[dict[str, Any]]:
     matches = list(_BELEG_LINE.finditer(content))
     groups: dict[int, dict[str, Any]] = {}
     for position, match in enumerate(matches):
-        amounts = [_amount_minor(value) for value in match.group(2, 3, 4) if value]
+        read = [_amount_minor(value) for value in match.group(2, 3, 4) if value]
         number = int(match.group(1))
-        if any(amount is None for amount in amounts) or not 1 <= number <= 200:
+        amounts = [amount for amount in read if amount is not None]
+        if len(amounts) != len(read) or not 1 <= number <= 200:
             return []
         before = content[:match.start()]
         page_matches = re.findall(r"--- Seite (\d+) ---", before)
@@ -420,8 +421,8 @@ def _submission_items(content: str, documents: int | None) -> list[dict[str, Any
 
 def _deterministic_fields(content: str) -> dict[str, Any]:
     lowered = content.lower()
-    header = _submission_header(content)
-    if header is not None:
+    sheet = _submission_header(content)
+    if sheet is not None:
         # Das Blatt der Versicherungs-App gewinnt vor allen Begriffen: auf den
         # Belegfotos dahinter stehen "Rezept", "Rechnung" und mehr.
         document_type = "submission_receipt"
@@ -567,8 +568,8 @@ def _deterministic_fields(content: str) -> dict[str, Any]:
                 fields["items"] = []
             else:
                 fields["items"] = beleg
-    elif document_type == "submission_receipt" and header is not None:
-        reference, received_on, documents = header
+    elif document_type == "submission_receipt" and sheet is not None:
+        reference, received_on, documents = sheet
         fields.update({
             "external_reference": reference, "submission_date": received_on,
             "invoice_date": None, "due_date": None, "provider_name": None,
@@ -843,6 +844,8 @@ async def _receipt_vision(
     context: _ModelContext, png: bytes
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Ein Belegfoto, von der KI als Bild gelesen: die Felder des Belegs, kein Freitext."""
+    if context.target is None:
+        return None, "vision_unavailable"
     answer = await llm.answers.ask(
         llm.answers.Ready(context.settings, context.target, context.scope),
         llm.ChatRequest(messages=[
@@ -1554,10 +1557,10 @@ def _semantic_fingerprint(fields: dict[str, Any]) -> str | None:
         # Eine Einreichung ist durch Nummer und Eingang bestimmt. Die Belegfotos
         # dahinter liest jede Texterkennung etwas anders - sie gehoeren nicht
         # in die Identitaet.
-        identity = {"type": document_type,
+        sheet: dict[str, Any] = {"type": document_type,
                     "reference": str(fields["external_reference"]).strip().lower(),
                     "received": str(fields["submission_date"])}
-        return hashlib.sha256(json.dumps(identity, sort_keys=True).encode("utf-8")).hexdigest()
+        return hashlib.sha256(json.dumps(sheet, sort_keys=True).encode("utf-8")).hexdigest()
     number = str(fields.get("statement_number")
                  or fields.get("invoice_number") or "").strip().lower()
     invoice_date = str(fields.get("statement_date") or fields.get("invoice_date") or "")
