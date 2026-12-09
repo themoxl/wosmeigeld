@@ -42,6 +42,7 @@ import {
   reimbursementErrorMessage,
 } from "../lib/reimbursementsApi";
 import { OpenMarksPanel } from "../components/reimbursements/OpenMarksPanel";
+import { ReimbursementMatrixSection } from "../components/reimbursements/ReimbursementMatrixSection";
 import { WITHOUT_COLLECTION } from "../lib/reimbursementCollections";
 import {
   convertMarkToCase,
@@ -455,6 +456,8 @@ function ReimbursementsRoute({ link }: { link: ReimbursementLink | null }) {
       }),
       queryClient.invalidateQueries({ queryKey: ["reimbursement-payers", householdId] }),
       queryClient.invalidateQueries({ queryKey: reimbursementChainsQueryKey(householdId) }),
+      queryClient.invalidateQueries({ queryKey: ["reimbursement-overview", householdId] }),
+      queryClient.invalidateQueries({ queryKey: ["reimbursement-suggestions", householdId] }),
     ]);
 
   // --- Bankabgleich -------------------------------------------------------
@@ -772,6 +775,15 @@ function ReimbursementsRoute({ link }: { link: ReimbursementLink | null }) {
         onSelectDocument={selectDocument}
         openCaseId={effectiveOpenCaseId}
         onOpenCaseChange={changeOpenCase}
+        renderMatrix={(matrixYear) => (
+          <ReimbursementMatrixSection
+            token={token}
+            householdId={householdId}
+            year={matrixYear}
+            documents={documents}
+            onOpenCase={changeOpenCase}
+          />
+        )}
         renderCaseChain={(item) => (
           <CaseChain
             caseId={item.id}

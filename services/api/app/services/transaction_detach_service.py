@@ -110,6 +110,10 @@ REFERENCE_DECISIONS: dict[tuple[str, str], str] = {
     # Summenpfade filtern bereits auf nicht-archivierte Buchungen
     # (reimbursement_mark_service).
     ("transaction_reimbursement_marks", "transaction_id"): "herkunft",
+    # "Diese Gutschrift gehoert nicht zu dieser Abrechnung": eine Entscheidung
+    # des Nutzers, die nichts ueber Geld behauptet. Die Kette sucht nur unter
+    # nicht-archivierten Buchungen (reimbursement_autochain.bank_candidates).
+    ("reimbursement_match_rejections", "transaction_id"): "herkunft",
 }
 
 

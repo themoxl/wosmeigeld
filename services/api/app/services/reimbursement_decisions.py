@@ -58,7 +58,7 @@ def validate_decision(case: ReimbursementCase, data: dict[str, Any]) -> int:
 
 
 async def apply_decision(
-    session: AsyncSession, household_id: UUID, user_id: UUID,
+    session: AsyncSession, household_id: UUID, user_id: UUID | None,
     document_id: UUID, case: ReimbursementCase, data: dict[str, Any],
     item_index: int | None, payer_id: UUID | None,
 ) -> ReimbursementCase:
@@ -132,7 +132,8 @@ async def apply_decision(
     await reimbursement_service._event(
         session, case.id, case.person_id, "decision_applied", "Bescheid uebernommen",
         {"document_id": str(document_id), "payer_id": str(payer_id),
-         "approved_minor": amount, "item_index": item_index, "user_id": str(user_id)},
+         "approved_minor": amount, "item_index": item_index,
+         "user_id": str(user_id) if user_id else None},
     )
     return case
 
@@ -178,6 +179,7 @@ async def refresh_case(session: AsyncSession, household_id: UUID,
             "noncovered_minor": noncovered, "submission_status": submission_status,
             "decision_status": decision_status, "reimbursement_status": status,
         }),
+        by_user=False,
     )
 
 
@@ -211,7 +213,15 @@ async def preview_decision(session: AsyncSession, household_id: UUID, document_i
 
 
 async def link_item(session: AsyncSession, household_id: UUID, document_id: UUID,
-                    case: ReimbursementCase, item_index: int | None) -> None:
+                    case: ReimbursementCase, item_index: int | None, *,
+                    source: str = "user", evidence: str | None = None,
+                    previous_billed_minor: int | None = None) -> None:
+    """Verknuepft eine Position (oder das ganze Dokument, -1) mit einem Vorgang.
+
+    `source="auto"`: die automatische Kette, mit Begruendung in `evidence`.
+    `previous_billed_minor`: der Rechnungsbetrag, den eine angenommene
+    Zuordnung am Vorgang ersetzt hat - fuer das Zuruecknehmen.
+    """
     existing = (
         await session.execute(text(
             "select case_id from reimbursement_document_links where household_id = :household_id "
@@ -223,14 +233,18 @@ async def link_item(session: AsyncSession, household_id: UUID, document_id: UUID
         raise HTTPException(status_code=409, detail="statement_item_already_linked")
     linked = await session.execute(text(
         "insert into reimbursement_document_links "
-        "(household_id, document_id, case_id, insured_person_id, item_index) "
-        "values (:household_id, :document_id, :case_id, :person_id, :item_index) "
+        "(household_id, document_id, case_id, insured_person_id, item_index, source, evidence, "
+        "previous_billed_minor) "
+        "values (:household_id, :document_id, :case_id, :person_id, :item_index, :source, "
+        ":evidence, :previous_billed) "
         "on conflict (household_id, document_id, item_index) do update "
         "set case_id = excluded.case_id "
         "where reimbursement_document_links.case_id = excluded.case_id "
         "returning case_id"
     ), {"household_id": str(household_id), "document_id": str(document_id),
         "case_id": str(case.id), "person_id": str(case.person_id),
-        "item_index": item_index if item_index is not None else -1})
+        "item_index": item_index if item_index is not None else -1,
+        "source": source, "evidence": evidence[:400] if evidence else None,  # fest: Spalte
+        "previous_billed": previous_billed_minor})
     if linked.first() is None:
         raise HTTPException(status_code=409, detail="statement_item_already_linked")

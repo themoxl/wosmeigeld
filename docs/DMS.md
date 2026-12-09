@@ -164,8 +164,14 @@ Gesundheitsbelegen dorthin; die Karte „Mit KI aufräumen“ weist vor dem Star
 darauf hin. Der Seitentext bleibt gespeichert, weil Viewer, Suche und erneute
 Erkennung ihn brauchen.
 
-Die Auslese in Erstattungen überspringt leere Seiten, etwa das Deckblatt eines
-Portal-Exports, ohne Befund. Einen Widerspruch zwischen Textregel und KI meldet
+Die Auslese in Erstattungen liest auch Blätter mit wenig Schrift, etwa das
+Einreichungsblatt einer Versicherungs-App (Einreichungsnummer, Eingangsdatum,
+Anzahl Dokumente); es gilt als Einreichung, auch wenn auf den Belegfotos
+„Rezept“ steht. Jede Seite danach ist ein eingereichter Beleg. Die
+Leistungsabrechnung wird Zeile für Zeile gelesen: Rechnungsbetrag,
+erstattungsfähig, Erstattung, Selbstbehalt und „nicht abgerechnete Kosten“ je
+Beleg-Nr; die Summe der Erstattungen muss den Auszahlungsbetrag ergeben, sonst
+landet die Abrechnung in „Bitte prüfen“. Einen Widerspruch zwischen Textregel und KI meldet
 sie nur, wo die Regel einen belastbaren Wert hat; die erste Briefkopfzeile als
 Anbieter und ein unbekannter Dokumenttyp gehören nicht dazu. „Neu auswerten“
 und „Alle neu auswerten“ nehmen keine Bestätigung zurück: die bestätigten Werte
@@ -181,6 +187,55 @@ bleibt privat im DMS und wird nicht erneut automatisch übernommen. „Zuordnung
 aufheben“ macht es wieder zu einem allgemeinen Dokument; das geht erst, wenn
 es nicht mehr in Erstattungen liegt. Wer das Original im DMS löscht, löscht
 den Erstattungsbeleg mit.
+
+### Automatische Kette: Einreichung, Abrechnung, Konto
+
+Nach jeder Auslese, nach jedem Bankabruf und nachts gleicht die Kette alles ab,
+egal in welcher Reihenfolge die Dokumente kamen:
+
+- Jeder eingereichte Beleg wird ein Vorgang. Ist sein Betrag auf dem Foto
+  nicht lesbar, steht „Betrag offen“, nicht 0 €.
+- Eine Zeile der Leistungsabrechnung hängt sich an den Beleg mit genau
+  demselben Betrag, passender Belegart und Eingang bis 45 Tage davor
+  (Einzelrechnungen: 180 Tage) – aber nur, wenn das von beiden Seiten eindeutig
+  ist. Sonst wird sie ein Vorschlag „Passt das zusammen?“, beim Lesen
+  berechnet. Nimmt man ihn an, gilt der Betrag der Abrechnung; der alte bleibt
+  an der Verknüpfung stehen.
+- Eine Zeile ohne passende Einreichung (per Post, früher eingereicht) bekommt
+  einen eigenen Vorgang. Kommt die Einreichung später, hängt sich ihr Beleg
+  daran, statt einen zweiten anzulegen.
+- Eine Gutschrift mit genau dem Auszahlungsbetrag bis zehn Tage nach der
+  Abrechnung wird zugeordnet; deckt sie mehrere Vorgänge, nach den bewilligten
+  Beträgen aufgeteilt.
+- Jeder automatische Schritt ist gekennzeichnet und lässt sich zurücknehmen;
+  Zurückgenommenes und „Passt nicht“ kommen beim nächsten Lauf nicht wieder.
+  Von Hand geänderte oder abgehakte Vorgänge fasst die Kette nicht mehr an.
+- Nennen Abrechnungen weitere Patienten (Kinder beim Träger), fragt eine Karte
+  einmal: alles bei dieser Person lassen oder je Patient eine Person. Der
+  Patient steht in jedem Fall am Vorgang.
+
+### Prüfmatrix
+
+Das erste Register in Erstattungen ist eine Tabelle mit einer Zeile je
+eingereichtem Beleg des gewählten Jahres, gruppiert nach Einreichung; Vorgänge
+aus Abrechnungen ohne Einreichung stehen am Ende. Spalten: angefragt,
+übernommen (erstattungsfähig), Selbstbehalt, erstattet, Quote, Abzug und auf
+dem Konto, dazu der Stand („auf dem Konto“, „80 % erstattet“, „Selbstbehalt“,
+„nicht erstattet“, „doppelt eingereicht“, „wartet seit 12 Tagen“, „Zuordnung
+offen“). Die Fußzeile summiert die sichtbaren Zeilen; doppelt Eingereichtes
+zählt beim Abzug nicht mit, weil der andere Beleg erstattet wurde.
+
+„Doppelt eingereicht“ heißt: die Kasse hat den Beleg nicht abgerechnet, und
+derselbe Betrag ist bei einem anderen Beleg schon erstattet.
+
+Ein Klick auf eine Zeile zeigt daneben den Beleg (PDF-Seite oder Foto) und die
+Leistungsabrechnung, die gelesene Stelle markiert. Dort wird abgehakt, ein
+Vermerk geschrieben („aus Versehen doppelt“) und mit „Abhaken und weiter“ zum
+nächsten ungeprüften Beleg gesprungen; bei offener Zuordnung stehen „Passt“
+und „Passt nicht“ daneben. Filter: Alle, Nicht geprüft, Mit Abzug, Noch offen.
+Ein „Alles übernehmen“ gibt es bewusst nicht: geprüft wird Zeile für Zeile.
+Tastatur: Pfeil hoch/runter wechselt die Zeile, Leertaste hakt ab, Escape
+schließt die Ansicht.
 
 ## Akten für Erstattungen
 

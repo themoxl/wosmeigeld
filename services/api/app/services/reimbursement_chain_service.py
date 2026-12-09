@@ -67,7 +67,9 @@ from app.services import health_document_service, reimbursement_service
 # ab dem Einreichungsdatum (submission_starts), nie ab dem Rechnungsdatum.
 DECISION_WAIT_DAYS: Final = 30
 
-_INVOICE_TYPES: Final = frozenset({"invoice", "prescription"})
+# Belegfotos einer Einreichung sind auch Rechnungsnachweis (je Position);
+# eine eigene Rechnung geht ihnen aber vor.
+_INVOICE_TYPES: Final = frozenset({"invoice", "prescription", "submission_receipt"})
 # Am Fall eingetragene Entscheidung (ohne Bescheiddokument).
 _DECIDED: Final = frozenset({"received", "partial", "rejected", "appeal"})
 _SUBMITTED: Final = frozenset({"submitted", "documents_requested"})
@@ -371,7 +373,7 @@ def _invoice(
     chosen: tuple[UUID | None, int | None, ChainEvidence | None] = (None, None, None)
     candidates = sorted(
         (item for item in documents if item.document_type in _INVOICE_TYPES),
-        key=lambda item: item.created_at,
+        key=lambda item: (item.document_type == "submission_receipt", item.created_at),
     )
     for document in candidates:
         item_index = _linked_item(document, case.id)

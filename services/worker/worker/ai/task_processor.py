@@ -636,6 +636,19 @@ async def _run_health_document_extraction(
             summary=summary,
             model_name=run.model_name,
         )
+    if run.processed_count:
+        # Erst nach dem Abschluss und ausserhalb dieser Transaktion: die Kette
+        # sieht nur, was die Auslese schon geschrieben hat.
+        _enqueue_reimbursement_chain(household_id)
+
+
+def _enqueue_reimbursement_chain(household_id: UUID) -> None:
+    try:
+        from worker.actors import reconcile_reimbursements
+
+        reconcile_reimbursements.send(str(household_id))
+    except Exception:
+        logger.exception("Erstattungskette konnte nicht eingereiht werden (%s)", household_id)
 
 
 async def _run_document_filing(

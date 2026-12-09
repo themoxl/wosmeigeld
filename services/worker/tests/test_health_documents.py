@@ -197,7 +197,9 @@ def test_modellantwort_ueberschreibt_keine_bessere_regel() -> None:
 
 def test_modell_darf_die_regel_sehr_wohl_verbessern() -> None:
     """Die Sperre gilt nur fuer "unknown" - echte Erkenntnis gewinnt weiter."""
-    deterministic = _deterministic_fields(_APP_EINREICHUNG)
+    # Nur ein Begriff, kein Blatt der Versicherungs-App: die Regel raet.
+    deterministic = _deterministic_fields("Muster-Apotheke\nEingangsdatum der Ware 02.12.2025")
+    assert deterministic["document_type"] == "submission_receipt"
     fields, _confidence, _warnings = _validated_fields(
         deterministic,
         {"document_type": "invoice", "provider_name": "Muster-Apotheke", "billed_minor": 4500},
@@ -206,6 +208,25 @@ def test_modell_darf_die_regel_sehr_wohl_verbessern() -> None:
     assert fields["document_type"] == "invoice"
     assert fields["provider_name"] == "Muster-Apotheke"
     assert fields["billed_minor"] == 4500
+
+
+def test_blatt_der_app_einreichung_ist_fuer_das_modell_fest() -> None:
+    """Das Blatt ist per Regel gelesen; die KI ordnet nur die Belegfotos dahinter."""
+    deterministic = _deterministic_fields(_APP_EINREICHUNG)
+    fields, confidence, warnings = _validated_fields(
+        deterministic,
+        {"document_type": "invoice", "provider_name": "Muster-Apotheke", "billed_minor": 4500,
+         "external_reference": "999"},
+    )
+
+    assert fields["document_type"] == "submission_receipt"
+    assert fields["external_reference"] == "10000042"
+    assert fields["submission_date"] == "2025-12-02"
+    assert fields["provider_name"] is None
+    assert fields["billed_minor"] is None
+    # Eine andere KI-Lesung ist kein Befund, der die Uebernahme sperrt.
+    assert confidence >= 0.85
+    assert "field_conflict:external_reference" in warnings
 
 
 def test_leistungsabrechnung_behaelt_validierte_regelwerte() -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -32,6 +33,7 @@ from app.schemas.reimbursements import (
 from app.services import (
     health_document_adoption,
     household_document_service,
+    reimbursement_autochain,
     reimbursement_decisions,
     reimbursement_service,
 )
@@ -476,6 +478,9 @@ async def delete_document(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="health_document_not_found"
         )
+    # Was die Kette aus dem Beleg gemacht hat, faellt mit weg; seine Bescheide
+    # werden entzogen, statt an den Vorgaengen "entschieden" stehen zu bleiben.
+    await reimbursement_autochain.forget_document(session, household_id, document_id)
     if row.household_document_id is not None:
         try:
             await health_document_adoption.release(
@@ -551,6 +556,31 @@ async def case_candidates(
     return candidates
 
 
+def patient_name_for(person_name: object, person_display_name: str | None) -> str | None:
+    """Der Patient laut Beleg, wenn er nicht die Person ist, unter der er liegt.
+
+    Kinder sind beim Traeger mitversichert: ihre Belege liegen unter ihm. Das ist
+    kein Fehler, der Name wird nur am Vorgang festgehalten.
+    """
+    name = re.sub(r"\s+", " ", str(person_name or "")).strip()
+    if not name or reimbursement_service._person_name_match(name, person_display_name) is not False:
+        return None
+    return name[:120]  # fest: Spaltenlaenge health_expense_cases.patient_name
+
+
+def _require_same_patient(data: dict[str, Any], case: ReimbursementCase) -> None:
+    """Nur ein anderer, am Vorgang schon bekannter Patient ist ein Widerspruch.
+
+    Die Person des Vorgangs darf der Traeger sein, der Patient ein Kind - auch
+    eine Position unter einer anderen Person als das Dokument ist in Ordnung.
+    """
+    patient = case.patient_name
+    if patient and reimbursement_service._person_name_match(
+        data.get("person_name"), patient
+    ) is False:
+        raise HTTPException(status_code=422, detail="health_document_case_person_mismatch")
+
+
 async def link_document_to_case(
     session: AsyncSession,
     household_id: UUID,
@@ -573,10 +603,7 @@ async def link_document_to_case(
         raise HTTPException(status_code=409, detail="reimbursement_case_changed")
     extraction = await latest_extraction(session, household_id, document_id)
     data = reimbursement_decisions.decision_data(_effective_data(extraction), payload.item_index)
-    if case.person_id != document.insured_person_id and payload.item_index is None:
-        raise HTTPException(status_code=422, detail="health_document_case_person_mismatch")
-    if reimbursement_service._person_name_match(data.get("person_name"), case.person_name) is False:
-        raise HTTPException(status_code=422, detail="health_document_case_person_mismatch")
+    _require_same_patient(data, case)
     if payload.apply_decision and data.get("document_type") == "benefit_statement":
         if extraction.confirmed_at is None:
             raise HTTPException(status_code=422, detail="statement_confirmation_required")
@@ -590,12 +617,15 @@ async def link_document_to_case(
         if case.decision_status in {"none", "processing"}:
             case = await reimbursement_service.update_case(
                 session, household_id, case.id,
-                ReimbursementCaseUpdate(submission_status="submitted", decision_status="processing")
+                ReimbursementCaseUpdate(
+                    submission_status="submitted", decision_status="processing"
+                ),
+                by_user=False,
             )
     elif extraction.confirmed_at is not None \
             and data.get("document_type") == "request_for_documents":
         case = await reimbursement_service.update_case(session, household_id, case.id,
-            ReimbursementCaseUpdate(submission_status="documents_requested"))
+            ReimbursementCaseUpdate(submission_status="documents_requested"), by_user=False)
     await reimbursement_decisions.link_item(
         session, household_id, document_id, case,
         data.get("source_index") if data.get("source_index") is not None else payload.item_index,
@@ -618,16 +648,13 @@ async def link_document_to_case(
 async def preview_document_case(
     session: AsyncSession, household_id: UUID, document_id: UUID, payload: DocumentCaseLink
 ) -> DocumentCasePreview:
-    document = await get_document(session, household_id, document_id)
+    await get_document(session, household_id, document_id)  # Zugriff pruefen
     case = await reimbursement_service.get_case(session, household_id, payload.case_id)
     data = reimbursement_decisions.decision_data(
         _effective_data(await latest_extraction(session, household_id, document_id)),
         payload.item_index,
     )
-    if case.person_id != document.insured_person_id and payload.item_index is None:
-        raise HTTPException(status_code=422, detail="health_document_case_person_mismatch")
-    if reimbursement_service._person_name_match(data.get("person_name"), case.person_name) is False:
-        raise HTTPException(status_code=422, detail="health_document_case_person_mismatch")
+    _require_same_patient(data, case)
     if data.get("document_type") != "benefit_statement" or not payload.apply_decision:
         return DocumentCasePreview(
             case_id=case.id, case_version=case.version,
@@ -686,7 +713,15 @@ async def confirm_extraction(
     user_id: UUID,
     document_id: UUID,
     payload: ExtractionConfirmation,
+    *,
+    source: str = "user",
 ) -> ExtractionConfirmationResult:
+    """Uebernimmt die gepruefte Extraktion.
+
+    `source="auto"`: der Worker uebernimmt ohne Handpruefung. Eine solche
+    Bestaetigung darf die naechste Lesung mit neuer Extraktor-Version ersetzen;
+    eine von Hand (`user`) bleibt.
+    """
     document = await get_document(session, household_id, document_id)
     extraction = await latest_extraction(session, household_id, document_id)
     data = payload.structured_data.model_dump(mode="json")
@@ -705,15 +740,12 @@ async def confirm_extraction(
                       if link.item_index is not None}
     if not linked_indices.issubset({item["source_index"] for item in data["items"]}):
         raise HTTPException(status_code=409, detail="statement_linked_item_removed")
-    if data["document_type"] in {"invoice", "prescription"} and data.get("person_name"):
-        person = (await session.execute(text(
-            "select display_name from health_insured_persons where id = :id "
-            "and household_id = :household_id"
-        ), {"id": str(document.insured_person_id), "household_id": str(household_id)})).one()
-        if reimbursement_service._person_name_match(
-            data["person_name"], person.display_name
-        ) is False:
-            raise HTTPException(status_code=422, detail="health_document_case_person_mismatch")
+    person = (await session.execute(text(
+        "select display_name from health_insured_persons where id = :id "
+        "and household_id = :household_id"
+    ), {"id": str(document.insured_person_id), "household_id": str(household_id)})).one()
+    patient_name = patient_name_for(data.get("person_name"), person.display_name)
+    billed_source = "ocr" if source == "auto" else "manual"
 
     case: ReimbursementCase | None = None
     if document.case_id is not None:
@@ -735,20 +767,25 @@ async def confirm_extraction(
                     "invoice_number": data.get("invoice_number"),
                     "billed_minor": data["billed_minor"],
                     "due_date": data.get("due_date"),
+                    "patient_name": patient_name,
                     "clear_fields": [key for key in ("invoice_number", "due_date")
                                      if data.get(key) is None],
                 }),
+                by_user=False, billed_source=billed_source,
             )
         elif data.get("document_type") == "submission_receipt" and case.decision_status in {
             "none", "processing"
         }:
             case = await reimbursement_service.update_case(
                 session, household_id, case.id,
-                ReimbursementCaseUpdate(submission_status="submitted", decision_status="processing")
+                ReimbursementCaseUpdate(
+                    submission_status="submitted", decision_status="processing"
+                ),
+                by_user=False,
             )
         elif data.get("document_type") == "request_for_documents":
             case = await reimbursement_service.update_case(session, household_id, case.id,
-                ReimbursementCaseUpdate(submission_status="documents_requested"))
+                ReimbursementCaseUpdate(submission_status="documents_requested"), by_user=False)
     elif payload.create_case and data.get("document_type") in {"invoice", "prescription"}:
         if not data.get("provider_name") or not data.get("invoice_date"):
             raise HTTPException(
@@ -800,17 +837,24 @@ async def confirm_extraction(
                     reimbursed_minor=0,
                     reimbursement_status="expected" if int(data.get("expected_minor") or 0) > 0
                     else "not_expected",
+                    patient_name=patient_name,
                 ),
+                # Automatisch uebernommen: die Kette darf den Vorgang wieder
+                # zuruecknehmen, solange niemand ihn von Hand aendert.
+                origin={"document_id": document_id, "item_index": -1, "kind": "invoice"}
+                if source == "auto" else None,
+                billed_source=billed_source,
             )
 
     await session.execute(
         text(
             "update document_extractions set confirmed_data = cast(:data as jsonb), "
-            "confirmed_by = :user_id, confirmed_at = now() where id = :extraction_id "
-            "and household_id = :household_id"
+            "confirmed_by = :user_id, confirmed_at = now(), confirmation_source = :source "
+            "where id = :extraction_id and household_id = :household_id"
         ),
         {
             "data": json.dumps(data, ensure_ascii=False),
+            "source": "auto" if source == "auto" else "user",
             "user_id": str(user_id),
             "extraction_id": str(extraction.id),
             "household_id": str(household_id),

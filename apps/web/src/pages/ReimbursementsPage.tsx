@@ -37,6 +37,10 @@ export interface ReimbursementSummary {
   received_minor: number;
   final_own_share_minor: number;
   unresolved_minor: number;
+  /** Belege in "Bitte prüfen"; ältere APIs liefern das Feld nicht. */
+  review_document_count?: number;
+  /** Offene Zuordnungen der automatischen Kette. */
+  suggestion_count?: number;
 }
 
 export interface ReimbursementCase {
@@ -154,6 +158,8 @@ export interface ReimbursementsPageProps {
   /** Inhalt der Ansicht "Kette" im Falldetail (Rechnung, Bescheid, Bank).
    *  Ohne ihn zeigt der Dialog nur den bisherigen Ueberblick. */
   renderCaseChain?: (item: ReimbursementCase) => ReactNode;
+  /** Die Prüfmatrix des gewählten Jahres; ohne sie fehlt das Register. */
+  renderMatrix?: (year: number) => ReactNode;
   /** Register, das die Route von aussen oeffnet (Deep-Link auf einen Beleg).
    *  Jeder neue `key` schaltet einmal um; danach waehlt der Nutzer frei. */
   tabRequest?: { tab: MainTab; key: string } | null;
@@ -162,7 +168,7 @@ export interface ReimbursementsPageProps {
   onDismissLinkNotice?: () => void;
 }
 
-export type MainTab = "cases" | "documents" | "bank";
+export type MainTab = "matrix" | "cases" | "documents" | "bank";
 type UploadState = "idle" | "selected" | "person" | "uploading" | "success" | "error";
 type StepState = "done" | "current" | "open";
 
@@ -180,7 +186,8 @@ const STATUS_META: Record<
   draft: { label: "Entwurf", symbol: "○", hint: "Noch nicht zur Einreichung freigegeben" },
 };
 
-const MAIN_TABS: { id: MainTab; label: string }[] = [
+const ALL_TABS: { id: MainTab; label: string }[] = [
+  { id: "matrix", label: "Prüfmatrix" },
   { id: "cases", label: "Vorgänge" },
   { id: "documents", label: "Dokumente" },
   { id: "bank", label: "Bankabgleich" },
@@ -363,7 +370,11 @@ function Metric({
 }
 
 function Verdict({ summary }: { summary: ReimbursementSummary }) {
-  const settled = summary.actionable_count === 0 && summary.unresolved_minor === 0;
+  // Belege in Prüfung und offene Zuordnungen zählen mit: kein "Alles
+  // abgeglichen", solange irgendetwas auf dich wartet.
+  const waitingDocuments = (summary.review_document_count ?? 0) + (summary.suggestion_count ?? 0);
+  const settled =
+    summary.actionable_count === 0 && summary.unresolved_minor === 0 && waitingDocuments === 0;
   return (
     <section
       className={`reimbursement-verdict reimbursement-verdict--${settled ? "settled" : "action"}`}
@@ -377,14 +388,29 @@ function Verdict({ summary }: { summary: ReimbursementSummary }) {
         <h2 id="reimbursement-verdict-title">
           {settled
             ? "Alles abgeglichen"
-            : summary.actionable_count === 1
-              ? "1 Vorgang braucht dich"
-              : `${summary.actionable_count} Vorgänge brauchen dich`}
+            : summary.actionable_count === 0 && waitingDocuments > 0
+              ? waitingDocuments === 1
+                ? "1 Beleg wartet auf dich"
+                : `${waitingDocuments} Belege warten auf dich`
+              : summary.actionable_count === 1
+                ? "1 Vorgang braucht dich"
+                : `${summary.actionable_count} Vorgänge brauchen dich`}
         </h2>
         <p>
           {settled
             ? "Rechnungen, Bescheide und Zahlungen stimmen überein."
-            : "Rechnung, Einreichung und Bankeingang einzeln prüfen."}
+            : waitingDocuments > 0
+              ? [
+                  summary.review_document_count
+                    ? `${summary.review_document_count} in „Bitte prüfen“`
+                    : null,
+                  summary.suggestion_count
+                    ? `${summary.suggestion_count} Zuordnungen offen (Prüfmatrix)`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : "Rechnung, Einreichung und Bankeingang einzeln prüfen."}
         </p>
       </div>
       <div className="reimbursement-verdict-amount">
@@ -420,10 +446,13 @@ function EmptyState({
 function ActionInbox({
   items,
   indicatedCount,
+  waitingDocuments = 0,
   onOpen,
 }: {
   items: ReimbursementCase[];
   indicatedCount: number;
+  /** Belege in Prüfung und offene Zuordnungen: dann ist nicht "Nichts zu tun". */
+  waitingDocuments?: number;
   onOpen: (item: ReimbursementCase) => void;
 }) {
   const { formatDate } = useFormatDate();
@@ -451,6 +480,17 @@ function ActionInbox({
         indicatedCount > 0 ? (
           <EmptyState title="Für diesen Filter kein Vorgang" symbol="i">
             Die Kennzahl enthält weiteren Handlungsbedarf außerhalb der derzeit sichtbaren Auswahl.
+          </EmptyState>
+        ) : waitingDocuments > 0 ? (
+          <EmptyState
+            title={
+              waitingDocuments === 1
+                ? "1 Beleg wartet auf dich"
+                : `${waitingDocuments} Belege warten auf dich`
+            }
+            symbol="!"
+          >
+            Zuordnungen in der Prüfmatrix bestätigen, Belege in „Bitte prüfen“ unter Dokumente.
           </EmptyState>
         ) : (
           <EmptyState title="Nichts zu tun">
@@ -1138,6 +1178,7 @@ export function ReimbursementsPage({
   openCaseId: controlledOpenCaseId = null,
   onOpenCaseChange,
   renderCaseChain,
+  renderMatrix,
   tabRequest = null,
   linkNotice = null,
   onDismissLinkNotice,
@@ -1163,7 +1204,10 @@ export function ReimbursementsPage({
   if (collectionPersonId && personId !== "all" && personId !== collectionPersonId)
     setPersonId(collectionPersonId);
   const [sourcesOpen, setSourcesOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<MainTab>(tabRequest?.tab ?? "cases");
+  const MAIN_TABS = renderMatrix ? ALL_TABS : ALL_TABS.filter((tab) => tab.id !== "matrix");
+  const [activeTab, setActiveTab] = useState<MainTab>(
+    tabRequest?.tab ?? (renderMatrix ? "matrix" : "cases"),
+  );
   // Ein Deep-Link schaltet das Register genau einmal je Anforderung um -
   // waehrend des Renderns statt in einem Effekt, damit kein Zwischenstand
   // mit dem falschen Register aufblitzt.
@@ -1213,7 +1257,7 @@ export function ReimbursementsPage({
   const years = useMemo(() => {
     const values = new Set(cases.map(caseYear));
     if (summary) values.add(summary.year);
-    if (values.size === 0) values.add(new Date().getFullYear());
+    values.add(new Date().getFullYear());
     return [...values].sort((a, b) => b - a);
   }, [cases, summary]);
 
@@ -1669,6 +1713,10 @@ export function ReimbursementsPage({
           <ActionInbox
             items={actionCases}
             indicatedCount={effectiveSummary.actionable_count}
+            waitingDocuments={
+              (effectiveSummary.review_document_count ?? 0) +
+              (effectiveSummary.suggestion_count ?? 0)
+            }
             onOpen={setOpenCase}
           />
 
@@ -1699,6 +1747,16 @@ export function ReimbursementsPage({
               </button>
             ))}
           </div>
+
+          {activeTab === "matrix" && renderMatrix && (
+            <div
+              id="reimbursement-panel-matrix"
+              role="tabpanel"
+              aria-labelledby="reimbursement-tab-matrix"
+            >
+              {renderMatrix(selectedYear)}
+            </div>
+          )}
 
           {activeTab === "cases" && (
             <div

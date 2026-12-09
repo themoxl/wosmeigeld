@@ -13541,3 +13541,111 @@ alter table reimbursement_documents drop constraint if exists reimbursement_docu
 alter table reimbursement_documents add constraint reimbursement_documents_dms_migration_check
   check (dms_migration is null or (jsonb_typeof(dms_migration) = 'object'
                                    and octet_length(dms_migration::text) <= 1024));
+
+-- Automatische Erstattungskette: Einreichung -> Vorgaenge -> Leistungsabrechnung
+-- -> Konto. Die Herkunft steht an den Zeilen, die die Wahrheit halten; ein
+-- eigenes Journal liefe auseinander, sobald jemand von Hand loest.
+-- auto = vom Worker ohne Handpruefung uebernommen, user = von Hand bestaetigt.
+-- Eine automatische Bestaetigung ersetzt die naechste Lesung mit neuer
+-- Extraktor-Version; eine von Hand bleibt.
+alter table document_extractions add column if not exists confirmation_source text;
+alter table document_extractions drop constraint if exists document_extractions_confirmation_source_check;
+alter table document_extractions add constraint document_extractions_confirmation_source_check
+  check (confirmation_source is null or confirmation_source in ('auto', 'user'));
+
+-- origin_*: aus welchem Beleg (und welcher Position, -1 = ganzes Dokument) die
+-- Kette den Vorgang angelegt hat. Der Teilindex verhindert, dass zwei Laeufe
+-- denselben Vorgang zweimal anlegen. auto_managed faellt, sobald jemand den
+-- Vorgang von Hand aendert: dann nimmt die Kette ihn nie mehr zurueck.
+alter table health_expense_cases add column if not exists origin_document_id uuid;
+alter table health_expense_cases add column if not exists origin_item_index int;
+alter table health_expense_cases add column if not exists origin_kind text;
+alter table health_expense_cases add column if not exists auto_managed boolean not null default false;
+-- Patient laut Beleg, wenn er nicht die Person ist, unter der der Vorgang
+-- liegt (Kinder sind beim Traeger mitversichert).
+alter table health_expense_cases add column if not exists patient_name text;
+-- Woher der Rechnungsbetrag kommt; 0 heisst nur bei unknown "unbekannt".
+alter table health_expense_cases add column if not exists billed_source text not null default 'manual';
+alter table health_expense_cases drop constraint if exists health_expense_cases_origin_check;
+alter table health_expense_cases add constraint health_expense_cases_origin_check check (
+  (origin_document_id is null and origin_item_index is null and origin_kind is null)
+  or (origin_document_id is not null and origin_item_index between -1 and 199
+      and origin_kind in ('receipt', 'statement', 'invoice'))
+);
+alter table health_expense_cases drop constraint if exists health_expense_cases_patient_name_check;
+alter table health_expense_cases add constraint health_expense_cases_patient_name_check
+  check (patient_name is null or length(btrim(patient_name)) between 1 and 120);
+alter table health_expense_cases drop constraint if exists health_expense_cases_billed_source_check;
+alter table health_expense_cases add constraint health_expense_cases_billed_source_check
+  check (billed_source in ('unknown', 'ocr', 'statement', 'manual'));
+create unique index if not exists health_expense_cases_origin_uniq
+  on health_expense_cases(household_id, origin_document_id, origin_item_index)
+  where origin_document_id is not null;
+
+-- Verknuepfung: von der Kette (auto) oder von Hand (user), mit Begruendung und
+-- dem Rechnungsbetrag, den eine angenommene Zuordnung ersetzt hat.
+alter table reimbursement_document_links add column if not exists source text not null default 'user';
+alter table reimbursement_document_links add column if not exists evidence text;
+alter table reimbursement_document_links add column if not exists previous_billed_minor bigint;
+alter table reimbursement_document_links drop constraint if exists reimbursement_document_links_source_check;
+alter table reimbursement_document_links add constraint reimbursement_document_links_source_check
+  check (source in ('auto', 'user'));
+alter table reimbursement_document_links drop constraint if exists reimbursement_document_links_evidence_check;
+alter table reimbursement_document_links add constraint reimbursement_document_links_evidence_check
+  check (evidence is null or length(evidence) <= 400);
+
+-- null = noch nicht entschieden (Hinweis zeigen), true = alle Patienten bleiben
+-- bei dieser Person.
+alter table health_insured_persons add column if not exists patients_kept boolean;
+
+-- Abgelehnte und zurueckgenommene Schritte der Kette: der naechste Lauf
+-- wiederholt sie nicht. kind link = diese Position nicht an diesen Vorgang,
+-- case = aus dieser Position keinen Vorgang anlegen, bank = diese Buchung nicht
+-- zu diesem Vorgang.
+create table if not exists reimbursement_match_rejections (
+  id                uuid primary key default gen_random_uuid(),
+  household_id      uuid not null references households(id) on delete cascade
+                      default current_household_id(),
+  insured_person_id uuid not null,
+  kind              text not null check (kind in ('link', 'case', 'bank')),
+  document_id       uuid not null,
+  item_index        int not null default -1 check (item_index between -1 and 199),
+  case_id           uuid,
+  transaction_id    uuid,
+  created_by        uuid references auth.users(id) on delete set null default auth.uid(),
+  created_at        timestamptz not null default now(),
+  foreign key (document_id, household_id)
+    references reimbursement_documents(id, household_id) on delete cascade,
+  check ((kind = 'link' and case_id is not null and transaction_id is null)
+         or (kind = 'case' and case_id is null and transaction_id is null)
+         or (kind = 'bank' and transaction_id is not null))
+);
+create unique index if not exists reimbursement_match_rejections_uniq
+  on reimbursement_match_rejections(household_id, kind, document_id, item_index,
+    coalesce(case_id, '00000000-0000-0000-0000-000000000000'::uuid),
+    coalesce(transaction_id, '00000000-0000-0000-0000-000000000000'::uuid));
+alter table reimbursement_match_rejections enable row level security;
+drop policy if exists reimbursement_match_rejections_read on reimbursement_match_rejections;
+create policy reimbursement_match_rejections_read on reimbursement_match_rejections
+  for select to authenticated using (
+    household_id = current_household_id() and health_can_access_person(insured_person_id)
+  );
+drop policy if exists reimbursement_match_rejections_write on reimbursement_match_rejections;
+create policy reimbursement_match_rejections_write on reimbursement_match_rejections
+  for all to authenticated using (
+    household_id = current_household_id() and health_can_manage_person(insured_person_id)
+  ) with check (
+    household_id = current_household_id() and health_can_manage_person(insured_person_id)
+  );
+grant select, insert, delete on reimbursement_match_rejections to authenticated;
+revoke all on reimbursement_match_rejections from anon;
+
+-- Pruefmatrix: wer eine Zeile abgehakt hat, wann, und ein Vermerk dazu. Eine
+-- abgehakte Zeile nimmt die Kette nie mehr zurueck.
+alter table health_expense_cases add column if not exists reviewed_at timestamptz;
+alter table health_expense_cases add column if not exists reviewed_by uuid
+  references auth.users(id) on delete set null;
+alter table health_expense_cases add column if not exists review_note text;
+alter table health_expense_cases drop constraint if exists health_expense_cases_review_note_check;
+alter table health_expense_cases add constraint health_expense_cases_review_note_check
+  check (review_note is null or length(review_note) <= 1000);

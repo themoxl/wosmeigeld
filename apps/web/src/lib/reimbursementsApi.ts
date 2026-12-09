@@ -656,3 +656,229 @@ export function deleteAllocation(
     method: "DELETE",
   });
 }
+
+// --- Prüfmatrix: Übersicht, Abhaken, Vorschläge -----------------------------
+
+export type ReceiptKind =
+  "pharmacy" | "doctor" | "dentist" | "hospital" | "therapy" | "aid" | "vision" | "other";
+
+export type ReceiptStatus =
+  | "paid_out"
+  | "reimbursed"
+  | "own_share"
+  | "not_covered"
+  | "duplicate"
+  | "waiting"
+  | "open_match"
+  | "no_case";
+
+/** Eine Zeile der Prüfmatrix: ein eingereichter Beleg (oder ein Vorgang ohne Einreichung). */
+export interface OverviewReceipt {
+  document_id: string | null;
+  item_index: number | null;
+  page_number: number | null;
+  case_id: string | null;
+  label: string;
+  receipt_kind: ReceiptKind | null;
+  patient_name: string | null;
+  /** null: Betrag noch unbekannt (Foto nicht lesbar, keine Abrechnung). */
+  billed_minor: number | null;
+  approved_minor: number;
+  received_minor: number;
+  deductible_minor: number;
+  noncovered_minor: number;
+  status: ReceiptStatus;
+  waiting_days: number | null;
+  automatic: boolean;
+  evidence: string | null;
+  statement_number: string | null;
+  statement_document_id: string | null;
+  statement_item_index: number | null;
+  submitted_on: string | null;
+  submission_reference: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+}
+
+export interface OverviewSubmission {
+  /** null: "Ohne Einreichung" (Vorgänge aus Abrechnungen). */
+  document_id: string | null;
+  reference: string | null;
+  submitted_on: string | null;
+  receipts: OverviewReceipt[];
+  billed_minor: number;
+  approved_minor: number;
+  received_minor: number;
+}
+
+export interface PatientHint {
+  person_id: string;
+  person_name: string;
+  patients: string[];
+}
+
+export interface ReimbursementOverview {
+  year: number;
+  currency: string;
+  submitted_minor: number;
+  approved_minor: number;
+  received_minor: number;
+  own_share_minor: number;
+  open_minor: number;
+  unknown_amount_count: number;
+  review_count: number;
+  processing_count: number;
+  suggestion_count: number;
+  submissions: OverviewSubmission[];
+  patient_hints: PatientHint[];
+}
+
+export interface SuggestionCandidate {
+  case_id: string | null;
+  transaction_id: string | null;
+  label: string;
+  day: string | null;
+  billed_minor: number | null;
+  amount_minor: number | null;
+  receipt_kind: ReceiptKind | null;
+  submission_reference: string | null;
+  page_number: number | null;
+  score: number;
+  evidence: string[];
+}
+
+export interface MatchSuggestion {
+  kind: "link" | "bank";
+  document_id: string;
+  item_index: number;
+  person_id: string;
+  statement_number: string | null;
+  statement_date: string;
+  billed_minor: number | null;
+  approved_minor: number | null;
+  receipt_kind: ReceiptKind | null;
+  patient_name: string | null;
+  current_case_id: string | null;
+  candidates: SuggestionCandidate[];
+}
+
+export interface SuggestionDecision {
+  kind: "link" | "bank";
+  document_id: string;
+  item_index: number;
+  case_id?: string | null;
+  transaction_id?: string | null;
+}
+
+export interface SuggestionAcceptResult {
+  accepted: number;
+  failed: { decision: SuggestionDecision; detail: string }[];
+}
+
+export interface SuggestionReject extends SuggestionDecision {
+  none_of_them?: boolean;
+}
+
+export const reimbursementOverviewQueryKey = (householdId: string, year: number) =>
+  ["reimbursement-overview", householdId, year] as const;
+
+export const reimbursementSuggestionsQueryKey = (householdId: string) =>
+  ["reimbursement-suggestions", householdId] as const;
+
+export function getReimbursementOverview(
+  token: string,
+  householdId: string,
+  year: number,
+): Promise<ReimbursementOverview> {
+  return apiFetch<ReimbursementOverview>(`/v1/reimbursements/overview?year=${year}`, {
+    token,
+    householdId,
+  });
+}
+
+/** Prüfmatrix: eine Zeile abhaken (oder wieder öffnen), mit Vermerk. */
+export function setReimbursementCaseReview(
+  token: string,
+  householdId: string,
+  caseId: string,
+  input: { checked: boolean; note: string | null },
+): Promise<ReimbursementCase> {
+  return apiFetch<ReimbursementCase>(`/v1/reimbursements/cases/${caseId}/review`, {
+    token,
+    householdId,
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listReimbursementSuggestions(
+  token: string,
+  householdId: string,
+): Promise<MatchSuggestion[]> {
+  return apiFetch<MatchSuggestion[]>("/v1/reimbursements/suggestions", { token, householdId });
+}
+
+export function acceptReimbursementSuggestions(
+  token: string,
+  householdId: string,
+  decisions: SuggestionDecision[],
+): Promise<SuggestionAcceptResult> {
+  return apiFetch<SuggestionAcceptResult>("/v1/reimbursements/suggestions/accept", {
+    token,
+    householdId,
+    method: "POST",
+    body: JSON.stringify({ decisions }),
+  });
+}
+
+export function rejectReimbursementSuggestion(
+  token: string,
+  householdId: string,
+  input: SuggestionReject,
+): Promise<void> {
+  return apiFetch<void>("/v1/reimbursements/suggestions/reject", {
+    token,
+    householdId,
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/** Einen automatischen Schritt zurücknehmen (Vorgang, Verknüpfung oder Bank-Zuordnung). */
+export function revertReimbursementAuto(
+  token: string,
+  householdId: string,
+  input: { case_id?: string; document_id?: string; item_index?: number; allocation_id?: string },
+): Promise<void> {
+  return apiFetch<void>("/v1/reimbursements/auto/revert", {
+    token,
+    householdId,
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function runReimbursementAuto(
+  token: string,
+  householdId: string,
+): Promise<{ queued: boolean }> {
+  return apiFetch<{ queued: boolean }>("/v1/reimbursements/auto/run", {
+    token,
+    householdId,
+    method: "POST",
+  });
+}
+
+export function chooseReimbursementPatients(
+  token: string,
+  householdId: string,
+  personId: string,
+  mode: "keep" | "split",
+): Promise<{ created_person_ids: string[]; reverted_cases: number }> {
+  return apiFetch(`/v1/reimbursements/people/${personId}/patients`, {
+    token,
+    householdId,
+    method: "POST",
+    body: JSON.stringify({ mode }),
+  });
+}

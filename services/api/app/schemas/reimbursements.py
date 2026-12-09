@@ -31,6 +31,11 @@ DocumentType = Literal[
 DocumentProcessingStatus = Literal[
     "queued", "extracting", "needs_ocr", "needs_review", "confirmed", "failed", "duplicate"
 ]
+# Grobe Belegart: welche Art Beleg, nie welche Leistung (kein medizinischer
+# Freitext). Gleiche Werte wie worker.health_documents.vocabulary.RECEIPT_KINDS.
+ReceiptKind = Literal[
+    "pharmacy", "dentist", "hospital", "therapy", "aid", "vision", "doctor", "other"
+]
 
 
 class InsuredPersonCreate(BaseModel):
@@ -86,6 +91,8 @@ class ReimbursementCaseCreate(BaseModel):
     next_action: str | None = Field(default=None, max_length=500)
     next_action_due: date | None = None
     notes: str | None = Field(default=None, max_length=4000)
+    # Patient laut Beleg, wenn er nicht die Person des Vorgangs ist.
+    patient_name: str | None = Field(default=None, min_length=1, max_length=120)
 
     @model_validator(mode="after")
     def validate_amounts_and_dates(self) -> "ReimbursementCaseCreate":
@@ -118,9 +125,11 @@ class ReimbursementCaseUpdate(BaseModel):
     next_action: str | None = Field(default=None, max_length=500)
     next_action_due: date | None = None
     notes: str | None = Field(default=None, max_length=4000)
+    patient_name: str | None = Field(default=None, min_length=1, max_length=120)
     clear_fields: list[
         Literal[
             "invoice_number",
+            "patient_name",
             "treatment_from",
             "treatment_to",
             "due_date",
@@ -161,6 +170,26 @@ class ReimbursementCase(BaseModel):
     created_at: datetime
     updated_at: datetime
     unverified_reimbursed_minor: int = 0
+    patient_name: str | None = None
+    # unknown = Betrag noch offen (ein Beleg ohne lesbaren Betrag), ocr =
+    # gelesen, statement = aus der Leistungsabrechnung, manual = von Hand.
+    billed_source: Literal["unknown", "ocr", "statement", "manual"] = "manual"
+    # Von der automatischen Kette angelegt: aus welchem Beleg, und ob sie ihn
+    # noch zuruecknehmen darf (niemand hat ihn von Hand geaendert).
+    origin_kind: Literal["receipt", "statement", "invoice"] | None = None
+    origin_document_id: UUID | None = None
+    origin_item_index: int | None = None
+    auto_managed: bool = False
+    # Pruefmatrix: abgehakt am, Vermerk.
+    reviewed_at: datetime | None = None
+    review_note: str | None = None
+
+
+class CaseReview(BaseModel):
+    """Eine Zeile der Pruefmatrix abhaken (oder wieder oeffnen), mit Vermerk."""
+
+    checked: bool
+    note: str | None = Field(default=None, max_length=1000)
 
 
 class ReimbursementSummary(BaseModel):
@@ -172,6 +201,10 @@ class ReimbursementSummary(BaseModel):
     received_minor: int
     final_own_share_minor: int
     unresolved_minor: int
+    # Was ausser Vorgaengen auf dich wartet: Belege in "Bitte pruefen" und
+    # offene Zuordnungen ("Passt das zusammen?"). Aeltere Clients ignorieren es.
+    review_document_count: int = 0
+    suggestion_count: int = 0
 
 
 class DocumentLinkedItem(BaseModel):
@@ -249,6 +282,7 @@ class ExtractedStatementItem(BaseModel):
     noncovered_minor: int | None = Field(default=None, ge=0)
     page_number: int | None = Field(default=None, ge=1)
     source_index: int | None = Field(default=None, ge=0, le=199)
+    receipt_kind: ReceiptKind | None = None
 
     @model_validator(mode="after")
     def validate_amounts(self) -> "ExtractedStatementItem":
@@ -280,6 +314,7 @@ class ExtractedDocumentData(BaseModel):
     approved_minor: int | None = Field(default=None, ge=0)
     deductible_minor: int | None = Field(default=None, ge=0)
     noncovered_minor: int | None = Field(default=None, ge=0)
+    receipt_kind: ReceiptKind | None = None
     items: list[ExtractedStatementItem] = Field(default_factory=list, max_length=200)
 
     @model_validator(mode="after")
@@ -548,3 +583,194 @@ class MarkToCaseInput(BaseModel):
 
 class MarkToCaseResult(BaseModel):
     case_id: UUID
+
+
+# --- Automatische Erstattungskette --------------------------------------------
+
+
+class SuggestionCandidate(BaseModel):
+    """Ein moeglicher Partner einer Abrechnungsposition: Vorgang oder Buchung."""
+
+    case_id: UUID | None = None
+    transaction_id: UUID | None = None
+    label: str
+    day: date | None = None
+    billed_minor: int | None = None
+    amount_minor: int | None = None
+    receipt_kind: ReceiptKind | None = None
+    submission_reference: str | None = None
+    page_number: int | None = None
+    score: float
+    evidence: list[str] = Field(default_factory=list)
+
+
+class MatchSuggestion(BaseModel):
+    """"Passt das zusammen?": eine Position, die die Kette nicht sicher zuordnen konnte.
+
+    link = Abrechnungsposition zu Vorgang, bank = Auszahlung zu Gutschrift.
+    Beim Lesen berechnet, nie gespeichert - darum veraltet sie nicht.
+    """
+
+    kind: Literal["link", "bank"]
+    document_id: UUID
+    item_index: int
+    person_id: UUID
+    statement_number: str | None = None
+    statement_date: date
+    billed_minor: int | None = None
+    approved_minor: int | None = None
+    receipt_kind: ReceiptKind | None = None
+    patient_name: str | None = None
+    # Steht die Position schon in einem eigenen Vorgang aus der Abrechnung?
+    current_case_id: UUID | None = None
+    candidates: list[SuggestionCandidate]
+
+
+class SuggestionDecision(BaseModel):
+    kind: Literal["link", "bank"]
+    document_id: UUID
+    item_index: int = Field(default=-1, ge=-1, le=199)
+    case_id: UUID | None = None
+    transaction_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def validate_target(self) -> "SuggestionDecision":
+        if (self.kind == "link") != (self.case_id is not None):
+            raise ValueError("link braucht case_id, bank keine")
+        if (self.kind == "bank") != (self.transaction_id is not None):
+            raise ValueError("bank braucht transaction_id, link keine")
+        return self
+
+
+class SuggestionAccept(BaseModel):
+    decisions: list[SuggestionDecision] = Field(min_length=1, max_length=200)
+
+
+class SuggestionFailure(BaseModel):
+    decision: SuggestionDecision
+    detail: str
+
+
+class SuggestionAcceptResult(BaseModel):
+    accepted: int
+    failed: list[SuggestionFailure] = Field(default_factory=list)
+
+
+class SuggestionReject(BaseModel):
+    """Passt nicht. Ohne Ziel (none_of_them) passt keiner der Kandidaten."""
+
+    kind: Literal["link", "bank"]
+    document_id: UUID
+    item_index: int = Field(default=-1, ge=-1, le=199)
+    case_id: UUID | None = None
+    transaction_id: UUID | None = None
+    none_of_them: bool = False
+
+    @model_validator(mode="after")
+    def validate_target(self) -> "SuggestionReject":
+        if not self.none_of_them and self.case_id is None and self.transaction_id is None:
+            raise ValueError("Ziel oder none_of_them angeben")
+        return self
+
+
+class AutoRevert(BaseModel):
+    """Einen automatischen Schritt zuruecknehmen: Vorgang, Verknuepfung oder Zuordnung."""
+
+    case_id: UUID | None = None
+    document_id: UUID | None = None
+    item_index: int | None = Field(default=None, ge=-1, le=199)
+    allocation_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def validate_target(self) -> "AutoRevert":
+        targets = [self.case_id is not None, self.document_id is not None,
+                   self.allocation_id is not None]
+        if sum(targets) != 1:
+            raise ValueError("genau ein Ziel angeben")
+        return self
+
+
+class AutoRunQueued(BaseModel):
+    queued: bool
+
+
+ReceiptStatus = Literal[
+    "paid_out", "reimbursed", "own_share", "not_covered", "duplicate", "waiting",
+    "open_match", "no_case",
+]
+
+
+class OverviewReceipt(BaseModel):
+    """Ein Beleg einer Einreichung (oder ein Vorgang ohne Einreichung) und sein Stand."""
+
+    document_id: UUID | None = None
+    item_index: int | None = None
+    page_number: int | None = None
+    case_id: UUID | None = None
+    label: str
+    receipt_kind: ReceiptKind | None = None
+    patient_name: str | None = None
+    billed_minor: int | None = None
+    approved_minor: int = 0
+    received_minor: int = 0
+    deductible_minor: int = 0
+    noncovered_minor: int = 0
+    status: ReceiptStatus
+    waiting_days: int | None = None
+    automatic: bool = False
+    evidence: str | None = None
+    statement_number: str | None = None
+    # Die Leistungsabrechnung zur Zeile, fuer die Ansicht daneben.
+    statement_document_id: UUID | None = None
+    statement_item_index: int | None = None
+    submitted_on: date | None = None
+    submission_reference: str | None = None
+    reviewed_at: datetime | None = None
+    review_note: str | None = None
+
+
+class OverviewSubmission(BaseModel):
+    """Eine Einreichung mit ihren Belegen. Ohne document_id: "Ohne Einreichung"."""
+
+    document_id: UUID | None = None
+    reference: str | None = None
+    submitted_on: date | None = None
+    receipts: list[OverviewReceipt]
+    billed_minor: int = 0
+    approved_minor: int = 0
+    received_minor: int = 0
+
+
+class PatientHint(BaseModel):
+    """Abrechnungen einer Person nennen weitere Patienten (Kinder beim Traeger)."""
+
+    person_id: UUID
+    person_name: str
+    patients: list[str]
+
+
+class PatientChoice(BaseModel):
+    """keep = alles bleibt bei dieser Person; split = je Patient eine Person."""
+
+    mode: Literal["keep", "split"]
+
+
+class PatientChoiceResult(BaseModel):
+    created_person_ids: list[UUID] = Field(default_factory=list)
+    reverted_cases: int = 0
+
+
+class ReimbursementOverview(BaseModel):
+    year: int
+    currency: str = "EUR"
+    submitted_minor: int = 0
+    approved_minor: int = 0
+    received_minor: int = 0
+    own_share_minor: int = 0
+    open_minor: int = 0
+    unknown_amount_count: int = 0
+    review_count: int = 0
+    processing_count: int = 0
+    suggestion_count: int = 0
+    submissions: list[OverviewSubmission] = Field(default_factory=list)
+    patient_hints: list[PatientHint] = Field(default_factory=list)

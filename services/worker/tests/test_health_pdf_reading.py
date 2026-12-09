@@ -193,10 +193,19 @@ async def test_local_vision_is_blind_and_always_requires_review() -> None:
     request = ask.await_args.args[1]
     assert "125,00" not in str(request.messages)
     assert request.reasoning_override == "off"
+    # Die Cloud liest Bilder, wenn der Haushalt sie gewaehlt hat und das Modell
+    # image_input meldet - ein Modell ohne Bildeingabe wird nie gefragt.
     context.settings.provider = "anthropic"
+    context.target.selected = SimpleNamespace(kind="llm", capabilities=["structured_outputs"])
     with patch("worker.health_documents.processor.llm.answers.ask", AsyncMock()) as ask:
         assert await _vision_read(context, b"synthetic PNG", 2) == (None, "vision_unavailable")
         ask.assert_not_awaited()
+    context.target.selected = SimpleNamespace(kind="llm", capabilities=["image_input"])
+    with patch("worker.health_documents.processor.llm.answers.ask",
+               AsyncMock(return_value=result)) as ask:
+        page, reason = await _vision_read(context, b"synthetic PNG", 2)
+    assert page is not None and reason is None
+    ask.assert_awaited_once()
 
 
 async def test_uncertain_statement_item_is_reread_in_a_crop() -> None:
@@ -241,50 +250,39 @@ async def test_real_tesseract_reads_scanned_and_mixed_documents() -> None:
         assert len(fields["items"]) == 2
 
 
-def _cover_and_letter(*, ink: bool = False) -> bytes:
-    """Seite 1 ohne Text (leer oder mit grosser dunkler Flaeche), Seite 2 digital."""
-    with fitz.open() as result:
-        cover = result.new_page()
-        if ink:
-            cover.draw_rect(fitz.Rect(50, 100, 545, 400), color=(0, 0, 0), fill=(0, 0, 0))
-        else:
-            # Ein blasses Logo wie auf den Deckblaettern der Portal-Exporte.
-            cover.draw_rect(fitz.Rect(60, 60, 140, 80), color=(0.6, 0.6, 0.6),
-                            fill=(0.7, 0.7, 0.7))
-        letter = result.new_page()
-        for index, line in enumerate(LINES):
-            letter.insert_text((50, 60 + index * 30), line, fontsize=12)
-        return bytes(result.tobytes())
+SUBMISSION_SHEET = [
+    "Einreichung: 10000042",
+    "Eingangsdatum: 02.12.2025 17:01:51",
+    "Vertrag: 09111222X00",
+    "Sparte: Kranken",
+]
 
 
-async def _read_with_empty_ocr(content: bytes) -> tuple[list[reading.PageReading], list[str]]:
-    empty = reading.PageReading(1, [], "ocr", ["ocr_text_empty"])
-    with (patch.object(reading, "languages_for", return_value="deu"),
-          patch.object(reading, "ocr_page", return_value=empty) as ocr,
-          patch("worker.health_documents.processor._tesseract_binary", return_value="fake")):
-        result = await _read_pages(content, "application/pdf", None,
-                                   AsyncMock(), AsyncMock(return_value=False))
-    assert [call.args[2] for call in ocr.call_args_list] == [1]
-    return result
+def _sparse_scan() -> bytes:
+    """Gescanntes Einreichungsblatt: vier kurze Zeilen, weniger als 1 % Tinte."""
+    with fitz.open() as source:
+        page = source.new_page()
+        for index, line in enumerate(SUBMISSION_SHEET):
+            page.insert_text((60, 70 + index * 18), line, fontsize=9)
+        png = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False).tobytes("png")
+        with fitz.open() as result:
+            scan = result.new_page(width=page.rect.width, height=page.rect.height)
+            scan.insert_image(scan.rect, stream=png)
+            return bytes(result.tobytes())
 
 
-async def test_blank_cover_page_is_no_finding() -> None:
-    content = _cover_and_letter()
-    assert reading.ink_share(content, "application/pdf", 1) < reading.BLANK_INK_SHARE
-    assert reading.ink_share(content, "application/pdf", 2) > 0
-    pages, warnings = await _read_with_empty_ocr(content)
-    assert warnings == []
-    assert pages[0].method == "blank"
-    assert pages[1].method == "pdf_text"
-
-
-async def test_unreadable_page_with_content_still_warns() -> None:
-    content = _cover_and_letter(ink=True)
-    assert reading.ink_share(content, "application/pdf", 1) > reading.BLANK_INK_SHARE
-    pages, warnings = await _read_with_empty_ocr(content)
-    assert "ocr_text_empty:1" in warnings
-    assert "vision_unavailable:1" in warnings
-    assert pages[0].method == "sparse"
+async def test_real_tesseract_reads_a_sparse_submission_sheet() -> None:
+    # Mit Autokontrast-Kappen am dunklen Ende wurde der Text zu Hintergrund.
+    if _tesseract_binary() is None:
+        pytest.skip("Tesseract nicht installiert")
+    content = _sparse_scan()
+    pages, warnings = await _read_pages(content, "application/pdf", None,
+                                        AsyncMock(), AsyncMock(return_value=False))
+    assert not warnings
+    text = pages[0].text
+    assert "Einreichung" in text and "Eingangsdatum" in text
+    fields = _deterministic_fields(reading.marked_text(pages))
+    assert fields["document_type"] == "submission_receipt"
 
 
 def test_unknown_document_type_of_the_rule_is_no_conflict() -> None:
@@ -333,3 +331,25 @@ async def test_single_statement_item_is_verified_away_from_its_anchor() -> None:
     _, warnings = await _field_evidence(b"synthetic", "application/pdf", several,
         several, None, set(), pages, AsyncMock(), AsyncMock(return_value=False))
     assert "field_unverified:items.0.approved_minor" in warnings
+
+
+async def test_receipt_alone_on_its_page_is_located_away_from_its_anchor() -> None:
+    # Belegfotos einer Einreichung: je Seite ein Beleg. Nummer und Betrag
+    # stehen auf verschiedenen Zeilen - die Seite trennt die Belege schon.
+    def page(number: int, invoice: str, amount: str) -> reading.PageReading:
+        return reading.PageReading(number, [
+            reading.Word(invoice, (0.1, 0.1, 0.2, 0.12), line=(1, 0, 1)),
+            reading.Word("Rechnungsbetrag", (0.1, 0.5, 0.3, 0.52), line=(2, 0, 1)),
+            reading.Word(amount, (0.4, 0.5, 0.46, 0.52), line=(2, 0, 1)),
+        ], "pdf_text")
+
+    pages = [page(2, "R-1", "56,30"), page(3, "S-2", "45,00")]
+    fields = {"items": [
+        {"invoice_number": "R-1", "billed_minor": 5630, "page_number": 2, "source_index": 0},
+        {"invoice_number": "S-2", "billed_minor": 4500, "page_number": 3, "source_index": 1},
+    ]}
+    evidence, warnings = await _field_evidence(b"synthetic", "application/pdf", fields,
+        fields, None, set(), pages, AsyncMock(), AsyncMock(return_value=False))
+    assert evidence["items.1.billed_minor"]["locations"][0]["page_number"] == 3
+    assert evidence["items.1.billed_minor"]["locations"][0]["box"][1] == 0.5
+    assert not any(warning.startswith("field_unverified") for warning in warnings)

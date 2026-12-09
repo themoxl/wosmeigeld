@@ -176,6 +176,45 @@ describe("ReimbursementsPage", () => {
     expect(screen.getByText("Noch keine Vorgänge")).toBeInTheDocument();
   });
 
+  it("sagt nicht 'Alles abgeglichen', solange Belege in Prüfung oder Zuordnungen offen sind", () => {
+    render(
+      <ReimbursementsPage
+        summary={{
+          ...summary,
+          actionable_count: 0,
+          processing_count: 0,
+          expected_minor: 0,
+          unresolved_minor: 0,
+          review_document_count: 2,
+          suggestion_count: 3,
+        }}
+        cases={[]}
+      />,
+    );
+
+    expect(screen.queryByRole("heading", { name: "Alles abgeglichen" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "5 Belege warten auf dich" })).toBeInTheDocument();
+    expect(screen.queryByText("Nichts zu tun")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("2 in „Bitte prüfen“ · 3 Zuordnungen offen (Prüfmatrix)"),
+    ).toBeInTheDocument();
+  });
+
+  it("zeigt die Prüfmatrix als erstes Register, wenn die Route sie liefert", () => {
+    render(
+      <ReimbursementsPage
+        summary={summary}
+        cases={cases}
+        renderMatrix={(year) => <p>Matrix für {year}</p>}
+      />,
+    );
+    expect(screen.getByRole("tab", { name: /Prüfmatrix/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByText(`Matrix für ${summary.year}`)).toBeInTheDocument();
+  });
+
   it("filtert den Ledger nach Suche und Status", async () => {
     render(<ReimbursementsPage summary={summary} cases={cases} />);
     const user = userEvent.setup();

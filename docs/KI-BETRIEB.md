@@ -50,9 +50,14 @@ Alles wird unter **Einstellungen › KI** eingestellt. Der Anbieter „Lokal ode
 OpenAI-kompatibel“ hat drei Vorlagen. Sie setzen nur die Adresse und die
 passenden Hinweise.
 
-Die Bildlesung von Belegen nutzt derzeit nur Modelle, die LM Studio als
-Bildmodell meldet. Bei allen anderen Anbietern liest die Texterkennung
-(Tesseract) die Belege; ein Bildmodell ist keine Voraussetzung.
+Die Bildlesung von Belegen nutzt das gewählte Modell, wenn es Bilder lesen
+kann: ein Bildmodell in LM Studio oder ein Cloud-Modell mit Bildeingabe (etwa
+Claude), wenn der Haushalt diesen Anbieter gewählt hat. Belegfotos einer
+Einreichung liest dann zusätzlich zur Texterkennung jedes Foto das Modell;
+seine Werte (Betrag, Datum, Anbieter, Belegart) gelten, die Texterkennung ist
+der Rückfall. Gesendet wird je Belegseite ein Bild, keine Diagnose wird
+abgefragt. Ohne bildfähiges Modell liest die Texterkennung (Tesseract) die
+Belege allein; ein Bildmodell ist keine Voraussetzung.
 
 ### LM Studio
 

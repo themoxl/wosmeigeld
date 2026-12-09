@@ -10,6 +10,11 @@ from worker.ai.task_orchestrator import drain_queue, recover_queues
 from worker.bank.runner import enqueue_due_fetches, fail_stale_bank_runs, run_bank_job
 from worker.broker import setup_broker
 from worker.contracts.orchestrator import run_reconcile, run_reconcile_all
+from worker.health_documents.chain import (
+    household_of_bank_run,
+    run_reimbursement_chain,
+    run_reimbursement_chain_all,
+)
 from worker.household_documents.orchestrator import (
     detect_health_backlog,
     enqueue_document_filing_due,
@@ -251,6 +256,33 @@ def reconcile_contracts(household_id: str) -> None:
     asyncio.run(run_reconcile(household_id))
 
 
+@dramatiq.actor(queue_name="finance", max_retries=1, time_limit=10 * 60 * 1000)
+def reconcile_reimbursements(household_id: str) -> None:
+    """Automatische Erstattungskette eines Haushalts (siehe
+    app/services/reimbursement_autochain.py): Belege der Einreichungen zu
+    Vorgaengen, Bescheide der Leistungsabrechnungen darauf, Gutschriften dazu.
+
+    Eingereiht nach jeder Auslese, jedem Import und Bankabruf und vom Knopf
+    "Jetzt abgleichen". Ein eigener Actor und keine Stufe der Auslese: die
+    Auslese haelt waehrenddessen ihre Sperre je Haushalt, und ein Fehler hier
+    darf keine gelesenen Belege zurueckrollen. Idempotent - der Teilindex auf
+    der Herkunft verhindert doppelte Vorgaenge, ein zweiter Versuch ist
+    unschaedlich."""
+    asyncio.run(run_reimbursement_chain(household_id))
+
+
+@dramatiq.actor(
+    queue_name="maintenance", max_retries=1, time_limit=30 * 60 * 1000,
+    periodic=cron("15 3 * * *"),
+)
+def reconcile_all_reimbursements() -> None:
+    """Taeglich 03:15: Erstattungskette ueber alle Haushalte mit Belegen.
+
+    Holt nach, was kein Anlass angestossen hat - etwa eine Gutschrift, die
+    nach dem letzten Lauf gebucht wurde."""
+    asyncio.run(run_reimbursement_chain_all())
+
+
 @dramatiq.actor(
     queue_name="maintenance", max_retries=1, time_limit=30 * 60 * 1000,
     periodic=cron("0 3 * * *"),
@@ -318,6 +350,10 @@ def run_bank_fetch(fetch_run_id: str) -> None:
     try:
         with job_span("run_bank_fetch", bank_fetch_run_id=fetch_run_id):
             asyncio.run(run_bank_job(fetch_run_id))
+        # Neue Gutschriften koennen Erstattungen sein: die Kette ordnet sie zu.
+        household_id = asyncio.run(household_of_bank_run(fetch_run_id))
+        if household_id is not None:
+            reconcile_reimbursements.send(str(household_id))
     finally:
         job_id_var.reset(token)
 

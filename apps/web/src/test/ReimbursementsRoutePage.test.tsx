@@ -92,6 +92,35 @@ vi.mock("../lib/reimbursementsApi", () => ({
     householdId,
     caseId,
   ],
+  getReimbursementOverview: vi.fn(async (_token: string, _household: string, year: number) => ({
+    year,
+    currency: "EUR",
+    submitted_minor: 0,
+    approved_minor: 0,
+    received_minor: 0,
+    own_share_minor: 0,
+    open_minor: 0,
+    unknown_amount_count: 0,
+    review_count: 0,
+    processing_count: 0,
+    suggestion_count: 0,
+    submissions: [],
+    patient_hints: [],
+  })),
+  listReimbursementSuggestions: vi.fn(async () => []),
+  reimbursementOverviewQueryKey: (householdId: string, year: number) => [
+    "reimbursement-overview",
+    householdId,
+    year,
+  ],
+  reimbursementSuggestionsQueryKey: (householdId: string) => [
+    "reimbursement-suggestions",
+    householdId,
+  ],
+  setReimbursementCaseReview: vi.fn(async () => ({})),
+  acceptReimbursementSuggestions: vi.fn(async () => ({ accepted: 1, failed: [] })),
+  rejectReimbursementSuggestion: vi.fn(async () => undefined),
+  chooseReimbursementPatients: vi.fn(async () => ({ created_person_ids: [], reverted_cases: 0 })),
 }));
 
 const people = [

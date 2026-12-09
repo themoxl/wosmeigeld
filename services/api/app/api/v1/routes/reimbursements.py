@@ -36,9 +36,12 @@ from app.schemas.reimbursement_folders import (
     ReimbursementFolderList,
 )
 from app.schemas.reimbursements import (
+    AutoRevert,
+    AutoRunQueued,
     BulkReimbursementMarkInput,
     BulkReimbursementMarkResult,
     CaseCandidate,
+    CaseReview,
     DocumentCaseLink,
     DocumentCaseLinkResult,
     DocumentCasePreview,
@@ -49,7 +52,10 @@ from app.schemas.reimbursements import (
     InsuredPersonCreate,
     MarkToCaseInput,
     MarkToCaseResult,
+    MatchSuggestion,
     OpenReimbursementMark,
+    PatientChoice,
+    PatientChoiceResult,
     ReimbursementBulkReprocess,
     ReimbursementCase,
     ReimbursementCaseCreate,
@@ -59,10 +65,14 @@ from app.schemas.reimbursements import (
     ReimbursementDocumentUpload,
     ReimbursementMark,
     ReimbursementMarkInput,
+    ReimbursementOverview,
     ReimbursementPayer,
     ReimbursementPayerCreate,
     ReimbursementSummary,
     RuleMarkWithdrawResult,
+    SuggestionAccept,
+    SuggestionAcceptResult,
+    SuggestionReject,
     TransactionAllocation,
     TransactionAllocationCreate,
     TransactionAllocationView,
@@ -74,6 +84,7 @@ from app.services import (
     reimbursement_folder_service,
     reimbursement_mark_service,
     reimbursement_service,
+    reimbursement_suggestions,
 )
 from app.services import (
     household_document_collection_service as collections,
@@ -81,6 +92,7 @@ from app.services import (
 from app.services import (
     household_document_dispatch as dispatch,
 )
+from app.services.worker_dispatch import enqueue_reimbursement_reconcile
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/reimbursements", tags=["reimbursements"])
@@ -120,13 +132,110 @@ async def create_payer(
     return await reimbursement_service.create_payer(db, household_id, payload)
 
 
+@router.post(
+    "/people/{person_id}/patients", response_model=PatientChoiceResult
+)
+async def choose_patients(
+    person_id: UUID,
+    payload: PatientChoice,
+    session_ctx: HouseholdEditorSession,
+    user: CurrentUser,
+    background_tasks: BackgroundTasks,
+) -> PatientChoiceResult:
+    """Antwort auf die Patientenkarte: alles hier lassen oder je Patient eine Person."""
+    db, household_id = session_ctx
+    result = await reimbursement_suggestions.choose_patients(
+        db, household_id, user.id, person_id, payload
+    )
+    if payload.mode == "split":
+        background_tasks.add_task(
+            enqueue_reimbursement_reconcile, household_id, context="patients_split"
+        )
+    return result
+
+
+@router.get("/overview", response_model=ReimbursementOverview)
+async def get_overview(
+    session_ctx: HouseholdSession,
+    year: int = Query(default_factory=lambda: date.today().year, ge=2000, le=2200),
+) -> ReimbursementOverview:
+    """Was eingereicht ist, was es enthielt, was erstattet wurde und was offen ist."""
+    db, household_id = session_ctx
+    return await reimbursement_suggestions.overview(db, household_id, year)
+
+
+@router.get("/suggestions", response_model=list[MatchSuggestion])
+async def list_suggestions(session_ctx: HouseholdSession) -> list[MatchSuggestion]:
+    """"Passt das zusammen?" - beim Lesen berechnet, nie gespeichert."""
+    db, household_id = session_ctx
+    return await reimbursement_suggestions.suggestions(db, household_id)
+
+
+@router.post("/suggestions/accept", response_model=SuggestionAcceptResult)
+async def accept_suggestions(
+    payload: SuggestionAccept,
+    session_ctx: HouseholdEditorSession,
+    user: CurrentUser,
+    background_tasks: BackgroundTasks,
+) -> SuggestionAcceptResult:
+    db, household_id = session_ctx
+    result = await reimbursement_suggestions.accept(db, household_id, user.id, payload)
+    # Ein angenommener Bescheid kann eine Auszahlung zuordenbar machen.
+    background_tasks.add_task(
+        enqueue_reimbursement_reconcile, household_id, context="suggestions_accepted"
+    )
+    return result
+
+
+@router.post("/suggestions/reject", status_code=status.HTTP_204_NO_CONTENT)
+async def reject_suggestion(
+    payload: SuggestionReject,
+    session_ctx: HouseholdEditorSession,
+    user: CurrentUser,
+    background_tasks: BackgroundTasks,
+) -> Response:
+    db, household_id = session_ctx
+    await reimbursement_suggestions.reject(db, household_id, user.id, payload)
+    # Ohne Kandidaten legt der naechste Lauf den Vorgang aus der Abrechnung an.
+    background_tasks.add_task(
+        enqueue_reimbursement_reconcile, household_id, context="suggestion_rejected"
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/auto/revert", status_code=status.HTTP_204_NO_CONTENT)
+async def revert_automatic_step(
+    payload: AutoRevert,
+    session_ctx: HouseholdEditorSession,
+    user: CurrentUser,
+) -> Response:
+    """Einen automatischen Schritt zuruecknehmen; die Kette wiederholt ihn nicht."""
+    db, household_id = session_ctx
+    await reimbursement_suggestions.revert(
+        db, household_id, user.id, case_id=payload.case_id, document_id=payload.document_id,
+        item_index=payload.item_index, allocation_id=payload.allocation_id,
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/auto/run", response_model=AutoRunQueued)
+async def run_automatic_chain(
+    session_ctx: HouseholdEditorSession, background_tasks: BackgroundTasks
+) -> AutoRunQueued:
+    """"Jetzt abgleichen": reiht die Kette im Worker ein, statt sie hier laufen zu lassen."""
+    _db, household_id = session_ctx
+    background_tasks.add_task(enqueue_reimbursement_reconcile, household_id, context="button")
+    return AutoRunQueued(queued=True)
+
+
 @router.get("/summary", response_model=ReimbursementSummary)
 async def get_summary(
     session_ctx: HouseholdSession,
     year: int = Query(default_factory=lambda: date.today().year, ge=2000, le=2200),
 ) -> ReimbursementSummary:
     db, household_id = session_ctx
-    return await reimbursement_service.get_summary(db, household_id, year)
+    summary = await reimbursement_service.get_summary(db, household_id, year)
+    return await reimbursement_suggestions.with_open_work(db, household_id, summary)
 
 
 @router.get("/cases", response_model=list[ReimbursementCase])
@@ -170,6 +279,20 @@ async def update_case(
 ) -> ReimbursementCase:
     db, household_id = session_ctx
     return await reimbursement_service.update_case(db, household_id, case_id, payload)
+
+
+@router.put("/cases/{case_id}/review", response_model=ReimbursementCase)
+async def review_case(
+    case_id: UUID,
+    payload: CaseReview,
+    session_ctx: HouseholdEditorSession,
+    user: CurrentUser,
+) -> ReimbursementCase:
+    """Pruefmatrix: Zeile abhaken oder wieder oeffnen, mit Vermerk."""
+    db, household_id = session_ctx
+    case = await reimbursement_service.get_case(db, household_id, case_id)
+    await reimbursement_suggestions.require_manage(db, case.person_id)
+    return await reimbursement_service.set_review(db, household_id, case_id, user.id, payload)
 
 
 @router.get("/documents", response_model=list[ReimbursementDocument])

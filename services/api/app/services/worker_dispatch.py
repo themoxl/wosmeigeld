@@ -27,13 +27,18 @@ if str(worker_dir) not in sys.path:
 
 from worker.actors import process_import as process_import_actor  # noqa: E402
 from worker.actors import reconcile_contracts as reconcile_contracts_actor  # noqa: E402
+from worker.actors import (  # noqa: E402
+    reconcile_reimbursements as reconcile_reimbursements_actor,
+)
 from worker.actors import run_bank_fetch as bank_fetch_actor  # noqa: E402
 
 __all__ = [
     "bank_fetch_actor",
     "enqueue_contract_reconcile",
+    "enqueue_reimbursement_reconcile",
     "process_import_actor",
     "reconcile_contracts_actor",
+    "reconcile_reimbursements_actor",
 ]
 
 
@@ -52,6 +57,24 @@ def enqueue_contract_reconcile(household_id: UUID, *, context: str) -> None:
     except Exception:
         logger.exception(
             "Vertragsabgleich konnte nicht eingereiht werden (%s, household_id=%s)",
+            context,
+            household_id,
+        )
+    # Neue Buchungen koennen Gutschriften einer Krankenversicherung sein.
+    enqueue_reimbursement_reconcile(household_id, context=context)
+
+
+def enqueue_reimbursement_reconcile(household_id: UUID, *, context: str) -> None:
+    """Reiht die Erstattungskette ein - wie oben ausserhalb der Request-Transaktion.
+
+    Die Kette laeuft im Worker, nie im Request: unter RLS saehe sie nur die
+    Personen dessen, der klickt, und legte fuer die anderen nichts an.
+    """
+    try:
+        reconcile_reimbursements_actor.send(str(household_id))
+    except Exception:
+        logger.exception(
+            "Erstattungskette konnte nicht eingereiht werden (%s, household_id=%s)",
             context,
             household_id,
         )

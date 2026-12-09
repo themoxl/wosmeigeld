@@ -7,6 +7,7 @@ abgeleitete Arbeitsansicht und nie die alleinige Quelle.
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.reimbursements import (
     CaseCandidate,
+    CaseReview,
     InsuredPerson,
     InsuredPersonCreate,
     ReimbursementCase,
@@ -54,7 +56,9 @@ _CASE_COLUMNS = """
   c.next_action_due, c.notes, c.version, c.created_at, c.updated_at,
   (select count(*) from reimbursement_documents d where d.case_id = c.id or exists
     (select 1 from reimbursement_document_links l where l.document_id = d.id
-      and l.case_id = c.id)) as document_count
+      and l.case_id = c.id)) as document_count,
+  c.patient_name, c.billed_source, c.origin_kind, c.origin_document_id,
+  c.origin_item_index, c.auto_managed, c.reviewed_at, c.review_note
 """
 
 
@@ -96,19 +100,22 @@ async def _event(
     details: dict[str, object] | None = None,
 ) -> None:
     # Bewusst nur fachliche, sanitierte Metadaten. Keine Diagnosen, Dokumenttexte
-    # oder freien Notizen in der Ereignistabelle.
+    # oder freien Notizen in der Ereignistabelle. Der Haushalt kommt aus der
+    # Vorgangszeile: der Worker setzt kein `app.household_id`, und der Default
+    # `current_household_id()` waere dort leer.
     await session.execute(
         text(
             "insert into health_case_events "
-            "(insured_person_id, case_id, event_type, summary, details) "
-            "values (:person_id, :case_id, :event_type, :summary, cast(:details as jsonb))"
+            "(household_id, insured_person_id, case_id, event_type, summary, details) "
+            "select c.household_id, :person_id, :case_id, :event_type, :summary, "
+            "cast(:details as jsonb) from health_expense_cases c where c.id = :case_id"
         ),
         {
             "person_id": str(person_id),
             "case_id": str(case_id),
             "event_type": event_type,
             "summary": summary,
-            "details": __import__("json").dumps(details or {}),
+            "details": json.dumps(details or {}),
         },
     )
 
@@ -289,8 +296,27 @@ async def create_case(
     session: AsyncSession,
     household_id: UUID,
     payload: ReimbursementCaseCreate,
+    *,
+    origin: dict[str, Any] | None = None,
+    billed_source: str = "manual",
 ) -> ReimbursementCase:
+    """Legt einen Vorgang an.
+
+    `origin` = {document_id, item_index, kind}: nur die automatische Kette setzt
+    es; der Vorgang gilt dann als `auto_managed`, bis jemand ihn von Hand aendert.
+    `billed_source = "unknown"` erlaubt Betrag 0 als "noch offen".
+    """
     values = payload.model_dump()
+    if values["billed_minor"] == 0 and billed_source != "unknown" and origin is not None:
+        billed_source = "unknown"
+    values["billed_source"] = billed_source
+    if origin is not None:
+        values.update({
+            "origin_document_id": str(origin["document_id"]),
+            "origin_item_index": int(origin.get("item_index", -1)),
+            "origin_kind": origin["kind"],
+            "auto_managed": True,
+        })
     values["overall_status"] = _derive_overall_status(values)
     values["household_id"] = str(household_id)
     values["insured_person_id"] = str(payload.insured_person_id)
@@ -324,7 +350,16 @@ async def update_case(
     household_id: UUID,
     case_id: UUID,
     payload: ReimbursementCaseUpdate,
+    *,
+    by_user: bool = True,
+    billed_source: str | None = None,
 ) -> ReimbursementCase:
+    """Aendert einen Vorgang.
+
+    `by_user=False` heisst: die automatische Kette oder eine Bestaetigung aendert
+    ihn. Jede andere Aenderung nimmt dem Vorgang `auto_managed` - die Kette nimmt
+    ihn dann nie mehr zurueck. Ein von Hand gesetzter Betrag ist `manual`.
+    """
     current = await _require_case(session, household_id, case_id, for_update=True)
     changes = payload.model_dump(exclude_unset=True, exclude={"clear_fields"})
     for field in payload.clear_fields:
@@ -333,6 +368,12 @@ async def update_case(
         return ReimbursementCase(**current._mapping)
     if "reimbursed_minor" in changes:
         changes["cash_verification_required"] = False
+    if by_user:
+        changes["auto_managed"] = False
+    if billed_source is not None:
+        changes["billed_source"] = billed_source
+    elif by_user and "billed_minor" in changes:
+        changes["billed_source"] = "manual"
 
     state = dict(current._mapping)
     state.update(changes)
@@ -358,6 +399,27 @@ async def update_case(
         "Erstattungsvorgang aktualisiert",
         {"fields": sorted(changes)},
     )
+    return await get_case(session, household_id, case_id)
+
+
+async def set_review(
+    session: AsyncSession, household_id: UUID, case_id: UUID, user_id: UUID,
+    payload: CaseReview,
+) -> ReimbursementCase:
+    """Abhaken und Vermerk einer Zeile der Pruefmatrix.
+
+    Kein Bearbeiten des Vorgangs: Status und Betraege bleiben, wie sie sind.
+    Eine abgehakte Zeile nimmt die Kette aber nie mehr zurueck.
+    """
+    await _require_case(session, household_id, case_id, for_update=True)
+    note = (payload.note or "").strip() or None
+    await session.execute(text(
+        "update health_expense_cases set reviewed_at = case when :checked then "
+        "coalesce(reviewed_at, now()) end, reviewed_by = case when :checked then "
+        "coalesce(reviewed_by, cast(:user_id as uuid)) end, review_note = :note, "
+        "updated_at = now() where id = :case_id and household_id = :household_id"
+    ), {"checked": payload.checked, "user_id": str(user_id), "note": note,
+        "case_id": str(case_id), "household_id": str(household_id)})
     return await get_case(session, household_id, case_id)
 
 
@@ -536,9 +598,15 @@ async def case_candidates(
             continue
         if number and case_number and number != case_number:
             continue
-        person_match = _person_name_match(str(data.get("person_name") or ""), row.person_name)
-        if person_match is False:
+        # Ein Kind unter dem Traeger ist kein Widerspruch; nur ein am Vorgang
+        # schon bekannter anderer Patient schliesst ihn aus.
+        person_match = _person_name_match(
+            str(data.get("person_name") or ""), row.patient_name or row.person_name
+        )
+        if person_match is False and row.patient_name:
             continue
+        if person_match is False:
+            person_match = None
         if amount:
             score += amount[0]
             evidence.append(amount[1])
@@ -688,10 +756,19 @@ async def transaction_candidates(
 async def create_allocation(
     session: AsyncSession,
     household_id: UUID,
-    user_id: UUID,
+    user_id: UUID | None,
     case_id: UUID,
     payload: TransactionAllocationCreate,
+    *,
+    source: str = "manual",
+    confidence: float = 1.0,
+    evidence: dict[str, Any] | None = None,
 ) -> TransactionAllocation:
+    """Ordnet eine Bankbuchung einem Vorgang zu.
+
+    Von Hand: `source="manual"` und der Nutzer bestaetigt. Die automatische Kette
+    ordnet mit `source="rule"`, einer Begruendung in `evidence` und ohne Nutzer zu.
+    """
     case = await _require_case(session, household_id, case_id, for_update=True)
     # Serialisiert auch Zuordnungen derselben Bankbuchung zu verschiedenen
     # Rechnungen, bevor der Datenbank-Trigger die verbleibende Summe prueft.
@@ -709,9 +786,10 @@ async def create_allocation(
                 text(
                     "insert into health_transaction_allocations "
                     "(household_id, insured_person_id, case_id, submission_id, transaction_id, "
-                    "allocation_type, amount_minor, source, confidence, confirmed_by) values "
-                    "(:household_id, :person_id, :case_id, :submission_id, :transaction_id, "
-                    ":allocation_type, :amount_minor, 'manual', 1.0, :user_id) "
+                    "allocation_type, amount_minor, source, confidence, evidence, confirmed_by) "
+                    "values (:household_id, :person_id, :case_id, :submission_id, "
+                    ":transaction_id, :allocation_type, :amount_minor, :source, :confidence, "
+                    "cast(:evidence as jsonb), :user_id) "
                     "returning id, case_id, submission_id, transaction_id, allocation_type, "
                     "amount_minor, source, confidence, evidence, confirmed_by, created_at"
                 ),
@@ -723,7 +801,10 @@ async def create_allocation(
                     "transaction_id": str(payload.transaction_id),
                     "allocation_type": payload.allocation_type,
                     "amount_minor": payload.amount_minor,
-                    "user_id": str(user_id),
+                    "source": source,
+                    "confidence": confidence,
+                    "evidence": json.dumps(evidence or {}, ensure_ascii=False),
+                    "user_id": str(user_id) if user_id else None,
                 },
             )
         ).one()

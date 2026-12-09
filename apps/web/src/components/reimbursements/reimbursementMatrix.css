@@ -1,0 +1,371 @@
+/* Prüfmatrix der Erstattungen: Tabelle links, Beleg und Abrechnung rechts. */
+
+.reimbursement-matrix {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.reimbursement-matrix-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.reimbursement-matrix-header h2 {
+  margin: 0;
+  font-family: var(--font-heading);
+}
+
+.reimbursement-matrix-header p {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-secondary);
+}
+
+.reimbursement-matrix-progress {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 12rem;
+  text-align: right;
+}
+
+.reimbursement-matrix-progress-bar {
+  display: block;
+  height: 0.375rem;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(
+    to right,
+    var(--color-positive) var(--progress, 0%),
+    var(--color-border) var(--progress, 0%)
+  );
+}
+
+.reimbursement-matrix-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.reimbursement-matrix-totals div {
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.reimbursement-matrix-totals dt {
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.reimbursement-matrix-totals dd {
+  margin: var(--space-1) 0 0;
+  font-family: var(--font-mono);
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.reimbursement-matrix-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.reimbursement-matrix-toolbar input[type="search"] {
+  flex: 1 1 14rem;
+  max-width: 22rem;
+}
+
+.reimbursement-matrix-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.reimbursement-matrix-filters button,
+.reimbursement-matrix-views button {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.reimbursement-matrix-filters button span {
+  margin-left: var(--space-1);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.reimbursement-matrix-filters button.is-active,
+.reimbursement-matrix-views button[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-muted);
+}
+
+.reimbursement-matrix-views button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.reimbursement-matrix-split {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(22rem, 4fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.reimbursement-matrix-scroll {
+  overflow: auto;
+  max-height: 70vh;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.reimbursement-matrix-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.875rem;
+}
+
+.reimbursement-matrix-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-raised);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.reimbursement-matrix-table td {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: top;
+}
+
+.reimbursement-matrix-table .is-money {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.reimbursement-matrix-table .is-check {
+  width: 2.25rem;
+  text-align: center;
+}
+
+.reimbursement-matrix-table .is-negative {
+  color: var(--color-warning-strong);
+}
+
+.reimbursement-matrix-group th {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-background);
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.reimbursement-matrix-row {
+  cursor: pointer;
+}
+
+.reimbursement-matrix-row:hover td {
+  background: var(--color-surface-raised);
+}
+
+.reimbursement-matrix-row:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.reimbursement-matrix-row.is-selected td {
+  background: var(--color-accent-muted);
+}
+
+.reimbursement-matrix-row.is-reviewed td:not(.is-check) {
+  color: var(--color-text-secondary);
+}
+
+.reimbursement-matrix-receipt {
+  min-width: 12rem;
+}
+
+.reimbursement-matrix-receipt strong,
+.reimbursement-matrix-receipt span,
+.reimbursement-matrix-receipt em {
+  display: block;
+}
+
+.reimbursement-matrix-receipt span,
+.reimbursement-matrix-receipt em {
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.reimbursement-matrix-unknown {
+  color: var(--color-warning);
+  font-family: var(--font-ui);
+}
+
+.reimbursement-matrix-table tfoot th,
+.reimbursement-matrix-table tfoot td {
+  position: sticky;
+  bottom: 0;
+  padding: var(--space-2);
+  border-top: 2px solid var(--color-border);
+  background: var(--color-surface-raised);
+  font-weight: 600;
+  text-align: left;
+}
+
+.reimbursement-matrix-status {
+  display: inline-block;
+  padding: 0.125rem var(--space-2);
+  border-radius: 999px;
+  background: var(--color-border);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+p.reimbursement-matrix-status {
+  display: block;
+  border-radius: var(--radius-sm);
+  white-space: normal;
+}
+
+.reimbursement-matrix-status.is-settled,
+.reimbursement-matrix-status.is-expected {
+  background: var(--color-positive-muted);
+}
+
+.reimbursement-matrix-status.is-partial,
+.reimbursement-matrix-status.is-own,
+.reimbursement-matrix-status.is-open {
+  background: var(--color-highlight-muted);
+}
+
+.reimbursement-matrix-status.is-refused {
+  background: var(--color-warning-muted);
+}
+
+.reimbursement-matrix-status.is-waiting {
+  background: var(--reimbursement-processing-muted, var(--color-border));
+}
+
+.reimbursement-matrix-auto {
+  display: inline-block;
+  margin-left: var(--space-1);
+  padding: 0 var(--space-1);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+}
+
+.reimbursement-matrix-detail {
+  position: sticky;
+  top: var(--space-3);
+  display: grid;
+  gap: var(--space-3);
+  max-height: calc(100vh - 2 * var(--space-3));
+  overflow: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.reimbursement-matrix-detail header {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.reimbursement-matrix-detail header strong,
+.reimbursement-matrix-detail header span {
+  display: block;
+}
+
+.reimbursement-matrix-detail header span,
+.reimbursement-matrix-why {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.reimbursement-matrix-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.reimbursement-matrix-viewer {
+  min-height: 20rem;
+}
+
+.reimbursement-matrix-match,
+.reimbursement-matrix-hint {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-highlight);
+  border-radius: var(--radius-md);
+  background: var(--color-highlight-muted);
+}
+
+.reimbursement-matrix-match p,
+.reimbursement-matrix-hint p {
+  margin: 0;
+}
+
+.reimbursement-matrix-match div,
+.reimbursement-matrix-hint div,
+.reimbursement-matrix-review div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.reimbursement-matrix-review {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.reimbursement-matrix-review label {
+  display: grid;
+  gap: var(--space-1);
+  font-size: 0.8125rem;
+}
+
+.reimbursement-matrix-error {
+  margin: 0;
+  color: var(--color-warning-strong);
+}
+
+.reimbursement-matrix-empty {
+  padding: var(--space-4);
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+@media (max-width: 1100px) {
+  .reimbursement-matrix-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .reimbursement-matrix-detail {
+    position: static;
+    max-height: none;
+  }
+}
