@@ -97,8 +97,10 @@ STALE_AFTER_MINUTES = 20
 # nennt (Sekunden), und die Untergrenze gegen zu eiliges Fragen.
 # finanzblick aktualisiert Konten selbst; ist der letzte Stand aelter als
 # das, sagt der Abruf es dazu (sonst sieht "keine neuen Buchungen" aus wie
-# "es gab keine").
-FINANZBLICK_STALE_AFTER = timedelta(days=3)
+# "es gab keine"). Mit eingeschalteter automatischer Umsatzabfrage fragt
+# finanzblick mehrmals am Tag bei der Bank nach - einen Tag ohne heisst, sie
+# laeuft nicht und Neues kommt erst, wenn jemand die finanzblick-App oeffnet.
+FINANZBLICK_STALE_AFTER = timedelta(days=1)
 _DEFAULT_FIRST_POLL = 5
 _DEFAULT_NEXT_POLL = 3
 _MIN_POLL = 2
@@ -857,21 +859,23 @@ async def _stage_statement(
 async def _retire_open_run(import_run_id: UUID, household_id: UUID) -> None:
     """Den bisher offenen Abruf-Import ersetzen.
 
-    Nie uebernommen: weg damit (Zeilen per Kaskade). Teilweise uebernommen:
-    das Uebernommene bleibt mit seiner Herkunft stehen, der ungepruefte Rest
-    faellt weg - er liegt im neuen Abruf erneut zur Pruefung vor."""
+    Nichts entschieden: weg damit (Zeilen per Kaskade). Teilweise entschieden:
+    Uebernommenes bleibt mit seiner Herkunft stehen, ebenso als Dublette
+    Bestaetigtes - daran erkennt der naechste Abruf dieselbe Zeile wieder,
+    statt erneut zu fragen. Der ungepruefte Rest faellt weg, er liegt im
+    neuen Abruf erneut zur Pruefung vor."""
     session_factory = get_session_factory()
     async with session_factory() as session:
-        committed = (
+        decided = (
             await session.execute(
                 text(
                     "select count(*) from import_rows where import_run_id = :id "
-                    "and status = 'committed'"
+                    "and status in ('committed', 'skipped')"
                 ),
                 {"id": str(import_run_id)},
             )
         ).scalar_one()
-        if int(committed) == 0:
+        if int(decided) == 0:
             await session.execute(
                 text(
                     "delete from import_runs where id = :id and household_id = :household_id "
@@ -883,7 +887,7 @@ async def _retire_open_run(import_run_id: UUID, household_id: UUID) -> None:
             await session.execute(
                 text(
                     "delete from import_rows where import_run_id = :id "
-                    "and status <> 'committed'"
+                    "and status not in ('committed', 'skipped')"
                 ),
                 {"id": str(import_run_id)},
             )
@@ -951,26 +955,26 @@ async def _run_fetch(
 
 async def _conclude_fetch(job: _Job, conn: _Connection, entries: list[dict[str, Any]]) -> None:
     """Abschluss eines Umsatzabrufs: Meldung, Ergebnis, Push."""
-    new_total = sum(int(e.get("new", 0)) + int(e.get("transfers", 0))
-                    + int(e.get("possible_duplicates", 0)) for e in entries)
+    fresh = sum(int(e.get("new", 0)) + int(e.get("transfers", 0)) for e in entries)
+    possible = sum(int(e.get("possible_duplicates", 0)) for e in entries)
+    new_total = fresh + possible
     failed = [e for e in entries if e.get("error")]
     stale = [e for e in entries if e.get("warning")]
     await _execute(
         "update bank_connections set last_success_at = now(), updated_at = now() where id = :id",
         {"id": str(conn.id)},
     )
-    if new_total == 0:
-        message = "Keine neuen Buchungen."
-    elif new_total == 1:
-        message = "1 Buchung zum Prüfen unter Importe."
-    else:
-        message = f"{new_total} Buchungen zum Prüfen unter Importe."
+    found = _review_phrase(fresh, possible)
+    message = f"{found} zum Prüfen unter Importe." if found else "Keine neuen Buchungen."
     if failed:
-        message += f" Bei {len(failed)} Konto/Konten ging das Einlesen schief."
+        message += f" Bei {_accounts_phrase(len(failed))} ging das Einlesen schief."
     if stale:
+        # Sonst sieht "keine neuen Buchungen" aus, als gaebe es keine: der
+        # Abruf holt nur, was finanzblick schon von der Bank geholt hat.
         message += (
-            f" Hinweis: finanzblick hat {len(stale)} Konto/Konten zuletzt nicht aktualisiert – "
-            "bitte dort einmal öffnen."
+            f" Hinweis: finanzblick hat {_accounts_phrase(len(stale))} zuletzt nicht bei der "
+            "Bank aktualisiert – Neues kommt erst, wenn finanzblick es holt. In der "
+            "finanzblick-App aktualisieren, dann erneut abrufen."
         )
     await _finish(
         job, "failed" if failed and len(failed) == len(entries) else "completed", message,
@@ -981,9 +985,24 @@ async def _conclude_fetch(job: _Job, conn: _Connection, entries: list[dict[str, 
             conn.household_id,
             None,
             "Neue Buchungen zum Prüfen",
-            f"{conn.label}: {new_total} neue Buchung(en) aus dem Bankabruf.",
+            f"{conn.label}: {found} aus dem Bankabruf.",
             {"type": "bank_fetch", "connection_id": str(conn.id)},
         )
+
+
+def _accounts_phrase(count: int) -> str:
+    return "1 Konto" if count == 1 else f"{count} Konten"
+
+
+def _review_phrase(fresh: int, possible: int) -> str:
+    """"3 neue Buchungen und 2 mögliche Dubletten" - getrennt, weil eine
+    mögliche Dublette meist schon gebucht ist und nur bestaetigt werden will."""
+    parts = []
+    if fresh:
+        parts.append("1 neue Buchung" if fresh == 1 else f"{fresh} neue Buchungen")
+    if possible:
+        parts.append("1 mögliche Dublette" if possible == 1 else f"{possible} mögliche Dubletten")
+    return " und ".join(parts)
 
 
 # ---------- finanzblick --------------------------------------------------------
@@ -1009,8 +1028,9 @@ def _finanzblick_warning(account: FinanzblickAccount, now: datetime) -> str | No
         )
     if account.updated_at is not None and now - account.updated_at > FINANZBLICK_STALE_AFTER:
         return (
-            f"finanzblick hat dieses Konto seit {account.updated_at:%d.%m.%Y} nicht "
-            "aktualisiert – ist dort die automatische Umsatzabfrage an?"
+            f"finanzblick hat dieses Konto seit {account.updated_at:%d.%m.%Y} nicht bei der "
+            "Bank aktualisiert – in der finanzblick-App aktualisieren oder dort die "
+            "automatische Umsatzabfrage einschalten."
         )
     return None
 

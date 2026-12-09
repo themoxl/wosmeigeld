@@ -881,6 +881,41 @@ describe("Importzentrum › Bankabruf", () => {
     );
   });
 
+  it("sagt, wann zuletzt abgerufen wurde und wo finanzblick hinterherhängt", async () => {
+    const several = severalAccounts();
+    renderImports({
+      overview: overviewWith({
+        ...several,
+        accounts: several.accounts.map((link) =>
+          link.id === "link-3"
+            ? {
+                ...link,
+                source_updated_at: "2026-12-06T21:00:00Z",
+                source_warning: "finanzblick hat dieses Konto seit 06.12.2026 nicht aktualisiert.",
+              }
+            : { ...link, source_updated_at: "2026-12-09T10:00:00Z" },
+        ),
+        latest_run: bankRun({
+          status_message: "16 mögliche Dubletten zum Prüfen unter Importe.",
+          finished_at: "2026-12-09T11:44:49Z",
+        }),
+      }),
+    });
+    expect(await screen.findByText(/^Letzter Abruf: 09\.12\.2026/)).toBeInTheDocument();
+    const group = await screen.findByRole("group", { name: "Konten für diesen Abruf" });
+    const card = within(group)
+      .getByRole("checkbox", { name: /^Kreditkarte/ })
+      .closest("label");
+    const behind = within(card as HTMLElement).getByText(/Stand bei finanzblick: .* – veraltet$/);
+    expect(behind).toHaveClass("bank-warning");
+    const giro = within(group)
+      .getByRole("checkbox", { name: /^Girokonto/ })
+      .closest("label");
+    expect(within(giro as HTMLElement).getByText(/^Stand bei finanzblick: /)).not.toHaveClass(
+      "bank-warning",
+    );
+  });
+
   it("ruft nur die gewählten Konten ab", async () => {
     const fetchMock = renderImports({ overview: overviewWith(severalAccounts()) });
     await userEvent.click(await screen.findByRole("checkbox", { name: /^Girokonto/ }));

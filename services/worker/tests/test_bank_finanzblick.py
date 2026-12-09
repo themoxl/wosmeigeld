@@ -415,3 +415,151 @@ async def test_a_saved_column_profile_applies_to_every_fetch() -> None:
     assert (row.payee_raw, row.purpose, row.amount_minor) == (
         "Stadtwerke Muster", "Lastschrift Strom", -8000,
     )
+
+
+# ---------- Bestaetigte Dubletten ------------------------------------------------
+
+
+async def _card_purchases(household_id: uuid.UUID, account_id: uuid.UUID,
+                          *purchases: tuple[date, int, str]) -> None:
+    """Schon gebuchte Kartenumsaetze, wie sie aus dem Bank-CSV kommen: Haendler
+    als Empfaenger, nichtssagender Zweck."""
+    for day, amount, merchant in purchases:
+        await _sql(
+            "insert into transactions (household_id, account_id, booked_date, amount_minor, "
+            "currency, payee_label, purpose_raw, source) values (:h, :a, :d, :amount, 'EUR', "
+            ":payee, 'EINZUGSERMAECHTIGUNG', 'import')",
+            {"h": str(household_id), "a": str(account_id), "d": day, "amount": amount,
+             "payee": merchant},
+        )
+
+
+async def _fetch(household_id: uuid.UUID, connection_id: uuid.UUID,
+                 fake: FakeFinanzblick) -> Any:
+    run_id = await _run(household_id, connection_id, "fetch")
+    await runner.run_bank_job(run_id, finanzblick_factory=fake.factory)
+    run = await _run_row(run_id)
+    assert run.status == "completed", run.status_message
+    return run
+
+
+async def _open_import(account_id: uuid.UUID) -> uuid.UUID | None:
+    rows = await _sql("select open_import_run_id from bank_connection_accounts "
+                      "where account_id = :a", {"a": str(account_id)})
+    value = rows[0].open_import_run_id
+    return uuid.UUID(str(value)) if value else None
+
+
+async def _confirm_duplicates(import_run_id: uuid.UUID, *purposes: str) -> None:
+    """Wie "Ist eine Dublette" in der Pruefung (mark_import_row_skipped samt
+    maybe_complete_run)."""
+    for purpose in purposes:
+        await _sql("update import_rows set status = 'skipped' where import_run_id = :r "
+                   "and status = 'duplicate_possible' and purpose like :p",
+                   {"r": str(import_run_id), "p": f"{purpose}%"})
+    await _sql("update import_runs set status = 'completed', completed_at = now() "
+               "where id = :r and not exists (select 1 from import_rows where import_run_id = :r "
+               "and status in ('new', 'transfer_candidate', 'duplicate_possible'))",
+               {"r": str(import_run_id)})
+
+
+async def _card_setup(fake: FakeFinanzblick) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
+    household_id, account_id, connection_id = await _setup(fake)
+    await _sql("update bank_connection_accounts set account_id = :a where connection_id = :c "
+               "and label = 'Kreditkartenkonto'", {"a": str(account_id), "c": str(connection_id)})
+    return household_id, account_id, connection_id
+
+
+def _card_export(*purchases: tuple[date, str, str]) -> bytes:
+    """finanzblick laesst den Empfaenger leer und schreibt den Haendler an den
+    Anfang des Zwecks: gegen die gebuchte Zeile nur eine moegliche Dublette."""
+    return csv_rows(CARD_IBAN, *(
+        (day.strftime("%d.%m.%Y"), amount, "", f"{merchant} EUR {amount[1:]} Umsatz vom Montag")
+        for day, amount, merchant in purchases
+    ))
+
+
+async def test_a_confirmed_duplicate_does_not_come_back_with_the_next_fetch() -> None:
+    day = date.today() - timedelta(days=2)
+    fake = FakeFinanzblick(exports={"acc-card": _card_export((day, "-7,99", "Muster Versand"))})
+    household_id, account_id, connection_id = await _card_setup(fake)
+    await _card_purchases(household_id, account_id, (day, -799, "Muster Versand  LUX"))
+
+    first = await _fetch(household_id, connection_id, fake)
+    assert first.status_message == "1 mögliche Dublette zum Prüfen unter Importe."
+    staged = await _open_import(account_id)
+    assert staged is not None
+    await _confirm_duplicates(staged, "Muster Versand")
+
+    second = await _fetch(household_id, connection_id, fake)
+    assert second.status_message == "Keine neuen Buchungen."
+    assert second.result["to_review"] == 0
+    assert await _open_import(account_id) is None
+    # Die Entscheidung bleibt stehen, auch fuer den uebernaechsten Abruf.
+    third = await _fetch(household_id, connection_id, fake)
+    assert third.result["to_review"] == 0
+    assert await _sql("select 1 from import_rows where import_run_id = :r "
+                      "and status = 'skipped'", {"r": str(staged)})
+
+
+async def test_a_partly_reviewed_import_keeps_its_confirmed_duplicates() -> None:
+    day = date.today() - timedelta(days=2)
+    fake = FakeFinanzblick(exports={"acc-card": _card_export(
+        (day, "-7,99", "Muster Versand"), (day, "-9,99", "Baeckerei Beispiel"),
+    )})
+    household_id, account_id, connection_id = await _card_setup(fake)
+    await _card_purchases(household_id, account_id, (day, -799, "Muster Versand  LUX"),
+                          (day, -999, "Baeckerei Beispiel  DEU"))
+
+    first = await _fetch(household_id, connection_id, fake)
+    assert first.status_message == "2 mögliche Dubletten zum Prüfen unter Importe."
+    staged = await _open_import(account_id)
+    assert staged is not None
+    # Nur eine bestaetigt, die andere liegt noch offen - dann kommt der
+    # naechste Abruf und ersetzt den offenen Import.
+    await _confirm_duplicates(staged, "Muster Versand")
+
+    second = await _fetch(household_id, connection_id, fake)
+    assert second.status_message == "1 mögliche Dublette zum Prüfen unter Importe."
+    replacement = await _open_import(account_id)
+    assert replacement is not None and replacement != staged
+    rows = await _sql("select status, purpose from import_rows where import_run_id = :r "
+                      "order by row_number", {"r": str(replacement)})
+    assert [(row.status, row.purpose.split()[0]) for row in rows] == [
+        ("duplicate_exact", "Muster"), ("duplicate_possible", "Baeckerei"),
+    ]
+    old = await _sql("select r.status, count(x.id) as rows from import_runs r "
+                     "left join import_rows x on x.import_run_id = r.id where r.id = :r "
+                     "group by r.status", {"r": str(staged)})
+    assert [(row.status, row.rows) for row in old] == [("completed", 1)]
+
+
+async def test_a_confirmed_duplicate_counts_only_while_its_booking_exists() -> None:
+    day = date.today() - timedelta(days=2)
+    fake = FakeFinanzblick(exports={"acc-card": _card_export((day, "-7,99", "Muster Versand"))})
+    household_id, account_id, connection_id = await _card_setup(fake)
+    await _card_purchases(household_id, account_id, (day, -799, "Muster Versand  LUX"))
+    await _fetch(household_id, connection_id, fake)
+    staged = await _open_import(account_id)
+    assert staged is not None
+    await _confirm_duplicates(staged, "Muster Versand")
+
+    # Die Buchung, deren Dublette die Zeile war, ist weg: dann ist sie neu.
+    await _sql("update transactions set is_archived = true where account_id = :a",
+               {"a": str(account_id)})
+    again = await _fetch(household_id, connection_id, fake)
+    assert again.status_message == "1 neue Buchung zum Prüfen unter Importe."
+
+
+def test_the_message_tells_new_bookings_from_possible_duplicates() -> None:
+    assert runner._review_phrase(0, 0) == ""
+    assert runner._review_phrase(1, 0) == "1 neue Buchung"
+    assert runner._review_phrase(3, 16) == "3 neue Buchungen und 16 mögliche Dubletten"
+    assert runner._review_phrase(0, 1) == "1 mögliche Dublette"
+
+
+def test_finanzblick_a_day_behind_is_mentioned() -> None:
+    now = datetime.now(UTC)
+    behind = FinanzblickAccount("a", GIRO_IBAN, "12030000", "Kontokorrent", "Giro",
+                                now - timedelta(hours=30), False, False)
+    assert "finanzblick-App aktualisieren" in (runner._finanzblick_warning(behind, now) or "")

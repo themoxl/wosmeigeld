@@ -188,7 +188,14 @@ Für beide Wege gilt:
 - **Nichts wird automatisch gebucht.** Jeder Abruf legt je Konto einen
   gewöhnlichen Import an, der unter Importe geprüft und übernommen wird –
   mit derselben Dubletten- und Umbuchungserkennung wie beim Datei-Import.
-  Bringt ein Abruf nichts Neues, entsteht kein Import.
+  Bringt ein Abruf nichts Neues, entsteht kein Import. Jeder Abruf holt einige
+  Tage zurück; eine Zeile, die in der Prüfung schon als Dublette bestätigt
+  wurde, erkennt er wieder und fragt nicht noch einmal.
+- **Über finanzblick kommt nur, was finanzblick schon hat.** Die Karte im
+  Importzentrum zeigt je Konto den „Stand bei finanzblick“; hat finanzblick
+  ein Konto seit über einem Tag nicht bei der Bank aktualisiert, ist er als
+  veraltet markiert und der Abruf sagt es dazu. Dann in der finanzblick-App
+  aktualisieren oder dort die automatische Umsatzabfrage einschalten.
 - **Passwort, PIN und Kontodaten** liegen nur verschlüsselt in der Datenbank
   (AES-GCM, Schlüssel aus `SUPABASE_JWT_SECRET`); die Oberfläche zeigt sie nie
   und von der IBAN nur die letzten vier Ziffern. Wer Zugriff auf Server und

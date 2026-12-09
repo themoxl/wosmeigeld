@@ -111,6 +111,7 @@ function BankFetchRow({
   onReview: (importRunId: string) => void;
 }) {
   const request = useRequestBankFetch(connection.id);
+  const { formatDateTime } = useFormatDate();
   // Abgewaehlt statt gewaehlt: ein Konto, das spaeter dazukommt, ist ohne
   // Zutun dabei - wie beim geplanten Abruf.
   const [deselected, setDeselected] = useState<ReadonlySet<string>>(new Set());
@@ -155,6 +156,11 @@ function BankFetchRow({
             ) : (
               <span className="import-muted">Noch kein Abruf</span>
             ))}
+          {/* Ohne Zeitpunkt sieht ein Abruf, der nach drei Sekunden dasselbe
+              meldet wie der davor, aus, als sei nichts passiert. */}
+          {!active && run?.kind === "fetch" && run.finished_at && (
+            <span className="import-muted">Letzter Abruf: {formatDateTime(run.finished_at)}</span>
+          )}
           {partial.length > 0 && (
             <span className="import-muted">
               Abgerufen wurde nur:{" "}
@@ -275,10 +281,13 @@ function FetchAccounts({
             : "noch nicht abgerufen"}
         </span>
         {/* finanzblick aktualisiert das Konto selbst - neuer als dessen Stand
-            kann kein Abruf sein. */}
+            kann kein Abruf sein. Haengt finanzblick hinterher, ist der Stand
+            als Warnung markiert (den Grund nennt der Abruf oben), sonst sucht
+            man den Fehler beim Abruf. */}
         {link.source_updated_at && (
-          <span className="import-muted">
+          <span className={link.source_warning?.trim() ? "bank-warning" : "import-muted"}>
             Stand bei finanzblick: {formatDateTime(link.source_updated_at)}
+            {link.source_warning?.trim() ? " – veraltet" : ""}
           </span>
         )}
       </span>

@@ -345,6 +345,30 @@ async def _stage_transactions(
             for row in res
         ]
 
+    # Schon einmal als Dublette bestaetigte Zeilen (status 'skipped'). Der
+    # Bankabruf holt jedes Mal einige Tage zurueck, dieselbe Zeile kommt also
+    # wieder - mit gleichem Fingerabdruck im selben Konto ist sie entschieden
+    # und fragt nicht noch einmal. Nur solange die Buchung, deren Dublette sie
+    # ist, noch im Konto steht: ist die weg, gilt die Entscheidung nicht mehr.
+    confirmed_duplicates: dict[str, str] = {}
+    if account_id is not None:
+        res_skipped = await session.execute(
+            text(
+                "select r.fingerprint, r.duplicate_of_transaction_id from import_rows r "
+                "join import_runs ir on ir.id = r.import_run_id "
+                "join transactions t on t.id = r.duplicate_of_transaction_id "
+                "where ir.account_id = :account_id and r.status = 'skipped' "
+                "and r.fingerprint is not null "
+                "and t.account_id = :account_id and not t.is_archived "
+                "order by r.created_at"
+            ),
+            {"account_id": str(account_id)},
+        )
+        for row in res_skipped:
+            confirmed_duplicates.setdefault(
+                str(row.fingerprint), str(row.duplicate_of_transaction_id)
+            )
+
     other_txs = []
     other_params: dict[str, object] = {"household_id": str(household_id)}
     if account_id:
@@ -385,9 +409,14 @@ async def _stage_transactions(
         fp = compute_fingerprint(
             target_acc_id, tx.booked_date, tx.amount_minor, tx.payee_raw, tx.purpose
         )
-        c_res = classify_row(tx, fp, target_acc_id, existing_txs, other_txs)
-        st = c_res.status
-        dup_id = c_res.duplicate_of_transaction_id
+        confirmed_of = confirmed_duplicates.get(fp)
+        dup_id: str | None
+        if confirmed_of is not None:
+            st, dup_id = "duplicate_exact", confirmed_of
+        else:
+            c_res = classify_row(tx, fp, target_acc_id, existing_txs, other_txs)
+            st = c_res.status
+            dup_id = c_res.duplicate_of_transaction_id
 
         if st == "new":
             new_count += 1
