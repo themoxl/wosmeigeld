@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 from uuid import UUID
 
@@ -48,6 +49,10 @@ def validate_decision(case: ReimbursementCase, data: dict[str, Any]) -> int:
     if data.get("billed_minor") is not None and int(data["billed_minor"]) != case.billed_minor:
         raise HTTPException(status_code=422, detail="statement_case_amount_mismatch")
     number = data.get("invoice_number")
+    # Eine kurze laufende Nummer ("01") ist die Belegnummer der Abrechnungszeile,
+    # keine Rechnungsnummer - sie darf keinen Bescheid blockieren.
+    if number and re.fullmatch(r"\d{1,3}", str(number).strip()):
+        number = None
     if number and number != data.get("statement_number") and case.invoice_number \
             and reimbursement_service._invoice_key(str(number)) != \
             reimbursement_service._invoice_key(case.invoice_number):

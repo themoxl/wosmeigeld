@@ -300,6 +300,24 @@ def test_zero_is_a_decision_and_wrong_invoice_preview_is_rejected(env: dict[str,
     assert get_case(env, other)["decision_status"] == "none"
 
 
+def test_belegnummer_der_abrechnungszeile_ist_keine_rechnungsnummer(env: dict[str, Any]) -> None:
+    # Die Kasse nummeriert ihre Zeilen ("01"); gelesen als Rechnungsnummer darf
+    # das die Zuordnung zu einer Rechnung mit echter Nummer nicht blockieren.
+    case = invoice(env, "2601/7754/00647")
+    items = [{"person_name": "Anna Muster", "invoice_number": "01", "billed_minor": 40000,
+              "approved_minor": 12500}]
+    response = link(env, statement(env, approved=12500, items=items), case, item_index=0)
+    assert response.status_code == 200, response.text
+    assert response.json()["case"]["expected_minor"] == 12500
+    # Eine echte, andere Rechnungsnummer blockiert weiterhin.
+    other = invoice(env, "R-200")
+    items[0]["invoice_number"] = "R-100"
+    response = link(env, statement(env, approved=12500, items=items), other,
+                    item_index=0)
+    assert response.status_code == 422
+    assert response.json()["detail"] == "statement_case_number_mismatch"
+
+
 def test_linked_item_source_survives_correction_and_cannot_be_removed(env: dict[str, Any]) -> None:
     case = invoice(env, "R-101", 20000)
     items = [{"person_name": "Anna Muster", "invoice_number": number, "billed_minor": 20000,
