@@ -436,15 +436,19 @@ async def reprocess_all_documents(
                 "update reimbursement_documents set processing_status = 'queued', "
                 "error_code = null, error_message = null, updated_at = now() "
                 "where household_id = :household_id "
-                "and processing_status not in ('queued', 'extracting') returning id"
+                "and processing_status not in ('queued', 'extracting') "
+                "returning id, created_at"
             ),
             {"household_id": str(household_id)},
         )
     ).all()
     if not rows:
         return ReimbursementBulkReprocess(queued=0, task_id=None)
+    # Mit dem aeltesten beginnen: der Lauf geht danach ohnehin der Reihe nach,
+    # und so ist ein Original gelesen, bevor seine Kopie dran ist.
+    first = min(rows, key=lambda row: (row.created_at, str(row.id)))
     task_id = await enqueue_extraction_task(
-        session, household_id, user_id, UUID(str(rows[0].id))
+        session, household_id, user_id, UUID(str(first.id))
     )
     return ReimbursementBulkReprocess(queued=len(rows), task_id=task_id)
 

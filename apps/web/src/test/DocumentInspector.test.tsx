@@ -52,13 +52,13 @@ function extraction(warnings: unknown[]): DocumentExtraction {
   };
 }
 
-function renderInspector(warnings: unknown[]) {
+function renderInspector(warnings: unknown[], overrides: Partial<DocumentExtraction> = {}) {
   return render(
     <MemoryRouter>
       <DocumentInspector
         document={document}
         personName="Anna"
-        extraction={extraction(warnings)}
+        extraction={{ ...extraction(warnings), ...overrides }}
         extractionLoading={false}
         extractionError={null}
         fileUrl={null}
@@ -123,6 +123,23 @@ describe("DocumentInspector – Warnungen", () => {
     expect(
       within(item!).getByRole("link", { name: "Reasoning unter Einstellungen › KI umstellen" }),
     ).toBeInTheDocument();
+  });
+
+  it("meldet bei einer bestaetigten Lesung das Erhalten der Werte nicht als Warnung", () => {
+    const base = extraction([]);
+    renderInspector(["previous_confirmation_preserved", "field_unverified:invoice_date"], {
+      confirmed_data: { ...base.structured_data, provider_name: "Praxis Korrigiert" },
+      confirmed_at: "2026-08-04T09:00:00Z",
+    });
+    expect(screen.getByText("Bereits bestätigt")).toBeInTheDocument();
+    const items = warningList();
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent("Für dieses Feld fehlt ein eindeutiger Nachweis");
+  });
+
+  it("nennt das Erhalten bestaetigter Werte, solange die Lesung offen ist", () => {
+    renderInspector(["previous_confirmation_preserved"]);
+    expect(warningList()[0]).toHaveTextContent("Deine bestätigten Korrekturen wurden erhalten.");
   });
 
   it("nennt einen unbekannten Schluessel nicht ohne Erklaerung", () => {

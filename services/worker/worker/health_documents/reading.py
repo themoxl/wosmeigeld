@@ -25,6 +25,11 @@ MAX_EDGE = 5000
 OCR_DPI = 300
 CROP_DPI = 400
 MIN_CONFIDENCE = 70.0
+# Leerseiten-Pruefung: Anteil dunkler Pixel bei dieser Kantenlaenge. Deckblaetter
+# aus Versicherungsportalen liegen gemessen unter 0,5 %, Textseiten ab rund 1,7 %.
+BLANK_EDGE = 1000
+BLANK_INK_SHARE = 0.01
+_INK_LEVEL = 160
 
 
 def unrotate_box(box: tuple[float, ...], rotation: int) -> tuple[float, float, float, float]:
@@ -161,6 +166,36 @@ def native_pages(content: bytes, mime_type: str) -> list[PageReading]:
                 warnings, int(page.rotation), page.cropbox.width, page.cropbox.height,
             ))
     return result
+
+
+def ink_share(content: bytes, mime_type: str, number: int) -> float:
+    """Anteil dunkler Pixel einer Seite - ohne Text zu lesen."""
+    if mime_type == "application/pdf":
+        with PDF.open(stream=content, filetype="pdf") as document:
+            page = document[number - 1]
+            zoom = BLANK_EDGE / max(page.rect.width, page.rect.height, 1)
+            pixmap = page.get_pixmap(matrix=PDF.Matrix(zoom, zoom),
+                                     colorspace=fitz.csGRAY, alpha=False)
+            image = Image.frombytes("L", (pixmap.width, pixmap.height), pixmap.samples)
+    else:
+        with Image.open(io.BytesIO(content)) as original:
+            image = ImageOps.exif_transpose(original).convert("L")
+        image.thumbnail((BLANK_EDGE, BLANK_EDGE))
+    histogram = image.histogram()
+    total = sum(histogram)
+    return sum(histogram[:_INK_LEVEL]) / total if total else 0.0
+
+
+def looks_blank(content: bytes, mime_type: str, number: int) -> bool:
+    """Leerseite, Deckblatt mit blassem Logo, leere Rueckseite.
+
+    Nur zusammen mit einer leeren Texterkennung aussagekraeftig: eine Seite mit
+    wenig, aber lesbarem Text hat Woerter und kommt hier nie an.
+    """
+    try:
+        return ink_share(content, mime_type, number) < BLANK_INK_SHARE
+    except Exception:
+        return False
 
 
 def _command(

@@ -239,3 +239,97 @@ async def test_real_tesseract_reads_scanned_and_mixed_documents() -> None:
         fields = _deterministic_fields(reading.marked_text([pages[-1]]))
         assert fields["approved_minor"] == 25000
         assert len(fields["items"]) == 2
+
+
+def _cover_and_letter(*, ink: bool = False) -> bytes:
+    """Seite 1 ohne Text (leer oder mit grosser dunkler Flaeche), Seite 2 digital."""
+    with fitz.open() as result:
+        cover = result.new_page()
+        if ink:
+            cover.draw_rect(fitz.Rect(50, 100, 545, 400), color=(0, 0, 0), fill=(0, 0, 0))
+        else:
+            # Ein blasses Logo wie auf den Deckblaettern der Portal-Exporte.
+            cover.draw_rect(fitz.Rect(60, 60, 140, 80), color=(0.6, 0.6, 0.6),
+                            fill=(0.7, 0.7, 0.7))
+        letter = result.new_page()
+        for index, line in enumerate(LINES):
+            letter.insert_text((50, 60 + index * 30), line, fontsize=12)
+        return bytes(result.tobytes())
+
+
+async def _read_with_empty_ocr(content: bytes) -> tuple[list[reading.PageReading], list[str]]:
+    empty = reading.PageReading(1, [], "ocr", ["ocr_text_empty"])
+    with (patch.object(reading, "languages_for", return_value="deu"),
+          patch.object(reading, "ocr_page", return_value=empty) as ocr,
+          patch("worker.health_documents.processor._tesseract_binary", return_value="fake")):
+        result = await _read_pages(content, "application/pdf", None,
+                                   AsyncMock(), AsyncMock(return_value=False))
+    assert [call.args[2] for call in ocr.call_args_list] == [1]
+    return result
+
+
+async def test_blank_cover_page_is_no_finding() -> None:
+    content = _cover_and_letter()
+    assert reading.ink_share(content, "application/pdf", 1) < reading.BLANK_INK_SHARE
+    assert reading.ink_share(content, "application/pdf", 2) > 0
+    pages, warnings = await _read_with_empty_ocr(content)
+    assert warnings == []
+    assert pages[0].method == "blank"
+    assert pages[1].method == "pdf_text"
+
+
+async def test_unreadable_page_with_content_still_warns() -> None:
+    content = _cover_and_letter(ink=True)
+    assert reading.ink_share(content, "application/pdf", 1) > reading.BLANK_INK_SHARE
+    pages, warnings = await _read_with_empty_ocr(content)
+    assert "ocr_text_empty:1" in warnings
+    assert "vision_unavailable:1" in warnings
+    assert pages[0].method == "sparse"
+
+
+def test_unknown_document_type_of_the_rule_is_no_conflict() -> None:
+    rule = _deterministic_fields("Praxis Beispiel\nDr. med. Muster\n10,00")
+    assert rule["document_type"] == "unknown"
+    _, _, warnings = _validated_fields(rule, {"document_type": "prescription"})
+    assert not any(warning.startswith("field_conflict") for warning in warnings)
+
+
+async def test_letterhead_guess_is_no_provider_conflict() -> None:
+    # Auf Scans ist die erste Briefkopfzeile oft ein Eingangsstempel.
+    rule = _deterministic_fields(
+        "Eingang Musterkasse Poststelle\nRechnung\nRechnungsdatum: 10.10.2026\n"
+        "Gesamtbetrag: 100,00"
+    )
+    assert rule["provider_name"] == "Eingang Musterkasse Poststelle"
+    model = {"provider_name": "Praxis Beispiel", "document_type": "invoice", "confidence": 1}
+    fields, _, warnings = _validated_fields(rule, model)
+    assert fields["provider_name"] == "Praxis Beispiel"
+    assert not any(warning.startswith("field_conflict") for warning in warnings)
+    pages = [reading.PageReading(1, [reading.Word("Praxis", (0.1, 0.1, 0.2, 0.12)),
+                                     reading.Word("Beispiel", (0.21, 0.1, 0.3, 0.12))],
+                                 "pdf_text")]
+    evidence, _ = await _field_evidence(b"synthetic", "application/pdf", fields, rule, model,
+        {"provider_name"}, pages, AsyncMock(), AsyncMock(return_value=False))
+    assert evidence["provider_name"]["conflict"] is False
+    assert evidence["provider_name"]["rule_locations"] == []
+
+
+async def test_single_statement_item_is_verified_away_from_its_anchor() -> None:
+    words = [reading.Word("Ihre", (0.1, 0.1, 0.15, 0.12), line=(1, 0, 1)),
+             reading.Word("Rechnung", (0.16, 0.1, 0.25, 0.12), line=(1, 0, 1)),
+             reading.Word("120,00", (0.26, 0.1, 0.32, 0.12), line=(1, 0, 1)),
+             reading.Word("Erstattung", (0.1, 0.5, 0.2, 0.52), line=(2, 0, 1)),
+             reading.Word("100,00", (0.6, 0.5, 0.66, 0.52), line=(2, 0, 1)),
+             reading.Word("40,00", (0.6, 0.6, 0.66, 0.62), line=(3, 0, 1))]
+    pages = [reading.PageReading(1, words, "pdf_text")]
+    single = {"items": [{"billed_minor": 12000, "approved_minor": 10000}]}
+    evidence, warnings = await _field_evidence(b"synthetic", "application/pdf", single,
+        single, None, set(), pages, AsyncMock(), AsyncMock(return_value=False))
+    assert warnings == []
+    assert evidence["items.0.approved_minor"]["locations"][0]["box"][1] == 0.5
+    # Bei mehreren Positionen bleibt die Zeile Pflicht.
+    several = {"items": [{"billed_minor": 12000, "approved_minor": 10000},
+                         {"billed_minor": 5000, "approved_minor": 4000}]}
+    _, warnings = await _field_evidence(b"synthetic", "application/pdf", several,
+        several, None, set(), pages, AsyncMock(), AsyncMock(return_value=False))
+    assert "field_unverified:items.0.approved_minor" in warnings

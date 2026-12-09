@@ -46,7 +46,7 @@ from worker.health_documents import reading, vocabulary
 StageCallback = Callable[[str, str], Awaitable[None]]
 CancelCallback = Callable[[], Awaitable[bool]]
 # 1.3: Modellaufruf ueber den KI-Kern, Dokumenttext ungekuerzt.
-_EXTRACTOR_VERSION = "health-documents/2.0"
+_EXTRACTOR_VERSION = "health-documents/2.1"
 _SCHEMA_VERSION = "reimbursement-document/2.0"
 # llm_calls.stage dieses Modellaufrufs.
 _LLM_STAGE = "health_document_extract"
@@ -644,6 +644,12 @@ async def _read_pages(content: bytes, mime_type: str, context: _ModelContext | N
                     extracted.method = "mixed"
                 pages[index] = extracted
                 continue
+            # Deckblatt oder leere Rueckseite: nichts zu lesen, also auch kein
+            # Befund und kein Bildmodell. Portal-Exporte haben so ein Blatt vorn.
+            if await asyncio.to_thread(reading.looks_blank, content, mime_type, page.number):
+                if not page.words:
+                    page.method = "blank"
+                continue
             warnings.append(f"ocr_text_empty:{page.number}")
         except RuntimeError as exc:
             warnings.append(f"{exc}:{page.number}")
@@ -697,7 +703,7 @@ async def _field_evidence(content: bytes, mime_type: str, fields: dict[str, Any]
         locations = reading.field_locations(value, key, pages)
         rule = deterministic.get(key)
         candidate = _model_value(model.get(key)) if model else None
-        conflict = rule is not None and candidate is not None and rule != candidate
+        conflict = model is not None and _fields_conflict(key, rule, model.get(key))
         native_value = native_fields.get(key) if native_fields else None
         if key in critical and native_value is not None and native_value != value:
             warnings.append(f"text_ocr_conflict:{key}")
@@ -797,7 +803,10 @@ async def _field_evidence(content: bytes, mime_type: str, fields: dict[str, Any]
                 nearby = [entry for entry in locations
                           if entry["page_number"] == anchor["page_number"] and
                           abs(entry["box"][1] - anchor["box"][1]) < 0.02]
-                locations = nearby
+                # Die Zeile trennt nur Positionen voneinander. Bei einer einzigen
+                # ist der Wert auch belegt, wenn der Anker auf eine andere Stelle
+                # mit demselben Betrag fiel (Einleitungssatz, Summenzeile).
+                locations = nearby or (locations if len(fields["items"]) == 1 else [])
             uncertain = any(entry["confidence"] is not None
                             and entry["confidence"] < reading.MIN_CONFIDENCE
                             for entry in locations)
@@ -932,6 +941,25 @@ def _model_value(value: Any) -> Any:
     return value
 
 
+def _fields_conflict(key: str, rule_value: Any, model_value: Any) -> bool:
+    """Widersprechen sich Textregel und KI bei diesem Feld wirklich?
+
+    "unknown" ist keine Einordnung, sondern das Fehlen einer - auf beiden
+    Seiten. Der Anbieter steht gar nicht zur Wahl: die Regel nimmt nur die
+    erste Briefkopfzeile, und auf gescannten Belegen ist das ein Stempel des
+    Versicherers, ein Formularkopf oder OCR-Rauschen. Dass die KI dort einen
+    anderen Namen liest, ist der Normalfall und kein Befund.
+    """
+    if key == "provider_name":
+        return False
+    model_value = _model_value(model_value)
+    if key in {"invoice_number", "statement_number"} and isinstance(model_value, str):
+        model_value = _normalized_number(model_value)
+    if rule_value is None or model_value is None or rule_value == model_value:
+        return False
+    return not (key == "document_type" and "unknown" in {rule_value, model_value})
+
+
 def _normalized_number(value: str) -> str:
     """Ziffernblöcke zusammenziehen: "25 00 00001" -> "250000001".
 
@@ -1011,17 +1039,11 @@ def _validated_fields(
                         if isinstance(item, dict)]
             if financial_rows(deterministic["items"]) != financial_rows(model["items"]):
                 warnings.append("field_conflict:items")
-        for key in ("document_type", "person_name", "provider_name", "invoice_number",
+        for key in ("document_type", "person_name", "invoice_number",
                     "invoice_date", "billed_minor",
                     "approved_minor", "expected_minor", "reimbursed_minor",
                     "statement_number", "statement_date", "submission_date", "external_reference"):
-            rule_value = deterministic.get(key)
-            model_value = _model_value(model.get(key))
-            if key in {"invoice_number", "statement_number"} and isinstance(model_value, str):
-                model_value = _normalized_number(model_value)
-            if key == "document_type" and model_value == "unknown":
-                continue
-            if rule_value is not None and model_value is not None and rule_value != model_value:
+            if _fields_conflict(key, deterministic.get(key), model.get(key)):
                 warnings.append(f"field_conflict:{key}")
         for key in ("invoice_date", "statement_date"):
             if deterministic.get(key) is None and model.get(key) is not None \
@@ -1137,28 +1159,96 @@ def _semantic_fingerprint(fields: dict[str, Any]) -> str | None:
     return hashlib.sha256(json.dumps(identity, sort_keys=True).encode("utf-8")).hexdigest()
 
 
+@dataclass(frozen=True)
+class _Confirmation:
+    data: dict[str, Any]
+    confirmed_by: UUID | None
+    confirmed_at: datetime | None
+
+
+async def _previous_confirmation(
+    session: AsyncSession, household_id: UUID, document_id: UUID
+) -> _Confirmation | None:
+    """Die zuletzt bestaetigten Werte eines Belegs samt Bestaetigung.
+
+    Eine neue Lesung traegt die Werte als previous_confirmed_data weiter; wer
+    und wann bestaetigt hat, steht an der Zeile mit confirmed_at. Ein
+    gespeichertes JSON-null ist keine Bestaetigung.
+    """
+    row = (
+        await session.execute(
+            text(
+                "select coalesce(e.confirmed_data, e.previous_confirmed_data) as data, "
+                "c.confirmed_by, c.confirmed_at "
+                "from document_extractions e "
+                "left join lateral (select x.confirmed_by, x.confirmed_at "
+                "  from document_extractions x where x.document_id = e.document_id "
+                "  and x.household_id = e.household_id and x.confirmed_at is not null "
+                "  order by x.created_at desc limit 1) c on true "
+                "where e.document_id = :id and e.household_id = :household_id "
+                "and jsonb_typeof(coalesce(e.confirmed_data, e.previous_confirmed_data)) "
+                "= 'object' "
+                "order by e.created_at desc limit 1"
+            ),
+            {"id": str(document_id), "household_id": str(household_id)},
+        )
+    ).first()
+    if row is None or not isinstance(row.data, dict):
+        return None
+    return _Confirmation(
+        row.data,
+        UUID(str(row.confirmed_by)) if row.confirmed_by else None,
+        row.confirmed_at,
+    )
+
+
 async def _duplicate_of(
     session: AsyncSession,
     household_id: UUID,
     person_id: UUID,
     document_id: UUID,
     fingerprint: str | None,
+    *,
+    confirmed: bool = False,
 ) -> str | None:
+    """Der Beleg, dessen Duplikat dieser ist - oder keiner.
+
+    Ein Beleg, der selbst noch auf seine Lesung wartet, taugt nicht als
+    Original: sein Fingerabdruck stammt von der Lesung davor, und sein Urteil
+    faellt erst, wenn er dran ist. Sonst erklaerte "Alle neu auswerten" das
+    Original zum Duplikat seiner eigenen, gerade mit eingereihten Kopie.
+    Aelter als dieser darf er dabei sein - dann ist er das Original, auch wenn
+    die Kopie in diesem Lauf zuerst gelesen wird.
+
+    Ein Beleg mit Bestaetigung (confirmed) weicht nur einem aelteren, der
+    selbst bestaetigt ist. Einer Kopie, einem ungeprueften oder einem juengeren
+    Beleg nimmt eine neue Lesung die Bestaetigung nicht weg.
+    """
     if fingerprint is None:
         return None
     row = (
         await session.execute(
             text(
-                "select id from reimbursement_documents where household_id = :household_id "
-                "and insured_person_id = :person_id and semantic_fingerprint = :fingerprint "
-                "and id <> :document_id and processing_status <> 'duplicate' "
-                "order by created_at limit 1"
+                "select o.id from reimbursement_documents o "
+                "join reimbursement_documents d on d.id = :document_id "
+                "and d.household_id = o.household_id "
+                "where o.household_id = :household_id "
+                "and o.insured_person_id = :person_id "
+                "and o.semantic_fingerprint = :fingerprint "
+                "and o.id <> d.id and o.processing_status <> 'duplicate' "
+                "and case when :confirmed "
+                "  then o.processing_status = 'confirmed' "
+                "       and (o.created_at, o.id) < (d.created_at, d.id) "
+                "  else o.processing_status not in ('queued', 'extracting') "
+                "       or (o.created_at, o.id) < (d.created_at, d.id) end "
+                "order by o.created_at, o.id limit 1"
             ),
             {
                 "household_id": str(household_id),
                 "person_id": str(person_id),
                 "fingerprint": fingerprint,
                 "document_id": str(document_id),
+                "confirmed": confirmed,
             },
         )
     ).first()
@@ -1359,22 +1449,18 @@ async def process_queued_documents(
                     warnings.append("document_person_mismatch")
             if warnings:
                 confidence = min(confidence, 0.49)
-            previous = (
-                await session.execute(
-                    text("select coalesce(confirmed_data, previous_confirmed_data) as data "
-                         "from document_extractions where document_id = :id "
-                         "and household_id = :household_id "
-                         "and coalesce(confirmed_data, previous_confirmed_data) is not null "
-                         "order by created_at desc limit 1"),
-                    {"id": str(document_id), "household_id": str(household_id)},
-                )
-            ).first()
+            previous = await _previous_confirmation(session, household_id, document_id)
             previous_data = previous.data if previous is not None else None
-            if previous_data:
+            if previous is not None:
                 warnings.append("previous_confirmation_preserved")
+            # Der Fingerabdruck kommt immer aus der Lesung, auch wenn bestaetigte
+            # Werte gelten: dieselbe Datei, spaeter noch einmal heruntergeladen,
+            # liest sich genauso - nur so wird sie als Duplikat erkannt, auch wenn
+            # an den bestaetigten Werten von Hand etwas berichtigt wurde.
             fingerprint = _semantic_fingerprint(fields)
             duplicate_of = await _duplicate_of(
-                session, household_id, person_id, document_id, fingerprint
+                session, household_id, person_id, document_id, fingerprint,
+                confirmed=previous is not None,
             )
             if duplicate_of is not None:
                 warnings = [*warnings, "semantic_duplicate"]
@@ -1383,16 +1469,23 @@ async def process_queued_documents(
                 and created_by is not None
                 and _auto_confirmable(fields, warnings, confidence)
             )
+            # Eine neue Lesung nimmt keine Bestaetigung zurueck: die bestaetigten
+            # Werte gelten weiter, die Lesung liegt daneben zum Vergleich. Wer
+            # sie uebernehmen will, bestaetigt erneut.
+            kept = previous is not None and duplicate_of is None
             extraction_status = "needs_review"
             await session.execute(
                 text(
                     "insert into document_extractions "
                     "(household_id, insured_person_id, document_id, extractor_version, "
                     "schema_version, model_name, status, confidence, structured_data, "
-                    "field_evidence, validation_warnings, previous_confirmed_data) "
+                    "field_evidence, validation_warnings, previous_confirmed_data, "
+                    "confirmed_data, confirmed_by, confirmed_at) "
                     "select household_id, insured_person_id, id, :extractor_version, "
                     ":schema_version, :model_name, :status, :confidence, cast(:data as jsonb), "
-                    "cast(:evidence as jsonb), cast(:warnings as jsonb), cast(:previous as jsonb) "
+                    "cast(:evidence as jsonb), cast(:warnings as jsonb), "
+                    "cast(:previous as jsonb), cast(:confirmed as jsonb), :confirmed_by, "
+                    "case when :kept then coalesce(cast(:confirmed_at as timestamptz), now()) end "
                     "from reimbursement_documents where id = :document_id "
                     "and household_id = :household_id"
                 ),
@@ -1405,6 +1498,12 @@ async def process_queued_documents(
                     "data": json.dumps(fields, ensure_ascii=False),
                     "evidence": json.dumps(evidence, ensure_ascii=False),
                     "previous": json.dumps(previous_data, ensure_ascii=False),
+                    "confirmed": json.dumps(previous_data, ensure_ascii=False) if kept else None,
+                    "confirmed_by": str(previous.confirmed_by)
+                    if kept and previous is not None and previous.confirmed_by else None,
+                    "kept": kept,
+                    "confirmed_at": previous.confirmed_at if kept and previous is not None
+                    else None,
                     "warnings": json.dumps(warnings, ensure_ascii=False),
                     "document_id": str(document_id),
                     "household_id": str(household_id),
@@ -1419,8 +1518,12 @@ async def process_queued_documents(
                     "updated_at = now() where id = :document_id and household_id = :household_id"
                 ),
                 {
-                    "status": "duplicate" if duplicate_of else "needs_review",
-                    "document_type": fields["document_type"],
+                    "status": "duplicate" if duplicate_of
+                    else "confirmed" if kept else "needs_review",
+                    "document_type": (
+                        (previous_data or {}).get("document_type") or "unknown"
+                        if kept else fields["document_type"]
+                    ),
                     "confidence": confidence,
                     "fingerprint": fingerprint,
                     "message": (
@@ -1437,6 +1540,12 @@ async def process_queued_documents(
                     "document_duplicate", "Beleg ist inhaltlich schon erfasst und wird übersprungen"
                 )
                 duplicates += 1
+            elif kept:
+                await report_stage(
+                    "document_kept",
+                    "Bestätigte Werte bleiben, die neue Lesung liegt zum Vergleich bereit",
+                )
+                confirmed += 1
             else:
                 if takeover and created_by is not None:
                     takeover = await _auto_confirm(

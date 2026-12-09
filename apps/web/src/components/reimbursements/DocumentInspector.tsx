@@ -392,8 +392,12 @@ function ExtractionForm({
     });
   };
 
-  const warnings = extraction.validation_warnings ?? [];
   const confirmed = extraction.confirmed_at != null;
+  // Dass bestätigte Werte bleiben, sagen bei einer bestätigten Lesung schon
+  // das Kennzeichen und der Vergleich - als Warnung wäre es falscher Alarm.
+  const warnings = (extraction.validation_warnings ?? []).filter(
+    (warning) => !(confirmed && warning === "previous_confirmation_preserved"),
+  );
 
   return (
     <form className="reimbursement-inspector-form" onSubmit={submit}>

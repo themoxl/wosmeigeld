@@ -164,6 +164,18 @@ Gesundheitsbelegen dorthin; die Karte „Mit KI aufräumen“ weist vor dem Star
 darauf hin. Der Seitentext bleibt gespeichert, weil Viewer, Suche und erneute
 Erkennung ihn brauchen.
 
+Die Auslese in Erstattungen überspringt leere Seiten, etwa das Deckblatt eines
+Portal-Exports, ohne Befund. Einen Widerspruch zwischen Textregel und KI meldet
+sie nur, wo die Regel einen belastbaren Wert hat; die erste Briefkopfzeile als
+Anbieter und ein unbekannter Dokumenttyp gehören nicht dazu. „Neu auswerten“
+und „Alle neu auswerten“ nehmen keine Bestätigung zurück: die bestätigten Werte
+gelten weiter, die neue Lesung steht zum Vergleich daneben, und wer sie
+übernehmen will, bestätigt erneut. Ob ein Beleg ein Duplikat ist, entscheidet
+die Lesung, nicht die bestätigten Werte: dieselbe Rechnung, später noch einmal
+heruntergeladen, bleibt ein Duplikat, auch wenn am Original von Hand etwas
+berichtigt wurde. Ein bestätigter Beleg weicht dabei nur einem älteren, der
+selbst bestätigt ist – nie seiner eigenen Kopie.
+
 „Aus Erstattungen entfernen“ nimmt Auslese und Vorgangsbezug weg, das Original
 bleibt privat im DMS und wird nicht erneut automatisch übernommen. „Zuordnung
 aufheben“ macht es wieder zu einem allgemeinen Dokument; das geht erst, wenn
