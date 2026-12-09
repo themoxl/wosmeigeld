@@ -114,6 +114,23 @@ export function formatShortDate(date: Date | string): string {
   return shortDayFormatter.format(toDate(date));
 }
 
+const numericDateFormatter = new Intl.DateTimeFormat("de-DE", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
+/**
+ * Numerisches Datum mit Jahr, z. B. "05.12.2026" - fuer Nebenzeilen, in denen
+ * das Datum hinter weiteren Angaben steht (Bankabruf: "abgerufen bis
+ * 05.12.2026" nach Kontoname und IBAN). Der ausgeschriebene Monat aus
+ * formatDueDate() braeche dort um, und ohne Jahr (formatShortDate) waere ein
+ * lange nicht abgerufenes Konto nicht zu erkennen.
+ */
+export function formatNumericDate(date: Date | string): string {
+  return numericDateFormatter.format(toDate(date));
+}
+
 /**
  * Ob ein Vertrag am Referenzdatum noch nicht begonnen hat: dieselbe Regel wie
  * `starts_on > today` in services/api/app/services/contract_service.py

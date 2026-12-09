@@ -180,6 +180,11 @@ auf einem von zwei Wegen:
 
 Für beide Wege gilt:
 
+- **Abgerufen wird, was zugeordnet ist.** Ein Bankkonto ist dabei, sobald es
+  einem Konto der App zugeordnet ist und den Haken „abrufen“ hat. Der tägliche
+  Abruf holt immer alle diese Konten. Im Importzentrum (und in der App) steht
+  je Verbindung, welche das sind; mit den Haken dort lässt sich ein einzelner
+  Abruf auf bestimmte Konten beschränken, etwa nur die Kreditkarte.
 - **Nichts wird automatisch gebucht.** Jeder Abruf legt je Konto einen
   gewöhnlichen Import an, der unter Importe geprüft und übernommen wird –
   mit derselben Dubletten- und Umbuchungserkennung wie beim Datei-Import.

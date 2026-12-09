@@ -1510,18 +1510,24 @@ export function updateBankAccountLink(
  * Stoesst einen Durchlauf an (202): "fetch" = Umsaetze jetzt abrufen (Editor
  * oder Owner), "setup" = Einrichtung erneut versuchen bzw. Kontenliste neu
  * laden (nur Owner). 409, wenn schon einer laeuft oder die Einrichtung fehlt.
+ *
+ * `accountLinkIds` (nur "fetch"): nur diese Bankkonten abrufen. Ohne Angabe
+ * holt der Server alle, die zum Abruf eingerichtet sind.
  */
 export function requestBankRun(
   token: string,
   householdId: string,
   connectionId: string,
   kind: BankRunKind,
+  accountLinkIds?: string[] | null,
 ): Promise<BankFetchRun> {
   return apiFetch<BankFetchRun>(`/v1/bank-connections/${connectionId}/runs`, {
     token,
     householdId,
     method: "POST",
-    body: JSON.stringify({ kind }),
+    body: JSON.stringify(
+      accountLinkIds?.length ? { kind, account_link_ids: accountLinkIds } : { kind },
+    ),
   });
 }
 

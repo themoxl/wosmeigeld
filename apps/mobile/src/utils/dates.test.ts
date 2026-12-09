@@ -2,6 +2,7 @@
 import {
   formatDueDate,
   formatMonthLabel,
+  formatNumericDate,
   formatShortDate,
   formatTransactionDayLabel,
   isContractNotStarted,
@@ -58,6 +59,16 @@ describe("formatShortDate", () => {
 
   it("endet auf einen Punkt - Aufrufer duerfen keinen zweiten anhaengen", () => {
     expect(formatShortDate(new Date(2026, 11, 24)).endsWith(".")).toBe(true);
+  });
+});
+
+describe("formatNumericDate", () => {
+  it("formatiert einen ISO-Tag zweistellig mit Jahr", () => {
+    expect(formatNumericDate("2026-12-05")).toBe("05.12.2026");
+  });
+
+  it("nimmt denselben Kalendertag wie parseIsoDate, nicht UTC-Mitternacht", () => {
+    expect(formatNumericDate("2026-01-01")).toBe("01.01.2026");
   });
 });
 

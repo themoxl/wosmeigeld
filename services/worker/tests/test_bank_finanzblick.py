@@ -217,10 +217,13 @@ async def _connection(household_id: uuid.UUID, user_id: uuid.UUID,
     return connection_id
 
 
-async def _run(household_id: uuid.UUID, connection_id: uuid.UUID, kind: str) -> uuid.UUID:
-    rows = await _sql("insert into bank_fetch_runs (household_id, connection_id, kind) "
-                      "values (:h, :c, :k) returning id",
-                      {"h": str(household_id), "c": str(connection_id), "k": kind})
+async def _run(household_id: uuid.UUID, connection_id: uuid.UUID, kind: str,
+               link_ids: list[uuid.UUID] | None = None) -> uuid.UUID:
+    rows = await _sql("insert into bank_fetch_runs (household_id, connection_id, kind, "
+                      "account_link_ids) values (:h, :c, :k, cast(:links as uuid[])) "
+                      "returning id",
+                      {"h": str(household_id), "c": str(connection_id), "k": kind,
+                       "links": [str(link_id) for link_id in link_ids] if link_ids else None})
     return uuid.UUID(str(rows[0].id))
 
 
@@ -289,6 +292,39 @@ async def test_fetch_lays_out_the_export_for_review() -> None:
     assert await _sql("select 1 from transactions where account_id = :a",
                       {"a": str(account_id)}) == []
     assert fake.logins == 2 and fake.logouts == 2
+
+
+async def test_fetch_can_be_limited_to_chosen_accounts() -> None:
+    fake = FakeFinanzblick()
+    household_id, account_id, connection_id = await _setup(fake)
+    card_account = uuid.uuid4()
+    await _sql("insert into accounts (id, household_id, name, account_type) "
+               "values (:id, :h, 'Kreditkarte', 'checking')",
+               {"id": str(card_account), "h": str(household_id)})
+    links: dict[str, uuid.UUID] = {}
+    for label, target in (("Kontokorrent", account_id), ("Kreditkartenkonto", card_account)):
+        rows = await _sql(
+            "update bank_connection_accounts set account_id = :a where connection_id = :c "
+            "and label = :label returning id",
+            {"a": str(target), "c": str(connection_id), "label": label},
+        )
+        links[label] = uuid.UUID(str(rows[0].id))
+
+    run_id = await _run(household_id, connection_id, "fetch",
+                        link_ids=[links["Kreditkartenkonto"]])
+    await runner.run_bank_job(run_id, finanzblick_factory=fake.factory)
+
+    run = await _run_row(run_id)
+    assert run.status == "completed", run.status_message
+    # Beide Konten sind zugeordnet, geholt wird nur das gewaehlte.
+    assert [call[0] for call in fake.export_calls] == ["acc-card"]
+    assert [entry["bank_account_id"] for entry in run.result["accounts"]] == [
+        str(links["Kreditkartenkonto"])
+    ]
+
+    everything = await _run(household_id, connection_id, "fetch")
+    await runner.run_bank_job(everything, finanzblick_factory=fake.factory)
+    assert sorted(call[0] for call in fake.export_calls[1:]) == ["acc-card", "acc-giro"]
 
 
 async def test_fetch_says_when_finanzblick_itself_is_behind() -> None:

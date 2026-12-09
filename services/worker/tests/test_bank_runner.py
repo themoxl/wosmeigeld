@@ -246,11 +246,13 @@ async def _active(household_id: uuid.UUID, user_id: uuid.UUID, account_id: uuid.
 
 
 async def _run(household_id: uuid.UUID, connection_id: uuid.UUID, kind: str,
-               trigger: str = "manual") -> uuid.UUID:
+               trigger: str = "manual", link_ids: list[uuid.UUID] | None = None) -> uuid.UUID:
     rows = await _sql(
-        "insert into bank_fetch_runs (household_id, connection_id, kind, trigger) "
-        "values (:h, :c, :kind, :trigger) returning id",
-        {"h": str(household_id), "c": str(connection_id), "kind": kind, "trigger": trigger},
+        "insert into bank_fetch_runs (household_id, connection_id, kind, trigger, "
+        "account_link_ids) values (:h, :c, :kind, :trigger, cast(:links as uuid[])) "
+        "returning id",
+        {"h": str(household_id), "c": str(connection_id), "kind": kind, "trigger": trigger,
+         "links": [str(link_id) for link_id in link_ids] if link_ids else None},
     )
     return uuid.UUID(str(rows[0].id))
 
@@ -590,6 +592,62 @@ async def test_fetch_needs_a_mapped_account() -> None:
     assert bank.session_calls == []
 
 
+async def test_fetch_takes_only_the_chosen_accounts() -> None:
+    household_id, account_id, user_id = await _household()
+    connection_id, giro_link = await _active(household_id, user_id, account_id)
+    card_account = uuid.uuid4()
+    await _sql("insert into accounts (id, household_id, name, account_type) "
+               "values (:id, :h, 'Kreditkarte', 'checking')",
+               {"id": str(card_account), "h": str(household_id)})
+    card_link = await _link(household_id, connection_id, card_account, CARD)
+    day = (await _today(household_id)).isoformat()
+    bank = FakeBank(statements={
+        GIRO.identity(): Statement("camt", [camt((day, "-4.20", "Baeckerei", "Kartenzahlung"))]),
+        CARD.identity(): Statement("camt", [camt((day, "-17.99", "Versandhaus", "Bestellung"))]),
+    })
+    run_id = await _run(household_id, connection_id, "fetch", link_ids=[card_link])
+
+    await runner.run_bank_job(run_id, gateway_factory=bank.factory, sleeper=no_sleep)
+
+    run = await _run_row(run_id)
+    assert run.status == "completed", run.status_message
+    # Nur die Karte: nach dem Girokonto wird die Bank gar nicht erst gefragt,
+    # und dessen Abrufstand bleibt, wie er war.
+    assert [call[0] for call in bank.statement_calls] == [CARD.identity()]
+    assert [entry["bank_account_id"] for entry in run.result["accounts"]] == [str(card_link)]
+    assert run.result["to_review"] == 1
+    assert len(await _bank_imports(card_account)) == 1
+    assert await _bank_imports(account_id) == []
+    giro = (await _sql("select fetched_until from bank_connection_accounts where id = :id",
+                       {"id": str(giro_link)}))[0]
+    assert giro.fetched_until is None
+
+    # Ohne Auswahl sind es wieder alle.
+    everything = await _run(household_id, connection_id, "fetch")
+    await runner.run_bank_job(everything, gateway_factory=bank.factory, sleeper=no_sleep)
+    assert sorted(call[0] for call in bank.statement_calls[1:]) == sorted(
+        [GIRO.identity(), CARD.identity()]
+    )
+
+
+async def test_a_chosen_account_that_was_switched_off_is_not_fetched() -> None:
+    household_id, account_id, user_id = await _household()
+    connection_id, link_id = await _active(household_id, user_id, account_id)
+    run_id = await _run(household_id, connection_id, "fetch", link_ids=[link_id])
+    # Zwischen Anstossen und Start ausgeschaltet: die Auswahl hebelt den Haken
+    # nicht aus.
+    await _sql("update bank_connection_accounts set fetch_enabled = false where id = :id",
+               {"id": str(link_id)})
+    bank = FakeBank()
+
+    await runner.run_bank_job(run_id, gateway_factory=bank.factory, sleeper=no_sleep)
+
+    run = await _run_row(run_id)
+    assert run.status == "failed"
+    assert "gewählten Konten" in run.status_message
+    assert bank.session_calls == []
+
+
 # ---------- Zeitplan und Haengerkennung ----------------------------------------------
 
 
@@ -619,6 +677,41 @@ async def test_schedule_queues_each_due_connection_once_a_day() -> None:
     assert str(mine[0].id) not in second
     assert len(await _sql("select 1 from bank_fetch_runs where household_id = :h",
                           {"h": str(household_id)})) == 1
+
+
+async def test_schedule_waits_for_a_fetch_of_chosen_accounts() -> None:
+    household_id, account_id, user_id = await _household()
+    connection_id, link_id = await _active(household_id, user_id, account_id,
+                                           schedule_enabled=True, schedule_time="00:00")
+    partial = await _run(household_id, connection_id, "fetch", link_ids=[link_id])
+
+    # Der Abruf von Hand gilt nur einzelnen Konten: der geplante faellt dafuer
+    # nicht aus, er wartet - der Tag bleibt offen.
+    assert await runner.enqueue_due_fetches([].append) == []
+    assert (await _connection_row(connection_id)).last_scheduled_on is None
+
+    await _sql("update bank_fetch_runs set status = 'completed', finished_at = now() "
+               "where id = :id", {"id": str(partial)})
+    queued = await runner.enqueue_due_fetches([].append)
+    scheduled = await _sql("select id, account_link_ids from bank_fetch_runs "
+                           "where connection_id = :c and trigger = 'schedule'",
+                           {"c": str(connection_id)})
+    assert [str(row.id) for row in scheduled] == queued
+    # Der geplante Abruf gilt immer allen Konten.
+    assert scheduled[0].account_link_ids is None
+    assert (await _connection_row(connection_id)).last_scheduled_on == await _today(household_id)
+
+
+async def test_a_running_fetch_of_all_accounts_covers_the_scheduled_one() -> None:
+    household_id, account_id, user_id = await _household()
+    connection_id, _ = await _active(household_id, user_id, account_id,
+                                     schedule_enabled=True, schedule_time="00:00")
+    await _run(household_id, connection_id, "fetch")
+
+    assert await runner.enqueue_due_fetches([].append) == []
+    assert (await _connection_row(connection_id)).last_scheduled_on == await _today(household_id)
+    assert len(await _sql("select 1 from bank_fetch_runs where connection_id = :c",
+                          {"c": str(connection_id)})) == 1
 
 
 async def test_stale_runs_are_finished() -> None:

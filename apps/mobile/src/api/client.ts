@@ -1193,17 +1193,25 @@ export function getBankOverview(
  * Stoesst einen Abruf an (POST /v1/bank-connections/{id}/runs, 202).
  * 403/409 kommen mit deutschem `detail`, das authorizedFetch als Meldung
  * durchreicht.
+ *
+ * Ohne `accountLinkIds` (auch leer) geht bewusst keine Liste mit: der Server
+ * nimmt dann alle Konten, die beim Start des Laufs zum Abruf eingerichtet
+ * sind - eine mitgeschickte Liste waere bis dahin schon veraltet.
  */
 export function requestBankFetch(
   accessToken: string,
   householdId: string,
   connectionId: string,
+  accountLinkIds?: string[] | null,
 ): Promise<BankFetchRun> {
   return authorizedFetch<BankFetchRun>(`/v1/bank-connections/${connectionId}/runs`, {
     accessToken,
     householdId,
     method: "POST",
-    body: { kind: "fetch" },
+    body:
+      accountLinkIds && accountLinkIds.length > 0
+        ? { kind: "fetch", account_link_ids: accountLinkIds }
+        : { kind: "fetch" },
   });
 }
 

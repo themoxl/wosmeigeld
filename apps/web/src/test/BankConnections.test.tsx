@@ -829,6 +829,112 @@ describe("Importzentrum › Bankabruf", () => {
     expect(screen.getByRole("button", { name: "Jetzt abrufen" })).toBeDisabled();
   });
 
+  // Drei Konten zum Abruf (das dritte ohne bekanntes App-Konto), eines nicht
+  // zugeordnet.
+  function severalAccounts(overrides: Partial<BankConnection> = {}): BankConnection {
+    const link = connection().accounts[0]!;
+    return connection({
+      accounts: [
+        link,
+        {
+          ...link,
+          id: "link-2",
+          label: "Sparkonto",
+          iban_masked: "DE•• •••• 5678",
+          account_id: "account-2",
+          fetched_until: null,
+        },
+        {
+          ...link,
+          id: "link-3",
+          label: "Kreditkarte",
+          iban_masked: "DE•• •••• 9012",
+          account_id: "account-9",
+        },
+        { ...link, id: "link-4", label: "Depot", iban_masked: null, account_id: null },
+      ],
+      ...overrides,
+    });
+  }
+
+  it("nennt die Konten eines Abrufs und holt ohne Abwahl alle", async () => {
+    const fetchMock = renderImports({ overview: overviewWith(severalAccounts()) });
+    const group = await screen.findByRole("group", { name: "Konten für diesen Abruf" });
+    // Name des App-Kontos; die Bezeichnung der Bank nur, wo sie anders lautet.
+    const savings = await within(group).findByRole("checkbox", { name: /^Tagesgeld/ });
+    expect(savings).toBeChecked();
+    expect(savings.closest("label")).toHaveTextContent("Sparkonto · DE•• •••• 5678");
+    expect(savings.closest("label")).toHaveTextContent("noch nicht abgerufen");
+    expect(within(group).getByRole("checkbox", { name: /^Girokonto/ })).toBeChecked();
+    expect(within(group).getByRole("checkbox", { name: /^Kreditkarte/ })).toBeChecked();
+    expect(within(group).queryByRole("checkbox", { name: /Depot/ })).toBeNull();
+    expect(
+      screen.getByText(/Täglich um 06:00 Uhr werden automatisch alle 3 Konten abgerufen\./),
+    ).toHaveTextContent("1 weiteres Konto dieser Verbindung wird nicht abgerufen");
+
+    await userEvent.click(screen.getByRole("button", { name: "Alle 3 Konten abrufen" }));
+    await waitFor(() => expect(callsTo(fetchMock, "POST", /\/conn-1\/runs$/)).toHaveLength(1));
+    expect(callsTo(fetchMock, "POST", /\/conn-1\/runs$/)[0]!.body).toEqual({ kind: "fetch" });
+    // Waehrend des Abrufs steht die Auswahl fest.
+    await waitFor(() =>
+      expect(screen.getByRole("checkbox", { name: /^Girokonto/ })).toBeDisabled(),
+    );
+  });
+
+  it("ruft nur die gewählten Konten ab", async () => {
+    const fetchMock = renderImports({ overview: overviewWith(severalAccounts()) });
+    await userEvent.click(await screen.findByRole("checkbox", { name: /^Girokonto/ }));
+    await userEvent.click(screen.getByRole("button", { name: "2 von 3 Konten abrufen" }));
+    await waitFor(() => expect(callsTo(fetchMock, "POST", /\/conn-1\/runs$/)).toHaveLength(1));
+    expect(callsTo(fetchMock, "POST", /\/conn-1\/runs$/)[0]!.body).toEqual({
+      kind: "fetch",
+      account_link_ids: ["link-2", "link-3"],
+    });
+  });
+
+  it("startet ohne gewähltes Konto keinen Abruf", async () => {
+    renderImports({ overview: overviewWith(severalAccounts()) });
+    for (const name of [/^Girokonto/, /^Tagesgeld/, /^Kreditkarte/]) {
+      await userEvent.click(await screen.findByRole("checkbox", { name }));
+    }
+    expect(screen.getByRole("button", { name: "Kein Konto gewählt" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("checkbox", { name: /^Kreditkarte/ }));
+    expect(screen.getByRole("button", { name: "1 von 3 Konten abrufen" })).toBeEnabled();
+  });
+
+  it("zeigt bei einem einzigen Konto, was abgerufen wird – ohne Auswahl", async () => {
+    renderImports({ overview: overviewWith(connection({ schedule_enabled: false })) });
+    const list = await screen.findByRole("list", { name: "Wird abgerufen" });
+    expect(within(list).getByText("Girokonto")).toBeInTheDocument();
+    expect(within(list).getByText(/abgerufen bis 05\.12\.2026/)).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByText(/Täglich um/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Jetzt abrufen" })).toBeEnabled();
+  });
+
+  it("zeigt Betrachtern die Konten, aber weder Auswahl noch Abruf", async () => {
+    renderImports({ role: "viewer", overview: overviewWith(severalAccounts()) });
+    const list = await screen.findByRole("list", { name: "Wird abgerufen" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /abrufen/ })).toBeNull();
+  });
+
+  it("zeigt die Absage des Servers bei einer veralteten Auswahl", async () => {
+    renderImports({
+      overview: overviewWith(severalAccounts()),
+      responder: (url, method) =>
+        method === "POST" && url.endsWith("/runs")
+          ? respond({ detail: "Mindestens ein gewähltes Konto ist nicht mehr eingerichtet." }, 409)
+          : undefined,
+    });
+    await userEvent.click(await screen.findByRole("checkbox", { name: /^Tagesgeld/ }));
+    await userEvent.click(screen.getByRole("button", { name: "2 von 3 Konten abrufen" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Mindestens ein gewähltes Konto ist nicht mehr eingerichtet.",
+    );
+  });
+
   it("verweist ohne Verbindung auf die Einstellungen", async () => {
     renderImports({ overview: overviewWith() });
     const link = await screen.findByRole("link", { name: "Einstellungen › Bankverbindungen" });
@@ -901,7 +1007,12 @@ describe("Importzentrum › Bankabruf", () => {
     // Die Importliste ist noch leer (Stand vor dem Abruf) - der Lauf muss
     // trotzdem aufgehen, er kommt dann aus GET /v1/imports/{id}.
     renderImports({
-      overview: overviewWith(connection({ latest_run: bankRun() })),
+      overview: overviewWith(
+        connection({
+          accounts: [{ ...connection().accounts[0]!, open_import_run_id: "import-run-9" }],
+          latest_run: bankRun(),
+        }),
+      ),
       responder: (url, method) =>
         method === "GET" && url.endsWith("/v1/imports/import-run-9")
           ? respond(bankImportRun)
@@ -911,6 +1022,70 @@ describe("Importzentrum › Bankabruf", () => {
     expect(
       await screen.findByRole("heading", { name: bankImportRun.filename }),
     ).toBeInTheDocument();
+  });
+
+  it("bietet nach einem Abruf einzelner Konten weiter die Prüfung der übrigen an", async () => {
+    // Der letzte Abruf holte nur das Girokonto und fand nichts - der offene
+    // Import des Sparkontos haengt nicht an diesem Abruf.
+    const several = severalAccounts();
+    renderImports({
+      overview: overviewWith({
+        ...several,
+        accounts: several.accounts.map((link) =>
+          link.id === "link-2" ? { ...link, open_import_run_id: "import-run-9" } : link,
+        ),
+        latest_run: bankRun({
+          status_message: "Keine neuen Buchungen.",
+          to_review: 0,
+          accounts: [],
+          account_link_ids: ["link-1"],
+        }),
+      }),
+      responder: (url, method) =>
+        method === "GET" && url.endsWith("/v1/imports/import-run-9")
+          ? respond(bankImportRun)
+          : undefined,
+    });
+    expect(await screen.findByText("Keine neuen Buchungen.")).toBeInTheDocument();
+    expect(await screen.findByText("Abgerufen wurde nur: Girokonto")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Zur Prüfung" }));
+    expect(
+      await screen.findByRole("heading", { name: bankImportRun.filename }),
+    ).toBeInTheDocument();
+  });
+
+  it("nennt nach einem gescheiterten Abruf einzelner Konten keine abgerufenen Konten", async () => {
+    renderImports({
+      overview: overviewWith({
+        ...severalAccounts(),
+        latest_run: bankRun({
+          status: "failed",
+          status_message: "Die Freigabe kam nicht rechtzeitig.",
+          to_review: 0,
+          accounts: [],
+          account_link_ids: ["link-1"],
+        }),
+      }),
+    });
+    expect(await screen.findByText("Die Freigabe kam nicht rechtzeitig.")).toBeInTheDocument();
+    expect(screen.queryByText(/Abgerufen wurde nur/)).not.toBeInTheDocument();
+  });
+
+  it("nennt das Konto am Knopf, wenn mehrere Importe zur Prüfung offen sind", async () => {
+    const several = severalAccounts();
+    renderImports({
+      overview: overviewWith({
+        ...several,
+        accounts: several.accounts.map((link) =>
+          link.id === "link-2" || link.id === "link-3"
+            ? { ...link, open_import_run_id: `import-${link.id}` }
+            : link,
+        ),
+      }),
+    });
+    expect(await screen.findByRole("button", { name: "Prüfen: Tagesgeld" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Prüfen: Kreditkarte" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Zur Prüfung" })).toBeNull();
   });
 
   it("kennzeichnet Bankabrufe in Historie und Prüfansicht", async () => {

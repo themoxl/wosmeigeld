@@ -38,6 +38,7 @@ class BankAccountLink(BaseModel):
     fetch_enabled: bool
     fetched_until: date | None
     last_fetch_at: datetime | None
+    # Der Abruf-Import dieses Kontos, solange er noch zur Pruefung offen ist.
     open_import_run_id: UUID | None
     # finanzblick: wann finanzblick das Konto zuletzt selbst aktualisiert hat,
     # und ein Hinweis, falls das zuletzt nicht klappte.
@@ -70,6 +71,9 @@ class BankFetchRun(BaseModel):
     tan_challenge: str | None
     to_review: int = 0
     accounts: list[BankFetchRunAccountResult] = Field(default_factory=list)
+    # Beim Anstossen gewaehlte Bankkonten; None = alle, die zum Abruf
+    # eingerichtet sind.
+    account_link_ids: list[UUID] | None = None
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
@@ -187,4 +191,8 @@ class BankAccountLinkUpdate(BaseModel):
 
 
 class BankRunCreate(BaseModel):
+    """account_link_ids (nur bei 'fetch'): nur diese Bankkonten abrufen. Fehlt
+    die Angabe, sind es alle zugeordneten Konten mit Haken."""
+
     kind: BankRunKind = "fetch"
+    account_link_ids: list[UUID] | None = Field(default=None, min_length=1, max_length=200)

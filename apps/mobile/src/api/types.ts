@@ -209,6 +209,7 @@ export type ImportRevertResult = components["schemas"]["ImportRevertResult"];
 // Weboberflaeche; die App zeigt den Stand und stoesst einen Abruf an.
 export type BankOverview = components["schemas"]["BankOverview"];
 export type BankConnection = components["schemas"]["BankConnection"];
+export type BankAccountLink = components["schemas"]["BankAccountLink"];
 export type BankFetchRun = components["schemas"]["BankFetchRun"];
 
 // Review-Inbox

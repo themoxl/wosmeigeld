@@ -78,13 +78,3 @@ export function runStatusText(run: BankFetchRun): string {
 export function runFailed(run: BankFetchRun | null | undefined): boolean {
   return run?.status === "failed" || run?.status === "tan_timeout";
 }
-
-/** Importlaeufe dieses Durchlaufs, in denen noch etwas zu pruefen ist. */
-export function runImportsToReview(run: BankFetchRun | null | undefined) {
-  if (!run || run.status !== "completed" || (run.to_review ?? 0) <= 0) return [];
-  return (run.accounts ?? []).filter(
-    (account) =>
-      account.import_run_id &&
-      (account.new ?? 0) + (account.transfers ?? 0) + (account.possible_duplicates ?? 0) > 0,
-  );
-}

@@ -509,6 +509,9 @@ function ImportWorkspace() {
       });
       void queryClient.invalidateQueries({ queryKey: ["transactions", selectedHouseholdId] });
       void queryClient.invalidateQueries({ queryKey: ["accounts", selectedHouseholdId] });
+      // Die Bankabruf-Karte bietet einen Abruf-Import nur zur Pruefung an,
+      // solange er offen ist.
+      void queryClient.invalidateQueries({ queryKey: ["bank-connections", selectedHouseholdId] });
     },
     onError: (err: unknown) => {
       // Wortlaut des Servers durchreichen: bei HTTP-Fehlern steht dort der
@@ -575,6 +578,7 @@ function ImportWorkspace() {
       queryClient.removeQueries({ queryKey: ["import-run", selectedHouseholdId, vars.runId] });
       queryClient.removeQueries({ queryKey: ["import-rows", selectedHouseholdId, vars.runId] });
       void queryClient.invalidateQueries({ queryKey: ["imports", selectedHouseholdId] });
+      void queryClient.invalidateQueries({ queryKey: ["bank-connections", selectedHouseholdId] });
     },
     onError: (err: unknown) => {
       setDeleteMessage(null);

@@ -139,6 +139,11 @@ export function useCommitImportRun() {
       void queryClient.invalidateQueries({
         queryKey: ["accounts", selectedHouseholdId],
       });
+      // Die Bankabruf-Karte bietet einen Abruf-Import nur zur Pruefung an,
+      // solange er offen ist.
+      void queryClient.invalidateQueries({
+        queryKey: ["bankOverview", selectedHouseholdId],
+      });
     },
   });
 }

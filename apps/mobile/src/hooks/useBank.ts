@@ -61,15 +61,26 @@ export function useCanRequestBankFetch(): boolean {
   return role === "owner" || role === "editor";
 }
 
+export type BankFetchRequest = {
+  connectionId: string;
+  /** Nur diese Bankkonten; ohne Angabe alle, die zum Abruf eingerichtet sind. */
+  accountLinkIds?: string[] | null;
+};
+
 /** Startet einen Umsatzabruf fuer eine Verbindung (POST .../runs, kind "fetch"). */
 export function useRequestBankFetch() {
   const { accessToken } = useAuth();
   const { selectedHouseholdId } = useHousehold();
   const queryClient = useQueryClient();
 
-  return useMutation<BankFetchRun, Error, string>({
-    mutationFn: (connectionId: string) =>
-      requestBankFetch(accessToken as string, selectedHouseholdId as string, connectionId),
+  return useMutation<BankFetchRun, Error, BankFetchRequest>({
+    mutationFn: ({ connectionId, accountLinkIds }) =>
+      requestBankFetch(
+        accessToken as string,
+        selectedHouseholdId as string,
+        connectionId,
+        accountLinkIds,
+      ),
     onSuccess: (run) => {
       // Den neuen Durchlauf sofort zeigen, damit Knopf und Status nicht bis
       // zur naechsten Antwort auf dem alten Stand stehen.
@@ -85,6 +96,12 @@ export function useRequestBankFetch() {
             }
           : old,
       );
+      void queryClient.invalidateQueries({ queryKey: ["bankOverview", selectedHouseholdId] });
+    },
+    // Eine Absage (409) heisst meist: es laeuft schon ein Abruf, oder ein
+    // gewaehltes Konto ist inzwischen nicht mehr eingerichtet. Die frische
+    // Uebersicht zeigt beides - sonst kaeme dieselbe Absage immer wieder.
+    onError: () => {
       void queryClient.invalidateQueries({ queryKey: ["bankOverview", selectedHouseholdId] });
     },
   });

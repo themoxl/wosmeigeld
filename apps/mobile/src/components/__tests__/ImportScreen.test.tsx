@@ -230,6 +230,17 @@ describe("ImportScreen - Historie und Zuruecknehmen", () => {
               id: "conn-1",
               label: "Sparkasse Giro",
               setup_step: "ready",
+              // Der offene Import haengt am Bankkonto, nicht am letzten Abruf.
+              accounts: [
+                {
+                  id: "link-1",
+                  label: "Giro",
+                  iban_masked: null,
+                  account_id: null,
+                  fetch_enabled: true,
+                  open_import_run_id: "import-9",
+                },
+              ],
               latest_run: {
                 id: "bank-run-1",
                 connection_id: "conn-1",

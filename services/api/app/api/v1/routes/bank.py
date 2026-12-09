@@ -162,7 +162,8 @@ async def request_bank_run(
     ctx: HouseholdEditorSession,
     role: HouseholdRole,
 ) -> BankFetchRun:
-    """'fetch': Umsaetze jetzt abrufen (jedes Mitglied mit Schreibrecht).
+    """'fetch': Umsaetze jetzt abrufen (jedes Mitglied mit Schreibrecht) - alle
+    zum Abruf eingerichteten Konten oder nur die in account_link_ids genannten.
     'setup': Einrichtung erneut versuchen bzw. Kontenliste neu laden (Owner)."""
     session, household_id = ctx
     if payload.kind == "setup" and role != "owner":
@@ -170,8 +171,9 @@ async def request_bank_run(
             status_code=status.HTTP_403_FORBIDDEN, detail="household_owner_required"
         )
     try:
-        run_id = await bank_service.request_run(session, household_id, connection_id,
-                                                payload.kind)
+        run_id = await bank_service.request_run(
+            session, household_id, connection_id, payload.kind, payload.account_link_ids
+        )
         result = await bank_service.get_run(session, household_id, run_id)
     except BankServiceError as exc:
         raise _http_error(exc) from exc

@@ -94,7 +94,7 @@ _CONNECTION_COLUMNS: Final = (
 )
 _RUN_COLUMNS: Final = (
     "id, connection_id, kind, trigger, status, status_message, tan_challenge, result, "
-    "created_at, started_at, finished_at"
+    "account_link_ids, created_at, started_at, finished_at"
 )
 
 
@@ -121,6 +121,7 @@ def _run_model(row: Any) -> BankFetchRun:
         tan_challenge=row.tan_challenge,
         to_review=int(result.get("to_review") or 0),
         accounts=accounts,
+        account_link_ids=list(row.account_link_ids) if row.account_link_ids else None,
         created_at=row.created_at,
         started_at=row.started_at,
         finished_at=row.finished_at,
@@ -175,24 +176,36 @@ async def list_connections(
     if not rows:
         return []
     ids = [str(row.id) for row in rows]
-    link_rows = (
-        await session.execute(
-            text(
-                "select id, connection_id, label, iban_masked, account_id, fetch_enabled, "
-                "fetched_until, last_fetch_at, open_import_run_id, source_updated_at, "
-                "source_warning, mapping_profile_id from bank_connection_accounts "
-                "where household_id = :household_id and connection_id = any(cast(:ids as uuid[])) "
-                "order by created_at"
-            ),
-            {"household_id": str(household_id), "ids": ids},
-        )
-    ).all()
+    # Erst die Abrufe, dann die Konten: der Abruf schreibt die Konten fort und
+    # meldet sich danach fertig. In dieser Reihenfolge gehoert zu einem fertig
+    # gelesenen Abruf immer auch sein Kontenstand - andersherum koennte die
+    # Antwort einen fertigen Abruf mit dem Stand davor zeigen, und genau bei
+    # dieser Antwort hoert die Oberflaeche auf nachzufragen.
     run_rows = (
         await session.execute(
             text(
                 f"select distinct on (connection_id) {_RUN_COLUMNS} from bank_fetch_runs "
                 "where household_id = :household_id and connection_id = any(cast(:ids as uuid[])) "
                 "order by connection_id, created_at desc"
+            ),
+            {"household_id": str(household_id), "ids": ids},
+        )
+    ).all()
+    link_rows = (
+        await session.execute(
+            text(
+                # open_import_run_id nur, solange der Import noch zur Pruefung
+                # steht: die Spalte selbst zeigt auch auf einen laengst
+                # uebernommenen, bis der naechste Abruf sie ersetzt.
+                "select b.id, b.connection_id, b.label, b.iban_masked, b.account_id, "
+                "b.fetch_enabled, b.fetched_until, b.last_fetch_at, "
+                "(select r.id from import_runs r where r.id = b.open_import_run_id "
+                " and r.status = 'ready') as open_import_run_id, "
+                "b.source_updated_at, b.source_warning, b.mapping_profile_id "
+                "from bank_connection_accounts b "
+                "where b.household_id = :household_id "
+                "and b.connection_id = any(cast(:ids as uuid[])) "
+                "order by b.created_at"
             ),
             {"household_id": str(household_id), "ids": ids},
         )
@@ -319,7 +332,11 @@ async def get_run(session: AsyncSession, household_id: UUID, run_id: UUID) -> Ba
 
 
 async def _insert_run(
-    session: AsyncSession, household_id: UUID, connection_id: UUID, kind: str
+    session: AsyncSession,
+    household_id: UUID,
+    connection_id: UUID,
+    kind: str,
+    account_link_ids: list[UUID] | None = None,
 ) -> UUID:
     """Einen Durchlauf anlegen. Laeuft schon einer, gibt es einen Konflikt -
     nie zwei Anmeldungen gleichzeitig bei derselben Bank."""
@@ -329,13 +346,20 @@ async def _insert_run(
                 await session.execute(
                     text(
                         "insert into bank_fetch_runs (household_id, connection_id, kind, "
-                        "trigger, status_message) values (:household_id, :connection_id, "
-                        ":kind, 'manual', 'Wartet auf den Verarbeitungsdienst …') returning id"
+                        "trigger, status_message, account_link_ids) values (:household_id, "
+                        ":connection_id, :kind, 'manual', "
+                        "'Wartet auf den Verarbeitungsdienst …', "
+                        "cast(:account_link_ids as uuid[])) returning id"
                     ),
                     {
                         "household_id": str(household_id),
                         "connection_id": str(connection_id),
                         "kind": kind,
+                        "account_link_ids": (
+                            [str(link_id) for link_id in account_link_ids]
+                            if account_link_ids
+                            else None
+                        ),
                     },
                 )
             ).scalar_one()
@@ -638,9 +662,17 @@ async def update_account_link(
 
 
 async def request_run(
-    session: AsyncSession, household_id: UUID, connection_id: UUID, kind: str
+    session: AsyncSession,
+    household_id: UUID,
+    connection_id: UUID,
+    kind: str,
+    account_link_ids: list[UUID] | None = None,
 ) -> UUID:
+    """account_link_ids: nur diese Bankkonten abrufen (nur bei 'fetch'); ohne
+    Angabe alle, die zugeordnet sind und den Haken haben."""
     connection = await get_connection(session, household_id, connection_id)
+    if account_link_ids is not None and kind != "fetch":
+        raise BankServiceError("Eine Kontenauswahl gibt es nur beim Umsatzabruf.")
     if connection.provider == "fints":
         available, reason = availability()
         if not available:
@@ -655,10 +687,27 @@ async def request_run(
     if kind == "fetch":
         if connection.status != "active":
             raise BankConflictError("Die Einrichtung ist noch nicht abgeschlossen.")
-        if not any(link.account_id and link.fetch_enabled for link in connection.accounts):
+        fetchable = {
+            link.id for link in connection.accounts if link.account_id and link.fetch_enabled
+        }
+        if not fetchable:
             raise BankConflictError(
                 "Noch kein Bankkonto ist einem Konto der App zugeordnet."
             )
+        if account_link_ids is not None:
+            # Reihenfolge behalten, Doppelte fallen weg.
+            chosen = list(dict.fromkeys(account_link_ids))
+            if not chosen:
+                # Eine leere Auswahl hiesse gespeichert "alle Konten".
+                raise BankServiceError("Für den Abruf ist kein Konto gewählt.")
+            if any(link_id not in fetchable for link_id in chosen):
+                # Fremde, nicht zugeordnete oder ausgeschaltete Konten: nie
+                # still weniger abrufen, als die Auswahl verspricht.
+                raise BankConflictError(
+                    "Mindestens ein gewähltes Konto ist nicht (mehr) zum Abruf eingerichtet – "
+                    "bitte die Seite neu laden und erneut wählen."
+                )
+            return await _insert_run(session, household_id, connection_id, kind, chosen)
     return await _insert_run(session, household_id, connection_id, kind)
 
 

@@ -213,3 +213,19 @@ export function useRequestBankRun(connectionId: string) {
     onError: () => void queryClient.invalidateQueries({ queryKey: bankOverviewKey(householdId) }),
   });
 }
+
+/**
+ * Umsatzabruf mit Kontenauswahl: `null` holt alle zum Abruf eingerichteten
+ * Konten, eine Liste nur diese Bankkonten (Link-IDs).
+ */
+export function useRequestBankFetch(connectionId: string) {
+  const { token, householdId, queryClient } = useBankScope();
+  return useMutation({
+    mutationFn: (accountLinkIds: string[] | null) =>
+      requestBankRun(token, householdId, connectionId, "fetch", accountLinkIds),
+    onSuccess: (run) => storeRun(queryClient, householdId, run),
+    // Wie oben; nach einem 409 wegen veralteter Auswahl zeigt die neu geladene
+    // Uebersicht zugleich, welche Konten es noch gibt.
+    onError: () => void queryClient.invalidateQueries({ queryKey: bankOverviewKey(householdId) }),
+  });
+}

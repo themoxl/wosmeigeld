@@ -1425,7 +1425,8 @@ export interface paths {
     put?: never;
     /**
      * Request Bank Run
-     * @description 'fetch': Umsaetze jetzt abrufen (jedes Mitglied mit Schreibrecht).
+     * @description 'fetch': Umsaetze jetzt abrufen (jedes Mitglied mit Schreibrecht) - alle
+     *     zum Abruf eingerichteten Konten oder nur die in account_link_ids genannten.
      *     'setup': Einrichtung erneut versuchen bzw. Kontenliste neu laden (Owner).
      */
     post: operations["request_bank_run_v1_bank_connections__connection_id__runs_post"];
@@ -12080,6 +12081,8 @@ export interface components {
       to_review?: number;
       /** Accounts */
       accounts?: components["schemas"]["BankFetchRunAccountResult"][];
+      /** Account Link Ids */
+      account_link_ids?: string[] | null;
       /**
        * Created At
        * Format: date-time
@@ -12138,7 +12141,11 @@ export interface components {
       /** Connections */
       connections: components["schemas"]["BankConnection"][];
     };
-    /** BankRunCreate */
+    /**
+     * BankRunCreate
+     * @description account_link_ids (nur bei 'fetch'): nur diese Bankkonten abrufen. Fehlt
+     *     die Angabe, sind es alle zugeordneten Konten mit Haken.
+     */
     BankRunCreate: {
       /**
        * Kind
@@ -12146,6 +12153,8 @@ export interface components {
        * @enum {string}
        */
       kind?: "setup" | "fetch";
+      /** Account Link Ids */
+      account_link_ids?: string[] | null;
     };
     /** BankTanOption */
     BankTanOption: {

@@ -846,6 +846,10 @@ create unique index if not exists bank_fetch_runs_one_active_idx
   on bank_fetch_runs (connection_id) where status in ('queued', 'running', 'awaiting_tan');
 create index if not exists bank_fetch_runs_connection_idx
   on bank_fetch_runs (connection_id, created_at desc);
+-- Auswahl beim Anstossen: nur diese Bankkonten (bank_connection_accounts.id)
+-- abrufen. Leer = alle zugeordneten Konten mit Haken - so laeuft auch der
+-- geplante Abruf immer.
+alter table bank_fetch_runs add column if not exists account_link_ids uuid[];
 
 -- Herkunft des Importlaufs. Ein Bankabruf hat keine Datei; filename traegt
 -- dann eine lesbare Bezeichnung ("Bankabruf ..."), period_start/period_end

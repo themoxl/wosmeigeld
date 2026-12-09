@@ -124,6 +124,8 @@ class _Job:
     connection_id: UUID
     kind: str
     trigger: str
+    # Beim Anstossen gewaehlte Bankkonten; None = alle zum Abruf eingerichteten.
+    link_ids: tuple[UUID, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -194,7 +196,7 @@ async def _claim(run_id: UUID) -> _Job | None:
         "update bank_fetch_runs set status = 'running', started_at = now(), "
         "heartbeat_at = now(), status_message = 'Verbindung zur Bank wird aufgebaut …' "
         "where id = :id and status = 'queued' "
-        "returning household_id, connection_id, kind, trigger",
+        "returning household_id, connection_id, kind, trigger, account_link_ids",
         {"id": str(run_id)},
     )
     if not rows:
@@ -206,6 +208,11 @@ async def _claim(run_id: UUID) -> _Job | None:
         connection_id=UUID(str(row.connection_id)),
         kind=str(row.kind),
         trigger=str(row.trigger),
+        link_ids=(
+            tuple(UUID(str(link_id)) for link_id in row.account_link_ids)
+            if row.account_link_ids
+            else None
+        ),
     )
 
 
@@ -595,7 +602,21 @@ async def _run_setup(
 # ---------- Umsatzabruf --------------------------------------------------------
 
 
+def _no_targets_message(job: _Job, what: str) -> str:
+    if job.link_ids is not None:
+        return (
+            "Die gewählten Konten sind nicht mehr zum Abruf eingerichtet – bitte unter "
+            "Einstellungen › Bankverbindungen prüfen."
+        )
+    return (
+        f"Kein {what} ist einem Konto der App zugeordnet – bitte unter Einstellungen › "
+        "Bankverbindungen zuordnen."
+    )
+
+
 async def _load_targets(job: _Job, conn: _Connection, today: date) -> list[_Target]:
+    """Die Konten dieses Abrufs: alle zugeordneten mit Haken - oder davon nur
+    die, die beim Anstossen gewaehlt wurden."""
     rows = await _execute(
         "select b.id, b.account_id, b.account_ciphertext, b.account_key, b.label, "
         "b.iban_masked, b.fetched_until, b.open_import_run_id, a.name as account_name, "
@@ -610,8 +631,15 @@ async def _load_targets(job: _Job, conn: _Connection, today: date) -> list[_Targ
         "  and p.household_id = b.household_id and p.bank_format = 'csv_generic' "
         "where b.connection_id = :connection_id and b.household_id = :household_id "
         "and b.fetch_enabled and b.account_id is not null "
+        "and (cast(:link_ids as uuid[]) is null or b.id = any(cast(:link_ids as uuid[]))) "
         "order by b.created_at",
-        {"connection_id": str(conn.id), "household_id": str(conn.household_id)},
+        {
+            "connection_id": str(conn.id),
+            "household_id": str(conn.household_id),
+            "link_ids": (
+                [str(link_id) for link_id in job.link_ids] if job.link_ids is not None else None
+            ),
+        },
     )
     earliest = today - timedelta(days=FIRST_FETCH_MAX_DAYS)
     targets: list[_Target] = []
@@ -888,11 +916,7 @@ async def _run_fetch(
     today = await _local_today(conn.household_id)
     targets = await _load_targets(job, conn, today)
     if not targets:
-        await _finish(
-            job, "failed",
-            "Kein Bankkonto ist einem Konto der App zugeordnet – bitte unter Einstellungen › "
-            "Bankverbindungen zuordnen.",
-        )
+        await _finish(job, "failed", _no_targets_message(job, "Bankkonto"))
         return
 
     outcome = _FetchOutcome()
@@ -1030,11 +1054,7 @@ async def _run_finanzblick(
         today = await _local_today(conn.household_id)
         targets = await _load_targets(job, conn, today)
         if not targets:
-            await _finish(
-                job, "failed",
-                "Kein finanzblick-Konto ist einem Konto der App zugeordnet – bitte unter "
-                "Einstellungen › Bankverbindungen zuordnen.",
-            )
+            await _finish(job, "failed", _no_targets_message(job, "finanzblick-Konto"))
             return
         by_id = {account.id: account for account in accounts}
         for target in targets:
@@ -1163,7 +1183,11 @@ async def enqueue_due_fetches(send: Callable[[str], Any]) -> list[str]:
     Haushalts) heute erreicht ist und die heute noch nicht dran war. Die
     Markierung last_scheduled_on wird VOR dem Einreihen gesetzt: ein Fehler
     beim Einreihen kostet hoechstens den heutigen Abruf, ein doppelter Abruf
-    (zweite Freigabe-Push am Morgen) waere schlimmer."""
+    (zweite Freigabe-Push am Morgen) waere schlimmer.
+
+    Laeuft gerade ein Abruf von Hand, deckt er den heutigen mit ab - ausser er
+    gilt nur einzelnen Konten: dann wartet der geplante, bis der fertig ist,
+    statt fuer die uebrigen Konten den Tag auszulassen."""
     due = await _execute(
         "with due as ("
         "  select c.id, (now() at time zone h.timezone)::date as local_day "
@@ -1174,6 +1198,9 @@ async def enqueue_due_fetches(send: Callable[[str], Any]) -> list[str]:
         "       or c.last_scheduled_on < (now() at time zone h.timezone)::date) "
         "  and exists (select 1 from bank_connection_accounts a where a.connection_id = c.id "
         "              and a.account_id is not null and a.fetch_enabled) "
+        "  and not exists (select 1 from bank_fetch_runs r where r.connection_id = c.id "
+        "                  and r.status in ('queued', 'running', 'awaiting_tan') "
+        "                  and r.account_link_ids is not null) "
         "  for update of c skip locked"
         ") update bank_connections c set last_scheduled_on = due.local_day from due "
         "where c.id = due.id returning c.id, c.household_id",

@@ -289,3 +289,77 @@
   gap: 2px;
   min-width: 0;
 }
+
+/* Die Konten eines Abrufs: nebeneinander, solange Platz ist - drei Konten
+   sollen die Karte nicht um drei Zeilen verlaengern. */
+.bank-fetch-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.bank-fetch-accounts__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.bank-fetch-accounts__title {
+  padding: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bank-fetch-accounts__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.bank-fetch-accounts__list > li {
+  display: flex;
+}
+
+.bank-fetch-account {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+
+label.bank-fetch-account {
+  cursor: pointer;
+}
+
+.bank-fetch-accounts__group:disabled label.bank-fetch-account {
+  cursor: default;
+}
+
+.bank-fetch-account input {
+  flex: none;
+  margin-top: 3px;
+}
+
+.bank-fetch-account__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bank-fetch-account__name {
+  font-weight: 600;
+}

@@ -274,6 +274,69 @@ def test_only_one_run_at_a_time_and_fetch_needs_a_finished_setup(
     assert "zugeordnet" in unmapped.json()["detail"]
 
 
+def test_a_fetch_can_be_limited_to_chosen_accounts(
+    owner: dict[str, str], fints_enabled: None
+) -> None:
+    connection_id = _create(owner)["id"]
+    household_id = owner["X-Household-Id"]
+    giro = _complete_setup(connection_id, household_id)
+    card = str(_sql(
+        "insert into bank_connection_accounts (household_id, connection_id, account_key, "
+        "account_ciphertext, iban_masked, label) values (%s, %s, %s, 'geheim', 'DE…9999', "
+        "'Kreditkarte') returning id",
+        (household_id, connection_id, uuid.uuid4().hex),
+    )[0][0])
+    unmapped = str(_sql(
+        "insert into bank_connection_accounts (household_id, connection_id, account_key, "
+        "account_ciphertext, label) values (%s, %s, %s, 'geheim', 'Depot') returning id",
+        (household_id, connection_id, uuid.uuid4().hex),
+    )[0][0])
+    links = f"/v1/bank-connections/{connection_id}/accounts"
+    for link_id, name in ((giro, "Girokonto"), (card, "Kreditkarte")):
+        assert client.patch(f"{links}/{link_id}", json={"account_id": _account(owner, name)},
+                            headers=owner).status_code == 200
+    runs = f"/v1/bank-connections/{connection_id}/runs"
+
+    def fetch_runs() -> int:
+        return int(_sql("select count(*) from bank_fetch_runs where connection_id = %s "
+                        "and kind = 'fetch'", (connection_id,))[0][0])
+
+    # Eine Auswahl gibt es nur beim Umsatzabruf, und eine leere ist ein
+    # Eingabefehler - nie stillschweigend "alle".
+    assert client.post(runs, json={"kind": "setup", "account_link_ids": [giro]},
+                       headers=owner).status_code == 400
+    assert client.post(runs, json={"kind": "fetch", "account_link_ids": []},
+                       headers=owner).status_code == 422
+    # Unbekannt, nicht zugeordnet oder ausgeschaltet: lieber absagen, als
+    # weniger abzurufen, als die Auswahl verspricht.
+    assert client.patch(f"{links}/{card}", json={"fetch_enabled": False},
+                        headers=owner).status_code == 200
+    for chosen in ([giro, str(uuid.uuid4())], [unmapped], [card]):
+        refused = client.post(runs, json={"kind": "fetch", "account_link_ids": chosen},
+                              headers=owner)
+        assert refused.status_code == 409, refused.text
+        assert "gewähltes Konto" in refused.json()["detail"]
+    assert fetch_runs() == 0
+    assert client.patch(f"{links}/{card}", json={"fetch_enabled": True},
+                        headers=owner).status_code == 200
+
+    only_card = client.post(runs, json={"kind": "fetch", "account_link_ids": [card, card]},
+                            headers=owner)
+    assert only_card.status_code == 202, only_card.text
+    assert only_card.json()["account_link_ids"] == [card]
+    stored = _sql("select account_link_ids from bank_fetch_runs where id = %s",
+                  (only_card.json()["id"],))[0][0]
+    assert [str(link_id) for link_id in stored] == [card]
+    latest = client.get("/v1/bank-connections", headers=owner).json()["connections"][0]
+    assert latest["latest_run"]["account_link_ids"] == [card]
+
+    # Ohne Angabe: alle - gespeichert wird dann keine Liste.
+    _finish_runs(connection_id)
+    everything = client.post(runs, json={"kind": "fetch"}, headers=owner)
+    assert everything.status_code == 202, everything.text
+    assert everything.json()["account_link_ids"] is None
+
+
 def test_an_app_account_takes_bookings_from_one_bank_account_only(
     owner: dict[str, str], fints_enabled: None
 ) -> None:
@@ -394,6 +457,37 @@ def test_committed_bank_sync_rows_are_marked_as_such(owner: dict[str, str]) -> N
     assert committed.status_code == 200, committed.text
     source = _sql("select source::text from transactions where import_run_id = %s", (run_id,))
     assert source == [("bank_sync",)]
+
+
+def test_an_account_names_its_import_only_while_it_awaits_review(
+    owner: dict[str, str], fints_enabled: None
+) -> None:
+    connection_id = _create(owner)["id"]
+    household_id = owner["X-Household-Id"]
+    link_id = _complete_setup(connection_id, household_id)
+    account_id = _account(owner)
+    assert client.patch(f"/v1/bank-connections/{connection_id}/accounts/{link_id}",
+                        json={"account_id": account_id}, headers=owner).status_code == 200
+    run_id = str(_sql(
+        "insert into import_runs (household_id, account_id, filename, file_hash, "
+        "file_size_bytes, status, source, detected_format, period_start, period_end, "
+        "total_rows, new_count) values (%s, %s, 'Bankabruf Test', 'x', 1, 'ready', "
+        "'bank_sync', 'camt', current_date - 7, current_date, 1, 1) returning id",
+        (household_id, account_id),
+    )[0][0])
+    _sql("update bank_connection_accounts set open_import_run_id = %s where id = %s",
+         (run_id, link_id))
+
+    def open_import() -> str | None:
+        listed = client.get("/v1/bank-connections", headers=owner).json()["connections"][0]
+        return listed["accounts"][0]["open_import_run_id"]  # type: ignore[no-any-return]
+
+    assert open_import() == run_id
+    # Uebernommen: der Verweis in der Tabelle bleibt bis zum naechsten Abruf
+    # stehen, die Oberflaeche soll trotzdem nichts mehr zur Pruefung anbieten.
+    _sql("update import_runs set status = 'completed', completed_at = now() where id = %s",
+         (run_id,))
+    assert open_import() is None
 
 
 def test_an_account_can_use_a_saved_column_profile(owner: dict[str, str]) -> None:

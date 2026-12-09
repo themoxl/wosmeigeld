@@ -117,6 +117,9 @@ def _bank_facts() -> tuple[str, ...]:
     facts = [
         "Nichts wird automatisch gebucht: jeder Abruf landet unter Importe zur Prüfung; "
         "schon Bekanntes erkennt die Dublettenerkennung.",
+        "Abgerufen werden nur Bankkonten, die einem Konto der App zugeordnet sind und den "
+        "Haken „abrufen“ haben - der tägliche Abruf holt immer alle davon, ein Abruf von Hand "
+        "alle oder nur die gewählten.",
         "Über finanzblick kommt, was finanzblick selbst schon abgerufen hat - auch von Banken "
         "ohne FinTS, etwa Kreditkartenbanken. Ist ein Konto dort nicht aktuell, steht ein "
         "Hinweis dabei.",
@@ -270,6 +273,8 @@ GUIDE: Final[tuple[GuideTopic, ...]] = (
             "Jedes finanzblick-Konto einem Konto der App zuordnen.",
             "„Jetzt abrufen“ oder täglich zur eingestellten Uhrzeit (Vorgabe 6 Uhr); die "
             "Buchungen liegen danach unter Importe zur Prüfung.",
+            "Im Importzentrum steht je Verbindung, welche Konten ein Abruf holt; mit den Haken "
+            "lässt sich ein einzelner Abruf auf bestimmte Konten beschränken.",
             "Alternativ „Direkt per FinTS“: Bankleitzahl, FinTS-Adresse, Anmeldename und PIN, "
             "dann einmal in der Banking-App freigeben.",
         ),
