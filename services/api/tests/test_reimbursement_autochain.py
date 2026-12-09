@@ -346,6 +346,40 @@ def test_kinderabrechnung_beim_traeger_wird_uebernommen_und_nennt_den_patienten(
     assert _overview(headers)["patient_hints"] == []
 
 
+def test_kurzer_personenname_der_patient_steht_trotzdem_am_vorgang() -> None:
+    # Die Person heisst in der App nur "Ich" - ob eine Abrechnung sie meint,
+    # bleibt offen. Der Name aus der Abrechnung steht dann am Vorgang.
+    headers = _household()
+    person_id = _person(headers, "Ich")
+    _upload(headers, person_id, [_statement(
+        "01 Ambulante Behandlung TAR2+ 100,00 100,00 100,00 2026", "100,00",
+        patient="Kind Beispiel")], "Abrechnung.pdf")
+    _upload(headers, person_id, [_statement(
+        "01 Arznei- und Verbandmittel TAR1+ 20,00 20,00 20,00 2026", "20,00",
+        patient="Testperson Beispiel", number="26 12 00002")], "Abrechnung-2.pdf")
+    _extract(headers)
+    _chain(headers)
+    cases = _cases(headers)
+    assert sorted(case["patient_name"] for case in cases) == [
+        "Kind Beispiel", "Testperson Beispiel"]
+    assert {case["person_id"] for case in cases} == {person_id}
+    [hint] = _overview(headers)["patient_hints"]
+    assert hint["patients"] == ["Kind Beispiel", "Testperson Beispiel"]
+
+    # Schon entschiedene Vorgaenge ohne Namen bekommen ihn beim naechsten Lauf.
+    _sql("update health_expense_cases set patient_name = null where household_id = %s",
+         headers["X-Household-Id"])
+    assert _chain(headers)["patients"] == 2
+    assert all(case["patient_name"] for case in _cases(headers))
+    assert not any(_chain(headers).values())
+
+    # Je Patient eine Person: nicht fuer Namen, die die Person selbst sein koennten.
+    response = client.post(f"/v1/reimbursements/people/{person_id}/patients",
+                           json={"mode": "split"}, headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["created_person_ids"] == []
+
+
 def test_lauf_ohne_haushaltskontext_schreibt_ereignisse() -> None:
     """Der Worker setzt kein app.household_id - die Ereignisse brauchen es nicht."""
     headers = _household()

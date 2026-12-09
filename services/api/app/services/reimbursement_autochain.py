@@ -176,6 +176,7 @@ class ChainResult:
     decisions: int = 0
     statement_cases: int = 0
     bank_allocations: int = 0
+    patients: int = 0
     failures: int = 0
 
     def as_dict(self) -> dict[str, int]:
@@ -348,6 +349,27 @@ def kinds_compatible(left: str | None, right: str | None) -> bool:
     return not left or not right or left == right or "other" in {left, right}
 
 
+def other_patient(
+    state: ChainState, person_id: UUID, patient: str | None, fallback: str | None = None,
+) -> str | None:
+    """Der Patient einer Abrechnung, wenn er nicht sicher die Person selbst ist.
+
+    Ein kurzer Anzeigename (ein Wort, ein Kurzname) laesst offen, ob die
+    Abrechnung die Person meint. Dann steht ihr Name am Vorgang - als Angabe,
+    nicht als Zuordnung: zu einer anderen Person wandert ein Vorgang nur bei
+    einem sicheren Treffer (target_person).
+    """
+    name = " ".join(str(patient or "").split())
+    if not name:
+        return None
+    owner = state.persons.get(person_id) or {}
+    if reimbursement_service._person_name_match(
+        name, owner.get("display_name") or fallback
+    ) is True:
+        return None
+    return name[:120]  # fest: Spaltenlaenge
+
+
 def patient_compatible(position: Position, case: CaseInfo) -> bool:
     """Nur ein anderer, am Vorgang schon bekannter Patient ist ein Widerspruch."""
     if not position.patient or not case.patient_name:
@@ -506,11 +528,9 @@ async def decide(
     if position.billed is not None and position.billed != case.billed_minor:
         previous = case.billed_minor
         changes["billed_minor"] = position.billed
-    owner = state.persons.get(case.person_id) or {}
-    if not case.patient_name and position.patient and reimbursement_service._person_name_match(
-        position.patient, owner.get("display_name", case.person_name)
-    ) is False:
-        changes["patient_name"] = str(position.patient)[:120]  # fest: Spaltenlaenge
+    patient = other_patient(state, case.person_id, position.patient, case.person_name)
+    if not case.patient_name and patient:
+        changes["patient_name"] = patient
     if changes:
         case = await reimbursement_service.update_case(
             session, household_id, case.id, ReimbursementCaseUpdate.model_validate(changes),
@@ -650,7 +670,37 @@ async def run(session: AsyncSession, household_id: UUID) -> ChainResult:
     await _place_receipts(session, state, result)
     await _place_statements(session, state, result)
     await _place_bank(session, state, result)
+    await _fill_patients(session, state, result)
     return result
+
+
+async def _fill_patients(session: AsyncSession, state: ChainState, result: ChainResult) -> None:
+    """Nennt die Abrechnung eines Vorgangs einen Patienten, steht er am Vorgang.
+
+    Auch an Vorgaengen, die schon entschieden waren, bevor die Regel ihn
+    erkannte. Ein vorhandener Name bleibt, abgehakte Zeilen fasst die Kette
+    nicht an.
+    """
+    for case in list(state.cases.values()):
+        if case.patient_name or case.reviewed or not case.statement_keys:
+            continue
+        positions = [state.position(key) for key in sorted(case.statement_keys, key=str)]
+        found = next((name for position in positions if position is not None
+                      and (name := other_patient(state, case.person_id, position.patient,
+                                                 case.person_name))), None)
+        if found is None:
+            continue
+        patient: str = found
+
+        async def fill(case: CaseInfo = case, patient: str = patient) -> None:
+            await reimbursement_service.update_case(
+                session, state.household_id, case.id,
+                ReimbursementCaseUpdate(patient_name=patient), by_user=False,
+            )
+            case.patient_name = patient
+
+        if await _savepoint(session, result, "patient", fill):
+            result.patients += 1
 
 
 async def _place_receipts(session: AsyncSession, state: ChainState, result: ChainResult) -> None:

@@ -212,7 +212,12 @@ egal in welcher Reihenfolge die Dokumente kamen:
   Von Hand geänderte oder abgehakte Vorgänge fasst die Kette nicht mehr an.
 - Nennen Abrechnungen weitere Patienten (Kinder beim Träger), fragt eine Karte
   einmal: alles bei dieser Person lassen oder je Patient eine Person. Der
-  Patient steht in jedem Fall am Vorgang.
+  Patient steht in jedem Fall am Vorgang, sobald nicht sicher ist, dass die
+  Abrechnung die Person selbst meint. Ist der Name der Person in der App zu
+  kurz für diese Aussage (ein Wort, ein Kurzname), steht deshalb an jedem
+  Vorgang der Name aus der Abrechnung, und eigene Personen legt „Je Patient
+  eine Person“ nur für Namen an, die sicher jemand anderes sind. Mit dem
+  vollen Namen der Person erkennt die App sie in den Abrechnungen wieder.
 
 ### Prüfmatrix
 

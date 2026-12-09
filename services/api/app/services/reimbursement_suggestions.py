@@ -468,11 +468,10 @@ def patient_hints(state: chain.ChainState) -> list[PatientHint]:
             if position.person_id != person_id or not position.patient \
                     or position.document_type != "benefit_statement":
                 continue
-            if reimbursement_service._person_name_match(
-                position.patient, person.get("display_name")) is not False:
+            patient = chain.other_patient(state, person_id, position.patient)
+            if patient is None:
                 continue
-            names.setdefault(" ".join(str(position.patient).split()).casefold(),
-                             " ".join(str(position.patient).split()))
+            names.setdefault(patient.casefold(), patient)
         if names:
             hints.append(PatientHint(person_id=person_id,
                                      person_name=str(person.get("display_name")),
@@ -497,6 +496,13 @@ async def choose_patients(
     if payload.mode == "split":
         state = await chain.load_state(session, household_id)
         hint = next((hint for hint in patient_hints(state) if hint.person_id == person_id), None)
+        # Eigene Personen nur fuer Namen, die sicher jemand anderes sind: bei
+        # einem zu kurzen Anzeigenamen koennte sonst die Person sich selbst
+        # noch einmal bekommen.
+        owner_name = state.persons.get(person_id, {}).get("display_name")
+        others = [name for name in (hint.patients if hint else [])
+                  if reimbursement_service._person_name_match(name, owner_name) is False]
+        hint = hint.model_copy(update={"patients": others}) if hint else None
         for name in hint.patients if hint else []:
             existing = [other for other_id, other in state.persons.items()
                         if reimbursement_service._person_name_match(
