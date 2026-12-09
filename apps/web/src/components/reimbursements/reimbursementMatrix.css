@@ -325,12 +325,20 @@ p.reimbursement-matrix-status {
 }
 
 .reimbursement-matrix-match p,
-.reimbursement-matrix-hint p {
+.reimbursement-matrix-hint p,
+.reimbursement-matrix-unlink p {
   margin: 0;
+}
+
+.reimbursement-matrix-unlink {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
 }
 
 .reimbursement-matrix-match div,
 .reimbursement-matrix-hint div,
+.reimbursement-matrix-unlink div,
 .reimbursement-matrix-review div {
   display: flex;
   flex-wrap: wrap;

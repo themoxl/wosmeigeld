@@ -208,13 +208,19 @@ async def revert_automatic_step(
     payload: AutoRevert,
     session_ctx: HouseholdEditorSession,
     user: CurrentUser,
+    background_tasks: BackgroundTasks,
 ) -> Response:
-    """Einen automatischen Schritt zuruecknehmen; die Kette wiederholt ihn nicht."""
+    """Einen Schritt zuruecknehmen; die Kette wiederholt ihn nicht.
+
+    Danach laeuft sie neu: die freie Abrechnung sucht sich einen anderen
+    Vorgang oder wird selbst einer.
+    """
     db, household_id = session_ctx
     await reimbursement_suggestions.revert(
         db, household_id, user.id, case_id=payload.case_id, document_id=payload.document_id,
         item_index=payload.item_index, allocation_id=payload.allocation_id,
     )
+    background_tasks.add_task(enqueue_reimbursement_reconcile, household_id, context="reverted")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

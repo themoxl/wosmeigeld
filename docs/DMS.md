@@ -196,14 +196,26 @@ egal in welcher Reihenfolge die Dokumente kamen:
 - Jeder eingereichte Beleg wird ein Vorgang. Ist sein Betrag auf dem Foto
   nicht lesbar, steht „Betrag offen“, nicht 0 €.
 - Eine Zeile der Leistungsabrechnung hängt sich an den Beleg mit genau
-  demselben Betrag, passender Belegart und Eingang bis 45 Tage davor
-  (Einzelrechnungen: 180 Tage) – aber nur, wenn das von beiden Seiten eindeutig
-  ist. Sonst wird sie ein Vorschlag „Passt das zusammen?“, beim Lesen
-  berechnet. Nimmt man ihn an, gilt der Betrag der Abrechnung; der alte bleibt
-  an der Verknüpfung stehen.
-- Eine Zeile ohne passende Einreichung (per Post, früher eingereicht) bekommt
-  einen eigenen Vorgang. Kommt die Einreichung später, hängt sich ihr Beleg
-  daran, statt einen zweiten anzulegen.
+  demselben Betrag, derselben Person, passender Belegart und Eingang der
+  Einreichung bis 45 Tage davor (Einzelrechnungen: 180 Tage ab Rechnungsdatum).
+  Mehr steht in der Abrechnung nicht: Rechnungsnummer, Arzt und
+  Rechnungsdatum nennt sie je Zeile nicht.
+- Automatisch geht das nur, wenn es keine andere Lesart gibt: von beiden Seiten
+  eindeutig, oder weil nur so jede Abrechnung ihren Beleg bekommt (zwei
+  Monatsrezepte gleichen Betrags, je eine Abrechnung kurz danach). Ist nur
+  egal, welcher von gleichwertigen Belegen es ist – derselbe Beleg zweimal in
+  einer Einreichung (Rezept und Quittung) oder ein zweites Mal eingereicht,
+  zwei gleiche Behandlungen –, bekommt die frühere Abrechnung den früheren
+  Beleg; ein übrig bleibender gleicher Beleg steht als „doppelt eingereicht“.
+- Sonst wird die Zeile ein Vorschlag „Passt das zusammen?“, beim Lesen
+  berechnet. Gefragt wird bei gleichem oder ungelesenem Betrag und bei bis zu
+  10 € Abweichung (etwa eine Mahnung mit Gebühren eingereicht), nie
+  automatisch. Nimmt man ihn an, gilt der Betrag der Abrechnung; der alte
+  bleibt an der Verknüpfung stehen.
+- Eine Zeile, zu der dem Betrag nach kein Beleg passt (per Post, früher
+  eingereicht), bekommt einen eigenen Vorgang. Kommt die Einreichung später,
+  hängt sich ihr Beleg daran, statt einen zweiten anzulegen. Dieselbe
+  Abrechnung zweimal hochgeladen zählt einmal.
 - Eine Gutschrift mit genau dem Auszahlungsbetrag bis zehn Tage nach der
   Abrechnung wird zugeordnet; deckt sie mehrere Vorgänge, nach den bewilligten
   Beträgen aufgeteilt.
@@ -231,13 +243,18 @@ offen“). Die Fußzeile summiert die sichtbaren Zeilen; doppelt Eingereichtes
 zählt beim Abzug nicht mit, weil der andere Beleg erstattet wurde.
 
 „Doppelt eingereicht“ heißt: die Kasse hat den Beleg nicht abgerechnet, und
-derselbe Betrag ist bei einem anderen Beleg schon erstattet.
+derselbe Betrag ist bei einem anderen Beleg schon erstattet – oder derselbe
+Beleg (gleiche Einreichung oder gleiches Rechnungsdatum, gleicher Betrag) ist
+schon abgerechnet. Er zählt nicht als offenes Geld.
 
 Ein Klick auf eine Zeile zeigt daneben den Beleg (PDF-Seite oder Foto) und die
 Leistungsabrechnung, die gelesene Stelle markiert. Dort wird abgehakt, ein
 Vermerk geschrieben („aus Versehen doppelt“) und mit „Abhaken und weiter“ zum
 nächsten ungeprüften Beleg gesprungen; bei offener Zuordnung stehen „Passt“
-und „Passt nicht“ daneben. Filter: Alle, Nicht geprüft, Mit Abzug, Noch offen.
+und „Passt nicht“ daneben. Hängt eine Abrechnung falsch an einem Beleg (auch
+eine selbst mit „Passt“ bestätigte), löst „Zuordnung lösen“ sie nach einer
+Rückfrage; die Abrechnung sucht sich dann einen anderen Beleg oder wird ein
+eigener Vorgang. Filter: Alle, Nicht geprüft, Mit Abzug, Noch offen.
 Ein „Alles übernehmen“ gibt es bewusst nicht: geprüft wird Zeile für Zeile.
 Tastatur: Pfeil hoch/runter wechselt die Zeile, Leertaste hakt ab, Escape
 schließt die Ansicht.

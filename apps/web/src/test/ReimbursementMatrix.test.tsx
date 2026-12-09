@@ -269,6 +269,37 @@ describe("ReimbursementMatrix", () => {
     });
   });
 
+  it("löst eine Zuordnung zur Abrechnung erst nach Rückfrage", async () => {
+    const user = userEvent.setup();
+    const linked = structuredClone(overview);
+    const [paid] = linked.submissions[0]?.receipts ?? [];
+    if (!paid) throw new Error("Beleg fehlt");
+    paid.statement_item_index = -1;
+    const onUnlink = vi.fn(() => Promise.resolve());
+    setup({ overview: linked, onUnlink });
+    await user.click(rowOf("Muster-Apotheke"));
+    const detail = screen.getByRole("complementary", { name: "Prüfung: Muster-Apotheke" });
+
+    await user.click(within(detail).getByRole("button", { name: "Zuordnung lösen" }));
+    expect(onUnlink).not.toHaveBeenCalled();
+    expect(within(detail).getByText(/Leistungsabrechnung 26 12 00001 lösen\?/)).toBeInTheDocument();
+    await user.click(within(detail).getByRole("button", { name: "Lösen" }));
+    expect(onUnlink).toHaveBeenCalledWith({ document_id: STATEMENT, item_index: -1 });
+    await waitFor(() =>
+      expect(within(detail).getByRole("button", { name: "Zuordnung lösen" })).toBeInTheDocument(),
+    );
+  });
+
+  it("bietet Lösen nur an, wo eine Abrechnung zugeordnet ist", async () => {
+    const user = userEvent.setup();
+    setup({ onUnlink: vi.fn(() => Promise.resolve()) });
+    await user.click(rowOf("Praxis Beispiel"));
+    const detail = screen.getByRole("complementary", { name: "Prüfung: Praxis Beispiel" });
+    expect(
+      within(detail).queryByRole("button", { name: "Zuordnung lösen" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("bietet kein Alles-übernehmen an", () => {
     setup();
     expect(screen.queryByRole("button", { name: /alle übernehmen/i })).not.toBeInTheDocument();

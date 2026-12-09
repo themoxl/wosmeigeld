@@ -75,7 +75,10 @@ def _score(state: chain.ChainState, position: chain.Position,
         else:
             score += 0.1
             evidence.append(f"Betrag auf dem Beleg {_money(case.billed)}, "
-                            f"abgerechnet {_money(position.billed)}")
+                            f"abgerechnet {_money(position.billed)}"
+                            + (" - vielleicht mit Mahngebühr eingereicht"
+                               if 0 < case.billed - position.billed
+                               <= chain.FEE_TOLERANCE_MINOR else ""))
     else:
         score += 0.3
         evidence.append("Betrag auf dem Beleg nicht gelesen")
@@ -136,7 +139,17 @@ async def _suggestions(session: AsyncSession, state: chain.ChainState) -> list[M
         movable = position.case_id is not None and chain._movable(state, position)
         if position.case_id is not None and not movable:
             continue
-        candidates = chain.statement_candidates(state, position)
+        # Ein deutlich anderer, gelesener Betrag ist keine Frage wert: dann
+        # gehoert die Position zu einem Beleg, der hier fehlt, und die Kette
+        # legt einen Vorgang aus ihr an. Kann sie das nicht (zurueckgenommen,
+        # Bescheid ohne Betrag), bleibt sie eine Frage - verschwinden darf sie nicht.
+        every = chain.statement_candidates(state, position)
+        candidates = [case for case in every if chain.plausible(position, case)]
+        own_case = movable or (
+            not state.rejected("case", position.key)
+            and position.billed is not None and position.approved is not None)
+        if not candidates and not own_case:
+            candidates = every
         if movable:
             # Steht die Position schon in ihrem eigenen Vorgang, lohnt die Frage
             # nur bei einem Beleg mit gleichem oder ungelesenem Betrag.
@@ -320,7 +333,9 @@ def _receipt_status(
     case: Any, decided: bool, open_match: bool, duplicate: bool,
 ) -> ReceiptStatus:
     if not decided:
-        return "open_match" if open_match else "waiting"
+        if open_match:
+            return "open_match"
+        return "duplicate" if duplicate else "waiting"
     if case.expected_minor == 0:
         if duplicate:
             return "duplicate"
@@ -361,6 +376,22 @@ async def overview(session: AsyncSession, household_id: UUID, year: int) -> Reim
             return False
         return bool(paid_by_amount.get((case.currency, case.billed_minor), set()) - {case.id})
 
+    # Noch ohne Bescheid, aber derselbe Beleg (gleiche Einreichung oder gleiches
+    # Rechnungsdatum, gleicher Betrag) ist schon abgerechnet und von der Kasse
+    # angenommen (erstattet oder Selbstbehalt): doppelt da.
+    decided_by_amount: dict[tuple[UUID, int], list[chain.CaseInfo]] = {}
+    for info in state.cases.values():
+        row = cases.get(info.id)
+        if info.decided and info.billed_known and row is not None \
+                and (row.expected_minor > 0 or row.deductible_minor > 0):
+            decided_by_amount.setdefault((info.person_id, info.billed), []).append(info)
+
+    def twin_decided(info: chain.CaseInfo) -> bool:
+        if not info.billed_known:
+            return False
+        return any(other.id != info.id and chain.same_receipt(state, info, other)
+                   for other in decided_by_amount.get((info.person_id, info.billed), []))
+
     def receipt(case_id: UUID | None, **known: Any) -> OverviewReceipt:
         since: date = known.pop("since", today)
         case = cases.get(case_id) if case_id else None
@@ -378,7 +409,7 @@ async def overview(session: AsyncSession, household_id: UUID, year: int) -> Reim
             deductible_minor=case.deductible_minor if decided else 0,
             noncovered_minor=case.noncovered_minor if decided else 0,
             status=_receipt_status(case, decided, case_id in in_question,
-                                   decided and duplicate_of_paid(case)),
+                                   duplicate_of_paid(case) if decided else twin_decided(info)),
             waiting_days=None if decided else max((today - since).days, 0),
             automatic=info.auto_managed or bool(link and link[0] == "auto"),
             evidence=link[1] if link else None,

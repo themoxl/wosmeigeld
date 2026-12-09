@@ -13,12 +13,13 @@ import {
   reimbursementOverviewQueryKey,
   reimbursementSuggestionsQueryKey,
   rejectReimbursementSuggestion,
+  revertReimbursementAuto,
   setReimbursementCaseReview,
   type SuggestionDecision,
   type SuggestionReject,
 } from "../../lib/reimbursementsApi";
 import type { ReimbursementDocumentView } from "../../pages/ReimbursementsPage";
-import { ReimbursementMatrix, type MatrixDocument } from "./ReimbursementMatrix";
+import { ReimbursementMatrix, type MatrixDocument, type StatementRef } from "./ReimbursementMatrix";
 
 /**
  * Datenanbindung der Prüfmatrix: Übersicht und Vorschläge laden, Abhaken und
@@ -93,6 +94,8 @@ export function ReimbursementMatrixSection({
   };
   const reject = (input: SuggestionReject) =>
     rejectReimbursementSuggestion(token, householdId, input).then(refresh);
+  const unlink = (statement: StatementRef) =>
+    revertReimbursementAuto(token, householdId, statement).then(refresh);
   const choosePatients = (personId: string, mode: "keep" | "split") =>
     chooseReimbursementPatients(token, householdId, personId, mode).then(refresh);
 
@@ -131,6 +134,7 @@ export function ReimbursementMatrixSection({
       onReview={review}
       onAccept={accept}
       onReject={reject}
+      onUnlink={unlink}
       onOpenCase={onOpenCase}
       onChoosePatients={choosePatients}
     />

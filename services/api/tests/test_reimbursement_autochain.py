@@ -409,25 +409,23 @@ def test_doppelt_eingereicht_wird_erkannt_und_zeilen_lassen_sich_abhaken() -> No
         number="26 12 00002", day="07.12.2026")], "Abrechnung-2.pdf")
     _extract(headers)
     result = _chain(headers)
-    # Zwei gleiche Belege: welcher doppelt ist, entscheidet der Mensch.
+    # Derselbe Beleg zweimal eingereicht: der Reihe nach - die erste Einreichung
+    # bekommt die Erstattung, die zweite die Ablehnung. Abhaken bleibt beim Menschen.
     assert result["receipt_cases"] == 2
-    assert result["decisions"] == 0
-    suggestions = {item["document_id"]: item for item in _suggestions(headers)}
-    assert set(suggestions) == {paid, refused}
-    # Offene Zuordnungen zaehlen im Urteil mit - kein "Alles abgeglichen".
+    assert result["decisions"] == 2
+    assert _suggestions(headers) == []
     summary = client.get("/v1/reimbursements/summary?year=2026", headers=headers).json()
-    assert summary["suggestion_count"] == 2
+    assert summary["suggestion_count"] == 0
     assert summary["review_document_count"] == 0
-    first, other = (candidate["case_id"] for candidate in suggestions[paid]["candidates"])
-    accepted = client.post("/v1/reimbursements/suggestions/accept", json={"decisions": [
-        {"kind": "link", "document_id": paid, "case_id": first},
-        {"kind": "link", "document_id": refused, "case_id": other},
-    ]}, headers=headers)
-    assert accepted.json()["accepted"] == 2, accepted.text
 
-    rows = [item for group in _overview(headers)["submissions"] for item in group["receipts"]]
-    assert sorted(item["status"] for item in rows) == ["duplicate", "reimbursed"]
-    duplicate = next(item for item in rows if item["status"] == "duplicate")
+    groups = {group["reference"]: group["receipts"] for group in
+              _overview(headers)["submissions"]}
+    [first] = groups["10000042"]
+    [duplicate] = groups["10000043"]
+    assert first["status"] == "reimbursed"
+    assert first["statement_document_id"] == paid
+    assert "der Reihe nach" in first["evidence"]
+    assert duplicate["status"] == "duplicate"
     assert duplicate["statement_document_id"] == refused
 
     response = client.put(f"/v1/reimbursements/cases/{duplicate['case_id']}/review",
@@ -443,7 +441,7 @@ def test_doppelt_eingereicht_wird_erkannt_und_zeilen_lassen_sich_abhaken() -> No
     assert reopened.json()["reviewed_at"] is None
 
 
-def test_anderer_gelesener_betrag_ist_keine_frage_wenn_genaue_treffer_da_sind() -> None:
+def test_derselbe_beleg_zweimal_in_einer_einreichung_ist_einmal_abgerechnet() -> None:
     headers = _household()
     person_id = _person(headers)
     other = ["Muster-Apotheke Bahnhof", "Rezept vom 29.11.2026", "PZN 01234567 Mittel 18,40",
@@ -454,9 +452,112 @@ def test_anderer_gelesener_betrag_ist_keine_frage_wenn_genaue_treffer_da_sind() 
         "01 Arznei- und Verbandmittel TAR1+ 32,18 32,18 32,18 2026", "32,18")],
         "Abrechnung.pdf")
     _extract(headers)
-    _chain(headers)
-    suggestion = next(item for item in _suggestions(headers)
-                      if item["document_id"] == statement)
-    assert [candidate["billed_minor"] for candidate in suggestion["candidates"]] == [3218, 3218]
+    assert _chain(headers)["decisions"] == 1
+    # Ein anderer, gelesener Betrag (18,40) ist keine Frage wert.
+    assert _suggestions(headers) == []
     rows = [item for group in _overview(headers)["submissions"] for item in group["receipts"]]
-    assert sorted(item["status"] for item in rows) == ["open_match", "open_match", "waiting"]
+    by_page = {item["page_number"]: item for item in rows}
+    assert by_page[2]["status"] == "reimbursed"
+    assert by_page[2]["statement_document_id"] == statement
+    assert by_page[3]["status"] == "duplicate"
+    assert by_page[4]["status"] == "waiting"
+    # Doppelt Eingereichtes ist kein offenes Geld: offen sind der wartende
+    # Beleg und die noch nicht gutgeschriebene Erstattung.
+    assert _overview(headers)["open_minor"] == 1840 + 3218
+
+
+def test_erster_beleg_wartet_nicht_wegen_eines_alten_rechnungsdatums() -> None:
+    headers = _household()
+    person_id = _person(headers)
+    old = [line.replace("28.11.2026", "01.09.2026") for line in PHARMACY]
+    _submission(headers, person_id, old)
+    statement = _upload(headers, person_id, [_statement(
+        "01 Arznei- und Verbandmittel TAR1+ 32,18 32,18 32,18 2026", "32,18",
+        day="20.12.2026")], "Abrechnung.pdf")
+    _extract(headers)
+    result = _chain(headers)
+    assert result["decisions"] == 1
+    assert result["statement_cases"] == 0
+    [case] = _cases(headers)
+    assert case["invoice_date"] == "2026-09-01"
+    [row] = _overview(headers)["submissions"][0]["receipts"]
+    assert row["statement_document_id"] == statement
+    assert "18 Tage nach dem Eingang" in row["evidence"]
+
+
+def test_abrechnung_ohne_passenden_betrag_wird_eigener_vorgang() -> None:
+    headers = _household()
+    person_id = _person(headers)
+    _submission(headers, person_id, PHARMACY)
+    _upload(headers, person_id, [_statement(
+        "01 Arznei- und Verbandmittel TAR1+ 44,25 44,25 44,25 2026", "44,25")],
+        "Abrechnung.pdf")
+    _extract(headers)
+    result = _chain(headers)
+    assert result["statement_cases"] == 1
+    assert result["decisions"] == 0
+    assert _suggestions(headers) == []
+    rows = [item for group in _overview(headers)["submissions"] for item in group["receipts"]]
+    assert {item["billed_minor"]: item["status"] for item in rows} == {
+        3218: "waiting", 4425: "reimbursed"}
+
+
+def test_von_hand_verknuepfte_abrechnung_laesst_sich_in_der_matrix_loesen() -> None:
+    headers = _household()
+    person_id = _person(headers)
+    _submission(headers, person_id, PHARMACY)
+    _extract(headers)
+    _chain(headers)
+    statement = _upload(headers, person_id, [_statement(
+        "01 Arznei- und Verbandmittel TAR1+ 32,18 32,18 32,18 2026", "32,18")],
+        "Abrechnung.pdf")
+    _extract(headers)
+    [case] = _cases(headers)
+    # Auf der Dokumentseite als Ganzes verknuepft (setzt auch den Verweis am Dokument).
+    linked = client.post(f"/v1/reimbursements/documents/{statement}/case",
+                         json={"case_id": case["id"]}, headers=headers)
+    assert linked.status_code < 300, linked.text
+    [row] = _overview(headers)["submissions"][0]["receipts"]
+    assert row["statement_document_id"] == statement
+
+    with patch("app.api.v1.routes.reimbursements.enqueue_reimbursement_reconcile"):
+        response = client.post("/v1/reimbursements/auto/revert", json={
+            "document_id": statement, "item_index": row["statement_item_index"]},
+            headers=headers)
+    assert response.status_code == 204, response.text
+    [row] = _overview(headers)["submissions"][0]["receipts"]
+    assert row["statement_document_id"] is None
+    assert row["status"] == "waiting"
+    assert _sql("select case_id from reimbursement_documents where id = %s",
+                statement) == [(None,)]
+    # Geloest heisst "passt nicht": die Abrechnung wird ein eigener Vorgang.
+    assert _chain(headers)["statement_cases"] == 1
+
+
+def test_bestaetigte_zuordnung_laesst_sich_wieder_loesen() -> None:
+    headers = _household()
+    person_id = _person(headers)
+    _submission(headers, person_id, FADED)
+    statement = _upload(headers, person_id, [_statement(
+        "01 Arznei- und Verbandmittel TAR1+ 44,25 44,25 44,25 2026", "44,25")],
+        "Abrechnung.pdf")
+    _extract(headers)
+    _chain(headers)
+    [case] = _cases(headers)
+    with patch("app.api.v1.routes.reimbursements.enqueue_reimbursement_reconcile"):
+        accepted = client.post("/v1/reimbursements/suggestions/accept", json={"decisions": [{
+            "kind": "link", "document_id": statement, "item_index": -1,
+            "case_id": case["id"]}]}, headers=headers)
+    assert accepted.json()["accepted"] == 1, accepted.text
+
+    with patch("app.api.v1.routes.reimbursements.enqueue_reimbursement_reconcile") as queued:
+        response = client.post("/v1/reimbursements/auto/revert", json={
+            "document_id": statement, "item_index": -1}, headers=headers)
+    assert response.status_code == 204, response.text
+    queued.assert_called_once()
+    [case] = _cases(headers)
+    assert case["billed_source"] == "unknown"
+    assert case["expected_minor"] == 0
+    # Geloest heisst "passt nicht": die Abrechnung wird ein eigener Vorgang.
+    assert _suggestions(headers) == []
+    assert _chain(headers)["statement_cases"] == 1

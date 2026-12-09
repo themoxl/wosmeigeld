@@ -7,14 +7,15 @@ ab, in der die Belege hochgeladen wurden:
 1. Jeder Beleg einer Einreichung wird ein Vorgang ("eingereicht"). Passt er
    genau zu einer einzeln hochgeladenen Rechnung, haengt er sich an deren
    Vorgang.
-2. Jede Position einer Leistungsabrechnung sucht ihren Vorgang. Sicher ist ein
-   Treffer nur, wenn er von beiden Seiten eindeutig ist: gleicher
-   Rechnungsbetrag, vertraegliche Belegart, Abrechnung kurz nach dem Eingang -
-   und die Position hat genau diesen einen Vorgang, der Vorgang genau diese
-   eine Position. Dann wird der Bescheid angewendet. Gibt es Kandidaten, aber
-   keinen sicheren, entscheidet der Mensch (Vorschlaege, beim Lesen berechnet).
-   Gibt es keinen Kandidaten, entsteht der Vorgang aus der Abrechnung; kommt
-   die Einreichung spaeter, zieht die Position zu ihrem Beleg um.
+2. Jede Position einer Leistungsabrechnung sucht ihren Vorgang: gleicher
+   Rechnungsbetrag, vertraegliche Belegart, Abrechnung kurz nach dem Eingang.
+   Sicher ist ein Paar, das in jeder bestmoeglichen Zuordnung vorkommt (siehe
+   assign); sind nur gleichwertige Belege vertauschbar, geht es der Reihe
+   nach. Dann wird der Bescheid angewendet. Gibt es Kandidaten, aber keinen
+   sicheren, entscheidet der Mensch (Vorschlaege, beim Lesen berechnet).
+   Kommt dem Betrag nach kein Beleg in Frage, entsteht der Vorgang aus der
+   Abrechnung; kommt die Einreichung spaeter, zieht die Position zu ihrem
+   Beleg um.
 3. Eine Gutschrift mit genau dem Auszahlungsbetrag kurz nach der Abrechnung
    wird den Vorgaengen der Abrechnung zugeordnet, aufgeteilt nach Bescheid.
 
@@ -127,7 +128,9 @@ class CaseInfo:
     def origin_key(self) -> tuple[UUID, int] | None:
         if self.origin_document_id is None:
             return None
-        return (self.origin_document_id, int(self.origin_item_index or -1))
+        # Position 0 ist die erste Position, nicht "ganzes Dokument" (-1).
+        index = -1 if self.origin_item_index is None else int(self.origin_item_index)
+        return (self.origin_document_id, index)
 
     @property
     def removable(self) -> bool:
@@ -231,16 +234,52 @@ def _positions_of(row: Any) -> list[Position]:
     result = []
     for index, item in enumerate(items):
         merged = reimbursement_decisions.decision_data(data, index)
+        billed = _amount(item.get("billed_minor"))
+        if billed is None and len(items) == 1:
+            # Eine einzige Position ohne eigenen Betrag: der Rechnungsbetrag der
+            # Abrechnung ist ihrer (Bescheidbetraege erbt sie weiterhin nicht).
+            billed = _amount(data.get("billed_minor"))
         result.append(Position(
             **base, item_index=int(item["source_index"])
             if isinstance(item.get("source_index"), int) else index,
             list_index=index, day=day, reference=reference,
             kind=item.get("receipt_kind") or data.get("receipt_kind"),
             patient=item.get("person_name") or data.get("person_name"),
-            billed=_amount(item.get("billed_minor")),
+            billed=billed,
             approved=reimbursement_decisions.approved_amount(merged), item=item,
         ))
     return result
+
+
+def _signature(positions: list[Position]) -> tuple[Any, ...]:
+    return tuple(sorted((p.billed or 0, p.approved or 0, p.item_index) for p in positions))
+
+
+def _without_copies(positions: list[Position]) -> list[Position]:
+    """Dieselbe Leistungsabrechnung zweimal hochgeladen zaehlt einmal.
+
+    Gleiche Nummer, gleiche Person und dieselben Positionen: die Kopie bleibt
+    aussen vor, sonst stritten zwei gleiche Positionen um einen Vorgang und
+    keine wuerde angewendet. Behalten wird die, an der schon etwas haengt,
+    sonst die zuerst hochgeladene.
+    """
+    by_document: dict[UUID, list[Position]] = {}
+    for position in positions:
+        if position.document_type == "benefit_statement" and position.reference:
+            by_document.setdefault(position.document_id, []).append(position)
+    groups: dict[tuple[Any, ...], list[UUID]] = {}
+    for document_id, items in by_document.items():
+        key = (items[0].person_id, str(items[0].reference).strip(), _signature(items))
+        groups.setdefault(key, []).append(document_id)
+    dropped: set[UUID] = set()
+    for documents in groups.values():
+        if len(documents) < 2:
+            continue
+        keep = next((document_id for document_id in documents
+                     if any(p.case_id for p in by_document[document_id])), documents[0])
+        dropped.update(document_id for document_id in documents if document_id != keep
+                       and not any(p.case_id for p in by_document[document_id]))
+    return [position for position in positions if position.document_id not in dropped]
 
 
 async def load_state(session: AsyncSession, household_id: UUID) -> ChainState:
@@ -275,6 +314,7 @@ async def load_state(session: AsyncSession, household_id: UUID) -> ChainState:
             link = (legacy_links[position.document_id], "user")
         if link is not None:
             position.case_id, position.link_source = link
+    positions = _without_copies(positions)
 
     cases: dict[UUID, CaseInfo] = {}
     for row in (await session.execute(text(
@@ -456,6 +496,239 @@ def unique_pairs(
         key: targets[0] for key, targets in candidates.items()
         if len(set(targets)) == 1 and claims[targets[0]] == 1
     }
+
+
+# Mahngebuehren, Porto: so weit darf der Betrag auf dem Beleg von dem der
+# Abrechnung abweichen und trotzdem gefragt werden (automatisch nie).
+FEE_TOLERANCE_MINOR = 1000
+
+
+def amounts_confusable(left: int, right: int) -> bool:
+    """Koennte es derselbe Beleg sein, obwohl die Betraege abweichen?
+
+    Bis 10 EUR daneben (eine Mahnung mit Gebuehren eingereicht, die Kasse
+    rechnet die Rechnung ab) oder Ziffern vertauscht (verlesen).
+    """
+    return abs(left - right) <= FEE_TOLERANCE_MINOR or sorted(str(left)) == sorted(str(right))
+
+
+def plausible(position: Position, case: CaseInfo) -> bool:
+    """Kommt der Vorgang dem Betrag nach fuer die Abrechnungsposition in Frage?
+
+    Ungelesene Betraege kommen immer in Frage; ein gelesener, deutlich anderer
+    Betrag nicht - dann gehoert die Position zu einem Beleg, der hier fehlt.
+    """
+    if position.billed is None or not case.billed_known:
+        return True
+    return amounts_confusable(position.billed, case.billed)
+
+
+# Groessere Gruppen gleicher Betraege werden nicht durchprobiert.
+_MATCH_POSITIONS_LIMIT = 6
+_MATCH_CASES_LIMIT = 8
+# Allerweltswoerter in Namen von Leistungserbringern sagen nichts ueber Gleichheit.
+_GENERIC_PROVIDER_WORDS = frozenset({
+    "apotheke", "apotheken", "praxis", "gemeinschaftspraxis", "praxisgemeinschaft", "gmbh",
+    "inhaber", "zahnarzt", "zahnaerzte", "zahnärzte", "zahnarztpraxis", "aerzte", "ärzte",
+    "ärztin", "aerztin", "arztpraxis", "hausarzt", "hausarztpraxis", "facharzt", "fachärztin",
+    "kinder", "jugendarzt", "jugendarztpraxis", "kinderarzt", "kinderarztpraxis", "klinik",
+    "klinikum", "krankenhaus", "ambulanz", "center", "zentrum", "verrechnungsstelle",
+    "abrechnung", "medizin", "allgemeinmedizin", "labor", "laboratoriumsmedizin",
+    "physiotherapie", "therapie", "dres", "markt", "bahnhof", "stadt", "altstadt",
+})
+
+
+def _components(
+    edges: dict[tuple[UUID, int], list[UUID]],
+) -> list[tuple[list[tuple[UUID, int]], set[UUID]]]:
+    """Zerlegt Positionen und Vorgaenge in Gruppen, die einander betreffen."""
+    parent: dict[Any, Any] = {}
+
+    def find(node: Any) -> Any:
+        parent.setdefault(node, node)
+        while parent[node] != node:
+            parent[node] = parent[parent[node]]
+            node = parent[node]
+        return node
+
+    for key, targets in edges.items():
+        find(("p", key))
+        for target in targets:
+            parent[find(("p", key))] = find(("c", target))
+    groups: dict[Any, tuple[list[tuple[UUID, int]], set[UUID]]] = {}
+    for key, targets in edges.items():
+        if not targets:
+            continue
+        keys, cases = groups.setdefault(find(("p", key)), ([], set()))
+        keys.append(key)
+        cases.update(targets)
+    return list(groups.values())
+
+
+def _maximum_matchings(
+    keys: list[tuple[UUID, int]], edges: dict[tuple[UUID, int], list[UUID]],
+) -> list[dict[tuple[UUID, int], UUID]]:
+    """Alle Zuordnungen, die so viele Positionen wie moeglich unterbringen."""
+    best: list[dict[tuple[UUID, int], UUID]] = []
+    best_size = 0
+    current: dict[tuple[UUID, int], UUID] = {}
+
+    def walk(index: int, used: set[UUID]) -> None:
+        nonlocal best_size
+        if len(current) + (len(keys) - index) < best_size:
+            return
+        if index == len(keys):
+            if len(current) > best_size:
+                best_size = len(current)
+                best.clear()
+            if current and len(current) == best_size:
+                best.append(dict(current))
+            return
+        key = keys[index]
+        for target in dict.fromkeys(edges[key]):
+            if target not in used:
+                current[key] = target
+                walk(index + 1, used | {target})
+                del current[key]
+        walk(index + 1, used)
+
+    walk(0, set())
+    return best
+
+
+def _provider_words(state: ChainState, case: CaseInfo) -> set[str]:
+    origin = state.position(case.origin_key) if case.origin_key else None
+    name = str(origin.item.get("provider_name") or "") if origin is not None else ""
+    return {word for word in re.findall(r"[^\W\d_]{4,}", name.casefold())
+            if word not in _GENERIC_PROVIDER_WORDS}
+
+
+def same_receipt(state: ChainState, left: CaseInfo, right: CaseInfo) -> bool:
+    """Sehen zwei Vorgaenge mit gleichem Betrag nach demselben Beleg aus?
+
+    Gleiche Person, vertraegliche Belegart und eins von: aus derselben
+    Einreichung (Rezept und Quittung desselben Kaufs) oder gleiches
+    Rechnungsdatum bei derselben Belegart oder demselben Leistungserbringer
+    (nochmal eingereicht). Den Betrag prueft der Aufrufer.
+    """
+    if left.person_id != right.person_id or left.currency != right.currency:
+        return False
+    left_kind, right_kind = case_kind(state, left), case_kind(state, right)
+    if not kinds_compatible(left_kind, right_kind):
+        return False
+    if left.origin_document_id is not None and left.origin_kind == right.origin_kind == "receipt" \
+            and left.origin_document_id == right.origin_document_id:
+        return True
+    if left.invoice_date != right.invoice_date:
+        return False
+    return bool(left_kind and left_kind == right_kind and left_kind != "other") \
+        or bool(_provider_words(state, left) & _provider_words(state, right))
+
+
+def shadowed_cases(state: ChainState) -> set[UUID]:
+    """Offene Vorgaenge, deren gleicher Beleg schon abgerechnet ist (der Zwilling).
+
+    Sie kommen fuer eine neue Abrechnung erst in Frage, wenn sonst keiner
+    passt - etwa die Ablehnung der doppelten Einreichung.
+    """
+    decided = [case for case in state.cases.values() if case.decided and case.billed_known]
+    return {
+        case.id for case in state.cases.values()
+        if case.is_open and case.billed_known and any(
+            other.id != case.id and other.billed == case.billed
+            and same_receipt(state, case, other) for other in decided)
+    }
+
+
+def interchangeable(state: ChainState, left: CaseInfo, right: CaseInfo) -> bool:
+    """Ist egal, welcher der beiden Vorgaenge die Abrechnung bekommt?
+
+    Derselbe Beleg (same_receipt) oder derselbe Leistungserbringer mit
+    gleichem Betrag, etwa zwei gleiche Behandlungen.
+    """
+    if same_receipt(state, left, right):
+        return True
+    if left.person_id != right.person_id or left.currency != right.currency:
+        return False
+    if not kinds_compatible(case_kind(state, left), case_kind(state, right)):
+        return False
+    return bool(_provider_words(state, left) & _provider_words(state, right))
+
+
+def _in_order(
+    state: ChainState, keys: list[tuple[UUID, int]],
+    edges: dict[tuple[UUID, int], list[UUID]], targets: set[UUID],
+) -> dict[tuple[UUID, int], UUID]:
+    """Gleichwertige Belege der Reihe nach: fruehste Abrechnung zum fruehesten Beleg.
+
+    Hat ein Beleg die Abrechnung bekommen, ist sein Zwilling (derselbe Beleg
+    noch einmal) erst dran, wenn sonst keiner bleibt - sonst rutschte die
+    Abrechnung des Folgemonats auf den uebrigen Zwilling des Vormonats.
+    """
+    def position_order(key: tuple[UUID, int]) -> tuple[Any, ...]:
+        position = state.position(key)
+        return (position.day if position else date.max, str(key[0]), key[1])
+
+    def case_order(case_id: UUID) -> tuple[Any, ...]:
+        case = state.cases[case_id]
+        return (case_reference_day(state, case), str(case.origin_document_id),
+                case.origin_item_index if case.origin_item_index is not None else -1,
+                str(case_id))
+
+    used: set[UUID] = set()
+    twins: set[UUID] = set()
+    result: dict[tuple[UUID, int], UUID] = {}
+    for key in sorted(keys, key=position_order):
+        options = sorted((target for target in set(edges[key]) if target not in used),
+                         key=case_order)
+        if not options:
+            continue
+        pick = next((target for target in options if target not in twins), options[0])
+        result[key] = pick
+        used.add(pick)
+        twins.update(target for target in targets if target != pick and same_receipt(
+            state, state.cases[target], state.cases[pick]))
+    return result
+
+
+def assign(
+    state: ChainState, edges: dict[tuple[UUID, int], list[UUID]],
+) -> dict[tuple[UUID, int], tuple[UUID, bool]]:
+    """Welche Abrechnungsposition sicher zu welchem Vorgang gehoert.
+
+    `edges` nennt je Position die Vorgaenge mit genau ihrem Rechnungsbetrag.
+    Sicher ist ein Paar, das in jeder bestmoeglichen Zuordnung vorkommt - von
+    beiden Seiten eindeutig, oder weil nur so alle Positionen unterkommen
+    (eine Abrechnung hat nur einen Beleg, die naechste dann den anderen).
+    Lassen sich nur gleichwertige Belege vertauschen (derselbe Beleg zweimal),
+    geht es der Reihe nach; der zweite bleibt als doppelt eingereicht stehen.
+    Ergebnis: Position -> (Vorgang, der Reihe nach zugeordnet).
+    """
+    result: dict[tuple[UUID, int], tuple[UUID, bool]] = {}
+    for keys, targets in _components(edges):
+        if len(keys) > _MATCH_POSITIONS_LIMIT or len(targets) > _MATCH_CASES_LIMIT:
+            pairs = unique_pairs({key: edges[key] for key in keys})
+            result.update({key: (target, False) for key, target in pairs.items()})
+            continue
+        matchings = _maximum_matchings(keys, edges)
+        if not matchings:
+            continue
+        if len(matchings) == 1:
+            result.update({key: (target, False) for key, target in matchings[0].items()})
+            continue
+        cases = [state.cases[target] for target in targets]
+        # Ein einziger Beleg fuer mehrere Abrechnungen ist keine Reihenfolgefrage.
+        if len(cases) > 1 and all(
+                interchangeable(state, first, other)
+                for index, first in enumerate(cases) for other in cases[index + 1:]):
+            ordered = _in_order(state, keys, edges, targets)
+            if len(ordered) == len(matchings[0]):
+                result.update({key: (target, True) for key, target in ordered.items()})
+                continue
+        common = {key: target for key, target in matchings[0].items()
+                  if all(matching.get(key) == target for matching in matchings[1:])}
+        result.update({key: (target, False) for key, target in common.items()})
+    return result
 
 
 def days_between(start: date, end: date) -> int:
@@ -768,20 +1041,24 @@ async def _place_statements(
         and (position.case_id is None or _movable(state, position))
     ]
     candidates = {position.key: statement_candidates(state, position) for position in pending}
-    pairs = unique_pairs({
-        position.key: [
-            case.id for case in candidates[position.key]
-            if case.billed_known and position.billed is not None and case.billed == position.billed
-        ]
-        for position in pending
-    })
+    twins = shadowed_cases(state)
+
+    def exact(position: Position) -> list[UUID]:
+        found = [case.id for case in candidates[position.key] if case.billed_known
+                 and position.billed is not None and case.billed == position.billed]
+        return [case_id for case_id in found if case_id not in twins] or found
+
+    pairs = assign(state, {position.key: exact(position) for position in pending})
     for position in pending:
-        case_id = pairs.get(position.key)
-        if case_id is not None:
+        pair = pairs.get(position.key)
+        if pair is not None:
+            case_id, in_order = pair
             case = state.cases[case_id]
             days = days_between(case_reference_day(state, case), position.day)
             evidence = (f"Rechnungsbetrag gleich, Abrechnung {days} Tage nach "
                         + ("dem Eingang" if case.origin_kind == "receipt" else "der Rechnung"))
+            if in_order:
+                evidence += " - gleichwertige Belege, der Reihe nach zugeordnet"
 
             target: UUID = case_id
 
@@ -792,7 +1069,8 @@ async def _place_statements(
             if await _savepoint(session, result, "statement_decision", apply):
                 result.decisions += 1
             continue
-        if position.case_id is None and not candidates[position.key] \
+        if position.case_id is None \
+                and not any(plausible(position, case) for case in candidates[position.key]) \
                 and not state.rejected("case", position.key):
             async def create(position: Position = position) -> None:
                 await _statement_case(session, state, position)
@@ -963,9 +1241,14 @@ async def revert_case(
 
 
 async def _unlink(
-    session: AsyncSession, household_id: UUID, document_id: UUID, item_index: int
+    session: AsyncSession, household_id: UUID, document_id: UUID, item_index: int,
+    legacy_case_id: UUID | None = None,
 ) -> UUID | None:
-    """Loest eine Verknuepfung, entzieht ihren Bescheid und gibt den alten Betrag zurueck."""
+    """Loest eine Verknuepfung, entzieht ihren Bescheid und gibt den alten Betrag zurueck.
+
+    Fuer das ganze Dokument (-1) faellt auch der alte Verweis am Dokument weg;
+    gibt es nur diesen (`legacy_case_id`), wird er geloest.
+    """
     params = {"household_id": str(household_id), "document_id": str(document_id),
               "item_index": item_index}
     link = (await session.execute(text(
@@ -973,9 +1256,15 @@ async def _unlink(
         "and document_id = :document_id and item_index = :item_index "
         "returning case_id, previous_billed_minor"
     ), params)).first()
-    if link is None:
+    case_id = UUID(str(link.case_id)) if link is not None \
+        else legacy_case_id if item_index == -1 else None
+    if case_id is None:
         return None
-    case_id = UUID(str(link.case_id))
+    if item_index == -1:
+        await session.execute(text(
+            "update reimbursement_documents set case_id = null, updated_at = now() "
+            "where household_id = :household_id and id = :document_id and case_id = :case_id"
+        ), {**params, "case_id": str(case_id)})
     await session.execute(text(
         "update reimbursement_submissions set status = 'draft', updated_at = now() "
         "where household_id = :household_id and case_id = :case_id "
@@ -983,7 +1272,7 @@ async def _unlink(
         "and coalesce(source_item_index, -1) = :item_index"
     ), {**params, "case_id": str(case_id)})
     case = await reimbursement_service.get_case(session, household_id, case_id)
-    if link.previous_billed_minor is not None:
+    if link is not None and link.previous_billed_minor is not None:
         previous = int(link.previous_billed_minor)
         case = await reimbursement_service.update_case(
             session, household_id, case_id,
@@ -998,28 +1287,43 @@ async def revert_link(
     session: AsyncSession, household_id: UUID, document_id: UUID, item_index: int,
     user_id: UUID | None,
 ) -> None:
-    """Loest eine automatische Verknuepfung; der naechste Lauf wiederholt sie nicht."""
+    """Loest eine Verknuepfung der Abrechnung; der naechste Lauf wiederholt sie nicht.
+
+    Automatische ebenso wie die, die jemand mit "Passt" bestaetigt hat - wer
+    sich vertan hat, soll es in der Pruefmatrix zuruecknehmen koennen. Wie
+    beim Lesen (load_state) gilt fuer eine Position auch die Verknuepfung des
+    ganzen Dokuments und, aelter, der Verweis am Dokument selbst.
+    """
+    params = {"household_id": str(household_id), "document_id": str(document_id),
+              "item_index": item_index}
     row = (await session.execute(text(
-        "select case_id, source from reimbursement_document_links "
+        "select case_id, source, item_index from reimbursement_document_links "
         "where household_id = :household_id and document_id = :document_id "
-        "and item_index = :item_index"
-    ), {"household_id": str(household_id), "document_id": str(document_id),
-        "item_index": item_index})).first()
-    if row is None:
-        raise HTTPException(status_code=404, detail="statement_item_not_linked")
-    if row.source != "auto":
-        raise HTTPException(status_code=409, detail="link_not_automatic")
-    case_id = UUID(str(row.case_id))
+        "and item_index in (:item_index, -1) order by item_index desc limit 1"
+    ), params)).first()
+    if row is not None:
+        if row.source not in {"auto", "user"}:
+            raise HTTPException(status_code=409, detail="link_not_automatic")
+        case_id, linked_index = UUID(str(row.case_id)), int(row.item_index)
+    else:
+        legacy = (await session.execute(text(
+            "select case_id from reimbursement_documents where household_id = :household_id "
+            "and id = :document_id and case_id is not null"
+        ), params)).first()
+        if legacy is None:
+            raise HTTPException(status_code=404, detail="statement_item_not_linked")
+        case_id, linked_index = UUID(str(legacy.case_id)), -1
     case = (await session.execute(text(
         "select origin_document_id, origin_item_index from health_expense_cases "
         "where household_id = :household_id and id = :id"
     ), {"household_id": str(household_id), "id": str(case_id)})).one()
     if case.origin_document_id is not None and UUID(str(case.origin_document_id)) == document_id \
-            and int(case.origin_item_index) == item_index:
+            and case.origin_item_index is not None \
+            and int(case.origin_item_index) in {item_index, linked_index}:
         # Die Position steht in ihrem eigenen Vorgang: dann ist es der Vorgang.
         await revert_case(session, household_id, case_id, user_id)
         return
-    await _unlink(session, household_id, document_id, item_index)
+    await _unlink(session, household_id, document_id, linked_index, case_id)
     await _reject(session, household_id, await _document_person(
         session, household_id, document_id), "link", document_id, item_index,
         case_id=case_id, user_id=user_id)

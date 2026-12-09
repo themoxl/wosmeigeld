@@ -45,8 +45,15 @@ export interface ReimbursementMatrixProps {
   onReview: (caseId: string, checked: boolean, note: string | null) => Promise<void>;
   onAccept?: (decision: SuggestionDecision) => Promise<void>;
   onReject?: (reject: SuggestionReject) => Promise<void>;
+  /** Zuordnung zur Leistungsabrechnung lösen (die Kette schlägt sie nicht wieder vor). */
+  onUnlink?: (statement: StatementRef) => Promise<void>;
   onOpenCase?: (caseId: string) => void;
   onChoosePatients?: (personId: string, mode: "keep" | "split") => Promise<void>;
+}
+
+export interface StatementRef {
+  document_id: string;
+  item_index: number;
 }
 
 type Filter = "all" | "unchecked" | "deduction" | "open";
@@ -188,6 +195,7 @@ export function ReimbursementMatrix({
   onReview,
   onAccept,
   onReject,
+  onUnlink,
   onOpenCase,
   onChoosePatients,
 }: ReimbursementMatrixProps) {
@@ -552,6 +560,7 @@ export function ReimbursementMatrix({
               onReview={onReview}
               onAccept={onAccept}
               onReject={onReject}
+              onUnlink={onUnlink}
               onOpenCase={onOpenCase}
               onClose={() => setSelectedKey(null)}
               onNext={() => select(nextUnchecked(selected.key))}
@@ -620,6 +629,7 @@ function MatrixDetail({
   onReview,
   onAccept,
   onReject,
+  onUnlink,
   onOpenCase,
   onClose,
   onNext,
@@ -634,6 +644,7 @@ function MatrixDetail({
   onReview: (caseId: string, checked: boolean, note: string | null) => Promise<void>;
   onAccept?: (decision: SuggestionDecision) => Promise<void>;
   onReject?: (reject: SuggestionReject) => Promise<void>;
+  onUnlink?: (statement: StatementRef) => Promise<void>;
   onOpenCase?: (caseId: string) => void;
   onClose: () => void;
   onNext: () => void;
@@ -650,6 +661,12 @@ function MatrixDetail({
   const [note, setNote] = useState(receipt.review_note ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmUnlink, setConfirmUnlink] = useState(false);
+  // Lösen gibt es für Belege einer Einreichung, die an einer Abrechnung hängen.
+  const statementRef: StatementRef | null =
+    receipt.document_id && receipt.statement_document_id && receipt.statement_item_index !== null
+      ? { document_id: receipt.statement_document_id, item_index: receipt.statement_item_index }
+      : null;
 
   useEffect(() => {
     let alive = true;
@@ -734,6 +751,46 @@ function MatrixDetail({
       <p className={`reimbursement-matrix-status is-${status.tone}`}>{status.hint}</p>
       {receipt.evidence && (
         <p className="reimbursement-matrix-why">Zugeordnet: {receipt.evidence}</p>
+      )}
+      {onUnlink && statementRef && (
+        <div className="reimbursement-matrix-unlink">
+          {confirmUnlink ? (
+            <>
+              <p>
+                Zuordnung zur Leistungsabrechnung
+                {receipt.statement_number ? ` ${receipt.statement_number}` : ""} lösen? Die
+                Abrechnung sucht sich dann einen anderen Beleg oder wird ein eigener Vorgang.
+              </p>
+              <div>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    run(
+                      () => onUnlink(statementRef),
+                      () => setConfirmUnlink(false),
+                    )
+                  }
+                >
+                  Lösen
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  disabled={busy}
+                  onClick={() => setConfirmUnlink(false)}
+                >
+                  Abbrechen
+                </button>
+              </div>
+            </>
+          ) : (
+            <button type="button" className="btn-ghost" onClick={() => setConfirmUnlink(true)}>
+              Zuordnung lösen
+            </button>
+          )}
+        </div>
       )}
 
       <div className="reimbursement-matrix-views" role="group" aria-label="Dokument wählen">
