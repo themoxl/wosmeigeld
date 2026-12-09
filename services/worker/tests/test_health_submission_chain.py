@@ -279,3 +279,14 @@ def test_unbrauchbare_bildwerte_zaehlen_nicht() -> None:
     assert read["invoice_date"] == item["invoice_date"]
     assert read["receipt_kind"] == "pharmacy"
     assert read["person_name"] == "Kind Beispiel"
+
+
+def test_ohne_texterkennung_sperrt_das_gelesene_blatt_nicht() -> None:
+    # Ohne Tesseract (oder Bildmodell) bleibt die Seite beim Textlayer. Hat die
+    # Regel Nummer und Eingang gefunden, ist das Blatt trotzdem gelesen.
+    deterministic = _deterministic_fields(_marked(_BLATT, _APOTHEKE))
+    warnings = ["ocr_unavailable:1", "vision_unavailable:1", "ocr_unavailable:2"]
+    assert _blocking_warnings(deterministic, warnings) == []
+    # Fehlt dagegen die Fundstelle der Nummer, bleibt das ein Grund zur Pruefung.
+    assert _blocking_warnings(deterministic, ["field_unverified:external_reference"]) == [
+        "field_unverified:external_reference"]

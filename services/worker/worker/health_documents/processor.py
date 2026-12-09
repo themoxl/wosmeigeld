@@ -1514,6 +1514,12 @@ def _validated_fields(
     return result, confidence, list(dict.fromkeys(warnings))
 
 
+_PAGE_READING_WARNINGS = frozenset({
+    "ocr_unavailable", "ocr_failed", "ocr_text_empty", "vision_unavailable", "vision_failed",
+    "pdf_image_check_failed",
+})
+
+
 def _blocking_warnings(deterministic: dict[str, Any], warnings: list[str]) -> list[str]:
     """Die Warnungen, die eine Uebernahme ohne Handpruefung wirklich verbieten.
 
@@ -1533,6 +1539,12 @@ def _blocking_warnings(deterministic: dict[str, Any], warnings: list[str]) -> li
         if key.startswith("model_") or key in {"field_conflict", "vision_requires_review"}:
             return False
         if scope.startswith("items"):
+            return False
+        # Das Blatt einer Einreichung ist gelesen, wenn die Regel Nummer und
+        # Eingang gefunden hat (ob sie dort stehen, prueft field_unverified).
+        # Dass Texterkennung oder Bildlesung fuer die Seite fehlten, aendert
+        # daran nichts.
+        if submission and key in _PAGE_READING_WARNINGS:
             return False
         return not (submission and scope.isdigit() and int(scope) > 1)
 
