@@ -18,13 +18,13 @@ werden. Die Liste füllt sich auf zwei Wegen:
 2. Die KI liest den Text, den Paperless erkannt hat, und ordnet das Dokument
    einer dieser Arten zu:
 
-   | Art                 | Bedeutung                                                    | Folge                                      |
-   | ------------------- | ------------------------------------------------------------ | ------------------------------------------ |
-   | Überweisen          | Rechnung mit Zahlungsaufforderung, Nachzahlung im Bescheid   | offene Zahlung                             |
-   | Wird abgebucht      | Lastschrift, Mandatsreferenz, „wird von Ihrem Konto abgebucht“ | offene Zahlung unter „Wird abgebucht“      |
-   | Schon bezahlt       | Kassenbon, Quittung, „Betrag dankend erhalten“, Kartenzahlung | gleich als bezahlt vermerkt               |
-   | Mahnung             | Mahnung, Zahlungserinnerung, Inkasso                         | offene Zahlung, mit der gemahnten Rechnung verknüpft |
-   | Keine Zahlung       | Gutschrift, Angebot, Information, Kontoauszug                | nur in „Geprüfte Dokumente“                |
+   | Art            | Bedeutung                                                      | Folge                                                |
+   | -------------- | -------------------------------------------------------------- | ---------------------------------------------------- |
+   | Überweisen     | Rechnung mit Zahlungsaufforderung, Nachzahlung im Bescheid     | offene Zahlung                                       |
+   | Wird abgebucht | Lastschrift, Mandatsreferenz, „wird von Ihrem Konto abgebucht“ | offene Zahlung unter „Wird abgebucht“                |
+   | Schon bezahlt  | Kassenbon, Quittung, „Betrag dankend erhalten“, Kartenzahlung  | gleich als bezahlt vermerkt                          |
+   | Mahnung        | Mahnung, Zahlungserinnerung, Inkasso                           | offene Zahlung, mit der gemahnten Rechnung verknüpft |
+   | Keine Zahlung  | Gutschrift, Angebot, Information, Kontoauszug                  | nur in „Geprüfte Dokumente“                          |
 
 3. Dazu liest sie Betrag, Frist, Empfänger, IBAN, Rechnungsnummer und
    Verwendungszweck aus, jeweils mit dem wörtlichen Zitat aus dem Dokument.
@@ -88,6 +88,7 @@ in den Einstellungen ändern.
 
    Außerdem muss er die Dokumente des Haushalts sehen dürfen (Eigentümer- und
    Freigaberechte in Paperless). Ein Schlüssel des eigenen Kontos geht auch.
+
 2. In wosmeigeld unter **Einstellungen › Paperless** die Adresse eintragen,
    unter der der wosmeigeld-Server Paperless erreicht. Das ist die Adresse aus
    Sicht des Servers, nicht unbedingt die aus dem Browser, etwa
@@ -117,9 +118,9 @@ erhalten, auch wenn die Verbindung entfernt wird.
 
 ## Wenn etwas nicht geht
 
-| Anzeige                       | Bedeutung und Abhilfe                                                                                         |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Schlüssel abgelehnt           | Paperless nimmt den Schlüssel nicht an oder dem Benutzer fehlen Rechte. Bis ein neuer gespeichert ist, fragt wosmeigeld nicht mehr an. |
-| Nicht erreichbar              | Adresse aus Sicht des Servers prüfen, Paperless läuft? Der nächste Lauf versucht es wieder.                    |
-| Dokumente warten auf die KI   | KI aus oder nicht erreichbar (Einstellungen › KI).                                                             |
-| Prüfung fehlgeschlagen        | Die KI gab dreimal keine brauchbare Antwort, etwa weil kein Text erkannt wurde. In Paperless ansehen, dann **neu prüfen** oder **doch bezahlen**. |
+| Anzeige                     | Bedeutung und Abhilfe                                                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Schlüssel abgelehnt         | Paperless nimmt den Schlüssel nicht an oder dem Benutzer fehlen Rechte. Bis ein neuer gespeichert ist, fragt wosmeigeld nicht mehr an.            |
+| Nicht erreichbar            | Adresse aus Sicht des Servers prüfen, Paperless läuft? Der nächste Lauf versucht es wieder.                                                       |
+| Dokumente warten auf die KI | KI aus oder nicht erreichbar (Einstellungen › KI).                                                                                                |
+| Prüfung fehlgeschlagen      | Die KI gab dreimal keine brauchbare Antwort, etwa weil kein Text erkannt wurde. In Paperless ansehen, dann **neu prüfen** oder **doch bezahlen**. |
