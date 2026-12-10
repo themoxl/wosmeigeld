@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.schemas.reimbursements import (
     InsuredPersonCreate,
     MatchSuggestion,
+    OverviewBooking,
     OverviewReceipt,
     OverviewSubmission,
     PatientChoice,
@@ -362,19 +363,24 @@ async def overview(session: AsyncSession, household_id: UUID, year: int) -> Reim
         position.case_id: position for position in state.positions
         if position.document_type == "benefit_statement" and position.case_id is not None
     }
+    bookings = await _bookings(session, household_id)
     today = date.today()
     # Doppelt eingereicht: die Kasse rechnet einen Beleg gar nicht ab, und
-    # derselbe Betrag ist bei einem anderen Vorgang schon erstattet.
-    paid_by_amount: dict[tuple[str, int], set[UUID]] = {}
+    # derselben Person ist derselbe Betrag bei einem anderen Vorgang schon
+    # abgerechnet - erstattet oder als Selbstbehalt angenommen.
+    accepted_by_amount: dict[tuple[Any, str, int], set[UUID]] = {}
     for case_id, case in cases.items():
         info = state.cases.get(case_id)
-        if info is not None and info.decided and case.expected_minor > 0:
-            paid_by_amount.setdefault((case.currency, case.billed_minor), set()).add(case_id)
+        if info is not None and info.decided \
+                and (case.expected_minor > 0 or case.deductible_minor > 0):
+            accepted_by_amount.setdefault(
+                (case.person_id, case.currency, case.billed_minor), set()).add(case_id)
 
     def duplicate_of_paid(case: Any) -> bool:
         if case.billed_minor <= 0 or case.noncovered_minor < case.billed_minor:
             return False
-        return bool(paid_by_amount.get((case.currency, case.billed_minor), set()) - {case.id})
+        return bool(accepted_by_amount.get(
+            (case.person_id, case.currency, case.billed_minor), set()) - {case.id})
 
     # Noch ohne Bescheid, aber derselbe Beleg (gleiche Einreichung oder gleiches
     # Rechnungsdatum, gleicher Betrag) ist schon abgerechnet und von der Kasse
@@ -416,6 +422,8 @@ async def overview(session: AsyncSession, household_id: UUID, year: int) -> Reim
             statement_number=statement.reference if statement is not None else None,
             statement_document_id=statement.document_id if statement is not None else None,
             statement_item_index=statement.item_index if statement is not None else None,
+            statement_date=statement.day if statement is not None else None,
+            bookings=bookings.get(case.id, []),
             patient_name=case.patient_name,
             reviewed_at=case.reviewed_at,
             review_note=case.review_note,
@@ -436,6 +444,7 @@ async def overview(session: AsyncSession, household_id: UUID, year: int) -> Reim
         group.receipts.append(receipt(
             position.case_id, document_id=position.document_id,
             item_index=position.item_index, page_number=position.item.get("page_number"),
+            pages=_pages(position.item),
             label=label, receipt_kind=_kind(position.kind), since=position.day,
             submitted_on=position.day, submission_reference=position.reference,
         ))
@@ -460,21 +469,29 @@ async def overview(session: AsyncSession, household_id: UUID, year: int) -> Reim
     totals = ReimbursementOverview(year=year)
     for group in groups:
         for item in group.receipts:
+            if item.status == "duplicate":
+                # Der Beleg zaehlt schon beim anderen Vorgang: hier in keiner Summe.
+                totals.duplicate_count += 1
+                totals.duplicate_minor += item.billed_minor or 0
+                continue
             group.billed_minor += item.billed_minor or 0
             group.approved_minor += item.approved_minor
             group.received_minor += item.received_minor
             if item.status == "no_case":
                 continue
-            if item.billed_minor is None:
-                totals.unknown_amount_count += 1
-            totals.submitted_minor += item.billed_minor or 0
             totals.approved_minor += item.approved_minor
             totals.received_minor += item.received_minor
-            totals.own_share_minor += item.deductible_minor + item.noncovered_minor
+            totals.in_transit_minor += max(item.approved_minor - item.received_minor, 0)
+            if item.billed_minor is None:
+                totals.unknown_amount_count += 1
+                continue
+            totals.submitted_minor += item.billed_minor
             if item.status in {"waiting", "open_match"}:
-                totals.open_minor += item.billed_minor or 0
+                totals.pending_minor += item.billed_minor
             else:
-                totals.open_minor += max(item.approved_minor - item.received_minor, 0)
+                totals.own_share_minor += max(item.billed_minor - item.approved_minor, 0)
+                totals.deductible_minor += item.deductible_minor
+    totals.open_minor = totals.pending_minor + totals.in_transit_minor
     counts = (await session.execute(text(
         "select count(*) filter (where processing_status = 'needs_review') as review, "
         "count(*) filter (where processing_status in ('queued', 'processing')) as processing "
@@ -486,6 +503,34 @@ async def overview(session: AsyncSession, household_id: UUID, year: int) -> Reim
     totals.submissions = groups
     totals.patient_hints = patient_hints(state)
     return totals
+
+
+def _pages(item: dict[str, Any]) -> list[int]:
+    """Die Seiten eines Belegs; aeltere Lesungen kennen nur die erste."""
+    pages = item.get("pages")
+    if isinstance(pages, list) and pages:
+        return sorted({page for page in pages if isinstance(page, int)})
+    page = item.get("page_number")
+    return [page] if isinstance(page, int) else []
+
+
+async def _bookings(
+    session: AsyncSession, household_id: UUID
+) -> dict[UUID, list[OverviewBooking]]:
+    """Die Kontoeingaenge je Vorgang, aelteste zuerst."""
+    rows = (await session.execute(text(
+        "select a.case_id, a.transaction_id, t.booked_date, a.amount_minor, t.payee_label "
+        "from health_transaction_allocations a "
+        "join transactions t on t.id = a.transaction_id "
+        "where a.household_id = :household_id and a.allocation_type = 'reimbursement' "
+        "order by t.booked_date, a.created_at"
+    ), {"household_id": str(household_id)})).all()
+    found: dict[UUID, list[OverviewBooking]] = {}
+    for row in rows:
+        found.setdefault(UUID(str(row.case_id)), []).append(OverviewBooking(
+            transaction_id=row.transaction_id, booked_on=row.booked_date,
+            amount_minor=int(row.amount_minor), payee=row.payee_label))
+    return found
 
 
 def patient_hints(state: chain.ChainState) -> list[PatientHint]:

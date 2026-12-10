@@ -607,9 +607,10 @@ def same_receipt(state: ChainState, left: CaseInfo, right: CaseInfo) -> bool:
     """Sehen zwei Vorgaenge mit gleichem Betrag nach demselben Beleg aus?
 
     Gleiche Person, vertraegliche Belegart und eins von: aus derselben
-    Einreichung (Rezept und Quittung desselben Kaufs) oder gleiches
-    Rechnungsdatum bei derselben Belegart oder demselben Leistungserbringer
-    (nochmal eingereicht). Den Betrag prueft der Aufrufer.
+    Einreichung (aeltere Lesungen fuehren Rezept und Quittung desselben Kaufs
+    noch als zwei Belege; neue fassen die Fotos eines Belegs zusammen) oder
+    gleiches Rechnungsdatum bei derselben Belegart oder demselben
+    Leistungserbringer (nochmal eingereicht). Den Betrag prueft der Aufrufer.
     """
     if left.person_id != right.person_id or left.currency != right.currency:
         return False

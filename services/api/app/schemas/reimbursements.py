@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, ValidationInfo, model_validator
@@ -281,6 +281,10 @@ class ExtractedStatementItem(BaseModel):
     deductible_minor: int | None = Field(default=None, ge=0)
     noncovered_minor: int | None = Field(default=None, ge=0)
     page_number: int | None = Field(default=None, ge=1)
+    # Alle Fotos eines Belegs in einer Einreichung (Rezept und Quittung, Seite 1
+    # und 2); page_number ist das erste. Bescheide haben keine Seitenliste.
+    pages: list[Annotated[int, Field(ge=1, le=250)]] | None = Field(
+        default=None, max_length=250)
     source_index: int | None = Field(default=None, ge=0, le=199)
     receipt_kind: ReceiptKind | None = None
 
@@ -700,12 +704,24 @@ ReceiptStatus = Literal[
 ]
 
 
+class OverviewBooking(BaseModel):
+    """Ein Kontoeingang, der einer Erstattung zugeordnet ist."""
+
+    transaction_id: UUID
+    booked_on: date
+    # Der Teil der Buchung, der auf diesen Beleg entfaellt.
+    amount_minor: int
+    payee: str | None = None
+
+
 class OverviewReceipt(BaseModel):
     """Ein Beleg einer Einreichung (oder ein Vorgang ohne Einreichung) und sein Stand."""
 
     document_id: UUID | None = None
     item_index: int | None = None
     page_number: int | None = None
+    # Alle Seiten des Belegs in der Einreichung (Rezept und Quittung, Folgeseiten).
+    pages: list[int] = Field(default_factory=list)
     case_id: UUID | None = None
     label: str
     receipt_kind: ReceiptKind | None = None
@@ -723,6 +739,9 @@ class OverviewReceipt(BaseModel):
     # Die Leistungsabrechnung zur Zeile, fuer die Ansicht daneben.
     statement_document_id: UUID | None = None
     statement_item_index: int | None = None
+    statement_date: date | None = None
+    # Die Kontoeingaenge zur Erstattung - der dritte Nachweis neben Beleg und Abrechnung.
+    bookings: list[OverviewBooking] = Field(default_factory=list)
     submitted_on: date | None = None
     submission_reference: str | None = None
     reviewed_at: datetime | None = None
@@ -761,13 +780,31 @@ class PatientChoiceResult(BaseModel):
 
 
 class ReimbursementOverview(BaseModel):
+    """Die Pruefmatrix eines Jahres. Die Summen gehen auf:
+
+    angefragt = erstattet + Eigenanteil + noch ohne Abrechnung. Doppelt
+    Eingereichtes zaehlt nirgends mit (duplicate_*), ein Beleg mit unbekanntem
+    Betrag ebenso wenig (unknown_amount_count).
+    """
+
     year: int
     currency: str = "EUR"
     submitted_minor: int = 0
     approved_minor: int = 0
     received_minor: int = 0
+    # Angefragt minus erstattet bei abgerechneten Belegen: Selbstbehalt, nicht
+    # Erstattungsfaehiges, Kuerzungen nach Tarif.
     own_share_minor: int = 0
+    # Davon der Selbstbehalt.
+    deductible_minor: int = 0
+    # Angefragt, aber noch ohne Leistungsabrechnung.
+    pending_minor: int = 0
+    # Erstattet laut Abrechnung, aber noch nicht auf dem Konto.
+    in_transit_minor: int = 0
+    # Noch offen insgesamt: pending_minor + in_transit_minor.
     open_minor: int = 0
+    duplicate_count: int = 0
+    duplicate_minor: int = 0
     unknown_amount_count: int = 0
     review_count: int = 0
     processing_count: int = 0

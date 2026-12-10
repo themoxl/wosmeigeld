@@ -5,10 +5,12 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
+import { Link } from "react-router-dom";
 import { PageEvidenceViewer, type EvidenceHighlight } from "../documents/PageEvidenceViewer";
 import { formatMinorUnitsAsEuro } from "../../lib/money";
 import type {
   MatchSuggestion,
+  OverviewBooking,
   OverviewReceipt,
   ReceiptKind,
   ReceiptStatus,
@@ -22,10 +24,13 @@ import "./reimbursementMatrix.css";
 /**
  * Die Prüfmatrix der Erstattungen: eine Zeile je eingereichtem Beleg, die
  * Spalten so, wie die Leistungsabrechnung rechnet (angefragt, übernommen,
- * Selbstbehalt, erstattet, Quote, Abzug, auf dem Konto). Ein Klick zeigt den
- * Beleg und die Abrechnung daneben, mit der Fundstelle markiert; abgehakt und
- * vermerkt wird je Zeile. Bewusst ohne "Alles übernehmen": geprüft wird Zeile
- * für Zeile.
+ * Selbstbehalt, erstattet, Quote, Abzug, auf dem Konto). Jede Zeile nennt ihre
+ * Dokumente: die Seiten der Einreichung belegen „Angefragt“, die
+ * Leistungsabrechnung „Übernommen“ und „Erstattet“, die Buchung „Auf Konto“.
+ * Ein Klick zeigt das Dokument daneben, mit der Fundstelle markiert; abgehakt
+ * und vermerkt wird je Zeile. Ein Abzug, den der Selbstbehalt erklärt, ist
+ * lila, eine Kürzung der Kasse rot. Bewusst ohne "Alles übernehmen": geprüft
+ * wird Zeile für Zeile.
  */
 
 export interface MatrixDocument {
@@ -56,7 +61,21 @@ export interface StatementRef {
   item_index: number;
 }
 
-type Filter = "all" | "unchecked" | "deduction" | "open";
+type Filter = "all" | "unchecked" | "cut" | "open";
+
+type DetailView = "receipt" | "statement";
+
+/** Wohin ein Dokument-Knopf einer Zeile führt; "bookings" ist der Kontoeingang. */
+type DocumentTarget = DetailView | "bookings";
+
+/** Was die Ansicht rechts zeigen soll, gesetzt über die Dokument-Knöpfe. */
+interface DetailFocus {
+  key: string;
+  /** Gewähltes Dokument; null: das übliche (Beleg, sonst Abrechnung). */
+  view: DetailView | null;
+  /** Zählt die Klicks auf „Konto“: jeder holt den Kontoeingang ins Bild. */
+  bookings: number;
+}
 
 interface MatrixRow {
   key: string;
@@ -93,9 +112,118 @@ function deduction(receipt: OverviewReceipt): number | null {
   return Math.min(receipt.approved_minor - receipt.billed_minor, 0);
 }
 
+/**
+ * Wie der Abzug einer Zeile zu lesen ist: "own_share" erklärt der
+ * Selbstbehalt laut Tarif ganz (kein Kürzungsgrund), "cut" hat die Kasse
+ * gekürzt, "duplicate" zählt nicht (der andere Beleg ist erstattet). null:
+ * kein Abzug.
+ */
+function deductionKind(receipt: OverviewReceipt): "own_share" | "cut" | "duplicate" | null {
+  const minus = deduction(receipt);
+  if (!minus) return null;
+  if (receipt.status === "duplicate") return "duplicate";
+  return receipt.deductible_minor > 0 && -minus <= receipt.deductible_minor ? "own_share" : "cut";
+}
+
+/** Der Teil des Abzugs, den der Selbstbehalt erklärt. */
+function ownSharePart(receipt: OverviewReceipt): number {
+  if (receipt.status === "duplicate") return 0;
+  return Math.min(Math.abs(deduction(receipt) ?? 0), receipt.deductible_minor);
+}
+
+/** Farbe (`tone`), Erklärung und Vorlesetext der Abzug-Zelle; null ohne Abzug. */
+function deductionText(
+  receipt: OverviewReceipt,
+  money: (value: number) => string,
+): { label: string; tone: string; hint: string } | null {
+  switch (deductionKind(receipt)) {
+    case "own_share":
+      return {
+        label: "Selbstbehalt",
+        tone: "own-share",
+        hint: "Selbstbehalt laut Tarif – kein Kürzungsgrund",
+      };
+    case "cut": {
+      const own = ownSharePart(receipt);
+      const cut = Math.abs(deduction(receipt) ?? 0) - own;
+      return {
+        label: "gekürzt",
+        tone: "negative",
+        hint:
+          own > 0
+            ? `davon ${money(own)} Selbstbehalt, ${money(cut)} von der Kasse gekürzt`
+            : "Von der Kasse gekürzt",
+      };
+    }
+    case "duplicate":
+      return {
+        label: "zählt nicht",
+        tone: "muted",
+        hint: "Doppelt eingereicht – zählt nicht als Abzug",
+      };
+    default:
+      return null;
+  }
+}
+
 function quota(receipt: OverviewReceipt): number | null {
   if (!decided(receipt) || !receipt.billed_minor) return null;
   return Math.round((receipt.approved_minor / receipt.billed_minor) * 100);
+}
+
+/** Seiten eines Belegs in der Einreichung; fehlt die Liste, die erste Seite. */
+function pagesOf(receipt: OverviewReceipt): number[] {
+  if (receipt.pages.length > 0) return receipt.pages;
+  return receipt.page_number ? [receipt.page_number] : [];
+}
+
+/** Seiten als Bereiche mit Halbgeviertstrich: [2, 3, 4, 6] → "2–4, 6". */
+function pageRanges(pages: number[]): string {
+  const ranges: [number, number][] = [];
+  for (const page of [...new Set(pages)].sort((a, b) => a - b)) {
+    const last = ranges.at(-1);
+    if (last && page === last[1] + 1) last[1] = page;
+    else ranges.push([page, page]);
+  }
+  return ranges.map(([from, to]) => (from === to ? `${from}` : `${from}–${to}`)).join(", ");
+}
+
+/** Seitenangabe eines Belegs: [3] → "S. 3", [2, 3, 4, 5, 6] → "S. 2–6", [2, 4] → "S. 2, 4". */
+function pageLabel(pages: number[]): string {
+  return pages.length > 0 ? `S. ${pageRanges(pages)}` : "";
+}
+
+/** Kontoeingänge eines Belegs in der Reihenfolge der Buchung. */
+function bookingsOf(receipt: OverviewReceipt): OverviewBooking[] {
+  return [...receipt.bookings].sort((a, b) => a.booked_on.localeCompare(b.booked_on));
+}
+
+/** Das Dokument, das die Ansicht ohne Wahl zeigt: der Beleg, sonst die Abrechnung. */
+function defaultView(receipt: OverviewReceipt): DetailView {
+  return receipt.document_id ? "receipt" : "statement";
+}
+
+/** Die Rechnung hinter den Kopfzahlen als Satz, damit sie nachprüfbar ist. */
+function arithmeticText(overview: ReimbursementOverview, money: (value: number) => string) {
+  const parts = [
+    `Angefragt ${money(overview.submitted_minor)} = Erstattet ${money(overview.approved_minor)}` +
+      ` + Eigenanteil ${money(overview.own_share_minor)}` +
+      ` + noch ohne Abrechnung ${money(overview.pending_minor)}.`,
+  ];
+  const unknown = overview.unknown_amount_count;
+  if (unknown === 1) {
+    parts.push("1 Beleg mit unbekanntem Betrag ist nicht enthalten.");
+  } else if (unknown > 1) {
+    parts.push(`${unknown} Belege mit unbekanntem Betrag sind nicht enthalten.`);
+  }
+  const duplicates = overview.duplicate_count;
+  const duplicateSum = money(overview.duplicate_minor);
+  if (duplicates === 1) {
+    parts.push(`1 doppelt eingereichter Beleg (${duplicateSum}) zählt nicht mit.`);
+  } else if (duplicates > 1) {
+    parts.push(`${duplicates} doppelt eingereichte Belege (${duplicateSum}) zählen nicht mit.`);
+  }
+  return parts.join(" ");
 }
 
 function statusText(receipt: OverviewReceipt): { label: string; tone: string; hint: string } {
@@ -158,7 +286,7 @@ function rowsOf(overview: ReimbursementOverview, formatDate: (value: string) => 
 function matches(row: MatrixRow, filter: Filter, search: string): boolean {
   const receipt = row.receipt;
   if (filter === "unchecked" && receipt.reviewed_at) return false;
-  if (filter === "deduction" && !((deduction(receipt) ?? 0) < 0)) return false;
+  if (filter === "cut" && deductionKind(receipt) !== "cut") return false;
   if (filter === "open" && decided(receipt)) return false;
   if (!search) return true;
   const haystack = [
@@ -168,6 +296,8 @@ function matches(row: MatrixRow, filter: Filter, search: string): boolean {
     receipt.statement_number,
     receipt.review_note,
     row.groupLabel,
+    pageLabel(pagesOf(receipt)),
+    ...receipt.bookings.map((booking) => booking.payee),
   ]
     .filter(Boolean)
     .join(" ")
@@ -204,18 +334,25 @@ export function ReimbursementMatrix({
   const [filter, setFilter] = useState<Filter>("all");
   const [search, setSearch] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [focus, setFocus] = useState<DetailFocus | null>(null);
   const visible = useMemo(
     () => rows.filter((row) => matches(row, filter, search.trim())),
     [rows, filter, search],
   );
   const selected = rows.find((row) => row.key === selectedKey) ?? null;
+  const detailFocus = focus && focus.key === selectedKey ? focus : null;
+  // Per Tab erreichbar ist eine Zeile (die gewählte, sonst die erste), die
+  // übrigen über die Pfeiltasten.
+  const tabKey = visible.some((row) => row.key === selectedKey)
+    ? selectedKey
+    : (visible[0]?.key ?? null);
   const rowRefs = useRef(new Map<string, HTMLTableRowElement>());
 
   const counts = useMemo(
     () => ({
       all: rows.length,
       unchecked: rows.filter((row) => !row.receipt.reviewed_at).length,
-      deduction: rows.filter((row) => (deduction(row.receipt) ?? 0) < 0).length,
+      cut: rows.filter((row) => deductionKind(row.receipt) === "cut").length,
       open: rows.filter((row) => !decided(row.receipt)).length,
     }),
     [rows],
@@ -231,8 +368,12 @@ export function ReimbursementMatrix({
       approved: 0,
       received: 0,
       deduction: 0,
+      ownShare: 0,
+      cut: false,
     };
     for (const { receipt } of visible) {
+      // Doppelt Eingereichtes zählt in keiner Summe: der andere Beleg wurde erstattet.
+      if (receipt.status === "duplicate") continue;
       sum.billed += receipt.billed_minor ?? 0;
       sum.received += receipt.received_minor;
       if (!decided(receipt)) continue;
@@ -240,15 +381,33 @@ export function ReimbursementMatrix({
       sum.covered += covered(receipt);
       sum.deductible += receipt.deductible_minor;
       sum.approved += receipt.approved_minor;
-      // Doppelt Eingereichtes ist kein Verlust: der andere Beleg wurde erstattet.
-      if (receipt.status !== "duplicate") sum.deduction += deduction(receipt) ?? 0;
+      sum.deduction += deduction(receipt) ?? 0;
+      sum.ownShare += ownSharePart(receipt);
+      if (deductionKind(receipt) === "cut") sum.cut = true;
     }
     return sum;
   }, [visible]);
 
-  const select = (key: string | null) => {
+  /** Zeile wählen; eine andere Zeile zeigt zuerst ihr übliches Dokument. */
+  const choose = (key: string | null) => {
+    if (key !== selectedKey) setFocus(null);
     setSelectedKey(key);
+  };
+
+  const select = (key: string | null) => {
+    choose(key);
     if (key) rowRefs.current.get(key)?.focus();
+  };
+
+  /** Dokument-Knopf: Zeile wählen und das Dokument zeigen; „Konto“ lässt die Ansicht stehen. */
+  const openDocument = (key: string, target: DocumentTarget) => {
+    setSelectedKey(key);
+    setFocus((current) => {
+      const base: DetailFocus = current?.key === key ? current : { key, view: null, bookings: 0 };
+      return target === "bookings"
+        ? { ...base, bookings: base.bookings + 1 }
+        : { ...base, view: target };
+    });
   };
 
   const nextUnchecked = (after: string | null): string | null => {
@@ -263,7 +422,8 @@ export function ReimbursementMatrix({
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLTableSectionElement>) => {
-    if (event.target instanceof HTMLInputElement) return;
+    // Nur auf der Zeile selbst: Kästchen und Dokument-Knöpfe behalten ihre Tasten.
+    if (!(event.target instanceof HTMLTableRowElement)) return;
     const index = visible.findIndex((row) => row.key === selectedKey);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -274,14 +434,14 @@ export function ReimbursementMatrix({
       event.preventDefault();
       toggle(selected);
     } else if (event.key === "Escape") {
-      setSelectedKey(null);
+      choose(null);
     }
   };
 
   const filters: { id: Filter; label: string; count: number }[] = [
     { id: "all", label: "Alle", count: counts.all },
     { id: "unchecked", label: "Nicht geprüft", count: counts.unchecked },
-    { id: "deduction", label: "Mit Abzug", count: counts.deduction },
+    { id: "cut", label: "Gekürzt", count: counts.cut },
     { id: "open", label: "Noch offen", count: counts.open },
   ];
 
@@ -313,28 +473,56 @@ export function ReimbursementMatrix({
           <PatientHintCard key={hint.person_id} hint={hint} onChoose={onChoosePatients} />
         ))}
 
-      <dl className="reimbursement-matrix-totals">
-        <div>
-          <dt>Angefragt</dt>
-          <dd>{money(overview.submitted_minor)}</dd>
-        </div>
-        <div>
-          <dt>Erstattet</dt>
-          <dd>{money(overview.approved_minor)}</dd>
-        </div>
-        <div>
-          <dt>Eigenanteil</dt>
-          <dd>{money(overview.own_share_minor)}</dd>
-        </div>
-        <div>
-          <dt>Auf dem Konto</dt>
-          <dd>{money(overview.received_minor)}</dd>
-        </div>
-        <div>
-          <dt>Noch offen</dt>
-          <dd>{money(overview.open_minor)}</dd>
-        </div>
-      </dl>
+      <div className="reimbursement-matrix-summary">
+        <dl className="reimbursement-matrix-totals">
+          <div>
+            <dt>Angefragt</dt>
+            <dd>{money(overview.submitted_minor)}</dd>
+            {overview.duplicate_count > 0 && (
+              <dd className="reimbursement-matrix-totals-note">
+                {overview.duplicate_count === 1
+                  ? "ohne einen doppelt eingereichten"
+                  : `ohne ${overview.duplicate_count} doppelt eingereichte`}
+              </dd>
+            )}
+          </div>
+          <div>
+            <dt>Erstattet</dt>
+            <dd>{money(overview.approved_minor)}</dd>
+          </div>
+          <div>
+            <dt>Eigenanteil</dt>
+            <dd>{money(overview.own_share_minor)}</dd>
+            {overview.deductible_minor > 0 && (
+              <dd className="reimbursement-matrix-totals-note is-own-share">
+                davon Selbstbehalt {money(overview.deductible_minor)}
+              </dd>
+            )}
+          </div>
+          <div>
+            <dt>Noch ohne Abrechnung</dt>
+            <dd>{money(overview.pending_minor)}</dd>
+          </div>
+          <div>
+            <dt>Auf dem Konto</dt>
+            <dd>{money(overview.received_minor)}</dd>
+            {overview.in_transit_minor > 0 && (
+              <dd className="reimbursement-matrix-totals-note">
+                unterwegs {money(overview.in_transit_minor)}
+              </dd>
+            )}
+          </div>
+        </dl>
+        {rows.length > 0 && (
+          <>
+            <p className="reimbursement-matrix-arithmetic">{arithmeticText(overview, money)}</p>
+            <p className="reimbursement-matrix-legend">
+              <span className="is-own-share">Lila</span>: Selbstbehalt laut Tarif ·{" "}
+              <span className="is-negative">Rot</span>: von der Kasse gekürzt
+            </p>
+          </>
+        )}
+      </div>
 
       <div className="reimbursement-matrix-toolbar">
         <div className="reimbursement-matrix-filters" role="group" aria-label="Zeilen filtern">
@@ -421,6 +609,7 @@ export function ReimbursementMatrix({
                   const receipt = row.receipt;
                   const status = statusText(receipt);
                   const minus = deduction(receipt);
+                  const minusText = deductionText(receipt, money);
                   const share = quota(receipt);
                   const header =
                     row.group !== visible[index - 1]?.group ? (
@@ -431,6 +620,7 @@ export function ReimbursementMatrix({
                       </tr>
                     ) : null;
                   const isDecided = decided(receipt);
+                  const isTabStop = row.key === tabKey;
                   return [
                     header,
                     <tr
@@ -439,16 +629,14 @@ export function ReimbursementMatrix({
                         if (node) rowRefs.current.set(row.key, node);
                         else rowRefs.current.delete(row.key);
                       }}
-                      tabIndex={
-                        row.key === selectedKey || (!selectedKey && row === visible[0]) ? 0 : -1
-                      }
+                      tabIndex={isTabStop ? 0 : -1}
                       aria-selected={row.key === selectedKey}
                       className={[
                         "reimbursement-matrix-row",
                         row.key === selectedKey ? "is-selected" : "",
                         receipt.reviewed_at ? "is-reviewed" : "",
                       ].join(" ")}
-                      onClick={() => setSelectedKey(row.key)}
+                      onClick={() => choose(row.key)}
                     >
                       <td className="is-check">
                         <input
@@ -466,11 +654,16 @@ export function ReimbursementMatrix({
                           {[
                             receipt.receipt_kind ? KIND_LABELS[receipt.receipt_kind] : null,
                             receipt.patient_name,
-                            receipt.statement_number ? `Abr. ${receipt.statement_number}` : null,
                           ]
                             .filter(Boolean)
                             .join(" · ")}
                         </span>
+                        <DocumentChips
+                          receipt={receipt}
+                          formatDate={formatDate}
+                          tabbable={isTabStop}
+                          onOpen={(target) => openDocument(row.key, target)}
+                        />
                         {receipt.review_note && (
                           <em title={receipt.review_note}>„{receipt.review_note}“</em>
                         )}
@@ -493,13 +686,15 @@ export function ReimbursementMatrix({
                       </td>
                       <td className="is-money">{share === null ? "–" : `${share} %`}</td>
                       <td
-                        className={
-                          minus && receipt.status !== "duplicate"
-                            ? "is-money is-negative"
-                            : "is-money"
-                        }
+                        className={minusText ? `is-money is-${minusText.tone}` : "is-money"}
+                        title={minusText?.hint}
                       >
                         {minus ? money(minus) : minus === 0 ? "0" : "–"}
+                        {minusText && (
+                          <span className="reimbursement-matrix-visually-hidden">
+                            , {minusText.label}
+                          </span>
+                        )}
                       </td>
                       <td className="is-money">
                         {receipt.received_minor ? money(receipt.received_minor) : "–"}
@@ -529,7 +724,9 @@ export function ReimbursementMatrix({
                   <th scope="row" colSpan={2}>
                     Summe ({visible.length} Zeilen)
                   </th>
-                  <td className="is-money">{money(totals.billed)}</td>
+                  <td className="is-money" title="Ohne doppelt eingereichte Belege">
+                    {money(totals.billed)}
+                  </td>
                   <td className="is-money">{money(totals.covered)}</td>
                   <td className="is-money">{money(totals.deductible)}</td>
                   <td className="is-money">{money(totals.approved)}</td>
@@ -538,7 +735,20 @@ export function ReimbursementMatrix({
                       ? `${Math.round((totals.approved / totals.decidedBilled) * 100)} %`
                       : "–"}
                   </td>
-                  <td className="is-money is-negative" title="Ohne doppelt eingereichte Belege">
+                  <td
+                    className={
+                      totals.cut
+                        ? "is-money is-negative"
+                        : totals.deduction < 0
+                          ? "is-money is-own-share"
+                          : "is-money"
+                    }
+                    title={
+                      totals.ownShare > 0
+                        ? `davon ${money(totals.ownShare)} Selbstbehalt`
+                        : undefined
+                    }
+                  >
                     {money(totals.deduction)}
                   </td>
                   <td className="is-money">{money(totals.received)}</td>
@@ -551,6 +761,9 @@ export function ReimbursementMatrix({
             <MatrixDetail
               key={selected.key}
               row={selected}
+              view={detailFocus?.view ?? defaultView(selected.receipt)}
+              onView={(view) => openDocument(selected.key, view)}
+              bookingsCue={detailFocus?.bookings ?? 0}
               documents={documents}
               suggestions={suggestions}
               money={money}
@@ -562,13 +775,77 @@ export function ReimbursementMatrix({
               onReject={onReject}
               onUnlink={onUnlink}
               onOpenCase={onOpenCase}
-              onClose={() => setSelectedKey(null)}
+              onClose={() => choose(null)}
               onNext={() => select(nextUnchecked(selected.key))}
             />
           )}
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * Die Dokumente einer Zeile als kleine Knöpfe: Seiten der Einreichung,
+ * Leistungsabrechnung, Kontoeingang. Ein Klick zeigt das Dokument rechts.
+ */
+function DocumentChips({
+  receipt,
+  formatDate,
+  tabbable,
+  onOpen,
+}: {
+  receipt: OverviewReceipt;
+  formatDate: (value: string) => string;
+  /** Nur die per Tab erreichbare Zeile nimmt ihre Knöpfe in die Tab-Folge. */
+  tabbable: boolean;
+  onOpen: (target: DocumentTarget) => void;
+}) {
+  const chips: { target: DocumentTarget; text: string; hint: string }[] = [];
+  if (receipt.document_id) {
+    chips.push({
+      target: "receipt",
+      text: ["Einreichung", pageLabel(pagesOf(receipt))].filter(Boolean).join(" "),
+      hint: "Belegfotos zeigen",
+    });
+  }
+  if (receipt.statement_number || receipt.statement_document_id) {
+    const date = receipt.statement_date ? formatDate(receipt.statement_date) : null;
+    chips.push({
+      target: "statement",
+      text: ["Abrechnung", receipt.statement_number ?? date].filter(Boolean).join(" "),
+      hint: "Leistungsabrechnung zeigen",
+    });
+  }
+  const bookings = bookingsOf(receipt);
+  const [first] = bookings;
+  if (first) {
+    const more = bookings.length > 1 ? ` +${bookings.length - 1}` : "";
+    chips.push({
+      target: "bookings",
+      text: `Konto ${formatDate(first.booked_on)}${more}`,
+      hint: "Kontoeingang zeigen",
+    });
+  }
+  if (chips.length === 0) return null;
+  return (
+    <div className="reimbursement-matrix-chips">
+      {chips.map((chip) => (
+        <button
+          key={chip.target}
+          type="button"
+          tabIndex={tabbable ? 0 : -1}
+          title={chip.hint}
+          onClick={(event) => {
+            // Sonst wählte der Klick auch die Zeile und setzte das Dokument zurück.
+            event.stopPropagation();
+            onOpen(chip.target);
+          }}
+        >
+          {chip.text}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -616,10 +893,11 @@ function PatientHintCard({
   );
 }
 
-type DetailView = "receipt" | "statement";
-
 function MatrixDetail({
   row,
+  view,
+  onView,
+  bookingsCue,
   documents,
   suggestions,
   money,
@@ -635,6 +913,11 @@ function MatrixDetail({
   onNext,
 }: {
   row: MatrixRow;
+  /** Das Dokument im Betrachter. */
+  view: DetailView;
+  onView: (view: DetailView) => void;
+  /** Zählt hoch, wenn der Kontoeingang ins Bild soll; 0: nie verlangt. */
+  bookingsCue: number;
   documents: ReadonlyMap<string, MatrixDocument>;
   suggestions: MatchSuggestion[];
   money: (value: number) => string;
@@ -650,7 +933,6 @@ function MatrixDetail({
   onNext: () => void;
 }) {
   const receipt = row.receipt;
-  const [view, setView] = useState<DetailView>(receipt.document_id ? "receipt" : "statement");
   const documentId = view === "receipt" ? receipt.document_id : receipt.statement_document_id;
   const document = documentId ? documents.get(documentId) : undefined;
   const [loaded, setLoaded] = useState<{
@@ -727,6 +1009,7 @@ function MatrixDetail({
   const caseId = receipt.case_id;
   const trimmed = note.trim() || null;
   const status = statusText(receipt);
+  const pages = pagesOf(receipt);
 
   return (
     <aside className="reimbursement-matrix-detail" aria-label={`Prüfung: ${receipt.label}`}>
@@ -793,25 +1076,21 @@ function MatrixDetail({
         </div>
       )}
 
-      <div className="reimbursement-matrix-views" role="group" aria-label="Dokument wählen">
-        <button
-          type="button"
-          aria-pressed={view === "receipt"}
-          disabled={!receipt.document_id}
-          onClick={() => setView("receipt")}
-        >
-          Beleg{receipt.page_number ? ` (Seite ${receipt.page_number})` : ""}
-        </button>
-        <button
-          type="button"
-          aria-pressed={view === "statement"}
-          disabled={!receipt.statement_document_id}
-          onClick={() => setView("statement")}
-        >
-          Leistungsabrechnung{receipt.statement_number ? ` ${receipt.statement_number}` : ""}
-        </button>
-      </div>
+      <MatrixDocuments
+        receipt={receipt}
+        view={view}
+        onView={onView}
+        bookingsCue={bookingsCue}
+        documents={documents}
+        money={money}
+        formatDate={formatDate}
+      />
 
+      {view === "receipt" && pages.length > 1 && (
+        <p className="reimbursement-matrix-why">
+          {`Dieser Beleg umfasst Seite ${pageRanges(pages)} der Einreichung.`}
+        </p>
+      )}
       {documentId && document ? (
         <PageEvidenceViewer
           className="reimbursement-matrix-viewer"
@@ -827,13 +1106,9 @@ function MatrixDetail({
           loadingText="Seite wird geladen …"
           loadErrorText="Die Seite konnte nicht geladen werden."
         />
-      ) : (
-        <p className="reimbursement-matrix-empty">
-          {view === "statement"
-            ? "Zu diesem Beleg liegt noch keine Leistungsabrechnung vor."
-            : "Kein Dokument hinterlegt."}
-        </p>
-      )}
+      ) : documentId ? (
+        <p className="reimbursement-matrix-empty">Kein Dokument hinterlegt.</p>
+      ) : null}
 
       {openSuggestions.map((suggestion) => (
         <div
@@ -950,5 +1225,187 @@ function MatrixDetail({
         <p className="reimbursement-matrix-why">Ohne Vorgang lässt sich die Zeile nicht abhaken.</p>
       )}
     </aside>
+  );
+}
+
+/**
+ * Die Dokumente eines Belegs und was jedes belegt: die Belegfotos den
+ * angefragten Betrag, die Leistungsabrechnung Übernommen und Erstattet, die
+ * Buchung den Eingang auf dem Konto. Fehlt eines, steht da, warum.
+ */
+function MatrixDocuments({
+  receipt,
+  view,
+  onView,
+  bookingsCue,
+  documents,
+  money,
+  formatDate,
+}: {
+  receipt: OverviewReceipt;
+  view: DetailView;
+  onView: (view: DetailView) => void;
+  bookingsCue: number;
+  documents: ReadonlyMap<string, MatrixDocument>;
+  money: (value: number) => string;
+  formatDate: (value: string) => string;
+}) {
+  const bookingsRef = useRef<HTMLLIElement>(null);
+  // „Konto“ in der Zeile geklickt: den Kontoeingang ins Bild holen.
+  useEffect(() => {
+    if (bookingsCue > 0) bookingsRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [bookingsCue]);
+
+  const pages = pagesOf(receipt);
+  const bookings = bookingsOf(receipt);
+  const isDecided = decided(receipt);
+  const submission = receipt.document_id ? documents.get(receipt.document_id) : undefined;
+  const statement = receipt.statement_document_id
+    ? documents.get(receipt.statement_document_id)
+    : undefined;
+  const submissionLine =
+    [
+      "Einreichung",
+      receipt.submission_reference,
+      receipt.submitted_on ? `vom ${formatDate(receipt.submitted_on)}` : null,
+    ]
+      .filter(Boolean)
+      .join(" ") + (pages.length > 0 ? `, ${pageLabel(pages)}` : "");
+  const statementLine = [
+    receipt.statement_number ? `Nr. ${receipt.statement_number}` : null,
+    receipt.statement_date ? `vom ${formatDate(receipt.statement_date)}` : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const noBookings =
+    receipt.received_minor > 0
+      ? `${money(receipt.received_minor)} als eingegangen vermerkt, ohne zugeordnete Buchung.`
+      : !isDecided
+        ? "Erst nach der Abrechnung."
+        : receipt.approved_minor > 0
+          ? "Noch kein Eingang auf dem Konto gefunden."
+          : "Nichts erstattet, kein Eingang zu erwarten.";
+
+  return (
+    <section className="reimbursement-matrix-documents" aria-label="Dokumente zu diesem Beleg">
+      <h3>Dokumente zu diesem Beleg</h3>
+      <ul>
+        <li className={view === "receipt" && receipt.document_id ? "is-shown" : undefined}>
+          <div className="reimbursement-matrix-document">
+            <strong>Belegfotos</strong>
+            {receipt.document_id ? (
+              <>
+                <span>{submissionLine}</span>
+                {submission && <span>{submission.name}</span>}
+                <span className="reimbursement-matrix-proves">
+                  Belegt: Angefragt{" "}
+                  {receipt.billed_minor === null ? "Betrag offen" : money(receipt.billed_minor)}
+                </span>
+              </>
+            ) : (
+              <span>Zu diesem Vorgang gibt es keine Einreichung.</span>
+            )}
+          </div>
+          {receipt.document_id && (
+            <ShowButton
+              label="Belegfotos"
+              pressed={view === "receipt"}
+              onClick={() => onView("receipt")}
+            />
+          )}
+        </li>
+        <li
+          className={view === "statement" && receipt.statement_document_id ? "is-shown" : undefined}
+        >
+          <div className="reimbursement-matrix-document">
+            <strong>Leistungsabrechnung</strong>
+            {receipt.statement_document_id || receipt.statement_number ? (
+              <>
+                {statementLine && <span>{statementLine}</span>}
+                {statement && <span>{statement.name}</span>}
+                {isDecided && (
+                  <span className="reimbursement-matrix-proves">
+                    Belegt: Übernommen {money(covered(receipt))}, Erstattet{" "}
+                    {money(receipt.approved_minor)}
+                    {receipt.deductible_minor > 0 && (
+                      <>
+                        ,{" "}
+                        <span className="is-own-share">
+                          Selbstbehalt {money(receipt.deductible_minor)}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                )}
+              </>
+            ) : (
+              <span>
+                {receipt.status === "duplicate"
+                  ? "Keine eigene Abrechnung: der Beleg ist doppelt eingereicht."
+                  : "Noch keine Leistungsabrechnung zu diesem Beleg."}
+              </span>
+            )}
+          </div>
+          {receipt.statement_document_id && (
+            <ShowButton
+              label="Leistungsabrechnung"
+              pressed={view === "statement"}
+              onClick={() => onView("statement")}
+            />
+          )}
+        </li>
+        <li ref={bookingsRef} className={bookingsCue > 0 ? "is-cued" : undefined}>
+          <div className="reimbursement-matrix-document">
+            <strong>Kontoeingang</strong>
+            {bookings.length > 0 ? (
+              <>
+                <ul className="reimbursement-matrix-bookings">
+                  {bookings.map((booking, index) => (
+                    <li key={`${booking.transaction_id}:${index}`}>
+                      <span>
+                        {[formatDate(booking.booked_on), booking.payee, money(booking.amount_minor)]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                      <Link
+                        to={`/buchungen?transaction_id=${encodeURIComponent(booking.transaction_id)}`}
+                      >
+                        Buchung öffnen
+                        <span className="reimbursement-matrix-visually-hidden">
+                          : {booking.payee ?? "Kontoeingang"} vom {formatDate(booking.booked_on)}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                <span className="reimbursement-matrix-proves">
+                  Belegt: Auf Konto{" "}
+                  {money(bookings.reduce((sum, booking) => sum + booking.amount_minor, 0))}
+                </span>
+              </>
+            ) : (
+              <span>{noBookings}</span>
+            )}
+          </div>
+        </li>
+      </ul>
+    </section>
+  );
+}
+
+/** „Anzeigen“ eines Dokuments; gedrückt, solange es im Betrachter steht. */
+function ShowButton({
+  label,
+  pressed,
+  onClick,
+}: {
+  label: string;
+  pressed: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" aria-pressed={pressed} onClick={onClick}>
+      Anzeigen<span className="reimbursement-matrix-visually-hidden">: {label}</span>
+    </button>
   );
 }

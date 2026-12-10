@@ -15,7 +15,9 @@ from worker.health_documents.processor import (
     _auto_confirmable,
     _blocking_warnings,
     _deterministic_fields,
+    _page_roles,
     _read_receipts_visually,
+    _receipt_groups,
     _semantic_fingerprint,
     _validated_fields,
 )
@@ -290,3 +292,286 @@ def test_ohne_texterkennung_sperrt_das_gelesene_blatt_nicht() -> None:
     # Fehlt dagegen die Fundstelle der Nummer, bleibt das ein Grund zur Pruefung.
     assert _blocking_warnings(deterministic, ["field_unverified:external_reference"]) == [
         "field_unverified:external_reference"]
+
+
+# --- Fotos einer Einreichung zu Belegen zusammenfassen -----------------------
+
+_REZEPT = (
+    "Rp.\n"
+    "2 x Mittel 10 mg N1\n"
+    "Fuer Herrn Testperson Beispiel\n"
+    "Dr. med. Erika Beispiel, Aerztin fuer Allgemeinmedizin\n"
+    "28.11.25\n"
+)
+_RECHNUNG_SEITE_1 = (
+    "Praxis Dr. Beispiel\n"
+    "Rechnung Nr. R-2025-77\n"
+    "Rechnungsdatum: 25.11.2025\n"
+    "Beratung 10,72\n"
+    "Zwischensumme 40,00\n"
+    "Seite 1 von 2\n"
+)
+_RECHNUNG_SEITE_2 = (
+    "Praxis Dr. Beispiel\n"
+    "Seite 2 von 2\n"
+    "Untersuchung 16,30\n"
+    "Rechnungsbetrag 56,30 EUR\n"
+)
+
+
+def _receipts(*pages: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    content = _marked(_BLATT, *pages)
+    return _receipt_groups(_deterministic_fields(content)["items"], _page_roles(content))
+
+
+def test_rezept_und_apothekenquittung_sind_ein_beleg() -> None:
+    receipts, notes = _receipts(_REZEPT, _APOTHEKE)
+
+    assert len(receipts) == 1
+    receipt = receipts[0]
+    assert receipt["pages"] == [2, 3]
+    # Die Werte kommen von der Quittung, die Positionsnummer vom ersten Foto.
+    assert (receipt["page_number"], receipt["source_index"]) == (2, 0)
+    assert receipt["billed_minor"] == 3218
+    assert receipt["provider_name"] == "Muster-Apotheke am Markt"
+    assert receipt["receipt_kind"] == "pharmacy"
+    assert notes == [{"pages": [2, 3], "reasons": ["Rezept zur Quittung"]}]
+
+
+def test_seiten_einer_rechnung_sind_ein_beleg_mit_dem_endbetrag() -> None:
+    receipts, notes = _receipts(_RECHNUNG_SEITE_1, _RECHNUNG_SEITE_2)
+
+    assert [receipt["pages"] for receipt in receipts] == [[2, 3]]
+    # Die Zwischensumme der ersten Seite ist kleiner als der Rechnungsbetrag.
+    assert receipts[0]["billed_minor"] == 5630
+    assert receipts[0]["invoice_number"] == "R-2025-77"
+    assert notes[0]["reasons"] == ["Folgeseite"]
+
+
+def test_dieselbe_rechnung_zweimal_fotografiert_ist_ein_beleg() -> None:
+    receipts, notes = _receipts(_PRAXIS, _PRAXIS)
+
+    assert [receipt["pages"] for receipt in receipts] == [[2, 3]]
+    assert receipts[0]["billed_minor"] == 5630
+    assert notes[0]["reasons"] == ["gleiche Rechnungsnummer"]
+
+
+def test_verschiedene_belege_einer_einreichung_bleiben_getrennt() -> None:
+    receipts, notes = _receipts(_APOTHEKE, _PRAXIS)
+
+    assert [receipt["pages"] for receipt in receipts] == [[2], [3]]
+    assert [receipt["source_index"] for receipt in receipts] == [0, 1]
+    assert notes == []
+
+
+def _photo(page: int, **values: Any) -> dict[str, Any]:
+    return {"person_name": None, "provider_name": None, "invoice_number": None,
+            "invoice_date": None, "billed_minor": None, "approved_minor": None,
+            "deductible_minor": None, "noncovered_minor": None, "page_number": page,
+            "pages": [page], "source_index": page - 2, "receipt_kind": None, **values}
+
+
+def test_verschieden_gelesener_betrag_derselben_quittung_gilt_vom_ersten_foto() -> None:
+    # Rechnung und zweimal dasselbe Rezept mit Apothekenaufdruck: die
+    # Texterkennung liest die Zahl auf jedem Foto etwas anders.
+    receipts, _notes = _receipt_groups([
+        _photo(2, provider_name="Muster-Apotheke", invoice_number="2600001",
+               invoice_date="2026-01-30", billed_minor=8740, receipt_kind="pharmacy"),
+        _photo(3, provider_name="Muster Apotheke", invoice_number="40400027",
+               invoice_date="2026-01-16", billed_minor=8840, receipt_kind="pharmacy"),
+        _photo(4, provider_name="Muster-Apotheke Inhaber Beispiel",
+               invoice_date="2026-01-16", billed_minor=8920, receipt_kind="pharmacy"),
+    ], {})
+
+    assert [receipt["pages"] for receipt in receipts] == [[2, 3, 4]]
+    assert receipts[0]["billed_minor"] == 8740
+    assert receipts[0]["invoice_number"] == "2600001"
+
+
+def test_betrag_auf_mehreren_fotos_ist_die_summe_der_rechnung() -> None:
+    receipts, _notes = _receipt_groups([
+        _photo(2, provider_name="Zahnarztpraxis Beispiel", invoice_number="4711-0815",
+               receipt_kind="dentist", person_name="Kind Beispiel"),
+        _photo(3, provider_name="Zahnarztpraxis Beispiel", invoice_number="4711-0815",
+               billed_minor=50000, invoice_date="2026-04-17"),
+        _photo(4, provider_name="Zahnarztpraxis Beispiel", billed_minor=48000,
+               invoice_date="2026-04-15"),
+        _photo(5, provider_name="Zahnarztpraxis Beispiel", billed_minor=50000),
+        _photo(6, provider_name="Zahnarztpraxis Beispiel", invoice_number="4711-0815",
+               billed_minor=2000),
+    ], {})
+
+    assert len(receipts) == 1
+    receipt = receipts[0]
+    assert receipt["pages"] == [2, 3, 4, 5, 6]
+    assert receipt["billed_minor"] == 50000
+    assert receipt["invoice_date"] == "2026-04-17"
+    assert receipt["person_name"] == "Kind Beispiel"
+    assert receipt["receipt_kind"] == "dentist"
+
+
+def test_aktenzeichen_statt_aussteller_wird_ersetzt() -> None:
+    receipts, _notes = _receipt_groups([
+        _photo(2, provider_name="Praxis Beispiel", invoice_number="1111/2222/0003",
+               billed_minor=18000, receipt_kind="doctor"),
+        _photo(3, provider_name="1111/2222/0003 01.02.26/abc/0",
+               invoice_number="1111/2222/0003", billed_minor=27500, receipt_kind="doctor"),
+    ], {})
+
+    assert receipts[0]["billed_minor"] == 27500
+    assert receipts[0]["provider_name"] == "Praxis Beispiel"
+
+
+def test_arztblatt_ohne_betrag_vor_der_apotheke_ist_ihr_rezept() -> None:
+    receipts, notes = _receipt_groups([
+        _photo(2, provider_name="Praxis Beispiel", billed_minor=8000,
+               invoice_number="R-1001", receipt_kind="doctor"),
+        _photo(3, provider_name="Dr. med. Erika Muster", receipt_kind="doctor"),
+        _photo(4, provider_name="Apotheke am Markt", billed_minor=3150,
+               receipt_kind="pharmacy"),
+    ], {})
+
+    assert [receipt["pages"] for receipt in receipts] == [[2], [3, 4]]
+    assert notes == [{"pages": [3, 4], "reasons": ["Foto ohne Betrag"]}]
+
+
+def test_gleicher_aussteller_mit_zwei_nummern_bleibt_zwei_belege() -> None:
+    receipts, _notes = _receipt_groups([
+        _photo(2, provider_name="Praxis Beispiel", invoice_number="R-1001",
+               billed_minor=8000, invoice_date="2026-01-10"),
+        _photo(3, provider_name="Praxis Beispiel", invoice_number="R-1002",
+               billed_minor=4500, invoice_date="2026-01-24"),
+        # Gleicher Aussteller ohne Nummer, aber Monate spaeter: eigener Beleg.
+        _photo(4, provider_name="Praxis Beispiel", billed_minor=3000,
+               invoice_date="2026-06-02"),
+    ], {})
+
+    assert [receipt["pages"] for receipt in receipts] == [[2], [3], [4]]
+
+
+def test_zwei_filialen_einer_kette_mit_eigenen_betraegen_bleiben_zwei_belege() -> None:
+    receipts, _notes = _receipt_groups([
+        _photo(2, provider_name="Muster-Apotheke am Markt", billed_minor=3218,
+               invoice_date="2026-11-28", receipt_kind="pharmacy"),
+        _photo(3, provider_name="Muster-Apotheke Bahnhof", billed_minor=1840,
+               invoice_date="2026-11-29", receipt_kind="pharmacy"),
+    ], {})
+
+    assert [receipt["pages"] for receipt in receipts] == [[2], [3]]
+
+
+def test_rezeptrolle_aus_der_bildlesung_ordnet_das_rezept_der_quittung_zu() -> None:
+    photos = [
+        _photo(2, provider_name="Apotheke am Markt", billed_minor=15840,
+               receipt_kind="pharmacy"),
+        # Rezeptformular mit Apothekenaufdruck, Betrag anders gelesen.
+        _photo(3, provider_name="Dr. med. Erika Muster", billed_minor=15880,
+               receipt_kind="doctor"),
+    ]
+
+    assert len(_receipt_groups(photos, {})[0]) == 2
+    receipts, notes = _receipt_groups(photos, {3: "prescription"})
+    assert [receipt["pages"] for receipt in receipts] == [[2, 3]]
+    assert receipts[0]["billed_minor"] == 15840
+    assert notes[0]["reasons"] == ["Rezept zur Quittung"]
+
+
+def test_rezept_neben_einer_arztrechnung_bleibt_ein_eigener_beleg() -> None:
+    receipts, _notes = _receipt_groups([
+        _photo(2, provider_name="Praxis Beispiel", billed_minor=8000,
+               invoice_number="R-1001", receipt_kind="doctor"),
+        # Rezept mit Apothekenaufdruck: ein anderer Kauf als der Arztbesuch.
+        _photo(3, provider_name="Apotheke am Markt", billed_minor=3150,
+               receipt_kind="pharmacy"),
+    ], {3: "prescription"})
+
+    assert [receipt["pages"] for receipt in receipts] == [[2], [3]]
+
+
+def test_ein_dokument_laut_blatt_behaelt_alle_seiten() -> None:
+    blatt = _BLATT.replace("Dokumente: 2", "Dokumente: 1")
+    content = _marked(blatt, _PRAXIS, "Anlage zur Rechnung\n")
+    receipts, notes = _receipt_groups(_deterministic_fields(content)["items"],
+                                      _page_roles(content))
+
+    assert [receipt["pages"] for receipt in receipts] == [[2, 3]]
+    assert notes == []
+
+
+def test_seitenrollen_aus_dem_text() -> None:
+    roles = _page_roles(_marked(_BLATT, _REZEPT, _RECHNUNG_SEITE_1, _RECHNUNG_SEITE_2,
+                                _APOTHEKE))
+
+    # "Rezept vom ..." auf einer Quittung macht sie nicht zum Rezeptformular.
+    assert roles == {2: "prescription", 4: "continuation"}
+
+
+async def test_bildlesung_meldet_die_rolle_des_fotos() -> None:
+    items = _deterministic_fields(_marked(_BLATT, _APOTHEKE, _REZEPT))["items"]
+    empty = {"provider_name": None, "invoice_date": None, "invoice_number": None,
+             "billed_minor": None, "receipt_kind": None, "person_name": None}
+    answers = [
+        SimpleNamespace(value={**empty, "page_role": "invoice"}, reason_code=None),
+        SimpleNamespace(value={**empty, "page_role": "Rezeptblatt"}, reason_code=None),
+    ]
+    with patch("worker.health_documents.processor.llm.answers.ask",
+               AsyncMock(side_effect=answers)):
+        _read, notes, _warnings = await _read_receipts_visually(
+            _receipt_pdf("Blatt", "Bon", "Rezept"), items, _vision_context(["image_input"]),
+            AsyncMock(), AsyncMock(return_value=False))
+
+    assert notes[0]["role"] == "invoice"
+    # Eine Rolle ausserhalb der festen Liste zaehlt nicht.
+    assert "role" not in notes[1]
+
+
+def test_fingerabdruck_haengt_nicht_an_der_seitenliste() -> None:
+    fields = _deterministic_fields(_statement(
+        "01 Ambulante Behandlung TAR2+ 100,00 80,00 80,00 2026",
+        "02 Arznei- und Verbandmittel TAR1+ 20,00 20,00 20,00 2026",
+        "Summe der Rechnungsbetraege / Erstattung 120,00 100,00",
+        payout="100,00",
+    ))
+    with_pages = {**fields, "items": [{**item, "pages": [1]} for item in fields["items"]]}
+
+    assert _semantic_fingerprint(fields) == _semantic_fingerprint(with_pages)
+
+
+# --- Belegtabelle: weitere Tarife unter derselben Beleg-Nr -------------------
+
+
+def test_tariffolgezeilen_einer_beleg_nr_zaehlen_mit() -> None:
+    deterministic = _deterministic_fields(_statement(
+        "01 Zahnbehandlung TAR3+ 500,00 300,00 300,00 2026",
+        "Zahnersatz (90%) TAR3+ 120,00 108,00 2026",
+        "Zahnprophylaxe TAR3+ 80,00 80,00 2026",
+        "Summe der Rechnungsbetraege / Erstattung 500,00 488,00",
+        payout="488,00",
+    ))
+    fields, confidence, warnings = _validated_fields(deterministic, None)
+
+    # Ein Beleg bleibt flach; die Erstattung ist die aller drei Tarife.
+    assert fields["items"] == []
+    assert fields["billed_minor"] == 50000
+    assert fields["approved_minor"] == 48800
+    assert fields["receipt_kind"] == "dentist"
+    assert "statement_total_mismatch" not in warnings
+    assert confidence >= 0.85
+
+
+def test_tariffolgezeilen_gehoeren_zur_beleg_nr_darueber() -> None:
+    deterministic = _deterministic_fields(_statement(
+        "01 Zahnbehandlung TAR3+ 300,00 200,00 200,00 2026",
+        "Zahnersatz (90%) TAR3+ 100,00 90,00 2026",
+        "-- Selbstbehalt TAR3+ - 50,00 2026",
+        "02 Arznei- und Verbandmittel TAR1+ 40,00 40,00 40,00 2026",
+        "Summe der Rechnungsbetraege / Erstattung 340,00 280,00",
+        payout="280,00",
+    ))
+    fields, _confidence, warnings = _validated_fields(deterministic, None)
+    first, second = fields["items"]
+
+    assert (first["billed_minor"], first["approved_minor"], first["deductible_minor"]) == (
+        30000, 24000, 5000)
+    assert (second["billed_minor"], second["approved_minor"]) == (4000, 4000)
+    assert "statement_total_mismatch" not in warnings

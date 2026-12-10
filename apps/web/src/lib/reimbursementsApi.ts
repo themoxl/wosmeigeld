@@ -672,11 +672,25 @@ export type ReceiptStatus =
   | "open_match"
   | "no_case";
 
+/** Ein Kontoeingang, der einer Erstattung zugeordnet ist. */
+export interface OverviewBooking {
+  transaction_id: string;
+  /** ISO-Datum der Bankbuchung. */
+  booked_on: string;
+  /** Der Teil der Buchung, der diesem Beleg zugeordnet ist. */
+  amount_minor: number;
+  /** Gegenseite der Buchung, z. B. die Krankenversicherung. */
+  payee: string | null;
+}
+
 /** Eine Zeile der Prüfmatrix: ein eingereichter Beleg (oder ein Vorgang ohne Einreichung). */
 export interface OverviewReceipt {
   document_id: string | null;
   item_index: number | null;
+  /** Erste Seite des Belegs in der Einreichung. */
   page_number: number | null;
+  /** Seiten dieses Belegs in der Einreichung (1-basiert); leer ohne Einreichung. */
+  pages: number[];
   case_id: string | null;
   label: string;
   receipt_kind: ReceiptKind | null;
@@ -694,10 +708,14 @@ export interface OverviewReceipt {
   statement_number: string | null;
   statement_document_id: string | null;
   statement_item_index: number | null;
+  /** Datum der Leistungsabrechnung, an der der Beleg hängt. */
+  statement_date: string | null;
   submitted_on: string | null;
   submission_reference: string | null;
   reviewed_at: string | null;
   review_note: string | null;
+  /** Kontoeingänge, die dieser Erstattung zugeordnet sind. */
+  bookings: OverviewBooking[];
 }
 
 export interface OverviewSubmission {
@@ -717,14 +735,32 @@ export interface PatientHint {
   patients: string[];
 }
 
+/**
+ * Kopfzahlen der Prüfmatrix. Es gilt: angefragt = erstattet + Eigenanteil +
+ * noch ohne Abrechnung. Belege mit unbekanntem Betrag und doppelt eingereichte
+ * zählen in keiner Summe.
+ */
 export interface ReimbursementOverview {
   year: number;
   currency: string;
+  /** Angefragt, ohne doppelt eingereichte Belege. */
   submitted_minor: number;
   approved_minor: number;
   received_minor: number;
+  /** Angefragt minus erstattet aller entschiedenen Belege: Selbstbehalt,
+   *  nicht Erstattungsfähiges und Kürzungen nach Tarif. */
   own_share_minor: number;
+  /** Noch ohne Abrechnung plus unterwegs (`pending_minor + in_transit_minor`). */
   open_minor: number;
+  /** Angefragt, aber noch ohne Leistungsabrechnung (wartet / Zuordnung offen). */
+  pending_minor: number;
+  /** Erstattet laut Abrechnung, aber noch nicht auf dem Konto. */
+  in_transit_minor: number;
+  /** Selbstbehalt, ein Teil des Eigenanteils. */
+  deductible_minor: number;
+  /** Doppelt eingereichte Belege: zählen in keiner Summe. */
+  duplicate_count: number;
+  duplicate_minor: number;
   unknown_amount_count: number;
   review_count: number;
   processing_count: number;

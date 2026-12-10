@@ -167,16 +167,31 @@ Erkennung ihn brauchen.
 Die Auslese in Erstattungen liest auch Blätter mit wenig Schrift, etwa das
 Einreichungsblatt einer Versicherungs-App (Einreichungsnummer, Eingangsdatum,
 Anzahl Dokumente); es gilt als Einreichung, auch wenn auf den Belegfotos
-„Rezept“ steht. Jede Seite danach ist ein eingereichter Beleg. Die
-Leistungsabrechnung wird Zeile für Zeile gelesen: Rechnungsbetrag,
-erstattungsfähig, Erstattung, Selbstbehalt und „nicht abgerechnete Kosten“ je
-Beleg-Nr; die Summe der Erstattungen muss den Auszahlungsbetrag ergeben, sonst
-landet die Abrechnung in „Bitte prüfen“. Einen Widerspruch zwischen Textregel und KI meldet
+„Rezept“ steht. Die Fotos danach werden zu Belegen zusammengefasst, denn die
+App zählt unter „Dokumente“ Fotos, nicht Belege: Vorder- und Rückseite eines
+Rezepts oder Seite 1 und 2 einer Rechnung sind dort zwei Dokumente. Zu einem
+Beleg gehören Fotos mit derselben Rechnungsnummer oder demselben Betrag,
+Folgeseiten („Seite 2 von 3“), ein Rezept neben seiner Apothekenquittung und
+Fotos desselben Ausstellers, deren Beträge dieselbe, verschieden gelesene Zahl
+sein können; zwei Nummern oder Monate Abstand trennen. Ein Foto ganz ohne
+Betrag gehört zum Foto davor, steht es vorn, zum Foto danach. Als Betrag gilt,
+was auf mehreren Fotos steht, sonst der größte (Zwischensummen und Einzelposten
+sind kleiner); der Apothekenaufdruck auf dem Rezept tritt hinter die Quittung
+zurück. Ist ein bildfähiges Modell eingestellt, sagt es je Foto auch, ob es
+ein Rezept oder eine Folgeseite ist. Die Leistungsabrechnung wird Zeile für
+Zeile gelesen: Rechnungsbetrag, erstattungsfähig, Erstattung, Selbstbehalt und
+„nicht abgerechnete Kosten“ je Beleg-Nr, dazu weitere Tarife desselben Belegs
+in Folgezeilen ohne Nr (etwa Zahnbehandlung, Zahnersatz, Prophylaxe); die
+Summe der Erstattungen muss den Auszahlungsbetrag ergeben, sonst landet die
+Abrechnung in „Bitte prüfen“. Einen Widerspruch zwischen Textregel und KI meldet
 sie nur, wo die Regel einen belastbaren Wert hat; die erste Briefkopfzeile als
 Anbieter und ein unbekannter Dokumenttyp gehören nicht dazu. „Neu auswerten“
-und „Alle neu auswerten“ nehmen keine Bestätigung zurück: die bestätigten Werte
-gelten weiter, die neue Lesung steht zum Vergleich daneben, und wer sie
-übernehmen will, bestätigt erneut. Ob ein Beleg ein Duplikat ist, entscheidet
+und „Alle neu auswerten“ nehmen keine Bestätigung von Hand zurück: die
+bestätigten Werte gelten weiter, die neue Lesung steht zum Vergleich daneben,
+und wer sie übernehmen will, bestätigt erneut. Eine automatische Übernahme
+weicht der Lesung einer neueren Auslese, solange niemand an den Vorgängen
+daraus etwas von Hand getan hat; was die Kette daraus gemacht hat, entsteht
+dann neu. Ob ein Beleg ein Duplikat ist, entscheidet
 die Lesung, nicht die bestätigten Werte: dieselbe Rechnung, später noch einmal
 heruntergeladen, bleibt ein Duplikat, auch wenn am Original von Hand etwas
 berichtigt wurde. Ein bestätigter Beleg weicht dabei nur einem älteren, der
@@ -203,10 +218,10 @@ egal in welcher Reihenfolge die Dokumente kamen:
 - Automatisch geht das nur, wenn es keine andere Lesart gibt: von beiden Seiten
   eindeutig, oder weil nur so jede Abrechnung ihren Beleg bekommt (zwei
   Monatsrezepte gleichen Betrags, je eine Abrechnung kurz danach). Ist nur
-  egal, welcher von gleichwertigen Belegen es ist – derselbe Beleg zweimal in
-  einer Einreichung (Rezept und Quittung) oder ein zweites Mal eingereicht,
-  zwei gleiche Behandlungen –, bekommt die frühere Abrechnung den früheren
-  Beleg; ein übrig bleibender gleicher Beleg steht als „doppelt eingereicht“.
+  egal, welcher von gleichwertigen Belegen es ist – derselbe Beleg ein zweites
+  Mal eingereicht, zwei gleiche Behandlungen –, bekommt die frühere Abrechnung
+  den früheren Beleg; ein übrig bleibender gleicher Beleg steht als „doppelt
+  eingereicht“.
 - Sonst wird die Zeile ein Vorschlag „Passt das zusammen?“, beim Lesen
   berechnet. Gefragt wird bei gleichem oder ungelesenem Betrag und bei bis zu
   10 € Abweichung (etwa eine Mahnung mit Gebühren eingereicht), nie
@@ -239,22 +254,37 @@ aus Abrechnungen ohne Einreichung stehen am Ende. Spalten: angefragt,
 übernommen (erstattungsfähig), Selbstbehalt, erstattet, Quote, Abzug und auf
 dem Konto, dazu der Stand („auf dem Konto“, „80 % erstattet“, „Selbstbehalt“,
 „nicht erstattet“, „doppelt eingereicht“, „wartet seit 12 Tagen“, „Zuordnung
-offen“). Die Fußzeile summiert die sichtbaren Zeilen; doppelt Eingereichtes
-zählt beim Abzug nicht mit, weil der andere Beleg erstattet wurde.
+offen“). Ein Beleg aus mehreren Fotos ist eine Zeile. Der Abzug ist lila, wenn
+ihn der Selbstbehalt ganz erklärt (laut Tarif, kein Kürzungsgrund), und rot,
+wenn die Kasse gekürzt hat; der Filter „Gekürzt“ zeigt nur die roten.
+
+Die Summen oben gehen auf: Angefragt = Erstattet + Eigenanteil + noch ohne
+Abrechnung, als Satz darunter nachzurechnen. Der Eigenanteil ist bei
+abgerechneten Belegen alles, was nicht erstattet wurde (Selbstbehalt, nicht
+Erstattungsfähiges, Kürzung nach Tarif); der Selbstbehalt steht als „davon“
+dabei, Erstattetes, das noch nicht auf dem Konto ist, als „unterwegs“. Doppelt
+Eingereichtes und Belege mit unbekanntem Betrag zählen in keiner Summe und
+werden darunter genannt; die Fußzeile summiert die sichtbaren Zeilen genauso.
+
+Unter jedem Beleg stehen seine Dokumente als Knöpfe: „Einreichung S. 2–6“ (die
+Fotos), „Abrechnung …“ und „Konto …“ (der Eingang). Rechts sagt „Dokumente zu
+diesem Beleg“, was jedes Dokument belegt: die Fotos den angefragten Betrag, die
+Leistungsabrechnung Übernommen und Erstattet, die Buchung den Eingang auf dem
+Konto, mit Link zur Buchung. Fehlt eines, steht dort, warum.
 
 „Doppelt eingereicht“ heißt: die Kasse hat den Beleg nicht abgerechnet, und
 derselbe Betrag ist bei einem anderen Beleg schon erstattet – oder derselbe
 Beleg (gleiche Einreichung oder gleiches Rechnungsdatum, gleicher Betrag) ist
 schon abgerechnet. Er zählt nicht als offenes Geld.
 
-Ein Klick auf eine Zeile zeigt daneben den Beleg (PDF-Seite oder Foto) und die
-Leistungsabrechnung, die gelesene Stelle markiert. Dort wird abgehakt, ein
+Ein Klick auf eine Zeile zeigt daneben den Beleg (ab seinem ersten Foto) und
+die Leistungsabrechnung, die gelesene Stelle markiert. Dort wird abgehakt, ein
 Vermerk geschrieben („aus Versehen doppelt“) und mit „Abhaken und weiter“ zum
 nächsten ungeprüften Beleg gesprungen; bei offener Zuordnung stehen „Passt“
 und „Passt nicht“ daneben. Hängt eine Abrechnung falsch an einem Beleg (auch
 eine selbst mit „Passt“ bestätigte), löst „Zuordnung lösen“ sie nach einer
 Rückfrage; die Abrechnung sucht sich dann einen anderen Beleg oder wird ein
-eigener Vorgang. Filter: Alle, Nicht geprüft, Mit Abzug, Noch offen.
+eigener Vorgang. Filter: Alle, Nicht geprüft, Gekürzt, Noch offen.
 Ein „Alles übernehmen“ gibt es bewusst nicht: geprüft wird Zeile für Zeile.
 Tastatur: Pfeil hoch/runter wechselt die Zeile, Leertaste hakt ab, Escape
 schließt die Ansicht.

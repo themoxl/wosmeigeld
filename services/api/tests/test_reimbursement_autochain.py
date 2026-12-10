@@ -8,6 +8,7 @@ Synthetische Belege (Musterkasse, Testperson Beispiel), keine echten Daten.
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 import uuid
 from datetime import date
@@ -270,6 +271,10 @@ def test_gutschrift_wird_der_abrechnung_zugeordnet_und_zuruecknehmbar() -> None:
     assert case["reimbursed_minor"] == 3218
     receipt = _overview(headers)["submissions"][0]["receipts"][0]
     assert receipt["status"] == "paid_out"
+    # Der dritte Nachweis steht an der Zeile: welcher Eingang die Erstattung ist.
+    [booking] = receipt["bookings"]
+    assert booking["booked_on"] == "2026-12-09"
+    assert (booking["amount_minor"], booking["payee"]) == (3218, "Musterkasse")
     [[allocation_id, source]] = _sql(
         "select id, source from health_transaction_allocations where case_id = %s", case["id"])
     assert source == "rule"
@@ -427,6 +432,11 @@ def test_doppelt_eingereicht_wird_erkannt_und_zeilen_lassen_sich_abhaken() -> No
     assert "der Reihe nach" in first["evidence"]
     assert duplicate["status"] == "duplicate"
     assert duplicate["statement_document_id"] == refused
+    # Doppelt Eingereichtes zaehlt in keiner Summe, steht aber daneben.
+    overview = _overview(headers)
+    assert overview["submitted_minor"] == 3218
+    assert (overview["duplicate_count"], overview["duplicate_minor"]) == (1, 3218)
+    assert overview["own_share_minor"] == 0
 
     response = client.put(f"/v1/reimbursements/cases/{duplicate['case_id']}/review",
                           json={"checked": True, "note": "aus Versehen doppelt"},
@@ -455,15 +465,86 @@ def test_derselbe_beleg_zweimal_in_einer_einreichung_ist_einmal_abgerechnet() ->
     assert _chain(headers)["decisions"] == 1
     # Ein anderer, gelesener Betrag (18,40) ist keine Frage wert.
     assert _suggestions(headers) == []
-    rows = [item for group in _overview(headers)["submissions"] for item in group["receipts"]]
+    overview = _overview(headers)
+    rows = [item for group in overview["submissions"] for item in group["receipts"]]
+    # Zwei Fotos desselben Belegs sind eine Zeile mit beiden Seiten - kein
+    # "doppelt eingereicht", keine zweite Wartezeile, einmal in der Summe.
     by_page = {item["page_number"]: item for item in rows}
+    assert set(by_page) == {2, 4}
+    assert by_page[2]["pages"] == [2, 3]
     assert by_page[2]["status"] == "reimbursed"
     assert by_page[2]["statement_document_id"] == statement
-    assert by_page[3]["status"] == "duplicate"
+    assert by_page[2]["statement_date"] == "2026-12-06"
+    assert by_page[4]["pages"] == [4]
     assert by_page[4]["status"] == "waiting"
-    # Doppelt Eingereichtes ist kein offenes Geld: offen sind der wartende
-    # Beleg und die noch nicht gutgeschriebene Erstattung.
-    assert _overview(headers)["open_minor"] == 1840 + 3218
+    assert len(_cases(headers)) == 2
+    assert overview["submitted_minor"] == 3218 + 1840
+    assert overview["duplicate_count"] == 0
+    # Offen sind der wartende Beleg und die noch nicht gutgeschriebene Erstattung.
+    assert overview["pending_minor"] == 1840
+    assert overview["in_transit_minor"] == 3218
+    assert overview["open_minor"] == 1840 + 3218
+
+
+def test_neue_lesung_fasst_alte_fotozeilen_zu_einem_beleg_zusammen() -> None:
+    headers = _household()
+    person_id = _person(headers)
+    submission = _upload(headers, person_id, [SHEET, PHARMACY, PHARMACY], "Einreichung.pdf")
+    statement = _upload(headers, person_id, [_statement(
+        "01 Arznei- und Verbandmittel TAR1+ 32,18 32,18 32,18 2026", "32,18")],
+        "Abrechnung.pdf")
+    _extract(headers)
+    # So las die Auslese bis 2.2: je Foto ein Beleg, automatisch bestaetigt.
+    [[data]] = _sql("select confirmed_data from document_extractions "
+                    "where document_id = %s and confirmed_at is not null", submission)
+    photos = json.dumps([{**data["items"][0], "pages": None, "page_number": page,
+                          "source_index": page - 2} for page in (2, 3)])
+    _sql("update document_extractions set extractor_version = 'health-documents/2.2', "
+         "confirmed_data = jsonb_set(confirmed_data, '{items}', %s::jsonb), "
+         "structured_data = jsonb_set(structured_data, '{items}', %s::jsonb) "
+         "where document_id = %s", photos, photos, submission)
+    _chain(headers)
+    rows = [item for group in _overview(headers)["submissions"] for item in group["receipts"]]
+    assert sorted(item["status"] for item in rows) == ["duplicate", "reimbursed"]
+
+    with patch("app.api.v1.routes.reimbursements.drain_queue_actor.send"):
+        response = client.post(f"/v1/reimbursements/documents/{submission}/reprocess",
+                               headers=headers)
+    assert response.status_code == 200, response.text
+    _extract(headers)
+    assert _status(headers, submission) == "confirmed"
+    _chain(headers)
+
+    [row] = [item for group in _overview(headers)["submissions"]
+             for item in group["receipts"]]
+    assert (row["pages"], row["status"]) == ([2, 3], "reimbursed")
+    assert row["statement_document_id"] == statement
+    assert len(_cases(headers)) == 1
+
+
+def test_summen_gehen_auf_selbstbehalt_und_tarifkuerzung_sind_eigenanteil() -> None:
+    headers = _household()
+    person_id = _person(headers)
+    _submission(headers, person_id, PHARMACY, DOCTOR)
+    _upload(headers, person_id, [_statement(
+        "01 Arznei- und Verbandmittel TAR1+ 32,18 32,18 32,18 2026", "22,18",
+        deductible="10,00")], "Abrechnung.pdf")
+    _upload(headers, person_id, [_statement(
+        "01 Ambulante Behandlung TAR2+ 56,30 56,30 50,67 2026", "50,67",
+        number="26 12 00002", day="07.12.2026")], "Abrechnung-2.pdf")
+    _extract(headers)
+    assert _chain(headers)["decisions"] == 2
+
+    overview = _overview(headers)
+    assert overview["submitted_minor"] == 3218 + 5630
+    assert overview["approved_minor"] == 2218 + 5067
+    # Eigenanteil: der Selbstbehalt und die Kuerzung nach Tarif.
+    assert overview["own_share_minor"] == 1000 + 563
+    assert overview["deductible_minor"] == 1000
+    assert overview["pending_minor"] == 0
+    assert overview["submitted_minor"] == (
+        overview["approved_minor"] + overview["own_share_minor"] + overview["pending_minor"])
+    assert overview["in_transit_minor"] == overview["open_minor"] == 2218 + 5067
 
 
 def test_erster_beleg_wartet_nicht_wegen_eines_alten_rechnungsdatums() -> None:

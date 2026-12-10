@@ -1,8 +1,27 @@
 /* Prüfmatrix der Erstattungen: Tabelle links, Beleg und Abrechnung rechts. */
 
 .reimbursement-matrix {
+  /* Selbstbehalt laut Tarif: lila statt rot, er ist kein Kürzungsgrund. Mit
+     der Textfarbe gemischt bleibt er im hellen und dunklen Thema und in den
+     Designkasten-Themen lesbar. */
+  --reimbursement-own-share: color-mix(in srgb, #8b5ca8 72%, var(--color-text-primary));
+  --reimbursement-own-share-muted: color-mix(in srgb, #8b5ca8 18%, var(--color-surface));
+
   display: grid;
   gap: var(--space-4);
+}
+
+/* Abzug: rot von der Kasse gekürzt, lila Selbstbehalt, grau zählt nicht. */
+.reimbursement-matrix .is-negative {
+  color: var(--color-warning-strong);
+}
+
+.reimbursement-matrix .is-own-share {
+  color: var(--reimbursement-own-share);
+}
+
+.reimbursement-matrix .is-muted {
+  color: var(--color-text-secondary);
 }
 
 .reimbursement-matrix-header {
@@ -41,6 +60,11 @@
   );
 }
 
+.reimbursement-matrix-summary {
+  display: grid;
+  gap: var(--space-2);
+}
+
 .reimbursement-matrix-totals {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
@@ -67,6 +91,28 @@
   font-variant-numeric: tabular-nums;
 }
 
+.reimbursement-matrix-totals .reimbursement-matrix-totals-note {
+  margin-top: 0.125rem;
+  color: var(--color-text-secondary);
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+}
+
+.reimbursement-matrix-totals .reimbursement-matrix-totals-note.is-own-share {
+  color: var(--reimbursement-own-share);
+}
+
+.reimbursement-matrix-arithmetic,
+.reimbursement-matrix-legend {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.reimbursement-matrix-legend span {
+  font-weight: 600;
+}
+
 .reimbursement-matrix-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -86,7 +132,7 @@
 }
 
 .reimbursement-matrix-filters button,
-.reimbursement-matrix-views button {
+.reimbursement-matrix-documents button {
   padding: var(--space-1) var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: 999px;
@@ -102,14 +148,9 @@
 }
 
 .reimbursement-matrix-filters button.is-active,
-.reimbursement-matrix-views button[aria-pressed="true"] {
+.reimbursement-matrix-documents button[aria-pressed="true"] {
   border-color: var(--color-accent);
   background: var(--color-accent-muted);
-}
-
-.reimbursement-matrix-views button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .reimbursement-matrix-split {
@@ -162,10 +203,6 @@
   text-align: center;
 }
 
-.reimbursement-matrix-table .is-negative {
-  color: var(--color-warning-strong);
-}
-
 .reimbursement-matrix-group th {
   padding: var(--space-2);
   border-bottom: 1px solid var(--color-border);
@@ -201,16 +238,46 @@
   min-width: 12rem;
 }
 
-.reimbursement-matrix-receipt strong,
-.reimbursement-matrix-receipt span,
-.reimbursement-matrix-receipt em {
+.reimbursement-matrix-receipt > strong,
+.reimbursement-matrix-receipt > span,
+.reimbursement-matrix-receipt > em {
   display: block;
 }
 
-.reimbursement-matrix-receipt span,
-.reimbursement-matrix-receipt em {
+.reimbursement-matrix-receipt > span,
+.reimbursement-matrix-receipt > em {
   color: var(--color-text-secondary);
   font-size: 0.8125rem;
+}
+
+/* Die Dokumente der Zeile: kleine Knöpfe unter dem Beleg. */
+.reimbursement-matrix-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+.reimbursement-matrix-chips button {
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.reimbursement-matrix-chips button:hover {
+  border-color: var(--color-accent);
+  color: var(--color-text-primary);
+}
+
+.reimbursement-matrix-chips button:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
 }
 
 .reimbursement-matrix-unknown {
@@ -250,9 +317,12 @@ p.reimbursement-matrix-status {
 }
 
 .reimbursement-matrix-status.is-partial,
-.reimbursement-matrix-status.is-own,
 .reimbursement-matrix-status.is-open {
   background: var(--color-highlight-muted);
+}
+
+.reimbursement-matrix-status.is-own {
+  background: var(--reimbursement-own-share-muted);
 }
 
 .reimbursement-matrix-status.is-refused {
@@ -304,10 +374,100 @@ p.reimbursement-matrix-status {
   font-size: 0.8125rem;
 }
 
-.reimbursement-matrix-views {
+/* Dokumente zu einem Beleg und was jedes belegt. */
+.reimbursement-matrix-documents {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.reimbursement-matrix-documents h3 {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.reimbursement-matrix-documents > ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reimbursement-matrix-documents > ul > li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.reimbursement-matrix-documents > ul > li.is-shown {
+  border-color: var(--color-accent);
+}
+
+.reimbursement-matrix-documents > ul > li.is-cued {
+  border-color: var(--color-accent);
+  background: var(--color-accent-muted);
+}
+
+.reimbursement-matrix-documents button {
+  flex: none;
+}
+
+.reimbursement-matrix-document {
+  display: grid;
+  flex: 1;
+  gap: 0.125rem;
+  min-width: 0;
+  font-size: 0.8125rem;
+}
+
+.reimbursement-matrix-document > span {
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.reimbursement-matrix-document > .reimbursement-matrix-proves {
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.reimbursement-matrix-bookings {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reimbursement-matrix-bookings li {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-2);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.reimbursement-matrix-bookings a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+.reimbursement-matrix-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .reimbursement-matrix-viewer {

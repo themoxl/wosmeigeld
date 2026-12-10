@@ -41,6 +41,21 @@ PATIENT_LINE = re.compile(
     r"^([A-ZÄÖÜ][\wÄÖÜäöüß.\-]+(?: [A-ZÄÖÜ][\wÄÖÜäöüß.\-]+)+),\s*geb\.\s*\d{1,2}\.\d{1,2}\.\d{4}",
     re.MULTILINE,
 )
+# Ein Beleg kann ueber mehrere Tarife abgerechnet sein. Die Rechnungsnummer und
+# der Rechnungsbetrag stehen nur in der ersten Zeile, die weiteren Tarife folgen
+# ohne Nr mit erstattungsfaehigem Betrag und Erstattung:
+#   "01 Zahnbehandlung TAR3+ 500,00 300,00 300,00 2026"
+#   "Zahnersatz (90%) TAR3+ 120,00 108,00 2026"
+# Wer die Folgezeilen uebergeht, liest nur die Erstattung des ersten Tarifs.
+TARIFF_LINE = re.compile(
+    rf"^(?![ \t]*(?:\d{{2}}\s|--|summe\b|auszahlung))[ \t]*\S[^\n]*?[ \t]({MONEY})"
+    rf"[ \t]+({MONEY})(?:[ \t]+\d{{4}})?[ \t]*$",
+    re.MULTILINE | re.IGNORECASE,
+)
+# Die Summen- und die Auszahlungszeile schliessen die Belegtabelle ab.
+BELEG_TABLE_END = re.compile(
+    r"^[ \t]*(?:Summe der Rechnungsbetr|Auszahlungsbetrag)", re.IGNORECASE | re.MULTILINE
+)
 # Die dritte Spalte der Belegzeile ist die Erstattung *nach Tarif*, also vor
 # Abzug des Selbstbehalts. Danach folgt ggf. eine "-- Selbstbehalt"-Zeile und
 # erst die Summenzeile nennt, was wirklich fliesst:
@@ -78,6 +93,19 @@ SUBMISSION_RECEIVED = re.compile(
 )
 SUBMISSION_DOCUMENTS = re.compile(
     r"^[ \t]*Dokumente[ \t]*:?[ \t]*(\d{1,3})\b", re.IGNORECASE | re.MULTILINE
+)
+
+# Die App zaehlt unter "Dokumente" Fotos, nicht Belege: Vorder- und Rueckseite
+# eines Rezepts, Seite 1 und 2 einer Rechnung sind zwei "Dokumente". Welche
+# Rolle ein Foto hat, verraten diese Zeichen:
+# - das Rezeptformular ("Rp.", "Privatrezept", Feld fuer die Arztunterschrift);
+#   der Apothekenaufdruck darauf ist kein eigener Kauf, sondern der Preis dazu.
+PRESCRIPTION_PAGE = re.compile(
+    r"(?:^|\s)Rp\.|\bPrivat-?rezept\b|\bUnterschrift des Arztes\b", re.IGNORECASE
+)
+# - eine Folgeseite ("Seite 2 von 3", "Seite 2/3").
+CONTINUATION_PAGE = re.compile(
+    r"\bSeite[ \t]*(?:[2-9]|[1-9]\d)[ \t]*(?:von|/)[ \t]*\d{1,2}\b", re.IGNORECASE
 )
 
 # Grobe Belegart statt Leistungsart: welche Art Beleg es ist, nie welche
