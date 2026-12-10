@@ -524,7 +524,7 @@ def _same_receipt_reason(
 def _days_apart(left: dict[str, Any], right: dict[str, Any]) -> bool:
     """Liegen die Belegdaten zweier Fotos weiter auseinander als Rezept und Kauf?"""
     try:
-        first, second = (date.fromisoformat(str(item.get("invoice_date"))[:10])
+        first, second = (date.fromisoformat(str(item.get("invoice_date")))
                          for item in (left, right))
     except ValueError:
         return False
