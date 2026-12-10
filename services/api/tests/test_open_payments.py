@@ -330,3 +330,62 @@ def test_other_household_sees_nothing(owner: Headers) -> None:
     stranger = _household("fremd")
     assert client.get(f"/v1/open-payments/{payment['id']}", headers=stranger).status_code == 404
     assert client.get("/v1/open-payments", headers=stranger).json()["items"] == []
+
+
+def test_open_bills_appear_in_the_forecast_once(owner: Headers) -> None:
+    _account(owner)
+    today = date.today()
+    late = _create(owner, title="Handwerker", creditor_name="Fliesen Beispiel",
+                   amount_minor=42000, due_date=(today - timedelta(days=3)).isoformat())
+    soon = _create(owner, title="Strom", creditor_name="Stadtwerke", amount_minor=8950,
+                   due_date=(today + timedelta(days=5)).isoformat())
+    _create(owner, title="Abo", amount_minor=999, kind="direct_debit",
+            due_date=(today + timedelta(days=5)).isoformat())
+    _create(owner, title="Ohne Betrag", due_date=(today + timedelta(days=2)).isoformat())
+    groups = client.get("/v1/forecast/upcoming?days=30", headers=owner)
+    assert groups.status_code == 200, groups.text
+    flows = [
+        (group["on"], flow) for group in groups.json() for flow in group["flows"]
+        if flow["source_kind"] == "open_payment"
+    ]
+    by_id = {flow["source_id"]: (on, flow) for on, flow in flows}
+    assert set(by_id) == {late["id"], soon["id"]}
+    # Ueberfaellig: vorsichtig auf morgen; sonst am Fristtag.
+    assert by_id[late["id"]][0] == (today + timedelta(days=1)).isoformat()
+    assert by_id[late["id"]][1]["amount_minor"] == -42000
+    assert by_id[late["id"]][1]["label"] == "Rechnung: Fliesen Beispiel"
+    assert by_id[soon["id"]][0] == (today + timedelta(days=5)).isoformat()
+    # Bezahlt: faellt aus der Vorschau.
+    client.post(f"/v1/open-payments/{soon['id']}/paid", json={}, headers=owner)
+    again = client.get("/v1/forecast/upcoming?days=30", headers=owner).json()
+    ids = {flow["source_id"] for group in again for flow in group["flows"]
+           if flow["source_kind"] == "open_payment"}
+    assert ids == {late["id"]}
+
+
+def test_thea_tool_reads_the_same_list(owner: Headers) -> None:
+    from app.assistant.tools import open_payments as tool
+    from app.assistant.tools.base import ToolContext
+
+    today = date.today()
+    _create(owner, title="Strom", creditor_name="Stadtwerke", amount_minor=8950,
+            due_date=(today - timedelta(days=1)).isoformat())
+    done = _create(owner, title="Altes", amount_minor=100)
+    client.post(f"/v1/open-payments/{done['id']}/paid", json={}, headers=owner)
+
+    async def run(state: str) -> Any:
+        async with get_session_factory()() as session:
+            ctx = ToolContext(session=session, household_id=uuid.UUID(owner["X-Household-Id"]),
+                              user_id=uuid.uuid4(), today=today)
+            return await tool.TOOLS[0].handler(ctx, {"state": state})  # type: ignore[misc]
+
+    reply = asyncio.run(run("open"))
+    assert reply.status == "ok"
+    rows = [dict(zip(reply.table.columns, row, strict=True)) for row in reply.table.rows]
+    assert [row["creditor"] for row in rows] == ["Stadtwerke"]
+    assert rows[0]["due_state"] == "overdue" and rows[0]["amount_eur"] == 89.5
+    assert reply.summary["overdue_count"] == 1
+    assert [link.path for link in reply.links] == [f"/zahlungen?payment_id={rows[0]['payment_id']}"]
+    finished = asyncio.run(run("done"))
+    assert [dict(zip(finished.table.columns, row, strict=True))["title"]
+            for row in finished.table.rows] == ["Altes"]

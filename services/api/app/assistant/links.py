@@ -24,6 +24,7 @@ Vereinbarte Routen (apps/web muss sie bedienen):
 Seiten fuer Fragen zur Bedienung (Gruppe hilfe, tools/guide.py):
 
   Offene Zahlungen     /zahlungen
+  Offene Zahlung       /zahlungen?payment_id=<id>
   Importe              /importe
   Dokumente            /dokumente
   Vertraege            /fixkosten
@@ -168,6 +169,12 @@ SETTINGS_TABS: Final = {
 
 def open_payments_home(label: str | None = None) -> ToolLink:
     return ToolLink(label=_label(label, "Offene Zahlungen"), path="/zahlungen")
+
+
+def open_payment(payment_id: UUID | str, label: str | None) -> ToolLink:
+    return ToolLink(
+        label=_label(label, "Zahlung"), path=_path("/zahlungen", payment_id=str(payment_id))
+    )
 
 
 def notes_home(label: str | None = None) -> ToolLink:

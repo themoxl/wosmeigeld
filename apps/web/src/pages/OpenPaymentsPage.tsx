@@ -138,6 +138,32 @@ export function OpenPaymentsPage() {
   }, [data]);
 
   const visible = tab === "erledigt" ? done : openOrdered;
+  // Direktlink (Thea, Push): ?payment_id=<id> oeffnet die Zahlung einmal; die
+  // Adresse wird danach bereinigt (erledigte Zahlungen wechseln den Reiter).
+  const requestedPayment = searchParams.get("payment_id");
+  const [handledRequest, setHandledRequest] = useState<string | null>(null);
+  if (requestedPayment && requestedPayment !== handledRequest && data) {
+    setHandledRequest(requestedPayment);
+    if (data.items.some((payment) => payment.id === requestedPayment)) {
+      setSelectedId(requestedPayment);
+    }
+  }
+  useEffect(() => {
+    if (!handledRequest || requestedPayment !== handledRequest) return;
+    const done = data?.items.some(
+      (payment) => payment.id === handledRequest && payment.due_state === "done",
+    );
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("payment_id");
+        if (done) next.set("tab", "erledigt");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [handledRequest, requestedPayment, data, setSearchParams]);
+
   const selected = items.find((payment) => payment.id === selectedId) ?? null;
   const focusId = visible.some((payment) => payment.id === selectedId)
     ? selectedId

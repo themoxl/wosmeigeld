@@ -63,6 +63,8 @@ function kindOf(pathname: string, params: URLSearchParams): string | null {
         : params.get("tab") === "pruefung"
           ? "Fördercheck"
           : null;
+    case "/zahlungen":
+      return params.has("payment_id") ? "Zahlung" : null;
     case "/lebensmittel":
       if (params.has("dish_id")) return "Gericht";
       if (params.get("tab") === "essensplan") return "Essensplan";

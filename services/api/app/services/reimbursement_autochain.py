@@ -527,7 +527,7 @@ def plausible(position: Position, case: CaseInfo) -> bool:
 _MATCH_POSITIONS_LIMIT = 6
 _MATCH_CASES_LIMIT = 8
 # Allerweltswoerter in Namen von Leistungserbringern sagen nichts ueber Gleichheit.
-_GENERIC_PROVIDER_WORDS = frozenset({
+GENERIC_PROVIDER_WORDS = frozenset({
     "apotheke", "apotheken", "praxis", "gemeinschaftspraxis", "praxisgemeinschaft", "gmbh",
     "inhaber", "zahnarzt", "zahnaerzte", "zahnärzte", "zahnarztpraxis", "aerzte", "ärzte",
     "ärztin", "aerztin", "arztpraxis", "hausarzt", "hausarztpraxis", "facharzt", "fachärztin",
@@ -600,7 +600,7 @@ def _provider_words(state: ChainState, case: CaseInfo) -> set[str]:
     origin = state.position(case.origin_key) if case.origin_key else None
     name = str(origin.item.get("provider_name") or "") if origin is not None else ""
     return {word for word in re.findall(r"[^\W\d_]{4,}", name.casefold())
-            if word not in _GENERIC_PROVIDER_WORDS}
+            if word not in GENERIC_PROVIDER_WORDS}
 
 
 def same_receipt(state: ChainState, left: CaseInfo, right: CaseInfo) -> bool:

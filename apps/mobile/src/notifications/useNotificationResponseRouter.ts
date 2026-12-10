@@ -114,6 +114,25 @@ function isBankNotificationType(value: unknown): value is BankNotificationType {
 }
 
 /**
+ * Offene Zahlungen: eine Rechnung wird bald faellig oder ist ueberfaellig.
+ * Der Worker sendet `{type: "open_payment_due", payment_id}`.
+ *
+ * Ziel ist die Liste MIT `payment_id`, nicht direkt das Detail: die Liste
+ * oeffnet die Zahlung selbst und bleibt darunter liegen, "Zurueck" fuehrt
+ * also zu den uebrigen offenen Zahlungen statt aus der App heraus.
+ */
+const OPEN_PAYMENT_NOTIFICATION_TYPES = ["open_payment_due"] as const;
+
+type OpenPaymentNotificationType = (typeof OPEN_PAYMENT_NOTIFICATION_TYPES)[number];
+
+function isOpenPaymentNotificationType(value: unknown): value is OpenPaymentNotificationType {
+  return (
+    typeof value === "string" &&
+    (OPEN_PAYMENT_NOTIFICATION_TYPES as readonly string[]).includes(value)
+  );
+}
+
+/**
  * Die einzigen Felder, die im Datenteil einer Versicherungs-Benachrichtigung
  * vorkommen duerfen - deckungsgleich mit dem, was der Worker sendet
  * (`build_push_messages` in insurance_alerts.py: `type`, `policy_id` und bei
@@ -184,6 +203,18 @@ export function useNotificationResponseRouter(): void {
       }
       if (isBankNotificationType(data?.type)) {
         router.push("/mehr/import");
+        return;
+      }
+      if (isOpenPaymentNotificationType(data?.type)) {
+        const paymentId = typeof data.payment_id === "string" ? data.payment_id : null;
+        // Ohne ID (aeltere Nachricht, geloeschte Zahlung) faengt die Liste
+        // auf - eine Detailseite zu einer unbekannten ID waere eine
+        // Fehlermeldung.
+        router.push(
+          paymentId
+            ? `/mehr/zahlungen?payment_id=${encodeURIComponent(paymentId)}`
+            : "/mehr/zahlungen",
+        );
         return;
       }
       if (isInsuranceNotificationType(data?.type)) {

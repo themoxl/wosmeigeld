@@ -67,7 +67,7 @@ CATEGORY_TABLES: Final[dict[str, tuple[str, ...]]] = {
         "transaction_splits",
     ),
     "contracts": ("contracts", "contract_occurrences", "contract_events"),
-    "payments": ("contracts", "contract_occurrences", "transactions"),
+    "payments": ("contracts", "contract_occurrences", "transactions", "open_payments"),
     "savings": ("savings_goals", "reserve_pots", "reserve_movements", "transaction_splits"),
     "wealth": ("assets_and_debts", "asset_valuations", "debt_plans", "accounts", "transactions"),
     "forecast": (
@@ -955,8 +955,71 @@ async def _payments(ctx: _Context) -> tuple[list[HaSensor], list[HaNotification]
             path="/vorschau",
             attributes={"days": PAYMENT_DUE_DAYS},
         ),
+        *await _open_bills(ctx),
     ]
     return sensors, notifications
+
+
+async def _open_bills(ctx: _Context) -> list[HaSensor]:
+    """Offene Rechnungen (Geld › Offene Zahlungen): was noch zu ueberweisen ist.
+    Lastschriften zaehlen nicht - die kommen von selbst."""
+    rows = (
+        await ctx.session.execute(
+            text(
+                "select coalesce(nullif(btrim(creditor_name), ''), title) as label, "
+                "  amount_minor, due_date from open_payments "
+                "where household_id = :household_id and status = 'open' and kind = 'transfer' "
+                "order by due_date nulls last, created_at"
+            ),
+            {"household_id": str(ctx.household_id)},
+        )
+    ).all()
+    overdue = [row for row in rows if row.due_date is not None and row.due_date < ctx.today]
+    listed = [
+        {
+            "label": row.label,
+            "amount": money(int(row.amount_minor)) if row.amount_minor is not None else None,
+            "due": row.due_date.isoformat() if row.due_date else None,
+        }
+        for row in rows[:MAX_LIST]
+    ]
+    return [
+        _sensor(
+            "open_bills",
+            "offene_rechnungen",
+            "open_bills",
+            "Offene Rechnungen",
+            "payments",
+            "count",
+            len(rows),
+            icon="mdi:receipt-text-clock",
+            path="/zahlungen",
+            attributes={"bills": listed},
+        ),
+        _sensor(
+            "open_bills_total",
+            "offene_rechnungen_betrag",
+            "open_bills_total",
+            "Offene Rechnungen Betrag",
+            "payments",
+            "money",
+            money(sum(int(row.amount_minor or 0) for row in rows)),
+            icon="mdi:cash-clock",
+            path="/zahlungen",
+            currency=ctx.currency,
+        ),
+        _sensor(
+            "open_bills_overdue",
+            "offene_rechnungen_ueberfaellig",
+            "open_bills_overdue",
+            "Überfällige Rechnungen",
+            "payments",
+            "count",
+            len(overdue),
+            icon="mdi:receipt-text-remove",
+            path="/zahlungen",
+        ),
+    ]
 
 
 def short_label(label: str) -> str:

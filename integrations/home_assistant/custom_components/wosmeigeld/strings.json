@@ -227,6 +227,15 @@
       "incoming_30d": {
         "name": "Incoming next 30 days"
       },
+      "open_bills": {
+        "name": "Offene Rechnungen"
+      },
+      "open_bills_total": {
+        "name": "Offene Rechnungen Betrag"
+      },
+      "open_bills_overdue": {
+        "name": "Überfällige Rechnungen"
+      },
       "goals_saved": {
         "name": "Savings goals saved"
       },

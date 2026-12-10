@@ -1,5 +1,5 @@
 /// <reference types="jest" />
-import { Text } from "react-native";
+import { Text, Text as MockRNText } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import type {
   Account,
@@ -17,6 +17,7 @@ import { useBudgetSummary } from "../../hooks/useBudget";
 import { useCategories } from "../../hooks/useCategories";
 import { useForecast, useForecastUpcoming } from "../../hooks/useForecast";
 import { useMealWeeks, useMeals } from "../../hooks/useLebensmittel";
+import { useOpenPayments } from "../../hooks/useOpenPayments";
 import { useReviewInbox } from "../../hooks/useReview";
 import { useCreateTransaction } from "../../hooks/useTransactionMutations";
 import { useTransactions } from "../../hooks/useTransactions";
@@ -38,6 +39,13 @@ jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush }),
 }));
 
+// @expo/vector-icons laedt seine Schrift asynchron nach; das setState danach
+// faellt ausserhalb von act() und fuellt die Ausgabe mit Warnungen (siehe
+// MehrScreen.test.tsx). Der Alias beginnt mit "mock", weil die Mock-Fabrik
+// nur solche Namen von aussen sehen darf.
+jest.mock("@expo/vector-icons", () => ({
+  Ionicons: (props: { name: string }) => <MockRNText>{`icon:${props.name}`}</MockRNText>,
+}));
 jest.mock("../../hooks/useForecast", () => ({
   useForecast: jest.fn(),
   useForecastUpcoming: jest.fn(() => ({ data: [], isLoading: false })),
@@ -57,6 +65,7 @@ jest.mock("../../hooks/useTransactionMutations", () => ({
   useCreateTransaction: jest.fn(),
 }));
 jest.mock("../../hooks/useReview", () => ({ useReviewInbox: jest.fn() }));
+jest.mock("../../hooks/useOpenPayments", () => ({ useOpenPayments: jest.fn() }));
 jest.mock("../../hooks/useTransactions", () => ({ useTransactions: jest.fn() }));
 jest.mock("../../hooks/useAccounts", () => ({ useAccounts: jest.fn() }));
 jest.mock("../../hooks/useCategories", () => ({ useCategories: jest.fn() }));
@@ -70,6 +79,7 @@ const mockUseForecastUpcoming = useForecastUpcoming as jest.Mock;
 const mockUseBudgetSummary = useBudgetSummary as jest.Mock;
 const mockUseCreateTransaction = useCreateTransaction as jest.Mock;
 const mockUseReviewInbox = useReviewInbox as jest.Mock;
+const mockUseOpenPayments = useOpenPayments as jest.Mock;
 const mockUseTransactions = useTransactions as jest.Mock;
 const mockUseAccounts = useAccounts as jest.Mock;
 const mockUseCategories = useCategories as jest.Mock;
@@ -284,6 +294,7 @@ function applyDefaults() {
   mockUseCategories.mockReturnValue(queryResult<CategoryGroup[]>({ data: CATEGORY_GROUPS }));
   mockUseMealWeeks.mockReturnValue(queryResult<MealWeek[]>({ data: [] }));
   mockUseMeals.mockReturnValue(queryResult<Meal[]>({ data: [] }));
+  mockUseOpenPayments.mockReturnValue(queryResult({ data: undefined }));
   mockUseCreateTransaction.mockReturnValue({ mutateAsync: jest.fn(), isPending: false });
 }
 
@@ -404,6 +415,38 @@ describe("HeuteScreen", () => {
       row.props.onPress();
     });
     expect(mockPush).toHaveBeenCalledWith("/mehr/review");
+  });
+
+  it("zeigt ueberfaellige Rechnungen als Hinweiszeile und oeffnet die offenen Zahlungen", () => {
+    mockUseOpenPayments.mockReturnValue(
+      queryResult({ data: { summary: { overdue_count: 2, due_soon_count: 5 } } }),
+    );
+
+    const tree = renderScreen();
+    expect(textsOf(tree)).toContain("2 Rechnungen überfällig");
+
+    const row = tree.root.findByProps({ accessibilityLabel: "2 Rechnungen überfällig" });
+    act(() => {
+      row.props.onPress();
+    });
+    expect(mockPush).toHaveBeenCalledWith("/mehr/zahlungen");
+  });
+
+  it("blendet den Rechnungshinweis aus, wenn nichts ueberfaellig ist oder die Liste fehlt", () => {
+    mockUseOpenPayments.mockReturnValue(
+      queryResult({ data: { summary: { overdue_count: 0, due_soon_count: 3 } } }),
+    );
+    expect(textsOf(renderScreen()).join(" ")).not.toMatch(/überfällig/);
+
+    mockUseOpenPayments.mockReturnValue(queryResult({ isError: true, error: new Error("weg") }));
+    expect(textsOf(renderScreen()).join(" ")).not.toMatch(/überfällig/);
+  });
+
+  it("verwendet den Singular fuer genau eine ueberfaellige Rechnung", () => {
+    mockUseOpenPayments.mockReturnValue(
+      queryResult({ data: { summary: { overdue_count: 1, due_soon_count: 0 } } }),
+    );
+    expect(textsOf(renderScreen())).toContain("1 Rechnung überfällig");
   });
 
   it("verwendet den Singular fuer genau einen offenen Fall", () => {

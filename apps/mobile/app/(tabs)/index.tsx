@@ -25,6 +25,7 @@ import { useAccounts } from "../../src/hooks/useAccounts";
 import { useCategories } from "../../src/hooks/useCategories";
 import { FORECAST_CARD_HORIZON_MONTHS, useForecast } from "../../src/hooks/useForecast";
 import { useMealWeeks, useMeals } from "../../src/hooks/useLebensmittel";
+import { useOpenPayments } from "../../src/hooks/useOpenPayments";
 import { useReviewInbox } from "../../src/hooks/useReview";
 import { useTransactions } from "../../src/hooks/useTransactions";
 import { isPendingTransaction } from "../../src/offline/pendingTransactions";
@@ -84,6 +85,15 @@ export default function HeuteScreen() {
     refetch: refetchTransactions,
   } = useTransactions({ limit: 3 });
 
+  // Offene Zahlungen: nur der Hinweis auf Ueberfaelliges. Faellt die Abfrage
+  // aus, entfaellt der Hinweis still - die Zahlungen haben ihre eigene Seite
+  // mit Fehleranzeige, "Heute" soll dafuer nicht laut werden.
+  const {
+    data: paymentData,
+    isFetching: isPaymentsFetching,
+    refetch: refetchPayments,
+  } = useOpenPayments();
+
   const { data: accounts } = useAccounts();
   const { data: categoryGroups } = useCategories();
 
@@ -110,7 +120,8 @@ export default function HeuteScreen() {
     isReviewFetching ||
     isTransactionsFetching ||
     isMealWeeksFetching ||
-    isMealsFetching;
+    isMealsFetching ||
+    isPaymentsFetching;
 
   function refetchMealsSection() {
     void refetchMealWeeks();
@@ -121,6 +132,7 @@ export default function HeuteScreen() {
     void refetchForecast();
     void refetchReview();
     void refetchTransactions();
+    void refetchPayments();
     refetchMealsSection();
   };
 
@@ -135,6 +147,10 @@ export default function HeuteScreen() {
   const showReviewAction = !isReviewLoading && !isReviewError && reviewCount > 0;
   const reviewActionLabel = `${reviewCount} Buchung${reviewCount === 1 ? "" : "en"} prüfen`;
   const inboxLabel = showReviewAction ? `KI-Inbox öffnen, ${reviewActionLabel}` : "KI-Inbox öffnen";
+
+  const overdueCount = paymentData?.summary.overdue_count ?? 0;
+  const overdueLabel =
+    overdueCount === 1 ? "1 Rechnung überfällig" : `${overdueCount} Rechnungen überfällig`;
 
   const lastTransactions = (transactions ?? []).slice(0, 3);
   const showTransactionsEmpty =
@@ -256,6 +272,23 @@ export default function HeuteScreen() {
                 <Text style={[styles.reviewLabel, { color: theme.warning }]}>
                   {reviewActionLabel}
                 </Text>
+                <Ionicons name="chevron-forward" size={18} color={theme.warning} />
+              </View>
+            </Card>
+          ) : null}
+
+          {/* Ueberfaellige Rechnungen - gleiche Bauform wie der Review-Hinweis. */}
+          {overdueCount > 0 ? (
+            <Card
+              tone="warning"
+              density="compact"
+              style={[styles.card, styles.reviewCard]}
+              onPress={() => router.push("/mehr/zahlungen")}
+              accessibilityLabel={overdueLabel}
+            >
+              <View style={styles.reviewRow}>
+                <Ionicons name="alert-circle-outline" size={18} color={theme.warning} />
+                <Text style={[styles.reviewLabel, { color: theme.warning }]}>{overdueLabel}</Text>
                 <Ionicons name="chevron-forward" size={18} color={theme.warning} />
               </View>
             </Card>

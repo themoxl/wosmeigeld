@@ -23,7 +23,7 @@ import json
 import os
 import uuid
 import zipfile
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -932,3 +932,32 @@ def test_dashboard_matches_entity_ids(client: TestClient, world: dict[str, Any])
         "/v1/home-assistant/dashboard", params={"prefix": "Böse Präfix"}, headers=world["owner"]
     )
     assert bad.status_code == 422
+
+
+def test_open_bills_sensors(client: TestClient, world: dict[str, Any]) -> None:
+    today = date.today()
+    for title, amount, due, kind in (
+        ("Handwerker", 42000, today - timedelta(days=2), "transfer"),
+        ("Stadtwerke", 8950, today + timedelta(days=5), "transfer"),
+        ("Abo", 999, today + timedelta(days=5), "direct_debit"),
+    ):
+        response = client.post(
+            "/v1/open-payments",
+            json={"title": title, "creditor_name": title, "amount_minor": amount,
+                  "due_date": due.isoformat(), "kind": kind},
+            headers=world["owner"],
+        )
+        assert response.status_code == 201, response.text
+    created = _create_token(client, world["owner"], ["ha.payments"])
+    snapshot = client.get(
+        "/v1/home-assistant/snapshot", params={"category": "payments"},
+        headers=_ha(created["token"]),
+    ).json()
+    by_key = {sensor["key"]: sensor for sensor in snapshot["sensors"]}
+    # Lastschriften zaehlen nicht - die kommen von selbst.
+    assert by_key["open_bills"]["value"] == 2
+    assert by_key["open_bills"]["path"] == "/zahlungen"
+    assert [bill["label"] for bill in by_key["open_bills"]["attributes"]["bills"]] == [
+        "Handwerker", "Stadtwerke"]
+    assert by_key["open_bills_total"]["value"] == 509.5
+    assert by_key["open_bills_overdue"]["value"] == 1

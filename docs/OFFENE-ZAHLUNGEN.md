@@ -65,6 +65,29 @@ von einem Konto, das wosmeigeld nicht kennt.
 
 Wird eine bestätigte Buchung später entfernt, ist die Zahlung wieder offen.
 
+## Überweisen mit GiroCode
+
+Ist eine Überweisung offen und sind Empfänger, IBAN und Betrag in Euro
+bekannt, zeigt die Seitenleiste einen **GiroCode** (EPC-QR-Code). Die
+Banking-App liest ihn mit „Foto-Überweisung“ bzw. „QR-Code scannen“ ein und
+füllt Empfänger, IBAN, Betrag und Verwendungszweck aus. Freigeben musst du
+die Überweisung in der Banking-App selbst – wosmeigeld überweist nie.
+
+## Erinnerungen, Vorschau, Thea und Home Assistant
+
+- **Push aufs Handy:** einmal, wenn eine Überweisung in den nächsten drei
+  Tagen fällig wird, und einmal, wenn sie überfällig ist (täglich um 08:15).
+  Lastschriften melden sich nicht – da gibt es nichts zu tun. Wie alle
+  Mitteilungen ohne Betrag.
+- **Liquiditätsvorschau:** Offene Überweisungen stehen dort als „Rechnung: …“
+  am Fristtag; überfällige und solche ohne Frist vorsichtig am nächsten Tag.
+  Lastschriften fehlen bewusst (sie stecken meist schon als Vertrag in der
+  Vorschau), ebenso Rechnungen mit gefundener Abbuchung.
+- **Thea** beantwortet „Was muss ich noch zahlen?“ mit derselben Liste und
+  verlinkt die einzelnen Zahlungen.
+- **Home Assistant** (Bereich Zahlungen): Sensoren „Offene Rechnungen“,
+  „Offene Rechnungen Betrag“ und „Überfällige Rechnungen“.
+
 ## Zahlstatus in Paperless
 
 Ist **Tags zurückschreiben** eingeschaltet, setzt wosmeigeld an Dokumenten mit

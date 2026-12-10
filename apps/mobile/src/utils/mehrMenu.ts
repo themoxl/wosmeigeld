@@ -58,6 +58,16 @@ export const MEHR_SECTIONS: MehrSection[] = [
         href: "/mehr/versicherungen",
         icon: "shield-checkmark-outline",
       },
+      // Hinter "Versicherungen" und nicht zwischen "Konten" und
+      // "Versicherungen": die beiden Verzeichnisse bleiben beieinander. Die
+      // offenen Zahlungen sind dagegen eine Aufgabenliste (Rechnungen aus
+      // Paperless) und tragen deshalb ein Badge mit den faelligen Zahlungen.
+      {
+        key: "zahlungen",
+        label: "Offene Zahlungen",
+        href: "/mehr/zahlungen",
+        icon: "cash-outline",
+      },
       {
         key: "kategorien",
         label: "Kategorien",

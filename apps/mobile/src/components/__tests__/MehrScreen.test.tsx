@@ -8,6 +8,7 @@ import { useAuth } from "../../auth/AuthProvider";
 // sondern navigiert ueber onPress.
 import { Badge, Card, DataRow } from "../../components/ui";
 import { isHostElementOfType } from "../../components/testUtils";
+import { useOpenPayments } from "../../hooks/useOpenPayments";
 import { useReviewInbox } from "../../hooks/useReview";
 import { useQueueConflicts } from "../../hooks/useTransactionQueue";
 import MehrScreen from "../../../app/(tabs)/mehr";
@@ -24,6 +25,7 @@ jest.mock("expo-router", () => ({
 
 jest.mock("../../auth/AuthProvider", () => ({ useAuth: jest.fn() }));
 jest.mock("../../hooks/useReview", () => ({ useReviewInbox: jest.fn() }));
+jest.mock("../../hooks/useOpenPayments", () => ({ useOpenPayments: jest.fn() }));
 jest.mock("../../hooks/useTransactionQueue", () => ({ useQueueConflicts: jest.fn() }));
 
 // @expo/vector-icons laedt seine Schrift asynchron nach und ist in der
@@ -39,6 +41,7 @@ jest.mock("@expo/vector-icons", () => ({
 
 const mockUseAuth = useAuth as jest.Mock;
 const mockUseReviewInbox = useReviewInbox as jest.Mock;
+const mockUseOpenPayments = useOpenPayments as jest.Mock;
 const mockUseQueueConflicts = useQueueConflicts as jest.Mock;
 
 function queryResult<T>(
@@ -69,6 +72,7 @@ function textsOf(tree: ReactTestRenderer): unknown[] {
 function applyDefaults() {
   mockUseAuth.mockReturnValue({ signOut: jest.fn(), userEmail: "max@example.com" });
   mockUseReviewInbox.mockReturnValue(queryResult({ data: makeReviewInbox() }));
+  mockUseOpenPayments.mockReturnValue(queryResult({ data: undefined }));
   mockUseQueueConflicts.mockReturnValue([]);
 }
 
@@ -113,6 +117,8 @@ const EXPECTED_HREFS = [
   // Buchungswerkzeugen: beides sind Verzeichnisse, die nachgeschlagen statt
   // bearbeitet werden.
   "/mehr/versicherungen",
+  // Offene Zahlungen direkt dahinter - eine Aufgabenliste mit eigenem Badge.
+  "/mehr/zahlungen",
   "/mehr/kategorien",
   "/mehr/import",
   "/mehr/review",
@@ -250,12 +256,44 @@ describe("MehrScreen", () => {
       .filter((card) => card.findAllByType(DataRow).length > 0);
 
     expect(groups).toHaveLength(4);
-    expect(groups.map((group) => group.findAllByType(DataRow).length)).toEqual([7, 3, 2, 3]);
+    expect(groups.map((group) => group.findAllByType(DataRow).length)).toEqual([8, 3, 2, 3]);
 
     // n Zeilen ergeben n-1 Trennlinien: die letzte Zeile einer Gruppe traegt
     // keine, damit am Kartenrand keine doppelte Kante steht.
     const withDivider = menuRows(tree).filter((row) => row.props.divider === true);
     expect(withDivider).toHaveLength(EXPECTED_HREFS.length - groups.length);
+  });
+
+  it("zeigt auf 'Offene Zahlungen' die ueberfaelligen und bald faelligen Zahlungen", () => {
+    mockUseOpenPayments.mockReturnValue(
+      queryResult({
+        data: { summary: { overdue_count: 2, due_soon_count: 1, expected_count: 4 } },
+      }),
+    );
+
+    const tree = renderScreen();
+    const row = rowForRoute(tree, "/mehr/zahlungen");
+
+    // Lastschriften zaehlen nicht mit: dort ist nichts zu tun.
+    const badge = row.findByType(Badge);
+    expect(badge.props.label).toBe("3 fällig");
+    expect(badge.props.tone).toBe("warning");
+    expect(row.props.accessibilityLabel).toBe("Offene Zahlungen, 3 fällig");
+    expect(row.props.subtitle).toBe("Rechnungen und Fristen aus Paperless");
+  });
+
+  it("zeigt kein Badge auf 'Offene Zahlungen', solange nichts faellig ist oder die Liste fehlt", () => {
+    mockUseOpenPayments.mockReturnValue(
+      queryResult({
+        data: { summary: { overdue_count: 0, due_soon_count: 0, expected_count: 2 } },
+      }),
+    );
+    let tree = renderScreen();
+    expect(rowForRoute(tree, "/mehr/zahlungen").props.trailing).toBeUndefined();
+
+    mockUseOpenPayments.mockReturnValue(queryResult({ isError: true }));
+    tree = renderScreen();
+    expect(rowForRoute(tree, "/mehr/zahlungen").props.trailing).toBeUndefined();
   });
 
   it("zeigt kein Badge, solange die Review-Inbox noch laedt", () => {

@@ -13812,6 +13812,11 @@ create table if not exists open_payments (
     tags_written_state is null or tags_written_state in ('open', 'paid', 'none')
   ),
   tags_sync_pending      boolean not null default false,
+  -- Push-Erinnerung (worker/notifications/open_payment_alerts.py): zuletzt
+  -- gemeldete Stufe ('due_soon' = Frist in den naechsten Tagen, 'overdue'),
+  -- damit jede Stufe je Zahlung hoechstens einmal kommt.
+  notified_stage         text check (notified_stage is null or notified_stage in ('due_soon', 'overdue')),
+  notified_at            timestamptz,
   created_by             uuid references auth.users(id) on delete set null default auth.uid(),
   created_at             timestamptz not null default now(),
   updated_at             timestamptz not null default now(),

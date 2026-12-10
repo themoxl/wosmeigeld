@@ -137,7 +137,7 @@ def test_groups_partition_the_tool_set() -> None:
         by_name[name]
         for name in ("grocery_dishes", "grocery_dish", "grocery_menu_cost", "grocery_week_plan")
     } == {"lebensmittel"}
-    assert by_name["deadlines"] == by_name["review_inbox"] == "fristen"
+    assert by_name["deadlines"] == by_name["review_inbox"] == by_name["open_payments"] == "fristen"
     assert [name for name, group in by_name.items() if group == "hilfe"] == [
         "app_guide", "import_status", "processing_status",
     ]
@@ -160,8 +160,8 @@ async def test_open_tools_adds_the_group_and_rejects_unknown_ones() -> None:
     assert _names(tools.definitions()) == BASE
 
     opened = await tools.run("W2", "open_tools", {"group": "fristen"}, remaining_ms=1000)
-    assert opened.status == "ok" and "deadlines, review_inbox" in opened.text
-    assert _names(tools.definitions()) == ["deadlines", "review_inbox", *BASE]
+    assert opened.status == "ok" and "deadlines, review_inbox, open_payments" in opened.text
+    assert _names(tools.definitions()) == ["deadlines", "review_inbox", "open_payments", *BASE]
     again = await tools.run("W3", "open_tools", {"group": "fristen"}, remaining_ms=1000)
     assert again.status == "ok" and "schon offen" in again.text
 

@@ -215,6 +215,10 @@ function RootNavigator() {
           options={{ headerShown: true, title: "Neues Vorhaben", presentation: "modal" }}
         />
         <Stack.Screen name="vorhaben/[id]" options={{ headerShown: true, title: "Vorhaben" }} />
+        {/* Offene Zahlungen: das Detail als eigener Stack-Screen, gleiches
+            Muster wie Versicherungen. Die Liste liegt unter mehr/zahlungen.tsx
+            und ist durch "mehr" bereits abgedeckt. */}
+        <Stack.Screen name="zahlung/[id]" options={{ headerShown: true, title: "Zahlung" }} />
         <Stack.Screen name="+not-found" options={{ headerShown: true, title: "Nicht gefunden" }} />
       </Stack>
 

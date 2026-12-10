@@ -23,6 +23,7 @@ const SOURCE_LABELS: Record<ForecastFlow["source_kind"], string> = {
   contract: "Vertrag",
   transaction: "Geplante Buchung",
   simulation: "Simulation",
+  open_payment: "Offene Rechnung",
 };
 
 /**

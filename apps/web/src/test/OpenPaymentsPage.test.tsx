@@ -290,6 +290,11 @@ describe("OpenPaymentsPage", () => {
     expect(screen.queryByRole("button", { name: /alle/i })).not.toBeInTheDocument();
   });
 
+  it("öffnet eine Zahlung über den Direktlink ?payment_id=", async () => {
+    renderPage("/zahlungen?payment_id=pay-1");
+    expect(await screen.findByRole("dialog", { name: "Stadtwerke Muster" })).toBeInTheDocument();
+  });
+
   it("öffnet eine Zahlung in der Seitenleiste und speichert nur geänderte Felder", async () => {
     const user = userEvent.setup();
     api.updateOpenPayment.mockResolvedValue({ ...overdue, amount_minor: 13000 });

@@ -622,3 +622,26 @@ export type InsurancePolicyDetail = Omit<
 
 export type InsurancePolicyCreate = components["schemas"]["InsurancePolicyCreate"];
 export type InsuranceSummary = components["schemas"]["InsuranceSummary"];
+
+// ---------------------------------------------------------------------------
+// Offene Zahlungen (services/api/app/schemas/open_payments.py)
+// ---------------------------------------------------------------------------
+//
+// Angebunden ist, was die App braucht: Liste, Detail, Prüfhaken, bezahlt,
+// erledigt, wieder öffnen, Buchungsvorschlag bestätigen/ablehnen, Paperless-
+// Abruf und Abgleich. Anlegen und Felder korrigieren bleiben Web - ohne
+// das Dokument daneben korrigiert man ausgelesene Felder nicht sinnvoll.
+export type OpenPayment = components["schemas"]["OpenPayment"];
+export type OpenPaymentList = components["schemas"]["OpenPaymentList"];
+export type OpenPaymentSummary = components["schemas"]["OpenPaymentSummary"];
+export type OpenPaymentMatch = components["schemas"]["OpenPaymentMatch"];
+export type OpenPaymentCandidate = components["schemas"]["OpenPaymentCandidate"];
+export type OpenPaymentReviewInput = components["schemas"]["OpenPaymentReview"];
+export type OpenPaymentPaidInput = components["schemas"]["OpenPaymentPaid"];
+export type OpenPaymentKind = OpenPayment["kind"];
+export type OpenPaymentDueState = OpenPayment["due_state"];
+export type PaperlessRef = components["schemas"]["PaperlessRef"];
+export type PaperlessSyncState = components["schemas"]["PaperlessSyncState"];
+export type PaperlessStatus = NonNullable<PaperlessSyncState["status"]>;
+export type PaperlessSyncRequested = components["schemas"]["PaperlessSyncRequested"];
+export type OpenPaymentReconcileResult = components["schemas"]["ReconcileResult"];

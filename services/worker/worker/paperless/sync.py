@@ -27,6 +27,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -226,8 +227,16 @@ def check_fields(
     return result
 
 
-def payment_title(doc_title: str, values: dict[str, Any]) -> str:
+def looks_like_filename(title: str) -> bool:
+    """'Dokumenteneingang_10-12-2026-c4b80001', 'scan0042.pdf': ein Name ohne
+    Leerzeichen mit Ziffern - so benennen Scanner und Mailanhaenge, nicht Menschen."""
+    return bool(re.fullmatch(r"[\w.\-]+", title)) and re.search(r"\d", title) is not None
+
+
+def payment_title(doc_title: str, values: dict[str, Any], label: str | None = None) -> str:
     title = (doc_title or "").strip()
+    if label and (not title or looks_like_filename(title)):
+        title = label.strip()
     if not title:
         parts = [values.get("creditor_name"), values.get("invoice_number")]
         title = " ".join(str(part) for part in parts if part) or "Zahlung aus Paperless"
@@ -478,7 +487,7 @@ async def _store_verdict(
                 "is_reminder": is_reminder,
                 "reminder_of_id": str(reminded) if reminded else None,
                 "status": status,
-                "title": payment_title(document_row.title, values),
+                "title": payment_title(document_row.title, values, reply.label),
                 "creditor_name": values.get("creditor_name"),
                 "creditor_iban": values.get("creditor_iban"),
                 "creditor_bic": values.get("creditor_bic"),
@@ -533,7 +542,8 @@ async def check_pending(
         return 0, 0
     own_tails = await _own_iban_tails(session, household_id)
     checked = created = 0
-    for row in pending:
+    for found in pending:
+        row: Any = found
         doc = fresh.get(int(row.paperless_id))
         if doc is None:
             try:
@@ -549,12 +559,22 @@ async def check_pending(
                 )
                 await session.commit()
                 continue
+        title = row.title
+        if doc.title and doc.title != row.title:
+            # In Paperless umbenannt (von Hand oder per KI-Workflow): den
+            # aktuellen Titel uebernehmen, bevor er in die Zahlung wandert.
+            title = doc.title[:300]
+            await session.execute(
+                text("update paperless_documents set title = :title where id = :id"),
+                {"id": str(row.id), "title": title},
+            )
+            row = SimpleNamespace(**{**row._asdict(), "title": title})
         reply = await payment_check.ask_model(
             model.settings,
             model.target,
             model.scope,
             payment_check.DocumentFacts(
-                title=row.title,
+                title=title,
                 correspondent=row.correspondent,
                 document_type=row.document_type,
                 created=row.created_date.isoformat() if row.created_date else None,

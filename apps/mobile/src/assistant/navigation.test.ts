@@ -29,6 +29,23 @@ describe("Thea links in the Android app", () => {
     ).toEqual([{ label: "Buchung", href: { pathname: "/buchung/[id]", params: { id } } }]);
   });
 
+  it("routes open payments to the native list, optionally opening one payment", () => {
+    expect(nativeLinks([{ label: "Offene Zahlungen", path: "/zahlungen" }])).toEqual([
+      { label: "Offene Zahlungen", href: "/mehr/zahlungen" },
+    ]);
+    expect(nativeLinks([{ label: "Rechnung", path: `/zahlungen?payment_id=${id}` }])).toEqual([
+      { label: "Rechnung", href: { pathname: "/mehr/zahlungen", params: { payment_id: id } } },
+    ]);
+    // Web-Reiter gibt es mobil nicht - die Liste ist der richtige Landeplatz.
+    expect(nativeLinks([{ label: "Erledigt", path: "/zahlungen?tab=erledigt" }])).toEqual([
+      { label: "Erledigt", href: "/mehr/zahlungen" },
+    ]);
+    // Eine ungueltige ID wird nicht durchgereicht.
+    expect(nativeLinks([{ label: "Kaputt", path: "/zahlungen?payment_id=..%2Flogin" }])).toEqual(
+      [],
+    );
+  });
+
   it("only prepares drafts for supported types and valid entity IDs", () => {
     expect(contextualQuestion("transaction", id)).toContain(id);
     expect(contextualQuestion("document", id)).toContain("Dokument");

@@ -33,7 +33,7 @@ from typing import Any
 from app import llm
 from app.llm import reasons
 
-EXTRACTOR_VERSION = "open-payments/1.0"
+EXTRACTOR_VERSION = "open-payments/1.1"
 # llm_calls.stage dieser Pruefung.
 LLM_STAGE = "open_payment_check"
 
@@ -84,6 +84,8 @@ _VERDICT_RULES = "\n".join(
         "Angebot, Kostenvoranschlag, Vertrag oder Information ohne Zahlungsaufforderung, "
         "Lohnabrechnung, Kontoauszug, Bescheid mit Erstattung, Betrag 0.",
         "reason: ein kurzer deutscher Satz, woran das zu erkennen ist.",
+        "label: was es ist, in hoechstens sechs deutschen Woertern, z. B. 'Verwarngeld "
+        "Geschwindigkeit' oder 'Jahresabrechnung Strom 2026' - ohne Betrag und Datum.",
     ]
 )
 
@@ -104,8 +106,9 @@ _FIELD_RULES = "\n".join(
         "- invoice_date: Rechnungs- oder Bescheiddatum; YYYY-MM-DD",
         "- due_date: Frist, NUR wenn ein Datum ausdruecklich genannt ist ('zahlbar bis', "
         "'faellig am', 'Einzug am'); YYYY-MM-DD",
-        "- payment_term_days: Zahlungsziel in Tagen, wenn nur eine Frist in Tagen genannt ist "
-        "('innerhalb von 14 Tagen')",
+        "- payment_term_days: Zahlungsziel in Tagen, wenn statt eines Datums nur eine Frist "
+        "genannt ist ('innerhalb von 14 Tagen', 'innerhalb einer Woche ab Zugang'); Wochen und "
+        "Monate in Tage umschreiben (1 Woche = 7, 2 Wochen = 14, 1 Monat = 30)",
         "- payment_reference: der Verwendungszweck, den der Empfaenger vorgibt",
         "quote ist der woertliche Ausschnitt des Dokuments, in dem der Wert steht: "
         "zeichengetreu kopiert, so kurz wie moeglich. Steht ein Wert nicht im Dokument, sind "
@@ -133,6 +136,7 @@ class CheckReply:
     verdict: str | None
     reason: str | None
     fields: dict[str, Any] = field(default_factory=dict)
+    label: str | None = None
     model_name: str | None = None
     reason_code: str | None = None
     parts_sent: int = 0
@@ -156,10 +160,11 @@ def response_schema() -> dict[str, Any]:
     return {
         "type": "object",
         "additionalProperties": False,
-        "required": ["verdict", "reason", "fields"],
+        "required": ["verdict", "reason", "label", "fields"],
         "properties": {
             "verdict": {"type": "string", "enum": list(VERDICTS)},
             "reason": _TEXT_OR_NULL,
+            "label": _TEXT_OR_NULL,
             "fields": {
                 "type": "object",
                 "additionalProperties": False,
@@ -284,11 +289,13 @@ async def ask_model(
         )
     raw_verdict = answer.value.get("verdict")
     raw_reason = answer.value.get("reason")
+    raw_label = answer.value.get("label")
     raw_fields = answer.value.get("fields")
     return CheckReply(
         raw_verdict if raw_verdict in VERDICTS else None,
         str(raw_reason).strip() if isinstance(raw_reason, str) and raw_reason.strip() else None,
         fields=raw_fields if isinstance(raw_fields, dict) else {},
+        label=str(raw_label).strip() if isinstance(raw_label, str) and raw_label.strip() else None,
         model_name=target.model,
         parts_sent=count,
         parts_total=len(parts),

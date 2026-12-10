@@ -39,6 +39,7 @@ from app.assistant.tools import (
     guide,
     inbox,
     insurance,
+    open_payments,
     projects,
     proposals,
     reimbursements,
@@ -110,8 +111,9 @@ def tool_groups() -> list[ToolGroup]:
         ),
         ToolGroup(
             "fristen",
-            "Fristen (auch angenommene) und offene Prüfungen - die nur hier (Review-Inbox)",
-            (*deadlines.TOOLS, *inbox.TOOLS),
+            "Fristen (auch angenommene), offene Prüfungen (Review-Inbox) und offene "
+            "Zahlungen - was noch zu bezahlen ist",
+            (*deadlines.TOOLS, *inbox.TOOLS, *open_payments.TOOLS),
         ),
         ToolGroup(
             "dokumente",
@@ -139,6 +141,7 @@ def domain_tools() -> list[ToolSpec]:
         *grocery.TOOLS,
         *deadlines.TOOLS,
         *inbox.TOOLS,
+        *open_payments.TOOLS,
         *documents.TOOLS,
         *guide.TOOLS,
         *proposals.TOOLS,

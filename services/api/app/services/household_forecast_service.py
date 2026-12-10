@@ -1190,6 +1190,50 @@ async def _load_future_transaction_flows(
     ]
 
 
+async def _load_open_payment_flows(
+    session: AsyncSession,
+    household_id: UUID,
+    *,
+    as_of: date,
+    horizon_end: date,
+) -> list[ScheduledFlow]:
+    """Offene Rechnungen (Geld › Offene Zahlungen) als geplante Ausgaben.
+
+    Nur Ueberweisungen: eine Lastschrift steckt fast immer schon als
+    Vertragsfaelligkeit in der Vorschau und zaehlte sonst doppelt. Ohne
+    Vorschlag und ohne bestaetigte Buchung: dann ist das Geld vermutlich
+    schon geflossen und steckt im Startsaldo. Ueberfaellige Rechnungen und
+    solche ohne Frist stehen vorsichtig auf dem naechsten Tag - das Geld geht
+    bald raus, wann genau, weiss niemand.
+    """
+    result = await session.execute(
+        text(
+            "select p.id, p.due_date, p.amount_minor, "
+            "coalesce(nullif(btrim(p.creditor_name), ''), p.title) as label "
+            "from open_payments p "
+            "where p.household_id = :household_id and p.status = 'open' "
+            "and p.kind = 'transfer' and p.amount_minor is not null "
+            "and (p.due_date is null or p.due_date <= :window_end) "
+            "and not exists (select 1 from open_payment_matches m "
+            "  where m.open_payment_id = p.id and m.status in ('suggested', 'confirmed')) "
+            "order by p.due_date nulls first, p.created_at"
+        ),
+        {"household_id": str(household_id), "window_end": horizon_end},
+    )
+    earliest = as_of + timedelta(days=1)
+    return [
+        ScheduledFlow(
+            on=max(row.due_date or earliest, earliest),
+            amount_minor=-int(row.amount_minor),
+            label=f"Rechnung: {row.label}",
+            source_kind="open_payment",
+            source_id=UUID(str(row.id)),
+        )
+        for row in result
+        if max(row.due_date or earliest, earliest) <= horizon_end
+    ]
+
+
 # Eine Buchung, die per `contract_occurrences` nachweislich zu einem zaehlenden
 # Ausgabenvertrag gehoert, darf NICHT in die variable Basis - sonst zaehlt
 # dieselbe Zahlung doppelt: einmal als Vertragsfaelligkeit in
@@ -1528,6 +1572,9 @@ async def load_forecast_input(
         horizon_end=horizon_end,
         account_ids=accounts.included_ids,
     )
+    open_payment_flows = await _load_open_payment_flows(
+        session, household_id, as_of=as_of, horizon_end=horizon_end
+    )
     variable_months, from_history, without_basis = await _load_variable_months(
         session, household_id, as_of=as_of, horizon_end=horizon_end, settings=settings
     )
@@ -1547,7 +1594,7 @@ async def load_forecast_input(
         daily_until=daily_until,
         opening_liquidity_minor=opening,
         opening_accounts=opening_accounts,
-        scheduled=tuple(contract_flows + transaction_flows),
+        scheduled=tuple(contract_flows + transaction_flows + open_payment_flows),
         variable_monthly=variable_months,
         contract_terms=tuple(terms),
         bound_reserve_minor=bound_reserve,

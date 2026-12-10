@@ -94,6 +94,7 @@ EXPECTED_TOOLS = [
     "grocery_week_plan",
     "deadlines",
     "review_inbox",
+    "open_payments",
     "document_collections",
     "documents_search",
     "document_passages_search",

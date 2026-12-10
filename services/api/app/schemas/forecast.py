@@ -17,7 +17,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ForecastGranularity = Literal["day", "month"]
-ForecastSourceKind = Literal["contract", "transaction", "simulation"]
+ForecastSourceKind = Literal["contract", "transaction", "simulation", "open_payment"]
 ForecastWarningLevel = Literal["critical", "watch", "info"]
 ForecastQualityLevel = Literal["good", "limited", "insufficient"]
 ForecastVariableBasis = Literal["budget", "history", "max"]

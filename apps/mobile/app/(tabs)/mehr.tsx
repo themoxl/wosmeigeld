@@ -6,6 +6,7 @@ import { ScreenContainer, SCREEN_EDGES_WITH_TOP } from "../../src/components/Scr
 import { SectionHeader } from "../../src/components/SectionHeader";
 import { TheaEntry } from "../../src/components/TheaEntry";
 import { Badge, Card, DataRow, ScreenHeader } from "../../src/components/ui";
+import { useOpenPayments } from "../../src/hooks/useOpenPayments";
 import { useReviewInbox } from "../../src/hooks/useReview";
 import { useQueueConflicts } from "../../src/hooks/useTransactionQueue";
 import { letterSpacingLabel, space, typeScale, useTheme, type AccentTone } from "../../src/theme";
@@ -26,6 +27,7 @@ const ROW_DETAILS: Record<string, { description: string; tone: AccentTone }> = {
   vorschau: { description: "Wann das Geld knapp wird", tone: "cyan" },
   konten: { description: "Girokonto, Tagesgeld, Depot", tone: "positive" },
   versicherungen: { description: "Policen, Beiträge und Fristen", tone: "purple" },
+  zahlungen: { description: "Rechnungen und Fristen aus Paperless", tone: "highlight" },
   kategorien: { description: "Zuordnungen und Regeln pflegen", tone: "highlight" },
   import: { description: "Kontoauszüge und Belege einlesen", tone: "cyan" },
   review: { description: "Unklare Buchungen bestätigen", tone: "warning" },
@@ -59,6 +61,25 @@ export default function MehrScreen() {
   const { data: reviewData, isLoading: isReviewLoading, isError: isReviewError } = useReviewInbox();
   const reviewCount = reviewData?.total_count ?? 0;
   const showReviewBadge = !isReviewLoading && !isReviewError && reviewCount > 0;
+
+  // Badge auf "Offene Zahlungen": ueberfaellige plus in den naechsten sieben
+  // Tagen faellige Zahlungen - dieselben Summen, die der Bildschirm oben
+  // zeigt. Lastschriften zaehlen nicht mit: dort ist nichts zu tun.
+  const { data: paymentData } = useOpenPayments();
+  const dueCount = paymentData
+    ? paymentData.summary.overdue_count + paymentData.summary.due_soon_count
+    : 0;
+
+  /** Zahl an einer Menuezeile, oder null. Nie eine falsche Null waehrend des Ladens. */
+  const badgeFor = (key: string): { label: string; tone: AccentTone } | null => {
+    if (key === "review" && showReviewBadge) {
+      return { label: `${reviewCount} offen`, tone: "warning" };
+    }
+    if (key === "zahlungen" && dueCount > 0) {
+      return { label: `${dueCount} fällig`, tone: "warning" };
+    }
+    return null;
+  };
 
   // Offline-Kern: der Hinweis erscheint nur, wenn tatsaechlich ein
   // Sync-Konflikt auf eine Entscheidung wartet - eine dauerhafte Zeile fuer
@@ -113,7 +134,7 @@ export default function MehrScreen() {
             <Card padding={0} style={styles.group}>
               {section.data.map((item, index) => {
                 const details = ROW_DETAILS[item.key];
-                const withBadge = item.key === "review" && showReviewBadge;
+                const badge = badgeFor(item.key);
                 return (
                   <DataRow
                     key={item.key}
@@ -132,12 +153,10 @@ export default function MehrScreen() {
                     onPress={() => router.push(item.href)}
                     // Farbe und Position sind nie alleiniger Traeger: die
                     // Vorlesehilfe nennt die Bedeutung der Zahl im Klartext.
-                    accessibilityLabel={
-                      withBadge ? `${item.label}, ${reviewCount} offen` : item.label
-                    }
+                    accessibilityLabel={badge ? `${item.label}, ${badge.label}` : item.label}
                     trailing={
-                      withBadge ? (
-                        <Badge label={`${reviewCount} offen`} tone="warning" size="small" />
+                      badge ? (
+                        <Badge label={badge.label} tone={badge.tone} size="small" />
                       ) : undefined
                     }
                   />

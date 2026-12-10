@@ -351,6 +351,9 @@ async def update_payment(
         else {}
     )
     assignments = ", ".join(f"{column} = :{column}" for column in changes)
+    if "due_date" in changes:
+        # Neue Frist, neue Erinnerung (worker/notifications/open_payment_alerts.py).
+        assignments += ", notified_stage = null, notified_at = null"
     params: dict[str, Any] = {
         **changes,
         "household_id": str(household_id),
@@ -593,6 +596,10 @@ async def reopen(session: AsyncSession, household_id: UUID, payment_id: UUID) ->
             text("update open_payments set kind = 'transfer' where id = :id"),
             {"id": str(payment_id)},
         )
+    await session.execute(
+        text("update open_payments set notified_stage = null, notified_at = null where id = :id"),
+        {"id": str(payment_id)},
+    )
     await _set_status(session, household_id, payment_id, status="open")
 
 

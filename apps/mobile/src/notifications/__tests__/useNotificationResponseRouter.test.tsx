@@ -108,3 +108,24 @@ describe("useNotificationResponseRouter – Bankabruf", () => {
     expect(mockPush).toHaveBeenCalledWith("/mehr/import");
   });
 });
+
+describe("useNotificationResponseRouter – Offene Zahlungen", () => {
+  it("fuehrt open_payment_due auf die Liste und oeffnet dort die genannte Zahlung", () => {
+    // Der Worker sendet {type: "open_payment_due", payment_id}. Die Liste
+    // oeffnet das Detail selbst und bleibt darunter liegen.
+    antippen({ type: "open_payment_due", payment_id: "513ab626-e079-4e7c-a092-b284ef80707e" });
+    expect(mockPush).toHaveBeenCalledWith(
+      "/mehr/zahlungen?payment_id=513ab626-e079-4e7c-a092-b284ef80707e",
+    );
+  });
+
+  it("faengt eine Nachricht ohne Zahlungs-ID auf der Liste auf", () => {
+    antippen({ type: "open_payment_due" });
+    expect(mockPush).toHaveBeenCalledWith("/mehr/zahlungen");
+  });
+
+  it("kodiert die ID, statt sie ungeprueft in die Adresse zu schreiben", () => {
+    antippen({ type: "open_payment_due", payment_id: "a&b=c" });
+    expect(mockPush).toHaveBeenCalledWith("/mehr/zahlungen?payment_id=a%26b%3Dc");
+  });
+});

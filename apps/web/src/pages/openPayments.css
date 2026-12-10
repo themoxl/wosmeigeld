@@ -784,3 +784,23 @@
     margin-left: var(--space-2);
   }
 }
+
+.open-payments-girocode {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  margin: var(--space-3) 0 0;
+}
+
+.open-payments-girocode svg {
+  width: 9rem;
+  max-width: 45%;
+  height: auto;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm, 4px);
+}
+
+.open-payments-girocode figcaption {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}

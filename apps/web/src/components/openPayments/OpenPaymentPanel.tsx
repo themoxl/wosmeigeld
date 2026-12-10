@@ -21,6 +21,7 @@ import {
   type PaymentDraft,
 } from "./openPaymentText";
 import type { OpenPaymentActions } from "./useOpenPaymentActions";
+import { GiroCode } from "./GiroCode";
 
 interface OpenPaymentPanelProps {
   payment: OpenPayment;
@@ -294,6 +295,16 @@ function TransferFacts({ payment }: { payment: OpenPayment }) {
           </div>
         ))}
       </dl>
+      {payment.kind === "transfer" && payment.status === "open" && (
+        <GiroCode
+          creditorName={payment.creditor_name}
+          iban={payment.creditor_iban}
+          bic={payment.creditor_bic}
+          amountMinor={payment.amount_minor}
+          currency={payment.currency}
+          remittance={payment.payment_reference ?? payment.invoice_number}
+        />
+      )}
     </section>
   );
 }

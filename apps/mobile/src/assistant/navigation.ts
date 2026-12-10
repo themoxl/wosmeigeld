@@ -78,6 +78,14 @@ function nativeDestination(path: string): Href | null {
           ? null
           : "/mehr/versicherungen";
     }
+    case "/zahlungen": {
+      const id = entityId(params.get("payment_id"));
+      return id
+        ? { pathname: "/mehr/zahlungen", params: { payment_id: id } }
+        : params.has("payment_id")
+          ? null
+          : "/mehr/zahlungen";
+    }
     case "/review":
       return "/mehr/review";
     case "/vorhaben":

@@ -30,6 +30,7 @@ from worker.notifications.contract_alerts import check_contract_alerts
 from worker.notifications.due_recurring import check_due_recurring
 from worker.notifications.forecast_alerts import check_forecast_alerts
 from worker.notifications.insurance_alerts import check_insurance_alerts
+from worker.notifications.open_payment_alerts import check_open_payment_alerts
 from worker.paperless.payments import (
     run_open_payment_reconcile,
     run_open_payment_reconcile_all,
@@ -453,6 +454,24 @@ def notify_due_recurring() -> None:
     `periodiq`-Scheduler-Prozess (siehe docker-compose.yml), ausgefuehrt vom
     Wartungs-Worker."""
     asyncio.run(check_due_recurring())
+
+
+@dramatiq.actor(
+    queue_name="maintenance", max_retries=0, time_limit=5 * 60 * 1000,
+    periodic=cron("15 8 * * *"),
+)
+def notify_open_payment_alerts() -> None:
+    """Taeglich 08:15: Push zu offenen Rechnungen - Frist in den naechsten drei
+    Tagen bzw. ueberfaellig (siehe worker/notifications/open_payment_alerts.py).
+
+    08:15 zwischen notify_due_recurring (08:00) und notify_contract_alerts
+    (08:30), damit keine Nachrichtentraube entsteht; nach dem naechtlichen
+    Abgleich (03:20), damit eine schon bezahlte Rechnung gar nicht erst
+    meldet - sofern jemand den Vorschlag bestaetigt hat.
+
+    max_retries=0 aus demselben Grund wie notify_contract_alerts: die Stufe
+    wird erst NACH dem Versand gemerkt; ein Wiederholer stellte doppelt zu."""
+    asyncio.run(check_open_payment_alerts())
 
 
 @dramatiq.actor(

@@ -221,6 +221,18 @@ def test_check_fields_validates_and_never_guesses() -> None:
     assert nothing.values == {"currency": "EUR"} and nothing.evidence == {}
 
 
+def test_filename_titles_are_replaced_by_the_label() -> None:
+    assert sync.looks_like_filename("Dokumenteneingang_10-12-2026-c4b80001")
+    assert sync.looks_like_filename("scan0042.pdf")
+    assert not sync.looks_like_filename("Mahnung")
+    assert not sync.looks_like_filename("Rechnung 2026 Stadtwerke")
+    assert sync.payment_title("Dokumenteneingang_10-12-2026-c4b80001", {},
+                              "Verwarngeld Geschwindigkeit") == "Verwarngeld Geschwindigkeit"
+    assert sync.payment_title("Jahresabrechnung Strom", {}, "Strom") == "Jahresabrechnung Strom"
+    assert sync.payment_title("", {"creditor_name": "Praxis", "invoice_number": "R-1"}) == (
+        "Praxis R-1")
+
+
 # ---------------------------------------------------------------- Lauf
 
 
@@ -369,3 +381,28 @@ async def test_unusable_answers_end_as_failed(model: FakeModel) -> None:
     doc = (await _sql("select check_status, check_attempts from paperless_documents "
                       "where household_id = :h", {"h": str(household_id)}))[0]
     assert (doc.check_status, doc.check_attempts) == ("failed", sync.MAX_ATTEMPTS)
+
+
+async def test_recheck_takes_the_title_renamed_in_paperless(
+    model: FakeModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    household_id = await _household()
+    paperless = FakePaperless(
+        [_doc(701, "Dokumenteneingang_10-12-2026-ab12", "2026-12-09T08:00:00Z")]
+    )
+    enabled = sync._model
+
+    async def disabled(session: Any, household: uuid.UUID) -> tuple[None, str]:
+        return None, "Die KI ist ausgeschaltet."
+
+    monkeypatch.setattr(sync, "_model", disabled)
+    await sync.sync_household(household_id, client_factory=paperless.factory)
+    # In Paperless umbenannt (etwa per Workflow "KI einsortieren").
+    paperless.documents[0]["title"] = "Verwarngeld Gemeinde"
+    monkeypatch.setattr(sync, "_model", enabled)
+    model.replies = {"Verwarngeld Gemeinde": _reply("transfer", amount_minor=3000)}
+    await sync.sync_household(household_id, client_factory=paperless.factory)
+    rows = await _sql("select d.title, p.title as payment_title from paperless_documents d "
+                      "join open_payments p on p.paperless_document_id = d.id "
+                      "where d.household_id = :h", {"h": str(household_id)})
+    assert [tuple(row) for row in rows] == [("Verwarngeld Gemeinde", "Verwarngeld Gemeinde")]

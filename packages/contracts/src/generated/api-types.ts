@@ -20816,7 +20816,7 @@ export interface components {
        * Source Kind
        * @enum {string}
        */
-      source_kind: "contract" | "transaction" | "simulation";
+      source_kind: "contract" | "transaction" | "simulation" | "open_payment";
       /** Source Id */
       source_id?: string | null;
     };
