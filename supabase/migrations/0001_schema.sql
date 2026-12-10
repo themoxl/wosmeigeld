@@ -13916,3 +13916,43 @@ grant select, insert, update, delete
   to authenticated;
 revoke all on paperless_connections, paperless_documents, open_payments, open_payment_matches
   from anon;
+
+-- Pruefmatrix: das Urteil je Pruefpunkt eines Belegs (Beleg = Abrechnung, voll
+-- uebernommen, Konto = Erstattung), getrennt vom Ergebnis der Regel. Die
+-- Signatur haelt fest, auf welche Werte sich das Urteil bezog: aendern sie sich,
+-- verfaellt das Urteil sichtbar statt still weiterzugelten.
+create table if not exists reimbursement_check_reviews (
+  id                uuid primary key default gen_random_uuid(),
+  household_id      uuid not null references households(id) on delete cascade
+                      default current_household_id(),
+  case_id           uuid not null,
+  insured_person_id uuid not null,
+  check_key         text not null
+                      check (check_key in ('receipt_statement', 'covered', 'bank')),
+  verdict           text not null check (verdict in ('ok', 'finding')),
+  note              text check (note is null or length(note) <= 1000),
+  rule_status       text not null check (length(rule_status) <= 20),
+  signature         text not null check (length(signature) <= 300),
+  reviewed_by       uuid references auth.users(id) on delete set null default auth.uid(),
+  reviewed_at       timestamptz not null default now(),
+  unique (household_id, case_id, check_key),
+  foreign key (case_id, insured_person_id, household_id)
+    references health_expense_cases(id, insured_person_id, household_id) on delete cascade
+);
+create index if not exists reimbursement_check_reviews_case_idx
+  on reimbursement_check_reviews(household_id, case_id);
+alter table reimbursement_check_reviews enable row level security;
+drop policy if exists reimbursement_check_reviews_read on reimbursement_check_reviews;
+create policy reimbursement_check_reviews_read on reimbursement_check_reviews
+  for select to authenticated using (
+    household_id = current_household_id() and health_can_access_person(insured_person_id)
+  );
+drop policy if exists reimbursement_check_reviews_write on reimbursement_check_reviews;
+create policy reimbursement_check_reviews_write on reimbursement_check_reviews
+  for all to authenticated using (
+    household_id = current_household_id() and health_can_manage_person(insured_person_id)
+  ) with check (
+    household_id = current_household_id() and health_can_manage_person(insured_person_id)
+  );
+grant select, insert, update, delete on reimbursement_check_reviews to authenticated;
+revoke all on reimbursement_check_reviews from anon;

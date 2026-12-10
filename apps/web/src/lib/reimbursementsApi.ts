@@ -312,6 +312,11 @@ export function reimbursementErrorMessage(error: unknown): string {
       "Der Vorgang wurde inzwischen geändert. Bitte den Vergleich neu öffnen.",
     health_document_case_person_mismatch:
       "Die Person im Dokument stimmt nicht mit dem Vorgang überein.",
+    receipt_photos_unavailable:
+      "Die Fotos dieser Einreichung sind nicht einzeln gelesen. Bitte zuerst „Neu auswerten“.",
+    receipt_groups_invalid:
+      "Die Zuordnung ist ungültig: jede Seite muss genau einem Beleg gehören.",
+    check_signature_stale: "Die Werte haben sich gerade geändert – bitte neu laden.",
   };
   return error instanceof ApiError && error.detail && messages[error.detail]
     ? (messages[error.detail] ?? error.message)
@@ -683,6 +688,43 @@ export interface OverviewBooking {
   payee: string | null;
 }
 
+/** Die drei Prüfpunkte je Beleg, in fester Reihenfolge. */
+export type CheckKey = "receipt_statement" | "covered" | "bank";
+
+/** Ergebnis der Regel: open/na brauchen kein Urteil, die übrigen sind beurteilbar. */
+export type CheckStatus = "passed" | "deviation" | "open" | "missing" | "unreadable" | "na";
+
+/** Das Urteil des Prüfers zu einem Prüfpunkt, getrennt vom Regel-Ergebnis. */
+export interface OverviewCheckReview {
+  verdict: "ok" | "finding";
+  note: string | null;
+  reviewed_at: string;
+  /** Die Werte haben sich seit dem Urteil geändert: es gilt nicht mehr. */
+  lapsed: boolean;
+}
+
+export interface OverviewCheck {
+  key: CheckKey;
+  status: CheckStatus;
+  expected_minor: number | null;
+  actual_minor: number | null;
+  /** Erklärung des Ergebnisses in einem Satz. */
+  detail: string;
+  /** Stand der geprüften Werte; ein Urteil gilt nur für diesen Stand. */
+  signature: string;
+  review: OverviewCheckReview | null;
+}
+
+/** Ein Urteil zum Speichern; verdict null nimmt es zurück. */
+export interface CheckReviewInput {
+  key: CheckKey;
+  verdict: "ok" | "finding" | null;
+  note: string | null;
+  /** Ergebnis der Regel, auf das sich das Urteil bezieht (fürs Protokoll). */
+  rule_status?: CheckStatus;
+  signature: string;
+}
+
 /** Eine Zeile der Prüfmatrix: ein eingereichter Beleg (oder ein Vorgang ohne Einreichung). */
 export interface OverviewReceipt {
   document_id: string | null;
@@ -697,6 +739,10 @@ export interface OverviewReceipt {
   patient_name: string | null;
   /** null: Betrag noch unbekannt (Foto nicht lesbar, keine Abrechnung). */
   billed_minor: number | null;
+  /** Betrag laut Belegfotos. */
+  read_billed_minor: number | null;
+  /** Rechnungsbetrag laut Leistungsabrechnung. */
+  statement_billed_minor: number | null;
   approved_minor: number;
   received_minor: number;
   deductible_minor: number;
@@ -716,6 +762,10 @@ export interface OverviewReceipt {
   review_note: string | null;
   /** Kontoeingänge, die dieser Erstattung zugeordnet sind. */
   bookings: OverviewBooking[];
+  /** Warum die Fotos ein Beleg sind, z. B. "gleiche Rechnungsnummer", "von Hand zugeordnet". */
+  grouping: string[];
+  /** Immer drei: receipt_statement, covered, bank; ohne Vorgang alle "na". */
+  checks: OverviewCheck[];
 }
 
 export interface OverviewSubmission {
@@ -727,6 +777,11 @@ export interface OverviewSubmission {
   billed_minor: number;
   approved_minor: number;
   received_minor: number;
+  /** Alle Belegfotos (Seiten) der Einreichung. */
+  photo_pages: number[];
+  /** Lassen sich die Fotos von Hand neu zu Belegen zuordnen? */
+  regroupable: boolean;
+  grouped_by_hand: boolean;
 }
 
 export interface PatientHint {
@@ -845,6 +900,42 @@ export function setReimbursementCaseReview(
     method: "PUT",
     body: JSON.stringify(input),
   });
+}
+
+/** Prüfmatrix: Urteile zu Prüfpunkten eines Falls; `close_case` schließt den Fall zugleich. */
+export async function setReimbursementCaseChecks(
+  token: string,
+  householdId: string,
+  caseId: string,
+  body: { reviews: CheckReviewInput[]; close_case?: boolean },
+): Promise<void> {
+  try {
+    await apiFetch<void>(`/v1/reimbursements/cases/${caseId}/checks`, {
+      token,
+      householdId,
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    throw new Error(reimbursementErrorMessage(error), { cause: error });
+  }
+}
+
+/** Fotos einer Einreichung von Hand zu Belegen zusammenstellen (je Gruppe ein Beleg). */
+export async function regroupReimbursementReceipts(
+  token: string,
+  householdId: string,
+  documentId: string,
+  groups: number[][],
+): Promise<{ receipts: number }> {
+  try {
+    return await apiFetch<{ receipts: number }>(
+      `/v1/reimbursements/documents/${documentId}/receipt-groups`,
+      { token, householdId, method: "PUT", body: JSON.stringify({ groups }) },
+    );
+  } catch (error) {
+    throw new Error(reimbursementErrorMessage(error), { cause: error });
+  }
 }
 
 export function listReimbursementSuggestions(

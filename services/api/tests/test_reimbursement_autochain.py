@@ -522,6 +522,183 @@ def test_neue_lesung_fasst_alte_fotozeilen_zu_einem_beleg_zusammen() -> None:
     assert len(_cases(headers)) == 1
 
 
+LAB = ["Labor Muster GmbH", "Rechnung Nr. L-2026-99", "Rechnungsdatum: 25.11.2026",
+       "Laborleistung", "Rechnungsbetrag 12,00 EUR"]
+
+
+def _regroup(headers: Headers, document_id: str, groups: list[list[int]]) -> Any:
+    with patch("app.api.v1.routes.reimbursements.enqueue_reimbursement_reconcile"):
+        return client.put(f"/v1/reimbursements/documents/{document_id}/receipt-groups",
+                          json={"groups": groups}, headers=headers)
+
+
+def _rows(headers: Headers) -> list[dict[str, Any]]:
+    return [item for group in _overview(headers)["submissions"] for item in group["receipts"]]
+
+
+def test_fotos_lassen_sich_von_hand_zusammenlegen_und_wieder_trennen() -> None:
+    headers = _household()
+    person_id = _person(headers)
+    submission = _submission(headers, person_id, DOCTOR, LAB)
+    statement = _upload(headers, person_id, [_statement(
+        "01 Ambulante Behandlung TAR2+ 56,30 56,30 56,30 2026", "56,30")], "Abrechnung.pdf")
+    _extract(headers)
+    _chain(headers)
+    [group] = _overview(headers)["submissions"]
+    # Zwei Aussteller, zwei Nummern, zwei Betraege: die Regel trennt.
+    assert (group["photo_pages"], group["regroupable"], group["grouped_by_hand"]) == (
+        [2, 3], True, False)
+    assert sorted(row["pages"][0] for row in group["receipts"]) == [2, 3]
+
+    # Die Laborrechnung gehoert zur Arztrechnung: von Hand ein Beleg.
+    response = _regroup(headers, submission, [[2, 3]])
+    assert response.status_code == 200, response.text
+    assert response.json() == {"receipts": 1}
+    _chain(headers)
+    [group] = _overview(headers)["submissions"]
+    [row] = group["receipts"]
+    assert (row["pages"], row["billed_minor"], row["status"]) == ([2, 3], 5630, "reimbursed")
+    assert row["statement_document_id"] == statement
+    assert row["grouping"] == ["von Hand zugeordnet"]
+    assert group["grouped_by_hand"] is True
+    assert len(_cases(headers)) == 1
+
+    # Eine neue Lesung ueberschreibt die Handzuordnung nicht.
+    with patch("app.api.v1.routes.reimbursements.drain_queue_actor.send"):
+        client.post(f"/v1/reimbursements/documents/{submission}/reprocess", headers=headers)
+    _extract(headers)
+    _chain(headers)
+    assert [row["pages"] for row in _rows(headers)] == [[2, 3]]
+
+    # Wieder getrennt: zwei Belege, die Abrechnung findet ihren wieder.
+    assert _regroup(headers, submission, [[2], [3]]).status_code == 200
+    _chain(headers)
+    rows = {row["pages"][0]: row for row in _rows(headers)}
+    assert (rows[2]["billed_minor"], rows[2]["status"]) == (5630, "reimbursed")
+    assert (rows[3]["billed_minor"], rows[3]["status"]) == (1200, "waiting")
+    assert len(_cases(headers)) == 2
+
+
+def _checks_of(row: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {check["key"]: check for check in row["checks"]}
+
+
+def _judge(headers: Headers, case_id: str, *reviews: dict[str, Any],
+           close_case: bool = False) -> Any:
+    return client.put(f"/v1/reimbursements/cases/{case_id}/checks",
+                      json={"reviews": list(reviews), "close_case": close_case}, headers=headers)
+
+
+def test_pruefpunkte_je_zeile_mit_regel_und_urteil() -> None:
+    headers = _household()
+    household_id = headers["X-Household-Id"]
+    person_id = _person(headers)
+    _submission(headers, person_id, PHARMACY, DOCTOR)
+    _upload(headers, person_id, [_statement(
+        "01 Arznei- und Verbandmittel TAR1+ 32,18 32,18 32,18 2026", "22,18",
+        deductible="10,00")], "Abrechnung.pdf")
+    _upload(headers, person_id, [_statement(
+        "01 Ambulante Behandlung TAR2+ 56,30 56,30 50,67 2026", "50,67",
+        number="26 12 00002", day="07.12.2026")], "Abrechnung-2.pdf")
+    [[account_id]] = _sql("insert into accounts (household_id, name, account_type) "
+                          "values (%s, 'Girokonto', 'checking') returning id", household_id)
+    _sql("insert into transactions (household_id, account_id, booked_date, amount_minor, "
+         "payee_label, purpose_raw) values (%s, %s, %s, 2218, 'Musterkasse', 'Erstattung')",
+         household_id, account_id, date(2026, 12, 9))
+    _extract(headers)
+    _chain(headers)
+    rows = {row["billed_minor"]: row for row in _rows(headers)}
+    assert [check["key"] for check in rows[3218]["checks"]] == [
+        "receipt_statement", "covered", "bank"]
+
+    pharmacy = _checks_of(rows[3218])
+    assert pharmacy["receipt_statement"]["status"] == "passed"
+    assert pharmacy["receipt_statement"]["detail"] == "Beleg 32,18 € = Abrechnung 32,18 €"
+    assert pharmacy["covered"]["status"] == "passed"
+    assert pharmacy["covered"]["detail"] == "Voll übernommen, davon 10,00 € Selbstbehalt"
+    assert pharmacy["bank"]["status"] == "passed"
+    assert pharmacy["bank"]["detail"] == "Eingang 22,18 € am 09.12.2026"
+
+    doctor_row = rows[5630]
+    doctor = _checks_of(doctor_row)
+    assert doctor["receipt_statement"]["status"] == "passed"
+    # Gekuerzt nach Tarif: die Regel meldet die Abweichung, urteilen musst du.
+    assert doctor["covered"]["status"] == "deviation"
+    assert doctor["covered"]["detail"] == "Gekürzt um 5,63 €"
+    assert (doctor["covered"]["expected_minor"], doctor["covered"]["actual_minor"]) == (
+        5630, 5067)
+    assert doctor["bank"]["status"] == "missing"
+    assert all(check["review"] is None for check in doctor_row["checks"])
+
+    case_id = doctor_row["case_id"]
+    covered = doctor["covered"]
+    finding = {"key": "covered", "verdict": "finding", "note": " ",
+               "rule_status": covered["status"], "signature": covered["signature"]}
+    assert _judge(headers, case_id, finding).status_code == 422
+    ok = {**finding, "verdict": "ok", "note": "Tarif zahlt 90 %"}
+    assert _judge(headers, case_id, ok).status_code == 204
+    review = _checks_of(next(row for row in _rows(headers) if row["case_id"] == case_id))[
+        "covered"]["review"]
+    assert (review["verdict"], review["note"], review["lapsed"]) == (
+        "ok", "Tarif zahlt 90 %", False)
+    # Ein Urteil auf andere Werte verfaellt sichtbar.
+    assert _judge(headers, case_id, {**ok, "signature": "cv:alt"}).status_code == 204
+    review = _checks_of(next(row for row in _rows(headers) if row["case_id"] == case_id))[
+        "covered"]["review"]
+    assert review["lapsed"] is True
+    # Fall abhaken mit dem Konto-Urteil; ein Urteil zuruecknehmen.
+    bank = doctor["bank"]
+    response = _judge(headers, case_id, {"key": "bank", "verdict": "ok", "note": None,
+                                         "rule_status": bank["status"],
+                                         "signature": bank["signature"]}, close_case=True)
+    assert response.status_code == 204
+    row = next(row for row in _rows(headers) if row["case_id"] == case_id)
+    assert row["reviewed_at"] is not None
+    assert _judge(headers, case_id, {**ok, "verdict": None}).status_code == 204
+    row = next(row for row in _rows(headers) if row["case_id"] == case_id)
+    assert _checks_of(row)["covered"]["review"] is None
+    assert _checks_of(row)["bank"]["review"]["verdict"] == "ok"
+    # Ein beurteilter Vorgang gehoert nicht mehr allein der Kette.
+    assert any(case["id"] == case_id for case in _cases(headers))
+    [[judged]] = _sql("select count(*) from reimbursement_check_reviews where case_id = %s",
+                      case_id)
+    assert judged == 1
+
+
+def test_beleg_ohne_einreichung_hat_keinen_belegnachweis() -> None:
+    headers = _household()
+    person_id = _person(headers)
+    _upload(headers, person_id, [_statement(
+        "01 Arznei- und Verbandmittel TAR1+ 61,40 61,40 61,40 2026", "61,40")],
+        "Abrechnung.pdf")
+    _extract(headers)
+    _chain(headers)
+    [row] = _rows(headers)
+    checks = _checks_of(row)
+    assert checks["receipt_statement"]["status"] == "missing"
+    assert checks["covered"]["status"] == "passed"
+    assert checks["bank"]["status"] == "missing"
+
+
+def test_handzuordnung_prueft_die_seiten_und_braucht_die_lesung_je_foto() -> None:
+    headers = _household()
+    person_id = _person(headers)
+    submission = _submission(headers, person_id, DOCTOR, LAB)
+    _extract(headers)
+    # Jede Seite genau einmal.
+    assert _regroup(headers, submission, [[2]]).status_code == 422
+    assert _regroup(headers, submission, [[2, 3], [3]]).status_code == 422
+    assert _regroup(headers, submission, [[2, 3, 4]]).status_code == 422
+    # Vor Auslese 2.3 gelesen: ohne Werte je Foto erst neu auswerten.
+    _sql("update document_extractions set field_evidence = field_evidence - '_receipt_photos' "
+         "where document_id = %s", submission)
+    response = _regroup(headers, submission, [[2, 3]])
+    assert response.status_code == 409
+    assert response.json()["detail"] == "receipt_photos_unavailable"
+    [group] = _overview(headers)["submissions"]
+    assert group["regroupable"] is False
+
+
 def test_summen_gehen_auf_selbstbehalt_und_tarifkuerzung_sind_eigenanteil() -> None:
     headers = _household()
     person_id = _person(headers)

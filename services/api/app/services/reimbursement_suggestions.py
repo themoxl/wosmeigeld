@@ -18,9 +18,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.reimbursements import (
+    CaseChecksUpdate,
+    CaseReview,
     InsuredPersonCreate,
     MatchSuggestion,
     OverviewBooking,
+    OverviewCheck,
+    OverviewCheckReview,
     OverviewReceipt,
     OverviewSubmission,
     PatientChoice,
@@ -36,8 +40,8 @@ from app.schemas.reimbursements import (
     SuggestionFailure,
     SuggestionReject,
 )
+from app.services import receipt_grouping, reimbursement_service
 from app.services import reimbursement_autochain as chain
-from app.services import reimbursement_service
 
 # Abrechnungen kommen meist vier Tage nach dem Eingang.
 _TYPICAL_DAYS = 4
@@ -364,6 +368,7 @@ async def overview(session: AsyncSession, household_id: UUID, year: int) -> Reim
         if position.document_type == "benefit_statement" and position.case_id is not None
     }
     bookings = await _bookings(session, household_id)
+    photo_info = await _photo_info(session, household_id)
     today = date.today()
     # Doppelt eingereicht: die Kasse rechnet einen Beleg gar nicht ab, und
     # derselben Person ist derselbe Betrag bei einem anderen Vorgang schon
@@ -423,6 +428,7 @@ async def overview(session: AsyncSession, household_id: UUID, year: int) -> Reim
             statement_document_id=statement.document_id if statement is not None else None,
             statement_item_index=statement.item_index if statement is not None else None,
             statement_date=statement.day if statement is not None else None,
+            statement_billed_minor=statement.billed if statement is not None else None,
             bookings=bookings.get(case.id, []),
             patient_name=case.patient_name,
             reviewed_at=case.reviewed_at,
@@ -435,16 +441,21 @@ async def overview(session: AsyncSession, household_id: UUID, year: int) -> Reim
     for position in state.positions:
         if position.document_type != "submission_receipt" or position.day.year != year:
             continue
+        info_of = photo_info.get(position.document_id, {})
         group = submissions.setdefault(position.document_id, OverviewSubmission(
             document_id=position.document_id, reference=position.reference,
-            submitted_on=position.day, receipts=[]))
+            submitted_on=position.day, receipts=[],
+            photo_pages=info_of.get("pages", []),
+            regroupable=bool(info_of.get("pages")),
+            grouped_by_hand=bool(info_of.get("by_hand"))))
         number = (position.list_index or 0) + 1
         case = cases.get(position.case_id) if position.case_id else None
         label = case.provider_name if case is not None else f"Beleg {number}"
         group.receipts.append(receipt(
             position.case_id, document_id=position.document_id,
             item_index=position.item_index, page_number=position.item.get("page_number"),
-            pages=_pages(position.item),
+            pages=_pages(position.item), read_billed_minor=position.billed,
+            grouping=info_of.get("reasons", {}).get(tuple(_pages(position.item)), []),
             label=label, receipt_kind=_kind(position.kind), since=position.day,
             submitted_on=position.day, submission_reference=position.reference,
         ))
@@ -465,6 +476,12 @@ async def overview(session: AsyncSession, household_id: UUID, year: int) -> Reim
                     reverse=True)
     if without.receipts:
         groups.append(without)
+
+    reviews = await _check_reviews(session, household_id)
+    for group in groups:
+        for item in group.receipts:
+            item.checks = _checks(item, has_receipt=group.document_id is not None,
+                                  reviews=reviews.get(item.case_id, {}) if item.case_id else {})
 
     totals = ReimbursementOverview(year=year)
     for group in groups:
@@ -505,6 +522,161 @@ async def overview(session: AsyncSession, household_id: UUID, year: int) -> Reim
     return totals
 
 
+def _check(key: Any, status: Any, signature: str, detail: str,
+           expected: int | None = None, actual: int | None = None,
+           review: Any = None) -> OverviewCheck:
+    lapsed = review is not None and review.signature != signature
+    return OverviewCheck(
+        key=key, status=status, expected_minor=expected, actual_minor=actual, detail=detail,
+        signature=signature,
+        review=OverviewCheckReview(verdict=review.verdict, note=review.note,
+                                   reviewed_at=review.reviewed_at, lapsed=lapsed)
+        if review is not None else None,
+    )
+
+
+def _receipt_check(item: OverviewReceipt, has_receipt: bool, review: Any) -> OverviewCheck:
+    """Beleg = Abrechnung: Betrag laut Belegfotos gegen den Rechnungsbetrag der Abrechnung."""
+    read, stated = item.read_billed_minor, item.statement_billed_minor
+    signature = f"rs:{read}:{stated}:{item.statement_document_id}:{item.statement_item_index}"
+    key = "receipt_statement"
+    if not has_receipt:
+        return _check(key, "missing", signature, "Kein Beleg aus einer Einreichung.",
+                      None, stated, review)
+    if item.statement_document_id is None:
+        return _check(key, "open", signature, "Noch keine Leistungsabrechnung.",
+                      read, None, review)
+    if read is None:
+        return _check(key, "unreadable", signature, "Betrag auf den Belegfotos nicht lesbar.",
+                      None, stated, review)
+    if stated is None:
+        return _check(key, "unreadable", signature,
+                      "Rechnungsbetrag in der Abrechnung nicht lesbar.", read, None, review)
+    if read == stated:
+        return _check(key, "passed", signature,
+                      f"Beleg {_money(read)} = Abrechnung {_money(stated)}", read, stated, review)
+    return _check(key, "deviation", signature,
+                  f"Beleg {_money(read)}, Abrechnung {_money(stated)}", read, stated, review)
+
+
+def _covered_check(item: OverviewReceipt, decided: bool, review: Any) -> OverviewCheck:
+    """Voll uebernommen: erstattungsfaehig (Erstattung plus Selbstbehalt) = angefragt."""
+    billed = item.billed_minor
+    covered = item.approved_minor + item.deductible_minor
+    signature = (f"cv:{billed}:{item.approved_minor}:{item.deductible_minor}:"
+                 f"{item.noncovered_minor}")
+    key = "covered"
+    if not decided:
+        return _check(key, "open", signature, "Noch keine Leistungsabrechnung.", review=review)
+    if item.status == "duplicate":
+        return _check(key, "na", signature, "Doppelt eingereicht, nicht abgerechnet.",
+                      review=review)
+    if billed is None:
+        return _check(key, "unreadable", signature, "Angefragter Betrag unbekannt.",
+                      None, covered, review)
+    if covered >= billed:
+        detail = (f"Voll übernommen, davon {_money(item.deductible_minor)} Selbstbehalt"
+                  if item.deductible_minor else "Voll übernommen.")
+        return _check(key, "passed", signature, detail, billed, covered, review)
+    if covered == 0:
+        return _check(key, "deviation", signature, "Nicht erstattet.", billed, covered, review)
+    return _check(key, "deviation", signature, f"Gekürzt um {_money(billed - covered)}",
+                  billed, covered, review)
+
+
+def _bank_check(item: OverviewReceipt, decided: bool, review: Any) -> OverviewCheck:
+    """Konto = Erstattung: was auf dem Konto ankam, gegen die Erstattung laut Abrechnung."""
+    booked = sorted(str(booking.transaction_id) for booking in item.bookings)
+    signature = f"bk:{item.approved_minor}:{item.received_minor}:{','.join(booked)}"
+    key = "bank"
+    if not decided:
+        return _check(key, "open", signature, "Erst nach der Abrechnung.", review=review)
+    if item.status == "duplicate" or item.approved_minor == 0:
+        return _check(key, "na", signature, "Nichts zu erstatten.", review=review)
+    if item.received_minor == 0 and not item.bookings:
+        return _check(key, "missing", signature, "Noch kein Eingang auf dem Konto.",
+                      item.approved_minor, None, review)
+    if item.received_minor == item.approved_minor:
+        dates = ", ".join(booking.booked_on.strftime("%d.%m.%Y") for booking in item.bookings)
+        where = f" am {dates}" if dates else ", ohne zugeordnete Buchung"
+        return _check(key, "passed", signature, f"Eingang {_money(item.received_minor)}{where}",
+                      item.approved_minor, item.received_minor, review)
+    return _check(key, "deviation", signature,
+                  f"Erstattet {_money(item.approved_minor)}, "
+                  f"auf dem Konto {_money(item.received_minor)}",
+                  item.approved_minor, item.received_minor, review)
+
+
+def _checks(item: OverviewReceipt, *, has_receipt: bool, reviews: dict[str, Any]
+            ) -> list[OverviewCheck]:
+    """Die drei Pruefpunkte einer Zeile nach festen Regeln, dazu dein Urteil.
+
+    Die Regel sagt, was die Werte ergeben; geurteilt wird von Hand. "offen" heisst:
+    noch nichts zu pruefen (Abrechnung fehlt), "fehlt": ein Nachweis, der da sein
+    muesste, ist nicht da - beides ist nie 0.
+    """
+    if item.status == "no_case":
+        return [_check(key, "na", "", "Noch kein Vorgang.")
+                for key in ("receipt_statement", "covered", "bank")]
+    decided = item.status not in {"waiting", "open_match"}
+    return [
+        _receipt_check(item, has_receipt, reviews.get("receipt_statement")),
+        _covered_check(item, decided, reviews.get("covered")),
+        _bank_check(item, decided, reviews.get("bank")),
+    ]
+
+
+async def _check_reviews(session: AsyncSession, household_id: UUID) -> dict[UUID, dict[str, Any]]:
+    rows = (await session.execute(text(
+        "select case_id, check_key, verdict, note, signature, reviewed_at "
+        "from reimbursement_check_reviews where household_id = :household_id"
+    ), {"household_id": str(household_id)})).all()
+    found: dict[UUID, dict[str, Any]] = {}
+    for row in rows:
+        found.setdefault(UUID(str(row.case_id)), {})[str(row.check_key)] = row
+    return found
+
+
+async def set_check_reviews(
+    session: AsyncSession, household_id: UUID, user_id: UUID, case_id: UUID,
+    payload: CaseChecksUpdate,
+) -> None:
+    """Urteile je Pruefpunkt speichern oder zuruecknehmen; auf Wunsch den Fall abhaken.
+
+    Die Signatur ist die der Werte, die beurteilt wurden: aendern sie sich spaeter,
+    zeigt die Matrix das Urteil als entfallen.
+    """
+    case = await reimbursement_service.get_case(session, household_id, case_id)
+    await require_manage(session, case.person_id)
+    for review in payload.reviews:
+        if review.verdict is None:
+            await session.execute(text(
+                "delete from reimbursement_check_reviews where household_id = :household_id "
+                "and case_id = :case_id and check_key = :key"
+            ), {"household_id": str(household_id), "case_id": str(case_id), "key": review.key})
+            continue
+        note = (review.note or "").strip() or None
+        if review.verdict == "finding" and note is None:
+            raise HTTPException(status_code=422, detail="check_finding_note_required")
+        await session.execute(text(
+            "insert into reimbursement_check_reviews (household_id, case_id, insured_person_id, "
+            "check_key, verdict, note, rule_status, signature, reviewed_by) values "
+            "(:household_id, :case_id, :person_id, :key, :verdict, :note, :status, :signature, "
+            ":user_id) on conflict (household_id, case_id, check_key) do update set "
+            "verdict = excluded.verdict, note = excluded.note, rule_status = "
+            "excluded.rule_status, signature = excluded.signature, reviewed_by = "
+            "excluded.reviewed_by, reviewed_at = now()"
+        ), {"household_id": str(household_id), "case_id": str(case_id),
+            "person_id": str(case.person_id), "key": review.key, "verdict": review.verdict,
+            "note": note, "status": review.rule_status or "unbekannt",
+            "signature": review.signature,
+            "user_id": str(user_id)})
+    if payload.close_case:
+        await reimbursement_service.set_review(
+            session, household_id, case_id, user_id,
+            CaseReview(checked=True, note=case.review_note))
+
+
 def _pages(item: dict[str, Any]) -> list[int]:
     """Die Seiten eines Belegs; aeltere Lesungen kennen nur die erste."""
     pages = item.get("pages")
@@ -512,6 +684,37 @@ def _pages(item: dict[str, Any]) -> list[int]:
         return sorted({page for page in pages if isinstance(page, int)})
     page = item.get("page_number")
     return [page] if isinstance(page, int) else []
+
+
+async def _photo_info(session: AsyncSession, household_id: UUID) -> dict[UUID, dict[str, Any]]:
+    """Je Einreichung: Seiten der gelesenen Fotos, Gruende der Zusammenfassung, von Hand?"""
+    rows = (await session.execute(text(
+        "select distinct on (e.document_id) e.document_id, e.confirmation_source, "
+        "e.field_evidence->'_receipt_photos' as photos, "
+        "e.field_evidence->'_receipt_groups' as groups "
+        "from document_extractions e "
+        "join reimbursement_documents d on d.id = e.document_id "
+        "where e.household_id = :household_id and e.confirmed_at is not null "
+        "and d.document_type = 'submission_receipt' "
+        "order by e.document_id, e.created_at desc"
+    ), {"household_id": str(household_id)})).all()
+    found: dict[UUID, dict[str, Any]] = {}
+    for row in rows:
+        photos = row.photos if isinstance(row.photos, list) else []
+        reasons: dict[tuple[int, ...], list[str]] = {}
+        for note in row.groups if isinstance(row.groups, list) else []:
+            if isinstance(note, dict) and isinstance(note.get("pages"), list):
+                reasons[tuple(sorted(page for page in note["pages"] if isinstance(page, int)))] = [
+                    str(reason) for reason in note.get("reasons") or []]
+        found[UUID(str(row.document_id))] = {
+            "pages": sorted({page for item in photos if isinstance(item, dict)
+                             for page in (item.get("pages") or [item.get("page_number")])
+                             if isinstance(page, int)}),
+            "reasons": reasons,
+            "by_hand": row.confirmation_source == "user"
+            and any(receipt_grouping.MANUAL_REASON in values for values in reasons.values()),
+        }
+    return found
 
 
 async def _bookings(

@@ -41,6 +41,7 @@ from app.schemas.reimbursements import (
     BulkReimbursementMarkInput,
     BulkReimbursementMarkResult,
     CaseCandidate,
+    CaseChecksUpdate,
     CaseReview,
     DocumentCaseLink,
     DocumentCaseLinkResult,
@@ -56,6 +57,8 @@ from app.schemas.reimbursements import (
     OpenReimbursementMark,
     PatientChoice,
     PatientChoiceResult,
+    ReceiptRegroup,
+    ReceiptRegroupResult,
     ReimbursementBulkReprocess,
     ReimbursementCase,
     ReimbursementCaseCreate,
@@ -83,6 +86,7 @@ from app.services import (
     reimbursement_chain_service,
     reimbursement_folder_service,
     reimbursement_mark_service,
+    reimbursement_receipt_pages,
     reimbursement_service,
     reimbursement_suggestions,
 )
@@ -301,6 +305,19 @@ async def review_case(
     return await reimbursement_service.set_review(db, household_id, case_id, user.id, payload)
 
 
+@router.put("/cases/{case_id}/checks", status_code=status.HTTP_204_NO_CONTENT)
+async def review_case_checks(
+    case_id: UUID,
+    payload: CaseChecksUpdate,
+    session_ctx: HouseholdEditorSession,
+    user: CurrentUser,
+) -> Response:
+    """Pruefmatrix: Urteil je Pruefpunkt (passt / Feststellung), auf Wunsch Fall abhaken."""
+    db, household_id = session_ctx
+    await reimbursement_suggestions.set_check_reviews(db, household_id, user.id, case_id, payload)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/documents", response_model=list[ReimbursementDocument])
 async def list_documents(
     session_ctx: HouseholdSession,
@@ -460,6 +477,24 @@ async def reprocess_document(
     except Exception:
         logger.exception("Dokument-Queue konnte nicht sofort geweckt werden")
     return result
+
+
+@router.put("/documents/{document_id}/receipt-groups", response_model=ReceiptRegroupResult)
+async def regroup_receipt_pages(
+    document_id: UUID,
+    payload: ReceiptRegroup,
+    session_ctx: HouseholdEditorSession,
+    user: CurrentUser,
+    background_tasks: BackgroundTasks,
+) -> ReceiptRegroupResult:
+    """Fotos einer Einreichung von Hand zu Belegen zusammenlegen oder trennen."""
+    db, household_id = session_ctx
+    receipts = await reimbursement_receipt_pages.regroup(
+        db, household_id, user.id, document_id, payload.groups)
+    # Die Kette legt die Vorgaenge der geaenderten Belege neu an und ordnet zu.
+    background_tasks.add_task(
+        enqueue_reimbursement_reconcile, household_id, context="receipts_regrouped")
+    return ReceiptRegroupResult(receipts=receipts)
 
 
 @router.delete("/documents/{document_id}", status_code=status.HTTP_204_NO_CONTENT)

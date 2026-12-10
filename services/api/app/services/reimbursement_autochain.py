@@ -321,6 +321,8 @@ async def load_state(session: AsyncSession, household_id: UUID) -> ChainState:
         "select c.id, c.insured_person_id, p.display_name, c.billed_minor, c.billed_source, "
         "c.invoice_date, c.currency, c.decision_status, c.origin_kind, c.origin_document_id, "
         "c.origin_item_index, c.auto_managed, c.patient_name, c.reviewed_at, "
+        "exists (select 1 from reimbursement_check_reviews r where r.household_id = "
+        "  c.household_id and r.case_id = c.id) as judged, "
         "exists (select 1 from reimbursement_submissions s where s.household_id = c.household_id "
         "  and s.case_id = c.id and s.decision_source = 'document' and s.status = 'decided') "
         "  as decided, "
@@ -347,7 +349,7 @@ async def load_state(session: AsyncSession, household_id: UUID) -> ChainState:
             patient_name=row.patient_name, decided=bool(row.decided),
             user_links=int(row.user_links), manual_allocations=int(row.manual_allocations),
             reimbursement_allocations=int(row.reimbursement_allocations),
-            reviewed=row.reviewed_at is not None,
+            reviewed=row.reviewed_at is not None or bool(row.judged),
         )
     for position in positions:
         case = cases.get(position.case_id) if position.case_id else None
@@ -1358,7 +1360,10 @@ async def revert_allocation(
             transaction_id=UUID(str(row.transaction_id)), user_id=user_id)
 
 
-async def forget_document(session: AsyncSession, household_id: UUID, document_id: UUID) -> None:
+async def forget_document(
+    session: AsyncSession, household_id: UUID, document_id: UUID,
+    item_indices: set[int] | None = None,
+) -> None:
     """Raeumt ab, was die Kette aus einem Beleg gemacht hat.
 
     Fuer das Herausnehmen eines Belegs und fuer eine automatische Bestaetigung,
@@ -1366,10 +1371,14 @@ async def forget_document(session: AsyncSession, household_id: UUID, document_id
     entstanden, fallen weg; ein von Hand geaenderter bleibt und verliert nur
     seine Herkunft. Seine Bescheide werden entzogen, die betroffenen Vorgaenge
     neu gerechnet - sonst blieben sie "entschieden" ohne Bescheid.
+    `item_indices`: nur diese Positionen (Fotos einer Einreichung neu zugeordnet).
     """
     state = await load_state(session, household_id)
     for case in list(state.cases.values()):
         if case.origin_document_id != document_id:
+            continue
+        origin_index = -1 if case.origin_item_index is None else int(case.origin_item_index)
+        if item_indices is not None and origin_index not in item_indices:
             continue
         if case.removable:
             await delete_case(session, household_id, case.id)
@@ -1384,7 +1393,11 @@ async def forget_document(session: AsyncSession, household_id: UUID, document_id
         ":household_id and document_id = :document_id"
     ), {"household_id": str(household_id), "document_id": str(document_id)})).all()
     for link in links:
+        if item_indices is not None and int(link.item_index) not in item_indices:
+            continue
         await _unlink(session, household_id, document_id, int(link.item_index))
+    if item_indices is not None:
+        return
     # Bescheide ohne Verknuepfungszeile (Altbestand) ebenso.
     affected = (await session.execute(text(
         "update reimbursement_submissions set status = 'draft', updated_at = now() "
@@ -1405,6 +1418,9 @@ async def has_user_dependants(
         "  :household_id and document_id = :document_id and source = 'user') "
         "or exists (select 1 from health_expense_cases where household_id = :household_id "
         "  and origin_document_id = :document_id "
-        "  and (not auto_managed or reviewed_at is not null)) as dependants"
+        "  and (not auto_managed or reviewed_at is not null or exists ("
+        "    select 1 from reimbursement_check_reviews r where r.household_id = "
+        "    health_expense_cases.household_id and r.case_id = health_expense_cases.id))) "
+        "as dependants"
     ), {"household_id": str(household_id), "document_id": str(document_id)})).one()
     return bool(row.dependants)

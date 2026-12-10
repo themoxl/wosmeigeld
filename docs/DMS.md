@@ -248,15 +248,43 @@ egal in welcher Reihenfolge die Dokumente kamen:
 
 ### Prüfmatrix
 
-Das erste Register in Erstattungen ist eine Tabelle mit einer Zeile je
-eingereichtem Beleg des gewählten Jahres, gruppiert nach Einreichung; Vorgänge
-aus Abrechnungen ohne Einreichung stehen am Ende. Spalten: angefragt,
-übernommen (erstattungsfähig), Selbstbehalt, erstattet, Quote, Abzug und auf
-dem Konto, dazu der Stand („auf dem Konto“, „80 % erstattet“, „Selbstbehalt“,
-„nicht erstattet“, „doppelt eingereicht“, „wartet seit 12 Tagen“, „Zuordnung
-offen“). Ein Beleg aus mehreren Fotos ist eine Zeile. Der Abzug ist lila, wenn
-ihn der Selbstbehalt ganz erklärt (laut Tarif, kein Kürzungsgrund), und rot,
-wenn die Kasse gekürzt hat; der Filter „Gekürzt“ zeigt nur die roten.
+Das erste Register in Erstattungen ist eine Prüfmatrix: eine Zeile je Fall
+(eingereichter Beleg) des gewählten Jahres, gruppiert nach Einreichung;
+Vorgänge aus Abrechnungen ohne Einreichung stehen am Ende. Ein Beleg aus
+mehreren Fotos ist eine Zeile. Die Spalten stehen in drei Gruppen, die sich
+einzeln ein- und ausblenden lassen:
+
+- **Nachweise** – je Dokument-Rolle, welches Dokument zum Fall gehört: Beleg
+  (die Fotos der Einreichung, „S. 2–6“), Abrechnung (Nummer der
+  Leistungsabrechnung) und Konto (Datum des Eingangs). Fehlt ein Nachweis, der
+  da sein müsste, steht „fehlt“, nie 0; trifft er nicht zu, „–“.
+- **Werte** – angefragt, übernommen (erstattungsfähig), Selbstbehalt,
+  erstattet, Quote, Abzug und auf dem Konto. Ein Klick auf einen Wert zeigt
+  seine Fundstelle: das Dokument, die Seite, die gelesene Stelle markiert. Der
+  Abzug ist lila, wenn ihn der Selbstbehalt ganz erklärt (laut Tarif, kein
+  Kürzungsgrund), rot, wenn die Kasse gekürzt hat, grau bei doppelt
+  Eingereichtem.
+- **Prüfungen** – drei Prüfpunkte je Fall, nach festen Regeln: „Beleg =
+  Abrechnung“ (Betrag laut Belegfotos gleich Rechnungsbetrag laut Abrechnung),
+  „Voll übernommen“ (übernommen gleich angefragt, ein Abzug also nur durch den
+  Selbstbehalt; sonst „gekürzt um …“) und „Konto = Erstattung“ (der Eingang
+  gleich der Erstattung). Ergebnis: passt, Abweichung, offen (noch nichts zu
+  prüfen), fehlt, nicht lesbar oder trifft nicht zu.
+
+Das Ergebnis der Regel und dein Urteil sind getrennt. Je Prüfpunkt urteilst
+du „Passt“ oder „Feststellung“ (mit Prüfvermerk, etwa „Kürzung nachfragen“);
+das Urteil bezieht sich auf die Werte, die du gesehen hast. Ändern sie sich
+später – eine neue Abrechnung, ein anderer Betrag –, steht das Urteil als
+„Urteil entfällt“ da und der Prüfpunkt ist wieder offen. Oben zählt der
+Fortschritt die beurteilten Prüfpunkte. Ein Klick auf einen Prüfpunkt öffnet
+daneben die Ansicht „Prüfpunkte im Fall“: die Quellen (Beleg, Abrechnung,
+Konto), die beiden verglichenen Fundstellen als Ausschnitt nebeneinander,
+darunter die ganze Seite. „Fall ✓“ setzt alle offenen Prüfpunkte eines Falls
+auf „Passt“ und hakt den Fall ab; eine Feststellung überschreibt es nie. Ein
+„Alles übernehmen“ über alle Fälle gibt es bewusst nicht. Tastatur: J =
+Passt, N = Feststellung, Pfeil links/rechts = vorheriger/nächster offener
+Prüfpunkt, Pfeil hoch/runter = Zeile, Escape schließt die Ansicht. Filter:
+Alle, Zu prüfen, Abweichungen, Feststellungen, Ohne Abrechnung.
 
 Die Summen oben gehen auf: Angefragt = Erstattet + Eigenanteil + noch ohne
 Abrechnung, als Satz darunter nachzurechnen. Der Eigenanteil ist bei
@@ -266,28 +294,25 @@ dabei, Erstattetes, das noch nicht auf dem Konto ist, als „unterwegs“. Doppe
 Eingereichtes und Belege mit unbekanntem Betrag zählen in keiner Summe und
 werden darunter genannt; die Fußzeile summiert die sichtbaren Zeilen genauso.
 
-Unter jedem Beleg stehen seine Dokumente als Knöpfe: „Einreichung S. 2–6“ (die
-Fotos), „Abrechnung …“ und „Konto …“ (der Eingang). Rechts sagt „Dokumente zu
-diesem Beleg“, was jedes Dokument belegt: die Fotos den angefragten Betrag, die
-Leistungsabrechnung Übernommen und Erstattet, die Buchung den Eingang auf dem
-Konto, mit Link zur Buchung. Fehlt eines, steht dort, warum.
-
 „Doppelt eingereicht“ heißt: die Kasse hat den Beleg nicht abgerechnet, und
-derselbe Betrag ist bei einem anderen Beleg schon erstattet – oder derselbe
-Beleg (gleiche Einreichung oder gleiches Rechnungsdatum, gleicher Betrag) ist
-schon abgerechnet. Er zählt nicht als offenes Geld.
+derselben Person ist derselbe Betrag bei einem anderen Beleg schon abgerechnet
+(erstattet oder als Selbstbehalt angenommen) – oder derselbe Beleg (gleiches
+Rechnungsdatum, gleicher Betrag) ist schon abgerechnet. Er zählt nicht als
+offenes Geld.
 
-Ein Klick auf eine Zeile zeigt daneben den Beleg (ab seinem ersten Foto) und
-die Leistungsabrechnung, die gelesene Stelle markiert. Dort wird abgehakt, ein
-Vermerk geschrieben („aus Versehen doppelt“) und mit „Abhaken und weiter“ zum
-nächsten ungeprüften Beleg gesprungen; bei offener Zuordnung stehen „Passt“
-und „Passt nicht“ daneben. Hängt eine Abrechnung falsch an einem Beleg (auch
-eine selbst mit „Passt“ bestätigte), löst „Zuordnung lösen“ sie nach einer
-Rückfrage; die Abrechnung sucht sich dann einen anderen Beleg oder wird ein
-eigener Vorgang. Filter: Alle, Nicht geprüft, Gekürzt, Noch offen.
-Ein „Alles übernehmen“ gibt es bewusst nicht: geprüft wird Zeile für Zeile.
-Tastatur: Pfeil hoch/runter wechselt die Zeile, Leertaste hakt ab, Escape
-schließt die Ansicht.
+Hat die Auslese die Fotos einer Einreichung falsch zusammengefasst, ordnet
+„Fotos neu zuordnen“ beim Beleg-Nachweis sie von Hand: je Seite, zu welchem
+Beleg sie gehört. Die Werte kommen aus der gespeicherten Lesung je Foto, es
+wird nichts neu gelesen; die Zuordnung gilt wie eine Handbestätigung, keine
+spätere Lesung überschreibt sie. Die Vorgänge der geänderten Belege entstehen
+neu, ihre Prüfurteile verfallen. Bei Einreichungen, die vor dieser Funktion
+gelesen wurden, fehlt die Lesung je Foto; dann einmal „Neu auswerten“.
+
+Bei offener Zuordnung stehen „Passt“ und „Passt nicht“ in der Ansicht. Hängt
+eine Abrechnung falsch an einem Beleg (auch eine selbst mit „Passt“
+bestätigte), löst „Zuordnung lösen“ sie nach einer Rückfrage; die Abrechnung
+sucht sich dann einen anderen Beleg oder wird ein eigener Vorgang. Ein
+Vermerk zum Fall bleibt daneben möglich.
 
 ## Akten für Erstattungen
 

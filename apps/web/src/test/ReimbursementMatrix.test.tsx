@@ -1,14 +1,19 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ReimbursementMatrix,
   type MatrixDocument,
 } from "../components/reimbursements/ReimbursementMatrix";
 import type {
+  CheckKey,
+  CheckStatus,
   MatchSuggestion,
+  OverviewCheck,
+  OverviewCheckReview,
   OverviewReceipt,
+  OverviewSubmission,
   ReimbursementOverview,
 } from "../lib/reimbursementsApi";
 
@@ -16,6 +21,33 @@ const SUBMISSION = "00000000-0000-4000-8000-000000000001";
 const STATEMENT = "00000000-0000-4000-8000-000000000002";
 const SECOND_SUBMISSION = "00000000-0000-4000-8000-000000000003";
 const SECOND_STATEMENT = "00000000-0000-4000-8000-000000000004";
+
+const KEYS: CheckKey[] = ["receipt_statement", "covered", "bank"];
+
+const ok = (note: string | null = null): OverviewCheckReview => ({
+  verdict: "ok",
+  note,
+  reviewed_at: "2026-12-08T10:00:00Z",
+  lapsed: false,
+});
+const finding = (note: string): OverviewCheckReview => ({ ...ok(note), verdict: "finding" });
+
+/** Drei Prüfpunkte in fester Reihenfolge; Signatur je Fall und Punkt. */
+function checks(
+  caseId: string,
+  statuses: [CheckStatus, CheckStatus, CheckStatus],
+  reviews: (OverviewCheckReview | null)[] = [],
+): OverviewCheck[] {
+  return KEYS.map((key, index) => ({
+    key,
+    status: statuses[index] ?? "na",
+    expected_minor: null,
+    actual_minor: null,
+    detail: `Regel ${key} für ${caseId}`,
+    signature: `sig-${caseId}-${key}`,
+    review: reviews[index] ?? null,
+  }));
+}
 
 function receipt(overrides: Partial<OverviewReceipt>): OverviewReceipt {
   const pageNumber = overrides.page_number === undefined ? 2 : overrides.page_number;
@@ -29,6 +61,8 @@ function receipt(overrides: Partial<OverviewReceipt>): OverviewReceipt {
     receipt_kind: "pharmacy",
     patient_name: null,
     billed_minor: 10000,
+    read_billed_minor: 10000,
+    statement_billed_minor: 10000,
     approved_minor: 10000,
     received_minor: 0,
     deductible_minor: 0,
@@ -46,12 +80,32 @@ function receipt(overrides: Partial<OverviewReceipt>): OverviewReceipt {
     reviewed_at: null,
     review_note: null,
     bookings: [],
+    grouping: [],
+    checks: checks("case-1", ["na", "na", "na"]),
+    ...overrides,
+  };
+}
+
+function submission(overrides: Partial<OverviewSubmission>): OverviewSubmission {
+  return {
+    document_id: SUBMISSION,
+    reference: "10000042",
+    submitted_on: "2026-12-02",
+    billed_minor: 0,
+    approved_minor: 0,
+    received_minor: 0,
+    receipts: [],
+    photo_pages: [],
+    regroupable: false,
+    grouped_by_hand: false,
     ...overrides,
   };
 }
 
 // Kopfzahlen passend zu den Zeilen: angefragt 477,18 = erstattet 300,00 +
 // Eigenanteil 145,00 + noch ohne Abrechnung 32,18; die Kopie zählt nicht.
+// Prüfpunkte: 11 beurteilbar, 5 beurteilt; offen in Matrix-Reihenfolge:
+// Praxis (alle drei), Zahnarzt (Beleg = Abrechnung entfallen, Konto), Apotheke am Markt.
 const overview: ReimbursementOverview = {
   year: 2026,
   currency: "EUR",
@@ -71,13 +125,12 @@ const overview: ReimbursementOverview = {
   suggestion_count: 1,
   patient_hints: [],
   submissions: [
-    {
-      document_id: SUBMISSION,
-      reference: "10000042",
-      submitted_on: "2026-12-02",
+    submission({
       billed_minor: 33218,
       approved_minor: 18000,
       received_minor: 10000,
+      photo_pages: [2, 3, 4, 5],
+      regroupable: true,
       receipts: [
         receipt({
           case_id: "case-paid",
@@ -98,6 +151,7 @@ const overview: ReimbursementOverview = {
               payee: "Krankenversicherung Beispiel",
             },
           ],
+          checks: checks("case-paid", ["passed", "passed", "passed"], [ok(), ok(), ok()]),
         }),
         receipt({
           case_id: "case-partial",
@@ -106,20 +160,24 @@ const overview: ReimbursementOverview = {
           label: "Praxis Beispiel",
           receipt_kind: "doctor",
           patient_name: "Kind Beispiel",
-          billed_minor: 10000,
           approved_minor: 8000,
           deductible_minor: 2000,
           status: "reimbursed",
+          statement_document_id: STATEMENT,
+          statement_number: "26 12 00001",
+          statement_item_index: 1,
+          statement_date: "2026-12-05",
+          checks: checks("case-partial", ["passed", "passed", "missing"]),
         }),
         receipt({
           case_id: "case-double",
           item_index: 2,
           page_number: 4,
           label: "Muster-Apotheke (Kopie)",
-          billed_minor: 10000,
           approved_minor: 0,
           noncovered_minor: 10000,
           status: "duplicate",
+          checks: checks("case-double", ["na", "na", "na"]),
         }),
         receipt({
           case_id: "case-open",
@@ -128,28 +186,32 @@ const overview: ReimbursementOverview = {
           label: "Sanitätshaus Muster",
           receipt_kind: "aid",
           billed_minor: 3218,
+          read_billed_minor: 3218,
+          statement_billed_minor: null,
           approved_minor: 0,
           status: "open_match",
+          checks: checks("case-open", ["open", "open", "open"]),
         }),
       ],
-    },
-    {
+    }),
+    submission({
       document_id: SECOND_SUBMISSION,
       reference: "10000043",
       submitted_on: "2026-12-04",
       billed_minor: 24500,
       approved_minor: 12000,
       received_minor: 12000,
+      photo_pages: [2, 3, 4, 5, 6, 7, 8, 9],
       receipts: [
         receipt({
           document_id: SECOND_SUBMISSION,
           case_id: "case-cut",
-          item_index: 0,
-          page_number: 2,
           pages: [2, 3, 4, 5, 6],
           label: "Zahnarztpraxis Muster",
           receipt_kind: "dentist",
           billed_minor: 20000,
+          read_billed_minor: 20000,
+          statement_billed_minor: 20000,
           approved_minor: 12000,
           deductible_minor: 2000,
           noncovered_minor: 6000,
@@ -161,13 +223,9 @@ const overview: ReimbursementOverview = {
           statement_date: "2026-12-07",
           submitted_on: "2026-12-04",
           submission_reference: "10000043",
+          grouping: ["gleiche Rechnungsnummer"],
           bookings: [
-            {
-              transaction_id: "tx-3",
-              booked_on: "2026-12-09",
-              amount_minor: 4000,
-              payee: null,
-            },
+            { transaction_id: "tx-3", booked_on: "2026-12-09", amount_minor: 4000, payee: null },
             {
               transaction_id: "tx-2",
               booked_on: "2026-12-08",
@@ -175,6 +233,11 @@ const overview: ReimbursementOverview = {
               payee: "Krankenversicherung Beispiel",
             },
           ],
+          checks: checks(
+            "case-cut",
+            ["passed", "deviation", "passed"],
+            [{ ...ok("passt"), lapsed: true }, finding("Kürzung nachfragen")],
+          ),
         }),
         receipt({
           document_id: SECOND_SUBMISSION,
@@ -184,6 +247,8 @@ const overview: ReimbursementOverview = {
           pages: [7, 9],
           label: "Apotheke am Markt",
           billed_minor: 4500,
+          read_billed_minor: null,
+          statement_billed_minor: 4500,
           approved_minor: 0,
           deductible_minor: 4500,
           status: "own_share",
@@ -193,9 +258,10 @@ const overview: ReimbursementOverview = {
           statement_date: "2026-12-07",
           submitted_on: "2026-12-04",
           submission_reference: "10000043",
+          checks: checks("case-own", ["unreadable", "passed", "na"], [null, ok()]),
         }),
       ],
-    },
+    }),
   ],
 };
 
@@ -230,7 +296,7 @@ const suggestion: MatchSuggestion = {
 
 const documents = new Map<string, MatrixDocument>([
   [SUBMISSION, { mime_type: "application/pdf", page_count: 5, name: "Einreichung.pdf" }],
-  [STATEMENT, { mime_type: "application/pdf", page_count: 1, name: "Abrechnung.pdf" }],
+  [STATEMENT, { mime_type: "application/pdf", page_count: 2, name: "Abrechnung.pdf" }],
   [
     SECOND_SUBMISSION,
     { mime_type: "application/pdf", page_count: 9, name: "Einreichung-Dezember.pdf" },
@@ -241,6 +307,45 @@ const documents = new Map<string, MatrixDocument>([
   ],
 ]);
 
+const at = (page: number, box: [number, number, number, number]) => ({
+  locations: [{ page_number: page, box }],
+});
+
+/** Fundstellen je Dokument (Worker-Format `field_evidence`). */
+const EVIDENCE: Record<string, Record<string, unknown>> = {
+  [SUBMISSION]: { "items.1.billed_minor": at(3, [0.1, 0.2, 0.3, 0.25]) },
+  [STATEMENT]: {
+    "items.1.billed_minor": at(1, [0.5, 0.3, 0.7, 0.33]),
+    "items.1.approved_minor": at(1, [0.5, 0.4, 0.7, 0.43]),
+    "items.1.deductible_minor": at(2, [0.5, 0.1, 0.7, 0.13]),
+    reimbursed_minor: at(2, [0.6, 0.8, 0.8, 0.83]),
+  },
+};
+
+/** Spalten bei allen sichtbaren Gruppen. */
+const COLUMN = {
+  receipt: 2,
+  statement: 3,
+  bank: 4,
+  billed: 5,
+  covered: 6,
+  deductible: 7,
+  approved: 8,
+  received: 11,
+  deduction: 10,
+  receipt_statement: 12,
+  covered_check: 13,
+  bank_check: 14,
+};
+
+beforeAll(() => {
+  // jsdom kennt keine Object-URLs; ohne sie lädt keine Seite und keine Markierung.
+  Object.assign(URL, { createObjectURL: vi.fn(() => "blob:seite"), revokeObjectURL: vi.fn() });
+});
+
+beforeEach(() => window.localStorage.clear());
+afterEach(() => window.localStorage.clear());
+
 function setup(overrides: Partial<Parameters<typeof ReimbursementMatrix>[0]> = {}) {
   const props = {
     overview,
@@ -248,18 +353,12 @@ function setup(overrides: Partial<Parameters<typeof ReimbursementMatrix>[0]> = {
     suggestions: [suggestion],
     formatDate: (value: string) => value.slice(0, 10).split("-").reverse().join("."),
     loadPage: vi.fn(() => Promise.resolve(new Blob(["png"], { type: "image/png" }))),
-    loadEvidence: vi.fn(() =>
-      Promise.resolve({
-        "items.1.billed_minor": {
-          locations: [
-            { page_number: 3, box: [0.1, 0.2, 0.3, 0.25] as [number, number, number, number] },
-          ],
-        },
-      }),
-    ),
+    loadEvidence: vi.fn((documentId: string) => Promise.resolve(EVIDENCE[documentId] ?? {})),
     onReview: vi.fn(() => Promise.resolve()),
+    onCheckReview: vi.fn(() => Promise.resolve()),
     onAccept: vi.fn(() => Promise.resolve()),
     onReject: vi.fn(() => Promise.resolve()),
+    onRegroup: vi.fn(() => Promise.resolve()),
     ...overrides,
   };
   // Die Buchungen verlinken auf /buchungen, das braucht einen Router.
@@ -278,10 +377,9 @@ function rowOf(label: string): HTMLElement {
   return row;
 }
 
-/** Die Abzug-Zelle einer Zeile (achte Spalte). */
-function deductionCell(label: string): HTMLElement {
-  const cell = within(rowOf(label)).getAllByRole("cell")[7];
-  if (!cell) throw new Error(`Abzug von ${label} fehlt`);
+function cellOf(label: string, column: number): HTMLElement {
+  const cell = within(rowOf(label)).getAllByRole("cell")[column];
+  if (!cell) throw new Error(`Spalte ${column} von ${label} fehlt`);
   return cell;
 }
 
@@ -291,115 +389,558 @@ function footer(): HTMLElement {
   return row;
 }
 
-/** Ein Feld der Kopfzahlen (Begriff samt Werten). */
 function total(term: string): HTMLElement {
   const box = screen.getByText(term, { selector: "dt" }).parentElement;
   if (!box) throw new Error(`Kopfzahl ${term} fehlt`);
   return box;
 }
 
-function documentsOf(detail: HTMLElement) {
-  return within(within(detail).getByRole("region", { name: "Dokumente zu diesem Beleg" }));
+function detailOf(label: string): HTMLElement {
+  return screen.getByRole("complementary", { name: `Prüfung: ${label}` });
 }
 
-function entry(detail: HTMLElement, title: string): HTMLElement {
-  const item = documentsOf(detail).getByText(title, { selector: "strong" }).closest("li");
-  if (!item) throw new Error(`Eintrag ${title} fehlt`);
-  return item;
+function pointHeading(detail: HTMLElement): HTMLElement {
+  return within(within(detail).getByRole("region", { name: "Prüfpunkt im Fall" })).getByRole(
+    "heading",
+  );
 }
 
 describe("ReimbursementMatrix", () => {
-  it("zeigt je Beleg eine Zeile mit Quote, Abzug und Stand", () => {
+  it("zeigt Spaltengruppen mit zweizeiligem Kopf", () => {
     setup();
-    expect(screen.getByText("Einreichung 10000042 vom 02.12.2026")).toBeInTheDocument();
-    expect(screen.getByText("Einreichung 10000043 vom 04.12.2026")).toBeInTheDocument();
-    expect(screen.getByText("1 von 6 geprüft")).toBeInTheDocument();
-
-    const partial = within(rowOf("Praxis Beispiel"));
-    expect(partial.getByText("80 %")).toBeInTheDocument();
-    expect(partial.getByText("80 % erstattet")).toBeInTheDocument();
-    expect(partial.getByText(/Kind Beispiel/)).toBeInTheDocument();
-    expect(partial.getByText(/-20,00/)).toBeInTheDocument();
-
-    expect(
-      within(rowOf("Muster-Apotheke (Kopie)")).getByText("doppelt eingereicht"),
-    ).toBeInTheDocument();
-    expect(within(rowOf("Muster-Apotheke")).getByText("automatisch")).toHaveAttribute(
+    for (const group of ["Nachweise", "Werte", "Prüfungen"]) {
+      expect(screen.getByRole("columnheader", { name: group })).toHaveAttribute(
+        "scope",
+        "colgroup",
+      );
+    }
+    for (const column of ["Beleg", "Abrechnung", "Angefragt", "Abzug", "Auf Konto"]) {
+      expect(screen.getByRole("columnheader", { name: column })).toBeInTheDocument();
+    }
+    // „Konto“ zweimal: Nachweis (Buchung) und Prüfung (Konto = Erstattung).
+    expect(screen.getAllByRole("columnheader", { name: "Konto" })).toHaveLength(2);
+    expect(screen.getByRole("columnheader", { name: "Beleg = Abr." })).toHaveAttribute(
       "title",
-      "Betrag gleich, 3 Tage nach Eingang",
+      "Beleg = Abrechnung",
     );
-    expect(within(rowOf("Sanitätshaus Muster")).getByText("Zuordnung offen")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Voll übernommen" })).toBeInTheDocument();
+    expect(screen.getByText("Einreichung 10000042 vom 02.12.2026")).toBeInTheDocument();
+  });
+
+  it("blendet Spaltengruppen um und merkt sich die Wahl", async () => {
+    const user = userEvent.setup();
+    setup();
+    const columns = within(screen.getByRole("group", { name: "Spalten" }));
+    await user.click(columns.getByRole("button", { name: "Nachweise" }));
+    expect(columns.getByRole("button", { name: "Nachweise" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.queryByRole("columnheader", { name: "Nachweise" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Beleg S. 2" })).not.toBeInTheDocument();
+    expect(
+      JSON.parse(window.localStorage.getItem("finanzplaner:web:pruefmatrix-spalten") ?? "{}"),
+    ).toMatchObject({ proofs: false, values: true, checks: true });
+
+    // Mit offener Detailansicht sind die Werte zunächst aus, damit die Prüfungen Platz haben.
+    await user.click(rowOf("Praxis Beispiel"));
+    expect(screen.queryByRole("columnheader", { name: "Angefragt" })).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Prüfungen" })).toBeInTheDocument();
+    await user.click(columns.getByRole("button", { name: "Werte" }));
+    expect(screen.getByRole("columnheader", { name: "Angefragt" })).toBeInTheDocument();
+    await user.click(
+      within(detailOf("Praxis Beispiel")).getByRole("button", { name: "Ansicht schließen" }),
+    );
+    expect(screen.getByRole("columnheader", { name: "Angefragt" })).toBeInTheDocument();
+    await user.click(columns.getByRole("button", { name: "Werte" }));
+    expect(screen.queryByRole("columnheader", { name: "Angefragt" })).not.toBeInTheDocument();
+  });
+
+  it("liest die gemerkte Spaltenwahl", () => {
+    window.localStorage.setItem(
+      "finanzplaner:web:pruefmatrix-spalten",
+      JSON.stringify({ checks: false, values: "kaputt" }),
+    );
+    setup();
+    expect(screen.queryByRole("columnheader", { name: "Prüfungen" })).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Werte" })).toBeInTheDocument();
+  });
+
+  it("zeigt Nachweise als Dokument-Rollen: vorhanden, fehlt oder trifft nicht zu", () => {
+    setup();
+    const cut = within(rowOf("Zahnarztpraxis Muster"));
+    expect(cut.getByRole("button", { name: "Beleg S. 2–6" })).toBeInTheDocument();
+    expect(cut.getByRole("button", { name: "Abrechnung Nr. …003" })).toHaveAttribute(
+      "title",
+      expect.stringContaining("Leistungsabrechnung Nr. 26 12 00003 vom 07.12.2026"),
+    );
+    expect(cut.getByRole("button", { name: "Konto 08.12.2026 +1" })).toBeInTheDocument();
+    expect(cut.getByText("Zusammengefasst: gleiche Rechnungsnummer")).toBeInTheDocument();
+
+    // Wartet auf die Abrechnung: sie fehlt (gestrichelt), das Konto trifft noch nicht zu.
+    const waiting = cellOf("Sanitätshaus Muster", COLUMN.statement);
+    expect(within(waiting).getByText("fehlt")).toHaveAttribute(
+      "title",
+      "Noch keine Leistungsabrechnung zu diesem Beleg.",
+    );
+    expect(cellOf("Sanitätshaus Muster", COLUMN.bank)).toHaveTextContent("–");
+    expect(cellOf("Sanitätshaus Muster", COLUMN.bank)).not.toHaveTextContent("0");
+    // Erstattet, aber kein Eingang: fehlt. Nur Selbstbehalt: kein Eingang zu erwarten.
+    expect(within(cellOf("Praxis Beispiel", COLUMN.bank)).getByText("fehlt")).toBeInTheDocument();
+    expect(cellOf("Apotheke am Markt", COLUMN.bank)).toHaveTextContent(/^–/);
+    expect(
+      within(cellOf("Muster-Apotheke (Kopie)", COLUMN.statement)).queryByText("fehlt"),
+    ).toBeNull();
+  });
+
+  it("zeigt „kein Beleg“ für einen Fall ohne Einreichung", () => {
+    const without = structuredClone(overview);
+    without.submissions.push(
+      submission({
+        document_id: null,
+        reference: null,
+        submitted_on: null,
+        receipts: [
+          receipt({
+            document_id: null,
+            page_number: null,
+            case_id: "case-plain",
+            label: "Klinik Beispiel",
+            status: "waiting",
+            approved_minor: 0,
+            checks: checks("case-plain", ["na", "open", "open"]),
+          }),
+        ],
+      }),
+    );
+    setup({ overview: without });
+    expect(screen.getByText("Ohne Einreichung")).toBeInTheDocument();
+    expect(cellOf("Klinik Beispiel", COLUMN.receipt)).toHaveTextContent("kein Beleg");
+    expect(
+      within(cellOf("Klinik Beispiel", COLUMN.statement)).getByText("fehlt"),
+    ).toBeInTheDocument();
+  });
+
+  it("öffnet aus einem Nachweis das Dokument", async () => {
+    const user = userEvent.setup();
+    const props = setup();
+    await user.click(
+      within(rowOf("Zahnarztpraxis Muster")).getByRole("button", { name: "Abrechnung Nr. …003" }),
+    );
+    const sources = within(
+      within(detailOf("Zahnarztpraxis Muster")).getByRole("group", { name: "Quellen" }),
+    );
+    expect(sources.getByRole("button", { name: "Abrechnung Nr. …003" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(sources.getByRole("button", { name: "Beleg S. 2–6" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    await waitFor(() => expect(props.loadPage).toHaveBeenCalledWith(SECOND_STATEMENT, 1));
+    expect(props.onCheckReview).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("checkbox", { name: "Zahnarztpraxis Muster: Fall abgeschlossen" }),
+    ).not.toBeChecked();
+
+    // Konto: der Kontoeingang statt einer Seite, mit Link je Buchung.
+    await user.click(sources.getByRole("button", { name: "Konto 08.12.2026 +1" }));
+    const bank = within(screen.getByRole("region", { name: "Kontoeingang" }));
+    expect(
+      bank
+        .getAllByRole("link", { name: /^Buchung öffnen/ })
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(["/buchungen?transaction_id=tx-2", "/buchungen?transaction_id=tx-3"]);
+  });
+
+  it("zeigt zu einem Wert genau seine Fundstelle", async () => {
+    const user = userEvent.setup();
+    const props = setup();
+    // Erstattet: Position 1 der Abrechnung, Seite 1, markiert.
+    await user.click(within(cellOf("Praxis Beispiel", COLUMN.approved)).getByRole("button"));
+    const detail = detailOf("Praxis Beispiel");
+    expect(props.loadEvidence).toHaveBeenCalledWith(STATEMENT);
+    expect(await within(detail).findByLabelText("Erstattet im Original")).toBeInTheDocument();
+    expect(props.loadPage).toHaveBeenCalledWith(STATEMENT, 1);
+    expect(
+      within(detail).getByRole("img", { name: "Abrechnung.pdf, Seite 1" }),
+    ).toBeInTheDocument();
+
+    // Werte sind bei offener Detailansicht aus: einblenden, dann Selbstbehalt (Seite 2).
+    await user.click(
+      within(screen.getByRole("group", { name: "Spalten" })).getByRole("button", { name: "Werte" }),
+    );
+    await user.click(within(cellOf("Praxis Beispiel", COLUMN.deductible)).getByRole("button"));
+    expect(await within(detail).findByLabelText("Selbstbehalt im Original")).toBeInTheDocument();
+    expect(
+      within(detail).getByRole("img", { name: "Abrechnung.pdf, Seite 2" }),
+    ).toBeInTheDocument();
+
+    // Angefragt: das Foto der Einreichung, Seite 3.
+    await user.click(within(cellOf("Praxis Beispiel", COLUMN.billed)).getByRole("button"));
+    expect(await within(detail).findByLabelText("Angefragt im Original")).toBeInTheDocument();
+    expect(
+      within(detail).getByRole("img", { name: "Einreichung.pdf, Seite 3" }),
+    ).toBeInTheDocument();
+  });
+
+  it("nimmt bei flacher Abrechnung die Felder des ganzen Dokuments", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(within(cellOf("Muster-Apotheke", COLUMN.approved)).getByRole("button"));
+    const detail = detailOf("Muster-Apotheke");
+    expect(await within(detail).findByLabelText("Erstattet im Original")).toBeInTheDocument();
+    expect(
+      within(detail).getByRole("img", { name: "Abrechnung.pdf, Seite 2" }),
+    ).toBeInTheDocument();
+  });
+
+  it("führt von „Auf Konto“ zum Kontoeingang", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(within(cellOf("Muster-Apotheke", COLUMN.received)).getByRole("button"));
+    const bank = within(screen.getByRole("region", { name: "Kontoeingang" }));
+    expect(
+      bank.getByText("08.12.2026 · Krankenversicherung Beispiel · 100,00 €"),
+    ).toBeInTheDocument();
+    expect(bank.getByRole("link", { name: /^Buchung öffnen/ })).toHaveAttribute(
+      "href",
+      "/buchungen?transaction_id=tx-1",
+    );
+  });
+
+  it("zeigt je Prüfpunkt Regel und Urteil getrennt", () => {
+    setup();
+    const confirmed = cellOf("Muster-Apotheke", COLUMN.receipt_statement);
+    expect(confirmed).toHaveTextContent("✓ passt · bestätigt");
+
+    const lapsed = within(cellOf("Zahnarztpraxis Muster", COLUMN.receipt_statement));
+    expect(lapsed.getByRole("button")).toHaveAttribute(
+      "title",
+      "Regel receipt_statement für case-cut",
+    );
+    const struck = lapsed.getByText("· Urteil entfällt");
+    expect(struck.tagName).toBe("S");
+    expect(struck).toHaveAttribute("title", expect.stringContaining("Werte haben sich"));
+
+    const found = within(cellOf("Zahnarztpraxis Muster", COLUMN.covered_check));
+    expect(found.getByText("✗ Abweichung")).toBeInTheDocument();
+    expect(found.getByText("· Feststellung")).toHaveClass("is-finding");
+
+    expect(cellOf("Praxis Beispiel", COLUMN.bank_check)).toHaveTextContent("fehlt");
+    expect(within(cellOf("Praxis Beispiel", COLUMN.bank_check)).getByRole("button")).toHaveClass(
+      "is-missing",
+    );
+    expect(
+      within(cellOf("Apotheke am Markt", COLUMN.receipt_statement)).getByRole("button"),
+    ).toHaveClass("is-unreadable");
+    expect(cellOf("Apotheke am Markt", COLUMN.receipt_statement)).toHaveTextContent("nicht lesbar");
+    expect(cellOf("Apotheke am Markt", COLUMN.bank_check)).toHaveTextContent("– trifft nicht zu");
+    expect(cellOf("Sanitätshaus Muster", COLUMN.covered_check)).toHaveTextContent("offen");
+  });
+
+  it("öffnet aus einer Prüf-Zelle die Detailansicht auf diesem Prüfpunkt", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(
+      within(cellOf("Zahnarztpraxis Muster", COLUMN.covered_check)).getByRole("button"),
+    );
+    const detail = detailOf("Zahnarztpraxis Muster");
+    expect(pointHeading(detail)).toHaveTextContent("Voll übernommen");
+    expect(within(detail).getByText(/Regel covered für case-cut/)).toBeInTheDocument();
+    expect(
+      within(detail).getByText(/Feststellung vom 08\.12\.2026 – „Kürzung nachfragen“/),
+    ).toBeInTheDocument();
+    expect(within(detail).getByLabelText(/Prüfvermerk/)).toHaveValue("Kürzung nachfragen");
+  });
+
+  it("vergleicht im Prüfpunkt die beiden Seiten als Ausschnitt", async () => {
+    const user = userEvent.setup();
+    const props = setup();
+    await user.click(rowOf("Praxis Beispiel"));
+    const detail = detailOf("Praxis Beispiel");
+    expect(pointHeading(detail)).toHaveTextContent("Beleg = Abrechnung");
+    expect(within(detail).getByText("Prüfpunkt 1 von 3")).toBeInTheDocument();
+    // Beträge enthalten ein geschütztes Leerzeichen: \s statt " ".
+    const foto = await within(detail).findByRole("button", { name: /^Foto S\. 3: 100,00\s€/ });
+    const statement = await within(detail).findByRole("button", {
+      name: /^Abrechnung S\. 1: 100,00\s€/,
+    });
+    expect(statement).toBeInTheDocument();
+    await waitFor(() => expect(props.loadPage).toHaveBeenCalledWith(STATEMENT, 1));
+
+    // Ein Klick auf den Ausschnitt zeigt die ganze Seite mit Markierung.
+    await user.click(statement);
+    expect(
+      await within(detail).findByLabelText("Angefragt laut Abrechnung im Original"),
+    ).toBeInTheDocument();
+    await user.click(foto);
+    expect(await within(detail).findByLabelText("Angefragt im Original")).toBeInTheDocument();
+
+    // Navigator: nächster Prüfpunkt im selben Fall.
+    await user.click(
+      within(detail).getByRole("button", { name: "Nächster Prüfpunkt: Voll übernommen" }),
+    );
+    expect(pointHeading(detail)).toHaveTextContent("Voll übernommen");
+    await user.click(
+      within(detail).getByRole("button", { name: "Nächster Prüfpunkt: Konto = Erstattung" }),
+    );
+    expect(pointHeading(detail)).toHaveTextContent("Konto = Erstattung");
+    expect(
+      within(detail).getByRole("button", { name: /^Buchung: Betrag unbekannt/ }),
+    ).toHaveTextContent("Noch kein Eingang auf dem Konto gefunden.");
+  });
+
+  it("speichert J und N mit Signatur und springt zum nächsten offenen Prüfpunkt", async () => {
+    const user = userEvent.setup();
+    const props = setup();
+    await user.click(rowOf("Praxis Beispiel"));
+    const detail = detailOf("Praxis Beispiel");
+
+    await user.keyboard("j");
+    expect(props.onCheckReview).toHaveBeenCalledWith("case-partial", [
+      expect.objectContaining({
+        key: "receipt_statement",
+        verdict: "ok",
+        note: null,
+        signature: "sig-case-partial-receipt_statement",
+      }),
+    ]);
+    await waitFor(() => expect(pointHeading(detail)).toHaveTextContent("Voll übernommen"));
+
+    // N ohne Vermerk: nichts gespeichert, der Fokus springt ins Feld.
+    await user.keyboard("n");
+    expect(props.onCheckReview).toHaveBeenCalledTimes(1);
+    const note = within(detail).getByLabelText(/Prüfvermerk \(Pflicht bei Feststellung\)/);
+    expect(note).toHaveFocus();
+    expect(within(detail).getByRole("alert")).toHaveTextContent(/braucht einen Prüfvermerk/);
+    // J im Feld ist ein Buchstabe, kein Urteil.
+    await user.type(note, "Betrag jetzt höher{Enter}");
+    expect(props.onCheckReview).toHaveBeenLastCalledWith("case-partial", [
+      expect.objectContaining({
+        key: "covered",
+        verdict: "finding",
+        note: "Betrag jetzt höher",
+        signature: "sig-case-partial-covered",
+      }),
+    ]);
+    expect(props.onCheckReview).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(pointHeading(detail)).toHaveTextContent("Konto = Erstattung"));
+
+    // Fallübergreifend weiter: Zahnarztpraxis, der verfallene Prüfpunkt.
+    await user.click(within(detail).getByRole("button", { name: "Passt (J)" }));
+    await waitFor(() =>
+      expect(pointHeading(detailOf("Zahnarztpraxis Muster"))).toHaveTextContent(
+        "Beleg = Abrechnung",
+      ),
+    );
+    expect(
+      within(detailOf("Zahnarztpraxis Muster")).getByText(/Urteil entfällt: die Werte/),
+    ).toBeInTheDocument();
+  });
+
+  it("nimmt ein Urteil zurück", async () => {
+    const user = userEvent.setup();
+    const props = setup();
+    await user.click(
+      within(cellOf("Zahnarztpraxis Muster", COLUMN.covered_check)).getByRole("button"),
+    );
+    await user.click(
+      within(detailOf("Zahnarztpraxis Muster")).getByRole("button", {
+        name: "Urteil zurücknehmen",
+      }),
+    );
+    expect(props.onCheckReview).toHaveBeenCalledWith("case-cut", [
+      expect.objectContaining({
+        key: "covered",
+        verdict: null,
+        note: null,
+        signature: "sig-case-cut-covered",
+      }),
+    ]);
+  });
+
+  it("wandert mit ← und → durch die offenen Prüfpunkte, umlaufend", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(rowOf("Praxis Beispiel"));
+    expect(pointHeading(detailOf("Praxis Beispiel"))).toHaveTextContent("Beleg = Abrechnung");
+
+    await user.keyboard("{ArrowRight}{ArrowRight}");
+    expect(pointHeading(detailOf("Praxis Beispiel"))).toHaveTextContent("Konto = Erstattung");
+    await user.keyboard("{ArrowRight}");
+    expect(pointHeading(detailOf("Zahnarztpraxis Muster"))).toHaveTextContent("Beleg = Abrechnung");
+    // Die Feststellung (Voll übernommen) ist beurteilt: weiter zum Konto.
+    await user.keyboard("{ArrowRight}");
+    expect(pointHeading(detailOf("Zahnarztpraxis Muster"))).toHaveTextContent("Konto = Erstattung");
+    await user.keyboard("{ArrowRight}");
+    expect(pointHeading(detailOf("Apotheke am Markt"))).toHaveTextContent("Beleg = Abrechnung");
+    await user.keyboard("{ArrowRight}");
+    expect(pointHeading(detailOf("Praxis Beispiel"))).toHaveTextContent("Beleg = Abrechnung");
+    await user.keyboard("{ArrowLeft}");
+    expect(pointHeading(detailOf("Apotheke am Markt"))).toHaveTextContent("Beleg = Abrechnung");
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+  });
+
+  it("schließt mit „Fall ✓“ die offenen Punkte, ohne die Feststellung zu überschreiben", async () => {
+    const user = userEvent.setup();
+    const props = setup();
+    await user.click(rowOf("Zahnarztpraxis Muster"));
+    await user.click(
+      within(detailOf("Zahnarztpraxis Muster")).getByRole("button", { name: "Fall ✓" }),
+    );
+    expect(props.onCheckReview).toHaveBeenCalledWith(
+      "case-cut",
+      [
+        expect.objectContaining({
+          key: "receipt_statement",
+          verdict: "ok",
+          note: "passt",
+          signature: "sig-case-cut-receipt_statement",
+        }),
+        expect.objectContaining({
+          key: "bank",
+          verdict: "ok",
+          note: null,
+          signature: "sig-case-cut-bank",
+        }),
+      ],
+      { closeCase: true },
+    );
+    expect(props.onReview).not.toHaveBeenCalled();
+    // Weiter zum nächsten offenen Prüfpunkt eines anderen Falls.
+    await waitFor(() => expect(detailOf("Apotheke am Markt")).toBeInTheDocument());
+  });
+
+  it("schließt und öffnet Fälle über die Haken-Spalte", async () => {
+    const user = userEvent.setup();
+    const props = setup();
+    await user.click(screen.getByRole("checkbox", { name: "Praxis Beispiel: Fall abgeschlossen" }));
+    expect(props.onCheckReview).toHaveBeenCalledWith(
+      "case-partial",
+      KEYS.map((key) =>
+        expect.objectContaining({
+          key,
+          verdict: "ok",
+          note: null,
+          signature: `sig-case-partial-${key}`,
+        }),
+      ),
+      { closeCase: true },
+    );
+    await user.click(screen.getByRole("checkbox", { name: "Muster-Apotheke: Fall abgeschlossen" }));
+    expect(props.onReview).toHaveBeenCalledWith("case-paid", false, null);
+  });
+
+  it("zeigt den Fortschritt und filtert nach Prüfstand", async () => {
+    const user = userEvent.setup();
+    setup();
+    expect(screen.getByText("5 von 11 Prüfpunkten beurteilt")).toBeInTheDocument();
+    const filters = within(screen.getByRole("group", { name: "Zeilen filtern" }));
+    expect(filters.getByRole("button", { name: "Alle 6" })).toBeInTheDocument();
+    expect(filters.getByRole("button", { name: "Zu prüfen 3" })).toBeInTheDocument();
+    expect(filters.getByRole("button", { name: "Abweichungen 1" })).toBeInTheDocument();
+    expect(filters.getByRole("button", { name: "Feststellungen 1" })).toBeInTheDocument();
+    expect(filters.getByRole("button", { name: "Ohne Abrechnung 1" })).toBeInTheDocument();
+
+    const labels = () =>
+      within(screen.getByRole("table", { name: "Prüfmatrix" }))
+        .queryAllByText(/./, { selector: "td > strong" })
+        .map((element) => element.textContent);
+    await user.click(filters.getByRole("button", { name: /Zu prüfen/ }));
+    expect(labels()).toEqual(["Praxis Beispiel", "Zahnarztpraxis Muster", "Apotheke am Markt"]);
+    await user.click(filters.getByRole("button", { name: /Abweichungen/ }));
+    expect(labels()).toEqual(["Zahnarztpraxis Muster"]);
+    await user.click(filters.getByRole("button", { name: /Feststellungen/ }));
+    expect(labels()).toEqual(["Zahnarztpraxis Muster"]);
+    await user.click(filters.getByRole("button", { name: /Ohne Abrechnung/ }));
+    expect(labels()).toEqual(["Sanitätshaus Muster"]);
+
+    await user.click(filters.getByRole("button", { name: /Alle/ }));
+    await user.click(screen.getByRole("button", { name: "Nächster offener Prüfpunkt" }));
+    expect(pointHeading(detailOf("Praxis Beispiel"))).toHaveTextContent("Beleg = Abrechnung");
+  });
+
+  it("ordnet die Fotos einer Einreichung von Hand neu zu", async () => {
+    const user = userEvent.setup();
+    const props = setup();
+    await user.click(rowOf("Praxis Beispiel"));
+    const detail = detailOf("Praxis Beispiel");
+    await user.click(within(detail).getByRole("button", { name: "Fotos neu zuordnen" }));
+    const editor = within(within(detail).getByRole("group", { name: "Fotos neu zuordnen" }));
+    const save = editor.getByRole("button", { name: "Zuordnung speichern" });
+    expect(save).toBeDisabled();
+    expect(editor.getByText(/Prüfurteile dieser Belege verfallen/)).toBeInTheDocument();
+
+    const page3 = editor.getByRole("combobox", { name: "Seite 3" });
+    expect(page3).toHaveDisplayValue("Beleg 2 (S. 3)");
+    await user.selectOptions(page3, "Beleg 1 (S. 2)");
+    expect(editor.getByRole("combobox", { name: "Seite 2" })).toHaveDisplayValue(
+      "Beleg 1 (S. 2–3)",
+    );
+    await user.selectOptions(editor.getByRole("combobox", { name: "Seite 5" }), "Neuer Beleg");
+    expect(editor.getByRole("combobox", { name: "Seite 5" })).toHaveDisplayValue("Beleg 5 (S. 5)");
+
+    // „Seite anzeigen“ springt im Betrachter auf diese Seite der Einreichung.
+    await user.click(editor.getByRole("button", { name: "Seite anzeigen (Seite 4)" }));
+    await waitFor(() => expect(props.loadPage).toHaveBeenCalledWith(SUBMISSION, 4));
+
+    await user.click(save);
+    expect(props.onRegroup).toHaveBeenCalledWith(SUBMISSION, [[2, 3], [4], [5]]);
+  });
+
+  it("verweist ohne einzeln gelesene Fotos auf „Neu auswerten“", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(rowOf("Zahnarztpraxis Muster"));
+    const detail = detailOf("Zahnarztpraxis Muster");
+    expect(
+      within(detail).getByText("Zusammengefasst: gleiche Rechnungsnummer"),
+    ).toBeInTheDocument();
+    await user.click(within(detail).getByRole("button", { name: "Fotos neu zuordnen" }));
+    expect(
+      within(detail).getByText("Für eine neue Zuordnung erst ‚Neu auswerten‘ (Dokument öffnen)."),
+    ).toBeInTheDocument();
+    expect(within(detail).queryByRole("combobox")).not.toBeInTheDocument();
   });
 
   it("färbt Selbstbehalt lila und echte Kürzungen rot", () => {
     setup();
-    // Abzug ganz aus dem Selbstbehalt: lila, kein Kürzungsgrund.
-    expect(deductionCell("Praxis Beispiel")).toHaveClass("is-own-share");
-    expect(deductionCell("Praxis Beispiel")).not.toHaveClass("is-negative");
-    expect(deductionCell("Praxis Beispiel")).toHaveAttribute(
-      "title",
-      "Selbstbehalt laut Tarif – kein Kürzungsgrund",
-    );
-    expect(deductionCell("Apotheke am Markt")).toHaveClass("is-own-share");
-    expect(within(rowOf("Apotheke am Markt")).getByText("Selbstbehalt")).toHaveClass("is-own");
-
-    // Mehr als der Selbstbehalt: rot, der Selbstbehalt-Anteil steht im Titel.
-    const cut = deductionCell("Zahnarztpraxis Muster");
+    const own = cellOf("Praxis Beispiel", COLUMN.deduction);
+    expect(own).toHaveClass("is-own-share");
+    expect(own).toHaveAttribute("title", "Selbstbehalt laut Tarif – kein Kürzungsgrund");
+    const cut = cellOf("Zahnarztpraxis Muster", COLUMN.deduction);
     expect(cut).toHaveClass("is-negative");
-    expect(cut).not.toHaveClass("is-own-share");
-    expect(cut).toHaveTextContent(/-80,00/);
     expect(cut.getAttribute("title")).toMatch(
       /^davon 20,00\s€ Selbstbehalt, 60,00\s€ von der Kasse gekürzt$/,
     );
-
-    // Doppelt eingereicht: grau, weder rot noch lila.
-    const duplicate = deductionCell("Muster-Apotheke (Kopie)");
-    expect(duplicate).toHaveClass("is-muted");
-    expect(duplicate).not.toHaveClass("is-negative");
-    expect(duplicate).not.toHaveClass("is-own-share");
-
-    // Summe: rot, solange eine echte Kürzung sichtbar ist.
+    expect(cellOf("Muster-Apotheke (Kopie)", COLUMN.deduction)).toHaveClass("is-muted");
+    expect(within(rowOf("Apotheke am Markt")).getByText("Selbstbehalt")).toHaveClass("is-own");
     const sum = within(footer()).getByText(/-145,00/);
     expect(sum).toHaveClass("is-negative");
     expect(sum.getAttribute("title")).toMatch(/^davon 85,00\s€ Selbstbehalt$/);
+  });
 
+  it("rechnet die Kopfzahlen sichtbar vor und zählt Doppeltes unten nicht mit", () => {
+    setup();
+    expect(total("Angefragt")).toHaveTextContent("477,18 €");
+    expect(total("Angefragt")).toHaveTextContent("ohne einen doppelt eingereichten");
+    expect(within(total("Eigenanteil")).getByText("davon Selbstbehalt 85,00 €")).toHaveClass(
+      "is-own-share",
+    );
+    expect(total("Auf dem Konto")).toHaveTextContent("unterwegs 80,00 €");
     expect(
       screen.getByText(
-        (_content, element) =>
-          element?.tagName === "P" &&
-          element.textContent === "Lila: Selbstbehalt laut Tarif · Rot: von der Kasse gekürzt",
+        "Angefragt 477,18 € = Erstattet 300,00 € + Eigenanteil 145,00 € + noch ohne Abrechnung 32,18 €. 1 doppelt eingereichter Beleg (100,00 €) zählt nicht mit.",
       ),
     ).toBeInTheDocument();
-  });
-
-  it("färbt die Summe lila, wenn nur Selbstbehalt abgezogen ist", async () => {
-    const user = userEvent.setup();
-    setup();
-    await user.type(screen.getByLabelText("Prüfmatrix durchsuchen"), "Apotheke am Markt");
-    const sum = within(footer()).getByText(/-45,00/);
-    expect(sum).toHaveClass("is-own-share");
-    expect(sum).not.toHaveClass("is-negative");
-    expect(sum.getAttribute("title")).toMatch(/^davon 45,00\s€ Selbstbehalt$/);
-  });
-
-  it("filtert auf gekürzte und auf ungeprüfte Zeilen", async () => {
-    const user = userEvent.setup();
-    setup();
-    expect(screen.queryByRole("button", { name: /Mit Abzug/ })).not.toBeInTheDocument();
-    const cut = screen.getByRole("button", { name: /Gekürzt/ });
-    expect(cut).toHaveTextContent("Gekürzt 1");
-
-    await user.click(cut);
-    expect(screen.getByText("Zahnarztpraxis Muster")).toBeInTheDocument();
-    // Selbstbehalt allein und doppelt Eingereichtes sind keine Kürzung.
-    expect(screen.queryByText("Praxis Beispiel")).not.toBeInTheDocument();
-    expect(screen.queryByText("Apotheke am Markt")).not.toBeInTheDocument();
-    expect(screen.queryByText("Muster-Apotheke (Kopie)")).not.toBeInTheDocument();
-    expect(screen.queryByText("Sanitätshaus Muster")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /Nicht geprüft/ }));
-    expect(screen.queryByText("Muster-Apotheke", { selector: "strong" })).not.toBeInTheDocument();
-    expect(screen.getByText("Sanitätshaus Muster")).toBeInTheDocument();
+    const sums = within(footer());
+    expect(sums.getByText("Summe (6 Zeilen)")).toBeInTheDocument();
+    expect(sums.getByTitle("Ohne doppelt eingereichte Belege")).toHaveTextContent("477,18 €");
+    expect(sums.getByText("67 %")).toBeInTheDocument();
   });
 
   it("findet Zeilen auch über den Zahler der Buchung", async () => {
@@ -411,245 +952,7 @@ describe("ReimbursementMatrix", () => {
     expect(screen.queryByText("Praxis Beispiel")).not.toBeInTheDocument();
   });
 
-  it("rechnet die Kopfzahlen sichtbar vor", () => {
-    setup();
-    expect(total("Angefragt")).toHaveTextContent("477,18 €");
-    expect(total("Angefragt")).toHaveTextContent("ohne einen doppelt eingereichten");
-    expect(total("Erstattet")).toHaveTextContent("300,00 €");
-    expect(total("Eigenanteil")).toHaveTextContent("145,00 €");
-    expect(within(total("Eigenanteil")).getByText("davon Selbstbehalt 85,00 €")).toHaveClass(
-      "is-own-share",
-    );
-    expect(total("Noch ohne Abrechnung")).toHaveTextContent("32,18 €");
-    expect(total("Auf dem Konto")).toHaveTextContent("220,00 €");
-    expect(total("Auf dem Konto")).toHaveTextContent("unterwegs 80,00 €");
-    expect(screen.queryByText("Noch offen", { selector: "dt" })).not.toBeInTheDocument();
-
-    expect(
-      screen.getByText(
-        "Angefragt 477,18 € = Erstattet 300,00 € + Eigenanteil 145,00 € + noch ohne Abrechnung 32,18 €. 1 doppelt eingereichter Beleg (100,00 €) zählt nicht mit.",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("nennt unbekannte Beträge und doppelt Eingereichtes in der Rechnung", () => {
-    setup({
-      overview: {
-        ...overview,
-        unknown_amount_count: 2,
-        duplicate_count: 3,
-        duplicate_minor: 30000,
-      },
-    });
-    expect(
-      screen.getByText(
-        /noch ohne Abrechnung 32,18 €\. 2 Belege mit unbekanntem Betrag sind nicht enthalten\. 3 doppelt eingereichte Belege \(300,00 €\) zählen nicht mit\.$/,
-      ),
-    ).toBeInTheDocument();
-    expect(total("Angefragt")).toHaveTextContent("ohne 3 doppelt eingereichte");
-  });
-
-  it("zählt doppelt Eingereichtes in der Fußsumme nicht mit", () => {
-    setup();
-    const sums = within(footer());
-    expect(sums.getByText("Summe (6 Zeilen)")).toBeInTheDocument();
-    // Ohne Filter stimmen Fuß und Kopf überein.
-    expect(sums.getByTitle("Ohne doppelt eingereichte Belege")).toHaveTextContent("477,18 €");
-    expect(total("Angefragt")).toHaveTextContent("477,18 €");
-    // Quote: erstattet 300,00 von entschieden angefragt 445,00, ohne die Kopie.
-    expect(sums.getByText("67 %")).toBeInTheDocument();
-    expect(sums.getByText("220,00 €")).toBeInTheDocument();
-  });
-
-  it("hakt eine Zeile über das Kästchen ab", async () => {
-    const user = userEvent.setup();
-    const props = setup();
-    await user.click(screen.getByRole("checkbox", { name: "Praxis Beispiel geprüft" }));
-    expect(props.onReview).toHaveBeenCalledWith("case-partial", true, null);
-  });
-
-  it("zeigt den Beleg mit Fundstelle daneben und hakt mit Vermerk ab", async () => {
-    const user = userEvent.setup();
-    const props = setup();
-    await user.click(rowOf("Praxis Beispiel"));
-
-    const detail = screen.getByRole("complementary", { name: "Prüfung: Praxis Beispiel" });
-    expect(within(detail).getByRole("button", { name: "Anzeigen: Belegfotos" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await waitFor(() => expect(props.loadPage).toHaveBeenCalledWith(SUBMISSION, 3));
-    expect(props.loadEvidence).toHaveBeenCalledWith(SUBMISSION);
-
-    await user.type(within(detail).getByLabelText("Vermerk"), "Kind, Selbstbehalt passt");
-    await user.click(within(detail).getByRole("button", { name: "Abhaken und weiter" }));
-    expect(props.onReview).toHaveBeenCalledWith("case-partial", true, "Kind, Selbstbehalt passt");
-  });
-
-  it("nennt die Dokumente eines Belegs und was sie belegen", async () => {
-    const user = userEvent.setup();
-    const props = setup();
-    await user.click(rowOf("Zahnarztpraxis Muster"));
-    const detail = screen.getByRole("complementary", { name: "Prüfung: Zahnarztpraxis Muster" });
-    expect(
-      documentsOf(detail).getByRole("heading", { name: "Dokumente zu diesem Beleg" }),
-    ).toBeInTheDocument();
-
-    const photos = entry(detail, "Belegfotos");
-    expect(photos).toHaveTextContent("Einreichung 10000043 vom 04.12.2026, S. 2–6");
-    expect(photos).toHaveTextContent("Einreichung-Dezember.pdf");
-    expect(photos).toHaveTextContent("Belegt: Angefragt 200,00 €");
-
-    const statement = entry(detail, "Leistungsabrechnung");
-    expect(statement).toHaveTextContent("Nr. 26 12 00003 vom 07.12.2026");
-    expect(statement).toHaveTextContent("Abrechnung-Dezember.pdf");
-    expect(statement).toHaveTextContent(
-      "Belegt: Übernommen 140,00 €, Erstattet 120,00 €, Selbstbehalt 20,00 €",
-    );
-    expect(within(statement).getByText("Selbstbehalt 20,00 €")).toHaveClass("is-own-share");
-
-    // Kontoeingänge nach Buchungstag, je mit Link auf die Buchung.
-    const bank = entry(detail, "Kontoeingang");
-    const lines = within(bank).getAllByRole("listitem");
-    expect(lines[0]).toHaveTextContent("08.12.2026 · Krankenversicherung Beispiel · 80,00 €");
-    expect(lines[1]).toHaveTextContent("09.12.2026 · 40,00 €");
-    expect(
-      within(bank)
-        .getAllByRole("link", { name: /^Buchung öffnen/ })
-        .map((link) => link.getAttribute("href")),
-    ).toEqual(["/buchungen?transaction_id=tx-2", "/buchungen?transaction_id=tx-3"]);
-    expect(
-      within(bank).getByRole("link", {
-        name: "Buchung öffnen: Krankenversicherung Beispiel vom 08.12.2026",
-      }),
-    ).toBeInTheDocument();
-    expect(bank).toHaveTextContent("Belegt: Auf Konto 120,00 €");
-
-    // Ein Beleg über mehrere Seiten: Hinweis über dem Betrachter, Start auf der ersten.
-    expect(
-      within(detail).getByText("Dieser Beleg umfasst Seite 2–6 der Einreichung."),
-    ).toBeInTheDocument();
-    await waitFor(() => expect(props.loadPage).toHaveBeenCalledWith(SECOND_SUBMISSION, 2));
-
-    await user.click(within(detail).getByRole("button", { name: "Anzeigen: Leistungsabrechnung" }));
-    expect(
-      within(detail).getByRole("button", { name: "Anzeigen: Leistungsabrechnung" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    expect(within(detail).getByRole("button", { name: "Anzeigen: Belegfotos" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
-    expect(
-      within(detail).queryByText("Dieser Beleg umfasst Seite 2–6 der Einreichung."),
-    ).not.toBeInTheDocument();
-    await waitFor(() => expect(props.loadPage).toHaveBeenCalledWith(SECOND_STATEMENT, 1));
-  });
-
-  it("sagt, welche Dokumente noch fehlen", async () => {
-    const user = userEvent.setup();
-    setup();
-    await user.click(rowOf("Sanitätshaus Muster"));
-    let detail = screen.getByRole("complementary", { name: "Prüfung: Sanitätshaus Muster" });
-    expect(entry(detail, "Leistungsabrechnung")).toHaveTextContent(
-      "Noch keine Leistungsabrechnung zu diesem Beleg.",
-    );
-    expect(
-      within(entry(detail, "Leistungsabrechnung")).queryByRole("button"),
-    ).not.toBeInTheDocument();
-    expect(entry(detail, "Kontoeingang")).toHaveTextContent("Erst nach der Abrechnung.");
-    expect(within(detail).queryByRole("link")).not.toBeInTheDocument();
-
-    await user.click(rowOf("Praxis Beispiel"));
-    detail = screen.getByRole("complementary", { name: "Prüfung: Praxis Beispiel" });
-    expect(entry(detail, "Kontoeingang")).toHaveTextContent(
-      "Noch kein Eingang auf dem Konto gefunden.",
-    );
-  });
-
-  it("öffnet aus den Dokument-Knöpfen der Zeile das passende Dokument", async () => {
-    const user = userEvent.setup();
-    const props = setup();
-    const row = within(rowOf("Zahnarztpraxis Muster"));
-    expect(row.getByRole("button", { name: "Einreichung S. 2–6" })).toBeInTheDocument();
-    expect(row.getByText("Zahnarzt")).toBeInTheDocument();
-    expect(row.queryByText(/Abr\./)).not.toBeInTheDocument();
-
-    await user.click(row.getByRole("button", { name: "Abrechnung 26 12 00003" }));
-    const detail = screen.getByRole("complementary", { name: "Prüfung: Zahnarztpraxis Muster" });
-    expect(
-      within(detail).getByRole("button", { name: "Anzeigen: Leistungsabrechnung" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await waitFor(() => expect(props.loadPage).toHaveBeenCalledWith(SECOND_STATEMENT, 1));
-    // Der Knopf hakt nichts ab.
-    expect(props.onReview).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole("checkbox", { name: "Zahnarztpraxis Muster geprüft" }),
-    ).not.toBeChecked();
-
-    // Konto: die Ansicht bleibt, der Kontoeingang wird hervorgehoben.
-    expect(entry(detail, "Kontoeingang")).not.toHaveClass("is-cued");
-    await user.click(row.getByRole("button", { name: "Konto 08.12.2026 +1" }));
-    expect(entry(detail, "Kontoeingang")).toHaveClass("is-cued");
-    expect(
-      within(detail).getByRole("button", { name: "Anzeigen: Leistungsabrechnung" }),
-    ).toHaveAttribute("aria-pressed", "true");
-
-    await user.click(row.getByRole("button", { name: "Einreichung S. 2–6" }));
-    expect(within(detail).getByRole("button", { name: "Anzeigen: Belegfotos" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await waitFor(() => expect(props.loadPage).toHaveBeenCalledWith(SECOND_SUBMISSION, 2));
-    expect(props.onReview).not.toHaveBeenCalled();
-  });
-
-  it("öffnet über „Konto“ eine noch nicht gewählte Zeile mit ihrem Beleg", async () => {
-    const user = userEvent.setup();
-    setup();
-    await user.click(
-      within(rowOf("Muster-Apotheke")).getByRole("button", { name: "Konto 08.12.2026" }),
-    );
-    const detail = screen.getByRole("complementary", { name: "Prüfung: Muster-Apotheke" });
-    expect(entry(detail, "Kontoeingang")).toHaveClass("is-cued");
-    expect(within(detail).getByRole("button", { name: "Anzeigen: Belegfotos" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(rowOf("Muster-Apotheke")).toHaveAttribute("aria-selected", "true");
-  });
-
-  it("fasst die Seiten eines Belegs zu Bereichen zusammen", () => {
-    const paged: ReimbursementOverview = {
-      ...overview,
-      submissions: [
-        {
-          document_id: SUBMISSION,
-          reference: "10000042",
-          submitted_on: "2026-12-02",
-          billed_minor: 40000,
-          approved_minor: 40000,
-          received_minor: 0,
-          receipts: [
-            receipt({ case_id: "page-1", label: "Praxis Eins", pages: [3] }),
-            receipt({ case_id: "page-2", label: "Klinik Beispiel", pages: [2, 3, 4, 5, 6] }),
-            receipt({ case_id: "page-3", label: "Apotheke am Markt", pages: [2, 4] }),
-            receipt({ case_id: "page-4", label: "Physiotherapie Muster", pages: [5, 2, 3] }),
-            receipt({ case_id: "page-5", label: "Ohne Seitenliste", page_number: 4, pages: [] }),
-          ],
-        },
-      ],
-    };
-    setup({ overview: paged });
-    const chip = (label: string, name: string) =>
-      within(rowOf(label)).getByRole("button", { name });
-    expect(chip("Praxis Eins", "Einreichung S. 3")).toBeInTheDocument();
-    expect(chip("Klinik Beispiel", "Einreichung S. 2–6")).toBeInTheDocument();
-    expect(chip("Apotheke am Markt", "Einreichung S. 2, 4")).toBeInTheDocument();
-    expect(chip("Physiotherapie Muster", "Einreichung S. 2–3, 5")).toBeInTheDocument();
-    expect(chip("Ohne Seitenliste", "Einreichung S. 4")).toBeInTheDocument();
-  });
-
-  it("wandert mit den Pfeiltasten, Tasten auf einem Dokument-Knopf haken nicht ab", async () => {
+  it("wechselt Zeilen mit ↑/↓; Tasten auf einem Knopf schließen keinen Fall", async () => {
     const user = userEvent.setup();
     const props = setup();
     await user.click(rowOf("Muster-Apotheke"));
@@ -658,32 +961,34 @@ describe("ReimbursementMatrix", () => {
     expect(rowOf("Praxis Beispiel")).toHaveFocus();
 
     // Nur die gewählte Zeile nimmt ihre Knöpfe in die Tab-Folge.
-    const chip = within(rowOf("Praxis Beispiel")).getByRole("button", { name: "Einreichung S. 3" });
-    expect(chip).toHaveAttribute("tabindex", "0");
+    const proof = within(rowOf("Praxis Beispiel")).getByRole("button", { name: "Beleg S. 3" });
+    expect(proof).toHaveAttribute("tabindex", "0");
     expect(
-      within(rowOf("Sanitätshaus Muster")).getByRole("button", { name: "Einreichung S. 5" }),
+      within(rowOf("Sanitätshaus Muster")).getByRole("button", { name: "Beleg S. 5" }),
     ).toHaveAttribute("tabindex", "-1");
-
-    chip.focus();
+    proof.focus();
     await user.keyboard(" ");
-    await user.keyboard("{ArrowDown}");
-    expect(props.onReview).not.toHaveBeenCalled();
-    expect(rowOf("Praxis Beispiel")).toHaveAttribute("aria-selected", "true");
+    expect(props.onCheckReview).not.toHaveBeenCalled();
 
+    // Leertaste auf der Zeile: „Fall ✓“.
     rowOf("Praxis Beispiel").focus();
     await user.keyboard(" ");
-    expect(props.onReview).toHaveBeenCalledWith("case-partial", true, null);
+    expect(props.onCheckReview).toHaveBeenCalledWith("case-partial", expect.any(Array), {
+      closeCase: true,
+    });
   });
 
   it("fragt bei offener Zuordnung, ob die Abrechnung passt", async () => {
     const user = userEvent.setup();
     const props = setup();
     await user.click(rowOf("Sanitätshaus Muster"));
-    const detail = screen.getByRole("complementary", { name: "Prüfung: Sanitätshaus Muster" });
+    const detail = detailOf("Sanitätshaus Muster");
     expect(
       within(detail).getByText(/Leistungsabrechnung 26 12 00002 vom 07.12.2026/),
     ).toBeInTheDocument();
-
+    // Nur offene Regeln: kein Urteil nötig.
+    expect(within(detail).queryByRole("button", { name: "Passt (J)" })).not.toBeInTheDocument();
+    expect(within(detail).getByText(/Noch nicht prüfbar/)).toBeInTheDocument();
     await user.click(within(detail).getByRole("button", { name: "Passt" }));
     expect(props.onAccept).toHaveBeenCalledWith({
       kind: "link",
@@ -709,26 +1014,35 @@ describe("ReimbursementMatrix", () => {
     const onUnlink = vi.fn(() => Promise.resolve());
     setup({ overview: linked, onUnlink });
     await user.click(rowOf("Muster-Apotheke"));
-    const detail = screen.getByRole("complementary", { name: "Prüfung: Muster-Apotheke" });
+    const detail = detailOf("Muster-Apotheke");
 
     await user.click(within(detail).getByRole("button", { name: "Zuordnung lösen" }));
     expect(onUnlink).not.toHaveBeenCalled();
     expect(within(detail).getByText(/Leistungsabrechnung 26 12 00001 lösen\?/)).toBeInTheDocument();
     await user.click(within(detail).getByRole("button", { name: "Lösen" }));
     expect(onUnlink).toHaveBeenCalledWith({ document_id: STATEMENT, item_index: -1 });
-    await waitFor(() =>
-      expect(within(detail).getByRole("button", { name: "Zuordnung lösen" })).toBeInTheDocument(),
-    );
   });
 
   it("bietet Lösen nur an, wo eine Abrechnung zugeordnet ist", async () => {
     const user = userEvent.setup();
     setup({ onUnlink: vi.fn(() => Promise.resolve()) });
-    await user.click(rowOf("Praxis Beispiel"));
-    const detail = screen.getByRole("complementary", { name: "Prüfung: Praxis Beispiel" });
+    await user.click(rowOf("Sanitätshaus Muster"));
     expect(
-      within(detail).queryByRole("button", { name: "Zuordnung lösen" }),
+      within(detailOf("Sanitätshaus Muster")).queryByRole("button", { name: "Zuordnung lösen" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("speichert den Vermerk zum Fall und öffnet den Vorgang", async () => {
+    const user = userEvent.setup();
+    const onOpenCase = vi.fn();
+    const props = setup({ onOpenCase });
+    await user.click(rowOf("Praxis Beispiel"));
+    const detail = detailOf("Praxis Beispiel");
+    await user.type(within(detail).getByLabelText("Vermerk zum Fall"), "Kind, Selbstbehalt passt");
+    await user.click(within(detail).getByRole("button", { name: "Nur Vermerk speichern" }));
+    expect(props.onReview).toHaveBeenCalledWith("case-partial", false, "Kind, Selbstbehalt passt");
+    await user.click(within(detail).getByRole("button", { name: "Vorgang öffnen" }));
+    expect(onOpenCase).toHaveBeenCalledWith("case-partial");
   });
 
   it("bietet kein Alles-übernehmen an", () => {

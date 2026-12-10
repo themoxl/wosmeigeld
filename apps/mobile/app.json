@@ -2,7 +2,7 @@
   "expo": {
     "name": "Finanzplaner",
     "slug": "finanzplaner-mobile",
-    "version": "0.11.1",
+    "version": "0.12.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "finanzplaner",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.finanzplaner.app",
-      "versionCode": 17,
+      "versionCode": 18,
       "adaptiveIcon": {
         "backgroundColor": "#100E20",
         "foregroundImage": "./assets/images/icon.png",

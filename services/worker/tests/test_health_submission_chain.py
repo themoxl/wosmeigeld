@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import fitz
+from app.services.receipt_grouping import receipt_groups
 
 from worker.health_documents.processor import (
     _apply_receipt_vision,
@@ -17,7 +18,6 @@ from worker.health_documents.processor import (
     _deterministic_fields,
     _page_roles,
     _read_receipts_visually,
-    _receipt_groups,
     _semantic_fingerprint,
     _validated_fields,
 )
@@ -321,7 +321,7 @@ _RECHNUNG_SEITE_2 = (
 
 def _receipts(*pages: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     content = _marked(_BLATT, *pages)
-    return _receipt_groups(_deterministic_fields(content)["items"], _page_roles(content))
+    return receipt_groups(_deterministic_fields(content)["items"], _page_roles(content))
 
 
 def test_rezept_und_apothekenquittung_sind_ein_beleg() -> None:
@@ -374,7 +374,7 @@ def _photo(page: int, **values: Any) -> dict[str, Any]:
 def test_verschieden_gelesener_betrag_derselben_quittung_gilt_vom_ersten_foto() -> None:
     # Rechnung und zweimal dasselbe Rezept mit Apothekenaufdruck: die
     # Texterkennung liest die Zahl auf jedem Foto etwas anders.
-    receipts, _notes = _receipt_groups([
+    receipts, _notes = receipt_groups([
         _photo(2, provider_name="Muster-Apotheke", invoice_number="2600001",
                invoice_date="2026-01-30", billed_minor=8740, receipt_kind="pharmacy"),
         _photo(3, provider_name="Muster Apotheke", invoice_number="40400027",
@@ -389,7 +389,7 @@ def test_verschieden_gelesener_betrag_derselben_quittung_gilt_vom_ersten_foto() 
 
 
 def test_betrag_auf_mehreren_fotos_ist_die_summe_der_rechnung() -> None:
-    receipts, _notes = _receipt_groups([
+    receipts, _notes = receipt_groups([
         _photo(2, provider_name="Zahnarztpraxis Beispiel", invoice_number="4711-0815",
                receipt_kind="dentist", person_name="Kind Beispiel"),
         _photo(3, provider_name="Zahnarztpraxis Beispiel", invoice_number="4711-0815",
@@ -411,7 +411,7 @@ def test_betrag_auf_mehreren_fotos_ist_die_summe_der_rechnung() -> None:
 
 
 def test_aktenzeichen_statt_aussteller_wird_ersetzt() -> None:
-    receipts, _notes = _receipt_groups([
+    receipts, _notes = receipt_groups([
         _photo(2, provider_name="Praxis Beispiel", invoice_number="1111/2222/0003",
                billed_minor=18000, receipt_kind="doctor"),
         _photo(3, provider_name="1111/2222/0003 01.02.26/abc/0",
@@ -423,7 +423,7 @@ def test_aktenzeichen_statt_aussteller_wird_ersetzt() -> None:
 
 
 def test_arztblatt_ohne_betrag_vor_der_apotheke_ist_ihr_rezept() -> None:
-    receipts, notes = _receipt_groups([
+    receipts, notes = receipt_groups([
         _photo(2, provider_name="Praxis Beispiel", billed_minor=8000,
                invoice_number="R-1001", receipt_kind="doctor"),
         _photo(3, provider_name="Dr. med. Erika Muster", receipt_kind="doctor"),
@@ -436,7 +436,7 @@ def test_arztblatt_ohne_betrag_vor_der_apotheke_ist_ihr_rezept() -> None:
 
 
 def test_gleicher_aussteller_mit_zwei_nummern_bleibt_zwei_belege() -> None:
-    receipts, _notes = _receipt_groups([
+    receipts, _notes = receipt_groups([
         _photo(2, provider_name="Praxis Beispiel", invoice_number="R-1001",
                billed_minor=8000, invoice_date="2026-01-10"),
         _photo(3, provider_name="Praxis Beispiel", invoice_number="R-1002",
@@ -450,7 +450,7 @@ def test_gleicher_aussteller_mit_zwei_nummern_bleibt_zwei_belege() -> None:
 
 
 def test_zwei_filialen_einer_kette_mit_eigenen_betraegen_bleiben_zwei_belege() -> None:
-    receipts, _notes = _receipt_groups([
+    receipts, _notes = receipt_groups([
         _photo(2, provider_name="Muster-Apotheke am Markt", billed_minor=3218,
                invoice_date="2026-11-28", receipt_kind="pharmacy"),
         _photo(3, provider_name="Muster-Apotheke Bahnhof", billed_minor=1840,
@@ -469,15 +469,15 @@ def test_rezeptrolle_aus_der_bildlesung_ordnet_das_rezept_der_quittung_zu() -> N
                receipt_kind="doctor"),
     ]
 
-    assert len(_receipt_groups(photos, {})[0]) == 2
-    receipts, notes = _receipt_groups(photos, {3: "prescription"})
+    assert len(receipt_groups(photos, {})[0]) == 2
+    receipts, notes = receipt_groups(photos, {3: "prescription"})
     assert [receipt["pages"] for receipt in receipts] == [[2, 3]]
     assert receipts[0]["billed_minor"] == 15840
     assert notes[0]["reasons"] == ["Rezept zur Quittung"]
 
 
 def test_rezept_neben_einer_arztrechnung_bleibt_ein_eigener_beleg() -> None:
-    receipts, _notes = _receipt_groups([
+    receipts, _notes = receipt_groups([
         _photo(2, provider_name="Praxis Beispiel", billed_minor=8000,
                invoice_number="R-1001", receipt_kind="doctor"),
         # Rezept mit Apothekenaufdruck: ein anderer Kauf als der Arztbesuch.
@@ -491,7 +491,7 @@ def test_rezept_neben_einer_arztrechnung_bleibt_ein_eigener_beleg() -> None:
 def test_ein_dokument_laut_blatt_behaelt_alle_seiten() -> None:
     blatt = _BLATT.replace("Dokumente: 2", "Dokumente: 1")
     content = _marked(blatt, _PRAXIS, "Anlage zur Rechnung\n")
-    receipts, notes = _receipt_groups(_deterministic_fields(content)["items"],
+    receipts, notes = receipt_groups(_deterministic_fields(content)["items"],
                                       _page_roles(content))
 
     assert [receipt["pages"] for receipt in receipts] == [[2, 3]]

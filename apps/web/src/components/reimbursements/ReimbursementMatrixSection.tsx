@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useFormatDate } from "../../hooks/useProfile";
 import {
   acceptReimbursementSuggestions,
@@ -12,18 +12,30 @@ import {
   reimbursementErrorMessage,
   reimbursementOverviewQueryKey,
   reimbursementSuggestionsQueryKey,
+  regroupReimbursementReceipts,
   rejectReimbursementSuggestion,
   revertReimbursementAuto,
+  setReimbursementCaseChecks,
   setReimbursementCaseReview,
+  type CheckReviewInput,
   type SuggestionDecision,
   type SuggestionReject,
 } from "../../lib/reimbursementsApi";
 import type { ReimbursementDocumentView } from "../../pages/ReimbursementsPage";
-import { ReimbursementMatrix, type MatrixDocument, type StatementRef } from "./ReimbursementMatrix";
+import {
+  ReimbursementMatrix,
+  type CheckReviewOptions,
+  type MatrixDocument,
+  type StatementRef,
+} from "./ReimbursementMatrix";
+
+/** Die Kette legt die Belege nach einer Neuzuordnung im Worker neu an: dann noch einmal laden. */
+const REGROUP_REFRESH_MS = 3000;
 
 /**
- * Datenanbindung der Prüfmatrix: Übersicht und Vorschläge laden, Abhaken und
- * Zuordnen schreiben, danach alle abhängigen Abfragen auffrischen.
+ * Datenanbindung der Prüfmatrix: Übersicht und Vorschläge laden, Urteile,
+ * Abschlüsse und Zuordnungen schreiben, danach alle abhängigen Abfragen
+ * auffrischen.
  */
 export function ReimbursementMatrixSection({
   token,
@@ -84,8 +96,29 @@ export function ReimbursementMatrixSection({
       queryClient.invalidateQueries({ queryKey: ["reimbursement-summary", householdId] }),
     ]).then(() => undefined);
 
+  // Nachladen nach einer Neuzuordnung; beim Verlassen nicht mehr.
+  const refreshTimers = useRef<number[]>([]);
+  useEffect(() => {
+    const timers = refreshTimers.current;
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, []);
+
   const review = (caseId: string, checked: boolean, note: string | null) =>
     setReimbursementCaseReview(token, householdId, caseId, { checked, note }).then(refresh);
+  const checkReview = (
+    caseId: string,
+    reviews: CheckReviewInput[],
+    options: CheckReviewOptions = {},
+  ) =>
+    setReimbursementCaseChecks(token, householdId, caseId, {
+      reviews,
+      ...(options.closeCase ? { close_case: true } : {}),
+    }).then(refresh);
+  const regroup = async (documentId: string, groups: number[][]) => {
+    await regroupReimbursementReceipts(token, householdId, documentId, groups);
+    await refresh();
+    refreshTimers.current.push(window.setTimeout(() => void refresh(), REGROUP_REFRESH_MS));
+  };
   const accept = async (decision: SuggestionDecision) => {
     const result = await acceptReimbursementSuggestions(token, householdId, [decision]);
     const [failure] = result.failed;
@@ -132,6 +165,8 @@ export function ReimbursementMatrixSection({
       loadPage={loadPage}
       loadEvidence={loadEvidence}
       onReview={review}
+      onCheckReview={checkReview}
+      onRegroup={regroup}
       onAccept={accept}
       onReject={reject}
       onUnlink={unlink}

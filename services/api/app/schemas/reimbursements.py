@@ -714,6 +714,53 @@ class OverviewBooking(BaseModel):
     payee: str | None = None
 
 
+CheckKey = Literal["receipt_statement", "covered", "bank"]
+CheckStatus = Literal["passed", "deviation", "open", "missing", "unreadable", "na"]
+
+
+class OverviewCheckReview(BaseModel):
+    """Dein Urteil zu einem Pruefpunkt; `lapsed`: die Werte haben sich seither geaendert."""
+
+    verdict: Literal["ok", "finding"]
+    note: str | None = None
+    reviewed_at: datetime
+    lapsed: bool = False
+
+
+class OverviewCheck(BaseModel):
+    """Ein Pruefpunkt einer Zeile: Ergebnis der Regel und, getrennt, dein Urteil.
+
+    receipt_statement: Betrag laut Belegfotos = Rechnungsbetrag laut Abrechnung.
+    covered: uebernommen = angefragt (Abzug nur durch den Selbstbehalt).
+    bank: auf dem Konto = erstattet.
+    """
+
+    key: CheckKey
+    status: CheckStatus
+    expected_minor: int | None = None
+    actual_minor: int | None = None
+    detail: str = ""
+    # Fingerabdruck der Werte; ein Urteil gilt nur fuer diese Werte.
+    signature: str = ""
+    review: OverviewCheckReview | None = None
+
+
+class CheckReviewInput(BaseModel):
+    key: CheckKey
+    # None: Urteil zuruecknehmen.
+    verdict: Literal["ok", "finding"] | None
+    note: str | None = Field(default=None, max_length=1000)
+    rule_status: CheckStatus | None = None
+    signature: str = Field(max_length=300)
+
+
+class CaseChecksUpdate(BaseModel):
+    """Urteile zu Pruefpunkten eines Belegs; close_case hakt den Fall zugleich ab."""
+
+    reviews: list[CheckReviewInput] = Field(min_length=1, max_length=3)
+    close_case: bool = False
+
+
 class OverviewReceipt(BaseModel):
     """Ein Beleg einer Einreichung (oder ein Vorgang ohne Einreichung) und sein Stand."""
 
@@ -742,6 +789,13 @@ class OverviewReceipt(BaseModel):
     statement_date: date | None = None
     # Die Kontoeingaenge zur Erstattung - der dritte Nachweis neben Beleg und Abrechnung.
     bookings: list[OverviewBooking] = Field(default_factory=list)
+    # Warum die Fotos ein Beleg sind ("gleiche Rechnungsnummer", "von Hand zugeordnet").
+    grouping: list[str] = Field(default_factory=list)
+    # Betrag laut Belegfotos und Rechnungsbetrag laut Abrechnung - die beiden
+    # Seiten der Pruefung "Beleg = Abrechnung".
+    read_billed_minor: int | None = None
+    statement_billed_minor: int | None = None
+    checks: list[OverviewCheck] = Field(default_factory=list)
     submitted_on: date | None = None
     submission_reference: str | None = None
     reviewed_at: datetime | None = None
@@ -758,6 +812,22 @@ class OverviewSubmission(BaseModel):
     billed_minor: int = 0
     approved_minor: int = 0
     received_minor: int = 0
+    # Alle Belegfotos (Seiten) der Einreichung und ob sie sich von Hand neu
+    # zuordnen lassen - dafuer braucht es die Lesung je Foto (Auslese 2.3).
+    photo_pages: list[int] = Field(default_factory=list)
+    regroupable: bool = False
+    grouped_by_hand: bool = False
+
+
+class ReceiptRegroup(BaseModel):
+    """Die Seiten einer Einreichung je Beleg, von Hand zugeordnet."""
+
+    groups: list[list[Annotated[int, Field(ge=2, le=250)]]] = Field(
+        min_length=1, max_length=200)
+
+
+class ReceiptRegroupResult(BaseModel):
+    receipts: int
 
 
 class PatientHint(BaseModel):

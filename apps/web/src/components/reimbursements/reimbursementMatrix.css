@@ -8,6 +8,8 @@
   --reimbursement-own-share-muted: color-mix(in srgb, #8b5ca8 18%, var(--color-surface));
 
   display: grid;
+  /* Die breite Tabelle scrollt in ihrem Rahmen, statt die Seite zu verbreitern. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 
@@ -125,14 +127,20 @@
   max-width: 22rem;
 }
 
-.reimbursement-matrix-filters {
+.reimbursement-matrix-filters,
+.reimbursement-matrix-columns {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
 }
 
+.reimbursement-matrix-columns {
+  margin-left: auto;
+}
+
 .reimbursement-matrix-filters button,
-.reimbursement-matrix-documents button {
+.reimbursement-matrix-columns button,
+.reimbursement-matrix-sources button {
   padding: var(--space-1) var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: 999px;
@@ -148,9 +156,15 @@
 }
 
 .reimbursement-matrix-filters button.is-active,
-.reimbursement-matrix-documents button[aria-pressed="true"] {
+.reimbursement-matrix-columns button[aria-pressed="true"],
+.reimbursement-matrix-sources button[aria-pressed="true"] {
   border-color: var(--color-accent);
   background: var(--color-accent-muted);
+}
+
+.reimbursement-matrix-columns button[aria-pressed="false"] {
+  color: var(--color-text-secondary);
+  text-decoration: line-through;
 }
 
 .reimbursement-matrix-split {
@@ -178,11 +192,32 @@
   position: sticky;
   top: 0;
   z-index: 2;
+  box-sizing: border-box;
   padding: var(--space-2);
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface-raised);
   text-align: left;
   white-space: nowrap;
+}
+
+/* Zweizeiliger Kopf: oben die Gruppen, darunter die Spalten. */
+.reimbursement-matrix-table.has-groups thead tr:first-child th {
+  height: 2.25rem;
+}
+
+.reimbursement-matrix-table.has-groups thead tr:nth-child(2) th {
+  top: 2.25rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.reimbursement-matrix-table thead th.is-group {
+  border-left: 2px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
 }
 
 .reimbursement-matrix-table td {
@@ -250,34 +285,108 @@
   font-size: 0.8125rem;
 }
 
-/* Die Dokumente der Zeile: kleine Knöpfe unter dem Beleg. */
-.reimbursement-matrix-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  margin-top: var(--space-1);
+/* Nachweise: Dokument-Rollen, keine Werte. */
+.reimbursement-matrix-table .is-proof,
+.reimbursement-matrix-table .is-rule {
+  font-size: 0.8125rem;
+  white-space: nowrap;
 }
 
-.reimbursement-matrix-chips button {
+.reimbursement-matrix-proof,
+.reimbursement-matrix-value,
+.reimbursement-matrix-rule {
   padding: 0 var(--space-1);
-  border: 1px solid var(--color-border);
+  border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-text-secondary);
+  background: none;
+  color: inherit;
   font: inherit;
-  font-size: 0.75rem;
-  white-space: nowrap;
   cursor: pointer;
 }
 
-.reimbursement-matrix-chips button:hover {
-  border-color: var(--color-accent);
-  color: var(--color-text-primary);
+.reimbursement-matrix-proof {
+  border-color: var(--color-border);
+  background: var(--color-surface);
 }
 
-.reimbursement-matrix-chips button:focus-visible {
+.reimbursement-matrix-proof:hover,
+.reimbursement-matrix-value:hover,
+.reimbursement-matrix-rule:hover {
+  border-color: var(--color-accent);
+}
+
+.reimbursement-matrix-proof:focus-visible,
+.reimbursement-matrix-value:focus-visible,
+.reimbursement-matrix-rule:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 1px;
+}
+
+.reimbursement-matrix-value {
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+
+.reimbursement-matrix-grouping-note {
+  display: block;
+  overflow: hidden;
+  max-width: 9rem;
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+}
+
+/* Fehlt ist erwartbar und gestrichelt, "–" trifft nicht zu; beides ist nie 0. */
+.reimbursement-matrix-missing,
+.reimbursement-matrix-rule.is-missing {
+  padding: 0 var(--space-1);
+  border: 1px dashed var(--color-text-secondary);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+}
+
+.reimbursement-matrix-na,
+.reimbursement-matrix-rule.is-na,
+.reimbursement-matrix-rule.is-open {
+  color: var(--color-text-secondary);
+}
+
+/* Prüfungen: Regel-Ergebnis, daneben das Urteil. */
+.reimbursement-matrix-rule.is-passed .reimbursement-matrix-rule-result {
+  color: var(--color-positive);
+  font-weight: 700;
+}
+
+.reimbursement-matrix-rule.is-deviation .reimbursement-matrix-rule-result {
+  color: var(--color-warning-strong);
+  font-weight: 600;
+}
+
+.reimbursement-matrix-rule.is-unreadable .reimbursement-matrix-rule-result {
+  padding: 0 0.25rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-highlight-muted);
+  color: var(--color-warning);
+}
+
+.reimbursement-matrix-rule.is-current {
+  border-color: var(--color-accent);
+  background: var(--color-surface);
+}
+
+.reimbursement-matrix-verdict {
+  color: var(--color-text-secondary);
+}
+
+.reimbursement-matrix-verdict.is-finding {
+  padding: 0 0.25rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-muted);
+  color: var(--color-warning-strong);
+}
+
+.reimbursement-matrix-verdict.is-lapsed {
+  color: var(--color-text-secondary);
 }
 
 .reimbursement-matrix-unknown {
@@ -374,67 +483,215 @@ p.reimbursement-matrix-status {
   font-size: 0.8125rem;
 }
 
-/* Dokumente zu einem Beleg und was jedes belegt. */
-.reimbursement-matrix-documents {
-  display: grid;
-  gap: var(--space-2);
+/* Quellen: Beleg, Abrechnung, Konto; fehlende ausgegraut mit Grund. */
+.reimbursement-matrix-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 0.8125rem;
 }
 
-.reimbursement-matrix-documents h3 {
+.reimbursement-matrix-sources-title {
+  margin-right: var(--space-1);
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+.reimbursement-matrix-source {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  color: var(--color-text-secondary);
+}
+
+.reimbursement-matrix-source.is-missing {
+  border-style: dashed;
+  border-color: var(--color-text-secondary);
+}
+
+.reimbursement-matrix-grouping {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+
+/* Prüfpunkt im Fall: Navigator, Regel, zwei Ausschnitte, Urteil. */
+.reimbursement-matrix-point {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+}
+
+.reimbursement-matrix-navigator {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.reimbursement-matrix-navigator h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.reimbursement-matrix-navigator span {
+  margin-left: auto;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.reimbursement-matrix-rule-detail {
   margin: 0;
   font-size: 0.875rem;
 }
 
-.reimbursement-matrix-documents > ul {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.reimbursement-matrix-rule-detail.is-passed strong {
+  color: var(--color-positive);
 }
 
-.reimbursement-matrix-documents > ul > li {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+.reimbursement-matrix-rule-detail.is-deviation strong {
+  color: var(--color-warning-strong);
+}
+
+.reimbursement-matrix-rule-detail.is-unreadable strong {
+  color: var(--color-warning);
+}
+
+.reimbursement-matrix-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
+}
+
+.reimbursement-matrix-sides > div {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+}
+
+.reimbursement-matrix-side-caption {
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+}
+
+.reimbursement-crop {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
   padding: var(--space-2);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
 }
 
-.reimbursement-matrix-documents > ul > li.is-shown {
+button.reimbursement-crop {
+  cursor: pointer;
+}
+
+button.reimbursement-crop:hover,
+.reimbursement-crop.is-active {
   border-color: var(--color-accent);
 }
 
-.reimbursement-matrix-documents > ul > li.is-cued {
-  border-color: var(--color-accent);
-  background: var(--color-accent-muted);
+button.reimbursement-crop:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 1px;
 }
 
-.reimbursement-matrix-documents button {
-  flex: none;
+.reimbursement-crop.is-missing {
+  border-style: dashed;
 }
 
-.reimbursement-matrix-document {
-  display: grid;
-  flex: 1;
-  gap: 0.125rem;
-  min-width: 0;
+.reimbursement-crop-title {
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.reimbursement-crop-frame {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  max-height: 9rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.reimbursement-crop-frame img {
+  position: absolute;
+  max-width: none;
+}
+
+.reimbursement-crop-mark {
+  position: absolute;
+  border: 2px solid var(--color-accent);
+  border-radius: 2px;
+}
+
+.reimbursement-crop-loading,
+.reimbursement-crop-unknown,
+.reimbursement-crop-line {
+  display: block;
+  color: var(--color-text-secondary);
   font-size: 0.8125rem;
 }
 
-.reimbursement-matrix-document > span {
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
+.reimbursement-crop-loading {
+  padding: var(--space-2);
 }
 
-.reimbursement-matrix-document > .reimbursement-matrix-proves {
-  color: var(--color-text-primary);
-  font-variant-numeric: tabular-nums;
+.reimbursement-matrix-judge {
+  display: grid;
+  gap: var(--space-2);
 }
 
-.reimbursement-matrix-bookings {
+.reimbursement-matrix-judge > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.reimbursement-matrix-judge label {
+  display: grid;
+  gap: var(--space-1);
+  font-size: 0.8125rem;
+}
+
+.reimbursement-matrix-why.is-finding {
+  color: var(--color-warning-strong);
+}
+
+.reimbursement-matrix-why.is-lapsed {
+  text-decoration: line-through;
+}
+
+/* Kontoeingang statt Seite: Buchungen mit Link. */
+.reimbursement-matrix-bank {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-md);
+  background: var(--color-accent-muted);
+}
+
+.reimbursement-matrix-bank h3 {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.reimbursement-matrix-bank ul {
   display: grid;
   gap: var(--space-1);
   margin: 0;
@@ -442,20 +699,55 @@ p.reimbursement-matrix-status {
   list-style: none;
 }
 
-.reimbursement-matrix-bookings li {
+.reimbursement-matrix-bank li {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
   justify-content: space-between;
   gap: 0 var(--space-2);
-  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
 
-.reimbursement-matrix-bookings a {
+.reimbursement-matrix-bank a {
   color: var(--color-accent);
   text-decoration: underline;
   white-space: nowrap;
+}
+
+/* Fotos neu zuordnen. */
+.reimbursement-matrix-regroup {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.reimbursement-matrix-regroup p {
+  margin: 0;
+}
+
+.reimbursement-matrix-regroup ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reimbursement-matrix-regroup li,
+.reimbursement-matrix-regroup > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.reimbursement-matrix-regroup label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 0.8125rem;
 }
 
 .reimbursement-matrix-visually-hidden {
@@ -529,6 +821,10 @@ p.reimbursement-matrix-status {
 
 @media (max-width: 1100px) {
   .reimbursement-matrix-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .reimbursement-matrix-sides {
     grid-template-columns: minmax(0, 1fr);
   }
 
