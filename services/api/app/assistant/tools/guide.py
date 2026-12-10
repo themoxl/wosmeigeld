@@ -160,6 +160,17 @@ def _health_facts() -> tuple[str, ...]:
     )
 
 
+def _open_payment_facts() -> tuple[str, ...]:
+    return (
+        "Neue Paperless-Dokumente werden alle fünf Minuten geholt und von der KI geprüft: "
+        "überweisen, wird abgebucht, schon bezahlt, Mahnung oder keine Zahlung.",
+        "Bezahlt erkennt die App nach jedem übernommenen Import nur als Vorschlag; bezahlt "
+        "ist eine Zahlung erst nach „Bestätigen“ oder „Als bezahlt markieren“.",
+        "Mit eingeschalteten Tags setzt die App in Paperless „offen“ bzw. „bezahlt“.",
+        "Die Paperless-Verbindung richtet nur der Owner ein; der Schlüssel liegt verschlüsselt.",
+    )
+
+
 def _contract_facts() -> tuple[str, ...]:
     return (
         "Läuft automatisch nach jedem übernommenen Import (auch nach dem Entfernen von "
@@ -317,6 +328,22 @@ GUIDE: Final[tuple[GuideTopic, ...]] = (
         links=lambda: (links.reimbursements_home(),),
     ),
     GuideTopic(
+        key="offene_zahlungen",
+        title="Offene Zahlungen und Paperless",
+        where="Geld › Offene Zahlungen",
+        steps=(
+            "Einmalig unter Einstellungen › Paperless Adresse und API-Schlüssel eintragen, "
+            "„Verbindung testen“ und „Speichern“.",
+            "Neue Rechnungen erscheinen unter Geld › Offene Zahlungen, sortiert nach Frist; "
+            "jede Zeile prüfen und „geprüft“ abhaken.",
+            "Findet die App die Abbuchung, steht dort „Zahlung gefunden“: „Bestätigen“ oder "
+            "„Nicht diese“. Sonst „Als bezahlt markieren“ und die Buchung wählen.",
+            "Papierrechnungen ohne Paperless mit „+ Zahlung erfassen“ anlegen.",
+        ),
+        facts=_open_payment_facts,
+        links=lambda: (links.open_payments_home(), links.settings("paperless")),
+    ),
+    GuideTopic(
         key="vertragserkennung",
         title="Verträge und Abos erkennen",
         where="Planung › Verträge",
@@ -451,6 +478,13 @@ _ALIASES: Final = {
     "smart_home": "home_assistant",
     "hass": "home_assistant",
     "notizen": "home_assistant",
+    "paperless": "offene_zahlungen",
+    "zahlungen": "offene_zahlungen",
+    "offene_zahlungen": "offene_zahlungen",
+    "rechnungen": "offene_zahlungen",
+    "rechnung": "offene_zahlungen",
+    "mahnung": "offene_zahlungen",
+    "bezahlen": "offene_zahlungen",
 }
 
 

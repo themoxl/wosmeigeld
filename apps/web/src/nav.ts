@@ -38,6 +38,9 @@ export const navGroups: NavGroup[] = [
       { label: "Explorer", path: "/explorer", icon: "search" },
       { label: "Konten", path: "/konten", icon: "credit-card" },
       { label: "Erstattungen", path: "/erstattungen", icon: "shield" },
+      // Rechnungen und Lastschriften, die noch zu bezahlen sind - aus
+      // Paperless gelesen oder von Hand erfasst.
+      { label: "Offene Zahlungen", path: "/zahlungen", icon: "receipt" },
     ],
   },
   {

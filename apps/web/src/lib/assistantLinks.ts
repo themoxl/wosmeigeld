@@ -20,6 +20,7 @@ export const THEA_LINK_ROUTES = [
   "/vorhaben",
   "/foerderungen",
   "/lebensmittel",
+  "/zahlungen",
 ] as const;
 
 const ROUTES = new Set<string>(THEA_LINK_ROUTES);

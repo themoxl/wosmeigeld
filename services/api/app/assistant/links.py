@@ -23,11 +23,13 @@ Vereinbarte Routen (apps/web muss sie bedienen):
 
 Seiten fuer Fragen zur Bedienung (Gruppe hilfe, tools/guide.py):
 
+  Offene Zahlungen     /zahlungen
   Importe              /importe
   Dokumente            /dokumente
   Vertraege            /fixkosten
   Regeln               /regeln
-  Einstellungen        /einstellungen?tab=<haushalt|mitglieder|anzeige|ki|sicherung|system>
+  Einstellungen        /einstellungen?tab=<haushalt|mitglieder|anzeige|ki|paperless|
+                         sicherung|system>
   Thea                 /assistent
 """
 
@@ -156,11 +158,16 @@ SETTINGS_TABS: Final = {
     "mitglieder": "Einstellungen › Mitglieder",
     "anzeige": "Einstellungen › Anzeige",
     "bank": "Einstellungen › Bankverbindungen",
+    "paperless": "Einstellungen › Paperless",
     "ki": "Einstellungen › KI",
     "homeassistant": "Einstellungen › Home Assistant",
     "sicherung": "Einstellungen › Sicherung",
     "system": "Einstellungen › System",
 }
+
+
+def open_payments_home(label: str | None = None) -> ToolLink:
+    return ToolLink(label=_label(label, "Offene Zahlungen"), path="/zahlungen")
 
 
 def notes_home(label: str | None = None) -> ToolLink:

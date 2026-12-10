@@ -76,6 +76,10 @@ _HIDDEN_TABLES: Final = frozenset(
         "bank_connections",
         "bank_connection_accounts",
         "bank_fetch_runs",
+        # Paperless-Zugang (app/paperless/secrets.py): Schluessel nur
+        # verschluesselt, an dieses Servergeheimnis gebunden - in einer
+        # Sicherung nutzlos. Nach einer Wiederherstellung neu einrichten.
+        "paperless_connections",
     }
 )
 
@@ -87,6 +91,7 @@ _GROUP_RULES: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("Import", ("import", "staging")),
     ("Kategorien & Regeln", ("category", "rule", "classification", "taxonomy")),
     ("Vertraege & Fixkosten", ("contract",)),
+    ("Offene Zahlungen", ("open_payment", "paperless")),
     ("Budget & Berichte", ("budget", "report")),
     ("Ziele & Vermoegen", ("goal", "wishlist", "asset", "debt", "networth")),
     ("Vorhaben", ("project", "funding", "scenario", "cost")),

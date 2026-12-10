@@ -32,6 +32,7 @@ import { DatenbankPage } from "./pages/DatenbankPage";
 import { JoinHouseholdPage } from "./pages/JoinHouseholdPage";
 import { AssistantPage } from "./pages/AssistantPage";
 import { NotesPage } from "./pages/NotesPage";
+import { OpenPaymentsPage } from "./pages/OpenPaymentsPage";
 import { RequireAuth } from "./auth/RequireAuth";
 import { RequireHousehold } from "./household/RequireHousehold";
 import { navItems } from "./nav";
@@ -60,6 +61,7 @@ const PAGE_COMPONENTS: Record<string, ComponentType> = {
   "/schulden": DebtsPage,
   "/lebensmittel": LebensmittelPage,
   "/erstattungen": ReimbursementsRoutePage,
+  "/zahlungen": OpenPaymentsPage,
   "/datenbank": DatenbankPage,
   "/assistent": AssistantPage,
   "/notizen": NotesPage,

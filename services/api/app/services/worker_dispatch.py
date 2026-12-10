@@ -28,17 +28,25 @@ if str(worker_dir) not in sys.path:
 from worker.actors import process_import as process_import_actor  # noqa: E402
 from worker.actors import reconcile_contracts as reconcile_contracts_actor  # noqa: E402
 from worker.actors import (  # noqa: E402
+    reconcile_open_payments as reconcile_open_payments_actor,
+)
+from worker.actors import (  # noqa: E402
     reconcile_reimbursements as reconcile_reimbursements_actor,
 )
 from worker.actors import run_bank_fetch as bank_fetch_actor  # noqa: E402
+from worker.actors import sync_paperless as sync_paperless_actor  # noqa: E402
 
 __all__ = [
     "bank_fetch_actor",
     "enqueue_contract_reconcile",
+    "enqueue_open_payment_reconcile",
+    "enqueue_paperless_sync",
     "enqueue_reimbursement_reconcile",
     "process_import_actor",
     "reconcile_contracts_actor",
+    "reconcile_open_payments_actor",
     "reconcile_reimbursements_actor",
+    "sync_paperless_actor",
 ]
 
 
@@ -62,6 +70,8 @@ def enqueue_contract_reconcile(household_id: UUID, *, context: str) -> None:
         )
     # Neue Buchungen koennen Gutschriften einer Krankenversicherung sein.
     enqueue_reimbursement_reconcile(household_id, context=context)
+    # ... oder die Zahlung einer offenen Rechnung.
+    enqueue_open_payment_reconcile(household_id, context=context)
 
 
 def enqueue_reimbursement_reconcile(household_id: UUID, *, context: str) -> None:
@@ -75,6 +85,32 @@ def enqueue_reimbursement_reconcile(household_id: UUID, *, context: str) -> None
     except Exception:
         logger.exception(
             "Erstattungskette konnte nicht eingereiht werden (%s, household_id=%s)",
+            context,
+            household_id,
+        )
+
+
+def enqueue_open_payment_reconcile(household_id: UUID, *, context: str) -> None:
+    """Reiht den Abgleich offener Zahlungen ein - wie oben ausserhalb der
+    Request-Transaktion (als Hintergrundaufgabe aufrufen)."""
+    try:
+        reconcile_open_payments_actor.send(str(household_id))
+    except Exception:
+        logger.exception(
+            "Abgleich offener Zahlungen konnte nicht eingereiht werden (%s, household_id=%s)",
+            context,
+            household_id,
+        )
+
+
+def enqueue_paperless_sync(household_id: UUID, *, context: str) -> None:
+    """Reiht einen Paperless-Lauf ein (neue Dokumente, Tags). Faellt das
+    Einreihen aus, holt es der Fuenf-Minuten-Lauf nach."""
+    try:
+        sync_paperless_actor.send(str(household_id))
+    except Exception:
+        logger.exception(
+            "Paperless-Lauf konnte nicht eingereiht werden (%s, household_id=%s)",
             context,
             household_id,
         )

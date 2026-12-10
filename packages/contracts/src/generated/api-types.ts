@@ -3257,6 +3257,143 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/reimbursements/people/{person_id}/patients": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Choose Patients
+     * @description Antwort auf die Patientenkarte: alles hier lassen oder je Patient eine Person.
+     */
+    post: operations["choose_patients_v1_reimbursements_people__person_id__patients_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/reimbursements/overview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Overview
+     * @description Was eingereicht ist, was es enthielt, was erstattet wurde und was offen ist.
+     */
+    get: operations["get_overview_v1_reimbursements_overview_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/reimbursements/suggestions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Suggestions
+     * @description "Passt das zusammen?" - beim Lesen berechnet, nie gespeichert.
+     */
+    get: operations["list_suggestions_v1_reimbursements_suggestions_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/reimbursements/suggestions/accept": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Accept Suggestions */
+    post: operations["accept_suggestions_v1_reimbursements_suggestions_accept_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/reimbursements/suggestions/reject": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reject Suggestion */
+    post: operations["reject_suggestion_v1_reimbursements_suggestions_reject_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/reimbursements/auto/revert": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Revert Automatic Step
+     * @description Einen Schritt zuruecknehmen; die Kette wiederholt ihn nicht.
+     *
+     *     Danach laeuft sie neu: die freie Abrechnung sucht sich einen anderen
+     *     Vorgang oder wird selbst einer.
+     */
+    post: operations["revert_automatic_step_v1_reimbursements_auto_revert_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/reimbursements/auto/run": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Run Automatic Chain
+     * @description "Jetzt abgleichen": reiht die Kette im Worker ein, statt sie hier laufen zu lassen.
+     */
+    post: operations["run_automatic_chain_v1_reimbursements_auto_run_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/reimbursements/summary": {
     parameters: {
       query?: never;
@@ -3308,6 +3445,26 @@ export interface paths {
     head?: never;
     /** Update Case */
     patch: operations["update_case_v1_reimbursements_cases__case_id__patch"];
+    trace?: never;
+  };
+  "/v1/reimbursements/cases/{case_id}/review": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Review Case
+     * @description Pruefmatrix: Zeile abhaken oder wieder oeffnen, mit Vermerk.
+     */
+    put: operations["review_case_v1_reimbursements_cases__case_id__review_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/v1/reimbursements/documents": {
@@ -8263,6 +8420,383 @@ export interface paths {
     patch: operations["update_note_v1_notes__note_id__patch"];
     trace?: never;
   };
+  "/v1/open-payments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Open Payments
+     * @description Offene Zahlungen (nach Dringlichkeit) und die der letzten 180 Tage
+     *     erledigten, dazu Summen und der Stand der Paperless-Anbindung.
+     */
+    get: operations["list_open_payments_v1_open_payments_get"];
+    put?: never;
+    /**
+     * Create Open Payment
+     * @description Eine Zahlung von Hand anlegen (z. B. Handwerkerrechnung auf Papier).
+     */
+    post: operations["create_open_payment_v1_open_payments_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/open-payments/reconcile": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reconcile Open Payments
+     * @description Jetzt nach passenden Buchungen suchen.
+     */
+    post: operations["reconcile_open_payments_v1_open_payments_reconcile_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/open-payments/{payment_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Open Payment */
+    get: operations["get_open_payment_v1_open_payments__payment_id__get"];
+    put?: never;
+    post?: never;
+    /**
+     * Delete Open Payment
+     * @description Nur von Hand angelegte Zahlungen; Zahlungen aus Paperless werden erledigt.
+     */
+    delete: operations["delete_open_payment_v1_open_payments__payment_id__delete"];
+    options?: never;
+    head?: never;
+    /**
+     * Update Open Payment
+     * @description Felder korrigieren (Betrag, Frist, IBAN ...). Ein Buchungsvorschlag zum
+     *     alten Stand faellt dabei weg; der Abgleich sucht neu.
+     */
+    patch: operations["update_open_payment_v1_open_payments__payment_id__patch"];
+    trace?: never;
+  };
+  "/v1/open-payments/{payment_id}/review": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Review Open Payment
+     * @description Haken "geprueft" setzen oder entfernen, mit Vermerk. Aendert sonst nichts.
+     */
+    put: operations["review_open_payment_v1_open_payments__payment_id__review_put"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/open-payments/{payment_id}/paid": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Mark Open Payment Paid
+     * @description Als bezahlt markieren - mit der Buchung, die es war, oder ohne.
+     */
+    post: operations["mark_open_payment_paid_v1_open_payments__payment_id__paid_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/open-payments/{payment_id}/reopen": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reopen Open Payment
+     * @description Wieder offen: bezahlt oder erledigt war ein Irrtum.
+     */
+    post: operations["reopen_open_payment_v1_open_payments__payment_id__reopen_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/open-payments/{payment_id}/dismiss": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Dismiss Open Payment
+     * @description Erledigt ohne Zahlung: storniert, Gutschrift, doppelt, falsch erkannt.
+     */
+    post: operations["dismiss_open_payment_v1_open_payments__payment_id__dismiss_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/open-payments/{payment_id}/candidates": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Open Payment Candidates
+     * @description Abbuchungen zur Auswahl von Hand, beste zuerst.
+     */
+    get: operations["open_payment_candidates_v1_open_payments__payment_id__candidates_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/open-payments/matches/{match_id}/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirm Open Payment Match
+     * @description Vorschlag des Abgleichs bestaetigen: die Zahlung ist bezahlt.
+     */
+    post: operations["confirm_open_payment_match_v1_open_payments_matches__match_id__confirm_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/open-payments/matches/{match_id}/reject": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reject Open Payment Match
+     * @description "Diese Buchung war es nicht" - wird fuer diese Zahlung nie wieder vorgeschlagen.
+     */
+    post: operations["reject_open_payment_match_v1_open_payments_matches__match_id__reject_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/paperless": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Paperless */
+    get: operations["get_paperless_v1_paperless_get"];
+    /**
+     * Save Paperless
+     * @description Verbindung anlegen oder aendern. Neue Adresse oder neuer Schluessel
+     *     werden vorher gegen Paperless geprueft; danach startet gleich ein Abruf.
+     */
+    put: operations["save_paperless_v1_paperless_put"];
+    post?: never;
+    /**
+     * Delete Paperless
+     * @description Entfernt den Zugang. Gepruefte Dokumente und Zahlungen bleiben.
+     */
+    delete: operations["delete_paperless_v1_paperless_delete"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/paperless/test": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Test Paperless
+     * @description Verbindung pruefen, ohne zu speichern.
+     */
+    post: operations["test_paperless_v1_paperless_test_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/paperless/sync": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sync Paperless
+     * @description Jetzt neue Dokumente holen und pruefen (sonst alle fuenf Minuten).
+     */
+    post: operations["sync_paperless_v1_paperless_sync_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/paperless/documents": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Paperless Documents
+     * @description Gepruefte Paperless-Dokumente mit dem Urteil der KI, neueste zuerst.
+     */
+    get: operations["list_paperless_documents_v1_paperless_documents_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/paperless/documents/{document_id}/recheck": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Recheck Paperless Document
+     * @description Dokument noch einmal pruefen lassen (z. B. nach neuer Texterkennung in Paperless).
+     */
+    post: operations["recheck_paperless_document_v1_paperless_documents__document_id__recheck_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/paperless/documents/{document_id}/payment": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Payment From Paperless Document
+     * @description "Doch bezahlen": eine offene Zahlung aus dem Dokument machen.
+     */
+    post: operations["payment_from_paperless_document_v1_paperless_documents__document_id__payment_post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/paperless/documents/{document_id}/preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Paperless Document Preview
+     * @description Das Dokument aus Paperless (PDF bzw. Original) - durchgereicht, nicht gespeichert.
+     */
+    get: operations["paperless_document_preview_v1_paperless_documents__document_id__preview_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/paperless/documents/{document_id}/thumb": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Paperless Document Thumb
+     * @description Vorschaubild aus Paperless.
+     */
+    get: operations["paperless_document_thumb_v1_paperless_documents__document_id__thumb_get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/projects": {
     parameters: {
       query?: never;
@@ -11607,6 +12141,25 @@ export interface components {
        */
       state: "open" | "accepted" | "dismissed";
     };
+    /**
+     * AutoRevert
+     * @description Einen automatischen Schritt zuruecknehmen: Vorgang, Verknuepfung oder Zuordnung.
+     */
+    AutoRevert: {
+      /** Case Id */
+      case_id?: string | null;
+      /** Document Id */
+      document_id?: string | null;
+      /** Item Index */
+      item_index?: number | null;
+      /** Allocation Id */
+      allocation_id?: string | null;
+    };
+    /** AutoRunQueued */
+    AutoRunQueued: {
+      /** Queued */
+      queued: boolean;
+    };
     /** AutomationApply */
     AutomationApply: {
       /**
@@ -12860,6 +13413,16 @@ export interface components {
       expected_minor?: number;
       /** Item Index */
       item_index?: number | null;
+    };
+    /**
+     * CaseReview
+     * @description Eine Zeile der Pruefmatrix abhaken (oder wieder oeffnen), mit Vermerk.
+     */
+    CaseReview: {
+      /** Checked */
+      checked: boolean;
+      /** Note */
+      note?: string | null;
     };
     /** CashflowAssumptions */
     CashflowAssumptions: {
@@ -19596,6 +20159,10 @@ export interface components {
       deductible_minor?: number | null;
       /** Noncovered Minor */
       noncovered_minor?: number | null;
+      /** Receipt Kind */
+      receipt_kind?:
+        | ("pharmacy" | "dentist" | "hospital" | "therapy" | "aid" | "vision" | "doctor" | "other")
+        | null;
       /** Items */
       items?: components["schemas"]["ExtractedStatementItem"][];
     };
@@ -19624,6 +20191,10 @@ export interface components {
       page_number?: number | null;
       /** Source Index */
       source_index?: number | null;
+      /** Receipt Kind */
+      receipt_kind?:
+        | ("pharmacy" | "dentist" | "hospital" | "therapy" | "aid" | "vision" | "doctor" | "other")
+        | null;
     };
     /** ExtractionConfirmation */
     ExtractionConfirmation: {
@@ -25069,6 +25640,53 @@ export interface components {
        */
       case_id: string;
     };
+    /**
+     * MatchSuggestion
+     * @description "Passt das zusammen?": eine Position, die die Kette nicht sicher zuordnen konnte.
+     *
+     *     link = Abrechnungsposition zu Vorgang, bank = Auszahlung zu Gutschrift.
+     *     Beim Lesen berechnet, nie gespeichert - darum veraltet sie nicht.
+     */
+    MatchSuggestion: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "link" | "bank";
+      /**
+       * Document Id
+       * Format: uuid
+       */
+      document_id: string;
+      /** Item Index */
+      item_index: number;
+      /**
+       * Person Id
+       * Format: uuid
+       */
+      person_id: string;
+      /** Statement Number */
+      statement_number?: string | null;
+      /**
+       * Statement Date
+       * Format: date
+       */
+      statement_date: string;
+      /** Billed Minor */
+      billed_minor?: number | null;
+      /** Approved Minor */
+      approved_minor?: number | null;
+      /** Receipt Kind */
+      receipt_kind?:
+        | ("pharmacy" | "dentist" | "hospital" | "therapy" | "aid" | "vision" | "doctor" | "other")
+        | null;
+      /** Patient Name */
+      patient_name?: string | null;
+      /** Current Case Id */
+      current_case_id?: string | null;
+      /** Candidates */
+      candidates: components["schemas"]["SuggestionCandidate"][];
+    };
     /** Me */
     Me: {
       /**
@@ -26094,6 +26712,287 @@ export interface components {
        */
       created_at: string;
     };
+    /** OpenPayment */
+    OpenPayment: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "paperless" | "manual";
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "transfer" | "direct_debit" | "already_paid";
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "open" | "paid" | "dismissed";
+      /**
+       * Due State
+       * @enum {string}
+       */
+      due_state: "overdue" | "due_soon" | "later" | "no_due_date" | "expected" | "done";
+      /** Days Until Due */
+      days_until_due: number | null;
+      /** Is Reminder */
+      is_reminder: boolean;
+      /** Reminder Of Id */
+      reminder_of_id: string | null;
+      /** Title */
+      title: string;
+      /** Creditor Name */
+      creditor_name: string | null;
+      /** Creditor Iban */
+      creditor_iban: string | null;
+      /** Creditor Bic */
+      creditor_bic: string | null;
+      /** Amount Minor */
+      amount_minor: number | null;
+      /** Fee Minor */
+      fee_minor: number | null;
+      /** Currency */
+      currency: string;
+      /** Invoice Number */
+      invoice_number: string | null;
+      /** Invoice Date */
+      invoice_date: string | null;
+      /** Due Date */
+      due_date: string | null;
+      /** Payment Reference */
+      payment_reference: string | null;
+      /** Evidence */
+      evidence: {
+        [key: string]: string;
+      };
+      /** Warnings */
+      warnings: string[];
+      /** Reviewed At */
+      reviewed_at: string | null;
+      /** Review Note */
+      review_note: string | null;
+      /** Paid On */
+      paid_on: string | null;
+      /** Paid Via */
+      paid_via: ("transaction" | "manual" | "document") | null;
+      /** Dismissed Reason */
+      dismissed_reason: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /**
+       * Updated At
+       * Format: date-time
+       */
+      updated_at: string;
+      paperless: components["schemas"]["PaperlessRef"] | null;
+      match: components["schemas"]["OpenPaymentMatch"] | null;
+    };
+    /**
+     * OpenPaymentCandidate
+     * @description Abbuchung zur Auswahl von Hand (bezahlt mit dieser Buchung).
+     */
+    OpenPaymentCandidate: {
+      /**
+       * Transaction Id
+       * Format: uuid
+       */
+      transaction_id: string;
+      /**
+       * Booked Date
+       * Format: date
+       */
+      booked_date: string;
+      /** Amount Minor */
+      amount_minor: number;
+      /** Currency */
+      currency: string;
+      /** Payee */
+      payee: string | null;
+      /** Purpose */
+      purpose: string | null;
+      /** Account Name */
+      account_name: string | null;
+      /** Score */
+      score: number;
+      /** Evidence */
+      evidence: string;
+    };
+    /** OpenPaymentCreate */
+    OpenPaymentCreate: {
+      /** Title */
+      title: string;
+      /**
+       * Kind
+       * @default transfer
+       * @enum {string}
+       */
+      kind?: "transfer" | "direct_debit" | "already_paid";
+      /** Creditor Name */
+      creditor_name?: string | null;
+      /** Creditor Iban */
+      creditor_iban?: string | null;
+      /** Creditor Bic */
+      creditor_bic?: string | null;
+      /** Amount Minor */
+      amount_minor?: number | null;
+      /**
+       * Currency
+       * @default EUR
+       */
+      currency?: string;
+      /** Invoice Number */
+      invoice_number?: string | null;
+      /** Invoice Date */
+      invoice_date?: string | null;
+      /** Due Date */
+      due_date?: string | null;
+      /** Payment Reference */
+      payment_reference?: string | null;
+      /** Review Note */
+      review_note?: string | null;
+    };
+    /** OpenPaymentDismiss */
+    OpenPaymentDismiss: {
+      /** Reason */
+      reason?: string | null;
+    };
+    /** OpenPaymentList */
+    OpenPaymentList: {
+      /** Items */
+      items: components["schemas"]["OpenPayment"][];
+      summary: components["schemas"]["OpenPaymentSummary"];
+      paperless: components["schemas"]["PaperlessSyncState"];
+      /** Can Edit */
+      can_edit: boolean;
+    };
+    /**
+     * OpenPaymentMatch
+     * @description Eine Buchung zu dieser Zahlung: vom Abgleich vorgeschlagen oder bestaetigt.
+     */
+    OpenPaymentMatch: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /**
+       * Transaction Id
+       * Format: uuid
+       */
+      transaction_id: string;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "suggested" | "confirmed";
+      /**
+       * Source
+       * @enum {string}
+       */
+      source: "rule" | "manual";
+      /** Score */
+      score: number | null;
+      /** Evidence */
+      evidence: string | null;
+      /**
+       * Booked Date
+       * Format: date
+       */
+      booked_date: string;
+      /** Amount Minor */
+      amount_minor: number;
+      /** Currency */
+      currency: string;
+      /** Payee */
+      payee: string | null;
+      /** Purpose */
+      purpose: string | null;
+      /** Account Name */
+      account_name: string | null;
+    };
+    /**
+     * OpenPaymentPaid
+     * @description Als bezahlt markieren: mit einer Buchung (transaction_id) oder ohne
+     *     (paid_on, Vorgabe heute) - etwa bar oder von einem Konto, das die App
+     *     nicht kennt.
+     */
+    OpenPaymentPaid: {
+      /** Transaction Id */
+      transaction_id?: string | null;
+      /** Paid On */
+      paid_on?: string | null;
+    };
+    /** OpenPaymentReview */
+    OpenPaymentReview: {
+      /** Reviewed */
+      reviewed: boolean;
+      /** Note */
+      note?: string | null;
+    };
+    /** OpenPaymentSummary */
+    OpenPaymentSummary: {
+      /** Open Count */
+      open_count: number;
+      /** Open Total Minor */
+      open_total_minor: number;
+      /** Overdue Count */
+      overdue_count: number;
+      /** Overdue Total Minor */
+      overdue_total_minor: number;
+      /** Due Soon Count */
+      due_soon_count: number;
+      /** Due Soon Total Minor */
+      due_soon_total_minor: number;
+      /** Expected Count */
+      expected_count: number;
+      /** Expected Total Minor */
+      expected_total_minor: number;
+      /** Unreviewed Count */
+      unreviewed_count: number;
+      /** Suggested Count */
+      suggested_count: number;
+      /** Without Amount Count */
+      without_amount_count: number;
+    };
+    /**
+     * OpenPaymentUpdate
+     * @description Nur gesetzte Felder werden geaendert; null loescht einen Wert.
+     */
+    OpenPaymentUpdate: {
+      /** Title */
+      title?: string | null;
+      /** Kind */
+      kind?: ("transfer" | "direct_debit" | "already_paid") | null;
+      /** Creditor Name */
+      creditor_name?: string | null;
+      /** Creditor Iban */
+      creditor_iban?: string | null;
+      /** Creditor Bic */
+      creditor_bic?: string | null;
+      /** Amount Minor */
+      amount_minor?: number | null;
+      /** Fee Minor */
+      fee_minor?: number | null;
+      /** Currency */
+      currency?: string | null;
+      /** Invoice Number */
+      invoice_number?: string | null;
+      /** Invoice Date */
+      invoice_date?: string | null;
+      /** Due Date */
+      due_date?: string | null;
+      /** Payment Reference */
+      payment_reference?: string | null;
+    };
     /**
      * OpenReimbursementMark
      * @description Marke samt der Buchung, an der sie haengt - fuer die Liste
@@ -26172,6 +27071,86 @@ export interface components {
        */
       direction?: "asc" | "desc";
     };
+    /**
+     * OverviewReceipt
+     * @description Ein Beleg einer Einreichung (oder ein Vorgang ohne Einreichung) und sein Stand.
+     */
+    OverviewReceipt: {
+      /** Document Id */
+      document_id?: string | null;
+      /** Item Index */
+      item_index?: number | null;
+      /** Page Number */
+      page_number?: number | null;
+      /** Case Id */
+      case_id?: string | null;
+      /** Label */
+      label: string;
+      /** Receipt Kind */
+      receipt_kind?:
+        | ("pharmacy" | "dentist" | "hospital" | "therapy" | "aid" | "vision" | "doctor" | "other")
+        | null;
+      /** Patient Name */
+      patient_name?: string | null;
+      /** Billed Minor */
+      billed_minor?: number | null;
+      /**
+       * Approved Minor
+       * @default 0
+       */
+      approved_minor?: number;
+      /**
+       * Received Minor
+       * @default 0
+       */
+      received_minor?: number;
+      /**
+       * Deductible Minor
+       * @default 0
+       */
+      deductible_minor?: number;
+      /**
+       * Noncovered Minor
+       * @default 0
+       */
+      noncovered_minor?: number;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status:
+        | "paid_out"
+        | "reimbursed"
+        | "own_share"
+        | "not_covered"
+        | "duplicate"
+        | "waiting"
+        | "open_match"
+        | "no_case";
+      /** Waiting Days */
+      waiting_days?: number | null;
+      /**
+       * Automatic
+       * @default false
+       */
+      automatic?: boolean;
+      /** Evidence */
+      evidence?: string | null;
+      /** Statement Number */
+      statement_number?: string | null;
+      /** Statement Document Id */
+      statement_document_id?: string | null;
+      /** Statement Item Index */
+      statement_item_index?: number | null;
+      /** Submitted On */
+      submitted_on?: string | null;
+      /** Submission Reference */
+      submission_reference?: string | null;
+      /** Reviewed At */
+      reviewed_at?: string | null;
+      /** Review Note */
+      review_note?: string | null;
+    };
     /** OverviewReportResponse */
     OverviewReportResponse: {
       /** Current Year */
@@ -26202,6 +27181,284 @@ export interface components {
       top_expense_categories: components["schemas"]["CategoryReportData"][];
       /** Cashflow Last 6 Months */
       cashflow_last_6_months: components["schemas"]["CashflowMonthData"][];
+    };
+    /**
+     * OverviewSubmission
+     * @description Eine Einreichung mit ihren Belegen. Ohne document_id: "Ohne Einreichung".
+     */
+    OverviewSubmission: {
+      /** Document Id */
+      document_id?: string | null;
+      /** Reference */
+      reference?: string | null;
+      /** Submitted On */
+      submitted_on?: string | null;
+      /** Receipts */
+      receipts: components["schemas"]["OverviewReceipt"][];
+      /**
+       * Billed Minor
+       * @default 0
+       */
+      billed_minor?: number;
+      /**
+       * Approved Minor
+       * @default 0
+       */
+      approved_minor?: number;
+      /**
+       * Received Minor
+       * @default 0
+       */
+      received_minor?: number;
+    };
+    /** PaperlessConnection */
+    PaperlessConnection: {
+      /** Base Url */
+      base_url: string;
+      /** Public Url */
+      public_url: string | null;
+      /** Token Hint */
+      token_hint: string | null;
+      /**
+       * Status
+       * @enum {string}
+       */
+      status: "active" | "auth_failed" | "unreachable" | "error";
+      /** Status Message */
+      status_message: string | null;
+      /** Sync Enabled */
+      sync_enabled: boolean;
+      /**
+       * Check Scope
+       * @enum {string}
+       */
+      check_scope: "all" | "invoices";
+      /**
+       * Import Since
+       * Format: date
+       */
+      import_since: string;
+      /** Write Tags */
+      write_tags: boolean;
+      /** Tag Open Name */
+      tag_open_name: string;
+      /** Tag Paid Name */
+      tag_paid_name: string;
+      /** Last Sync At */
+      last_sync_at: string | null;
+      /** Last Success At */
+      last_success_at: string | null;
+      /**
+       * Created At
+       * Format: date-time
+       */
+      created_at: string;
+      /** Documents Total */
+      documents_total: number;
+      /** Documents Pending */
+      documents_pending: number;
+      /** Documents Failed */
+      documents_failed: number;
+    };
+    /**
+     * PaperlessConnectionSave
+     * @description Anlegen oder aendern. token ist beim Anlegen Pflicht, beim Aendern
+     *     optional (leer = der hinterlegte bleibt).
+     */
+    PaperlessConnectionSave: {
+      /** Base Url */
+      base_url: string;
+      /** Public Url */
+      public_url?: string | null;
+      /** Token */
+      token?: string | null;
+      /**
+       * Sync Enabled
+       * @default true
+       */
+      sync_enabled?: boolean;
+      /**
+       * Check Scope
+       * @default all
+       * @enum {string}
+       */
+      check_scope?: "all" | "invoices";
+      /** Import Since */
+      import_since?: string | null;
+      /**
+       * Write Tags
+       * @default true
+       */
+      write_tags?: boolean;
+      /**
+       * Tag Open Name
+       * @default offen
+       */
+      tag_open_name?: string;
+      /**
+       * Tag Paid Name
+       * @default bezahlt
+       */
+      tag_paid_name?: string;
+    };
+    /** PaperlessDocumentItem */
+    PaperlessDocumentItem: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Paperless Id */
+      paperless_id: number;
+      /** Title */
+      title: string;
+      /** Correspondent */
+      correspondent: string | null;
+      /** Document Type */
+      document_type: string | null;
+      /** Created Date */
+      created_date: string | null;
+      /** Added At */
+      added_at: string | null;
+      /**
+       * Check Status
+       * @enum {string}
+       */
+      check_status: "pending" | "checked" | "skipped" | "failed";
+      /** Verdict */
+      verdict: ("transfer" | "direct_debit" | "already_paid" | "reminder" | "no_payment") | null;
+      /** Verdict Reason */
+      verdict_reason: string | null;
+      /** Check Message */
+      check_message: string | null;
+      /** Checked At */
+      checked_at: string | null;
+      /** Url */
+      url: string | null;
+      /** Open Payment Id */
+      open_payment_id: string | null;
+      /** Open Payment Status */
+      open_payment_status: ("open" | "paid" | "dismissed") | null;
+    };
+    /** PaperlessDocumentList */
+    PaperlessDocumentList: {
+      /** Items */
+      items: components["schemas"]["PaperlessDocumentItem"][];
+      /** Total */
+      total: number;
+    };
+    /** PaperlessOverview */
+    PaperlessOverview: {
+      connection: components["schemas"]["PaperlessConnection"] | null;
+      /** Can Manage */
+      can_manage: boolean;
+    };
+    /**
+     * PaperlessRef
+     * @description Das Paperless-Dokument hinter einer Zahlung (Verweis, keine Kopie).
+     */
+    PaperlessRef: {
+      /**
+       * Id
+       * Format: uuid
+       */
+      id: string;
+      /** Paperless Id */
+      paperless_id: number;
+      /** Title */
+      title: string;
+      /** Correspondent */
+      correspondent: string | null;
+      /** Document Type */
+      document_type: string | null;
+      /** Created Date */
+      created_date: string | null;
+      /** Added At */
+      added_at: string | null;
+      /** Url */
+      url: string | null;
+    };
+    /** PaperlessSyncRequested */
+    PaperlessSyncRequested: {
+      /** Queued */
+      queued: boolean;
+    };
+    /**
+     * PaperlessSyncState
+     * @description Kurzstand der Paperless-Anbindung fuer die Seite.
+     */
+    PaperlessSyncState: {
+      /** Connected */
+      connected: boolean;
+      /** Status */
+      status: ("active" | "auth_failed" | "unreachable" | "error") | null;
+      /** Status Message */
+      status_message: string | null;
+      /** Sync Enabled */
+      sync_enabled: boolean;
+      /** Last Success At */
+      last_success_at: string | null;
+      /** Pending Count */
+      pending_count: number;
+      /** Failed Count */
+      failed_count: number;
+      /** Ai Note */
+      ai_note: string | null;
+    };
+    /**
+     * PaperlessTestRequest
+     * @description Verbindung pruefen, bevor gespeichert wird. Ohne token gilt der hinterlegte.
+     */
+    PaperlessTestRequest: {
+      /** Base Url */
+      base_url: string;
+      /** Token */
+      token?: string | null;
+    };
+    /** PaperlessTestResult */
+    PaperlessTestResult: {
+      /** Ok */
+      ok: boolean;
+      /** Document Count */
+      document_count: number | null;
+      /** Message */
+      message: string;
+    };
+    /**
+     * PatientChoice
+     * @description keep = alles bleibt bei dieser Person; split = je Patient eine Person.
+     */
+    PatientChoice: {
+      /**
+       * Mode
+       * @enum {string}
+       */
+      mode: "keep" | "split";
+    };
+    /** PatientChoiceResult */
+    PatientChoiceResult: {
+      /** Created Person Ids */
+      created_person_ids?: string[];
+      /**
+       * Reverted Cases
+       * @default 0
+       */
+      reverted_cases?: number;
+    };
+    /**
+     * PatientHint
+     * @description Abrechnungen einer Person nennen weitere Patienten (Kinder beim Traeger).
+     */
+    PatientHint: {
+      /**
+       * Person Id
+       * Format: uuid
+       */
+      person_id: string;
+      /** Person Name */
+      person_name: string;
+      /** Patients */
+      patients: string[];
     };
     /**
      * PayerPolicyLink
@@ -27995,6 +29252,11 @@ export interface components {
       /** Statement Balance Minor */
       statement_balance_minor: number;
     };
+    /** ReconcileResult */
+    ReconcileResult: {
+      /** Queued */
+      queued: boolean;
+    };
     /** Reconciliation */
     Reconciliation: {
       /**
@@ -28323,6 +29585,29 @@ export interface components {
        * @default 0
        */
       unverified_reimbursed_minor?: number;
+      /** Patient Name */
+      patient_name?: string | null;
+      /**
+       * Billed Source
+       * @default manual
+       * @enum {string}
+       */
+      billed_source?: "unknown" | "ocr" | "statement" | "manual";
+      /** Origin Kind */
+      origin_kind?: ("receipt" | "statement" | "invoice") | null;
+      /** Origin Document Id */
+      origin_document_id?: string | null;
+      /** Origin Item Index */
+      origin_item_index?: number | null;
+      /**
+       * Auto Managed
+       * @default false
+       */
+      auto_managed?: boolean;
+      /** Reviewed At */
+      reviewed_at?: string | null;
+      /** Review Note */
+      review_note?: string | null;
     };
     /** ReimbursementCaseCreate */
     ReimbursementCaseCreate: {
@@ -28409,6 +29694,8 @@ export interface components {
       next_action_due?: string | null;
       /** Notes */
       notes?: string | null;
+      /** Patient Name */
+      patient_name?: string | null;
     };
     /** ReimbursementCaseUpdate */
     ReimbursementCaseUpdate: {
@@ -28459,9 +29746,12 @@ export interface components {
       next_action_due?: string | null;
       /** Notes */
       notes?: string | null;
+      /** Patient Name */
+      patient_name?: string | null;
       /** Clear Fields */
       clear_fields?: (
         | "invoice_number"
+        | "patient_name"
         | "treatment_from"
         | "treatment_to"
         | "due_date"
@@ -28785,6 +30075,65 @@ export interface components {
       /** Expectation Minor */
       expectation_minor?: number | null;
     };
+    /** ReimbursementOverview */
+    ReimbursementOverview: {
+      /** Year */
+      year: number;
+      /**
+       * Currency
+       * @default EUR
+       */
+      currency?: string;
+      /**
+       * Submitted Minor
+       * @default 0
+       */
+      submitted_minor?: number;
+      /**
+       * Approved Minor
+       * @default 0
+       */
+      approved_minor?: number;
+      /**
+       * Received Minor
+       * @default 0
+       */
+      received_minor?: number;
+      /**
+       * Own Share Minor
+       * @default 0
+       */
+      own_share_minor?: number;
+      /**
+       * Open Minor
+       * @default 0
+       */
+      open_minor?: number;
+      /**
+       * Unknown Amount Count
+       * @default 0
+       */
+      unknown_amount_count?: number;
+      /**
+       * Review Count
+       * @default 0
+       */
+      review_count?: number;
+      /**
+       * Processing Count
+       * @default 0
+       */
+      processing_count?: number;
+      /**
+       * Suggestion Count
+       * @default 0
+       */
+      suggestion_count?: number;
+      /** Submissions */
+      submissions?: components["schemas"]["OverviewSubmission"][];
+      /** Patient Hints */
+      patient_hints?: components["schemas"]["PatientHint"][];
+    };
     /** ReimbursementPayer */
     ReimbursementPayer: {
       /**
@@ -28845,6 +30194,16 @@ export interface components {
       final_own_share_minor: number;
       /** Unresolved Minor */
       unresolved_minor: number;
+      /**
+       * Review Document Count
+       * @default 0
+       */
+      review_document_count?: number;
+      /**
+       * Suggestion Count
+       * @default 0
+       */
+      suggestion_count?: number;
     };
     /**
      * ReorderRequest
@@ -31453,6 +32812,106 @@ export interface components {
        * @enum {string}
        */
       confidence: "belegt" | "plausibel" | "grob";
+    };
+    /** SuggestionAccept */
+    SuggestionAccept: {
+      /** Decisions */
+      decisions: components["schemas"]["SuggestionDecision"][];
+    };
+    /** SuggestionAcceptResult */
+    SuggestionAcceptResult: {
+      /** Accepted */
+      accepted: number;
+      /** Failed */
+      failed?: components["schemas"]["SuggestionFailure"][];
+    };
+    /**
+     * SuggestionCandidate
+     * @description Ein moeglicher Partner einer Abrechnungsposition: Vorgang oder Buchung.
+     */
+    SuggestionCandidate: {
+      /** Case Id */
+      case_id?: string | null;
+      /** Transaction Id */
+      transaction_id?: string | null;
+      /** Label */
+      label: string;
+      /** Day */
+      day?: string | null;
+      /** Billed Minor */
+      billed_minor?: number | null;
+      /** Amount Minor */
+      amount_minor?: number | null;
+      /** Receipt Kind */
+      receipt_kind?:
+        | ("pharmacy" | "dentist" | "hospital" | "therapy" | "aid" | "vision" | "doctor" | "other")
+        | null;
+      /** Submission Reference */
+      submission_reference?: string | null;
+      /** Page Number */
+      page_number?: number | null;
+      /** Score */
+      score: number;
+      /** Evidence */
+      evidence?: string[];
+    };
+    /** SuggestionDecision */
+    SuggestionDecision: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "link" | "bank";
+      /**
+       * Document Id
+       * Format: uuid
+       */
+      document_id: string;
+      /**
+       * Item Index
+       * @default -1
+       */
+      item_index?: number;
+      /** Case Id */
+      case_id?: string | null;
+      /** Transaction Id */
+      transaction_id?: string | null;
+    };
+    /** SuggestionFailure */
+    SuggestionFailure: {
+      decision: components["schemas"]["SuggestionDecision"];
+      /** Detail */
+      detail: string;
+    };
+    /**
+     * SuggestionReject
+     * @description Passt nicht. Ohne Ziel (none_of_them) passt keiner der Kandidaten.
+     */
+    SuggestionReject: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "link" | "bank";
+      /**
+       * Document Id
+       * Format: uuid
+       */
+      document_id: string;
+      /**
+       * Item Index
+       * @default -1
+       */
+      item_index?: number;
+      /** Case Id */
+      case_id?: string | null;
+      /** Transaction Id */
+      transaction_id?: string | null;
+      /**
+       * None Of Them
+       * @default false
+       */
+      none_of_them?: boolean;
     };
     /**
      * SuggestionSample
@@ -39434,6 +40893,246 @@ export interface operations {
       };
     };
   };
+  choose_patients_v1_reimbursements_people__person_id__patients_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        person_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PatientChoice"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PatientChoiceResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_overview_v1_reimbursements_overview_get: {
+    parameters: {
+      query?: {
+        year?: number;
+      };
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReimbursementOverview"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_suggestions_v1_reimbursements_suggestions_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MatchSuggestion"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  accept_suggestions_v1_reimbursements_suggestions_accept_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SuggestionAccept"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SuggestionAcceptResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reject_suggestion_v1_reimbursements_suggestions_reject_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SuggestionReject"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  revert_automatic_step_v1_reimbursements_auto_revert_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AutoRevert"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  run_automatic_chain_v1_reimbursements_auto_run_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AutoRunQueued"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   get_summary_v1_reimbursements_summary_get: {
     parameters: {
       query?: {
@@ -39590,6 +41289,44 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": components["schemas"]["ReimbursementCaseUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReimbursementCase"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  review_case_v1_reimbursements_cases__case_id__review_put: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        case_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CaseReview"];
       };
     };
     responses: {
@@ -50861,6 +52598,798 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Note"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_open_payments_v1_open_payments_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpenPaymentList"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  create_open_payment_v1_open_payments_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OpenPaymentCreate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpenPayment"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reconcile_open_payments_v1_open_payments_reconcile_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReconcileResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_open_payment_v1_open_payments__payment_id__get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        payment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpenPayment"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_open_payment_v1_open_payments__payment_id__delete: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        payment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  update_open_payment_v1_open_payments__payment_id__patch: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        payment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OpenPaymentUpdate"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpenPayment"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  review_open_payment_v1_open_payments__payment_id__review_put: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        payment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OpenPaymentReview"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpenPayment"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  mark_open_payment_paid_v1_open_payments__payment_id__paid_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        payment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OpenPaymentPaid"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpenPayment"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reopen_open_payment_v1_open_payments__payment_id__reopen_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        payment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpenPayment"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  dismiss_open_payment_v1_open_payments__payment_id__dismiss_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        payment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OpenPaymentDismiss"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpenPayment"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  open_payment_candidates_v1_open_payments__payment_id__candidates_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        payment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpenPaymentCandidate"][];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  confirm_open_payment_match_v1_open_payments_matches__match_id__confirm_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        match_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpenPayment"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  reject_open_payment_match_v1_open_payments_matches__match_id__reject_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        match_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpenPayment"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  get_paperless_v1_paperless_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperlessOverview"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  save_paperless_v1_paperless_put: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaperlessConnectionSave"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperlessConnection"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  delete_paperless_v1_paperless_delete: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  test_paperless_v1_paperless_test_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaperlessTestRequest"];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperlessTestResult"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  sync_paperless_v1_paperless_sync_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperlessSyncRequested"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  list_paperless_documents_v1_paperless_documents_get: {
+    parameters: {
+      query?: {
+        limit?: number;
+        offset?: number;
+        without_payment?: boolean;
+      };
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperlessDocumentList"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  recheck_paperless_document_v1_paperless_documents__document_id__recheck_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaperlessSyncRequested"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  payment_from_paperless_document_v1_paperless_documents__document_id__payment_post: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpenPayment"];
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  paperless_document_preview_v1_paperless_documents__document_id__preview_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  paperless_document_thumb_v1_paperless_documents__document_id__thumb_get: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Household-Id"?: string | null;
+        authorization?: string | null;
+      };
+      path: {
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": unknown;
         };
       };
       /** @description Validation Error */

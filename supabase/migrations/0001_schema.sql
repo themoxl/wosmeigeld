@@ -13649,3 +13649,265 @@ alter table health_expense_cases add column if not exists review_note text;
 alter table health_expense_cases drop constraint if exists health_expense_cases_review_note_check;
 alter table health_expense_cases add constraint health_expense_cases_review_note_check
   check (review_note is null or length(review_note) <= 1000);
+
+-- ============================================================================
+-- Offene Zahlungen und Paperless-Anbindung
+-- ============================================================================
+-- Eine Liste dessen, was der Haushalt noch bezahlen muss: Rechnungen,
+-- Bescheide mit Nachzahlung, Mahnungen. Gespeist aus zwei Quellen - von Hand
+-- angelegt oder aus Paperless-ngx, wo Post, Mails und Scans landen.
+--
+-- Paperless bleibt die Ablage: wosmeigeld kopiert kein Dokument, es merkt
+-- sich die Paperless-ID, Titel, Korrespondent und was die KI darin gelesen
+-- hat. Das Original oeffnet die Oberflaeche ueber die API aus Paperless.
+--
+-- Die KI entscheidet je neuem Dokument, ob Geld faellig ist ('transfer' =
+-- ueberweisen, 'direct_debit' = wird abgebucht, 'already_paid' = laut
+-- Dokument schon bezahlt, 'reminder' = Mahnung, 'no_payment'). Was zu zahlen
+-- ist, steht danach sofort als offene Zahlung da - der Haken "geprueft"
+-- (reviewed_at) ist davon getrennt, wie in der Pruefmatrix der Erstattungen:
+-- nichts Ungeprueftes verschwindet, nur weil niemand es bestaetigt hat.
+--
+-- "Bezahlt" findet der Abgleich (app/services/open_payment_matching.py) nach
+-- jedem Import und Bankabruf als VORSCHLAG (open_payment_matches.status =
+-- 'suggested'); bezahlt ist eine Zahlung erst, wenn jemand den Vorschlag
+-- bestaetigt oder sie von Hand als bezahlt markiert. Eine abgelehnte Buchung
+-- wird fuer diese Zahlung nie wieder vorgeschlagen.
+--
+-- Der Paperless-Schluessel steht nur AES-GCM-verschluesselt da (gleiches
+-- Verfahren wie die Bankzugaenge, app/bank/sealing.py, eigenes Feld). Der
+-- Datenbank-Explorer blendet die Verbindung aus und damit auch die Sicherung;
+-- nach einer Wiederherstellung wird sie neu eingerichtet. Deshalb zeigt kein
+-- Fremdschluessel auf paperless_connections - je Haushalt gibt es hoechstens
+-- eine Verbindung, die Dokumente haengen am Haushalt.
+
+create table if not exists paperless_connections (
+  id                 uuid primary key default gen_random_uuid(),
+  household_id       uuid not null unique references households(id) on delete cascade
+                       default current_household_id(),
+  base_url           text not null check (
+    base_url ~ '^https?://[^[:space:]]+$' and char_length(base_url) <= 300
+  ),
+  -- Adresse, unter der der Browser Paperless oeffnet ("In Paperless oeffnen"),
+  -- falls sie von der des Servers abweicht (Docker-Netz, Proxy, unterwegs).
+  public_url         text check (
+    public_url is null
+    or (public_url ~ '^https?://[^[:space:]]+$' and char_length(public_url) <= 300)
+  ),
+  token_ciphertext   text not null check (char_length(token_ciphertext) <= 4000),
+  -- Die letzten vier Zeichen, damit man den Schluessel wiedererkennt.
+  token_hint         text check (token_hint is null or char_length(token_hint) <= 8),
+  -- auth_failed: Paperless hat den Schluessel abgelehnt - dann fragt NICHTS
+  -- mehr an, bis ein neuer hinterlegt ist. unreachable: Netz/Server, der
+  -- naechste Lauf versucht es wieder.
+  status             text not null default 'active'
+                       check (status in ('active', 'auth_failed', 'unreachable', 'error')),
+  status_message     text check (status_message is null or char_length(status_message) <= 500),
+  sync_enabled       boolean not null default true,
+  -- all: jedes neue Dokument pruefen; invoices: nur Dokumenttypen, deren Name
+  -- "Rechnung" bzw. "Invoice" enthaelt.
+  check_scope        text not null default 'all' check (check_scope in ('all', 'invoices')),
+  -- Aeltere Dokumente sind meist laengst bezahlt: geprueft wird, was ab
+  -- diesem Tag in Paperless hinzugefuegt wurde.
+  import_since       date not null default (current_date - 30),
+  -- Zahlstatus als Tag zurueck nach Paperless schreiben.
+  write_tags         boolean not null default true,
+  tag_open_name      text not null default 'offen'
+                       check (length(btrim(tag_open_name)) between 1 and 60),
+  tag_paid_name      text not null default 'bezahlt'
+                       check (length(btrim(tag_paid_name)) between 1 and 60),
+  tag_open_id        integer,
+  tag_paid_id        integer,
+  -- added-Zeitpunkt des juengsten gesehenen Dokuments (Paperless-Zeit).
+  sync_cursor        timestamptz,
+  last_sync_at       timestamptz,
+  last_success_at    timestamptz,
+  created_by         uuid references auth.users(id) on delete set null default auth.uid(),
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now(),
+  check (lower(btrim(tag_open_name)) <> lower(btrim(tag_paid_name)))
+);
+
+-- Jedes gesehene Paperless-Dokument mit dem Urteil der KI - auch die, fuer
+-- die nichts zu zahlen ist. So sieht der Haushalt, was geprueft wurde, und
+-- kann ein "keine Zahlung" ueberstimmen.
+create table if not exists paperless_documents (
+  id               uuid primary key default gen_random_uuid(),
+  household_id     uuid not null references households(id) on delete cascade
+                     default current_household_id(),
+  paperless_id     integer not null check (paperless_id > 0),
+  title            text not null default '' check (char_length(title) <= 300),
+  correspondent    text check (correspondent is null or char_length(correspondent) <= 200),
+  document_type    text check (document_type is null or char_length(document_type) <= 200),
+  created_date     date,
+  added_at         timestamptz,
+  -- pending: noch zu pruefen. skipped: ausserhalb des Umfangs (check_scope).
+  check_status     text not null default 'pending'
+                     check (check_status in ('pending', 'checked', 'skipped', 'failed')),
+  verdict          text check (verdict is null or verdict in (
+    'transfer', 'direct_debit', 'already_paid', 'reminder', 'no_payment'
+  )),
+  verdict_reason   text check (verdict_reason is null or char_length(verdict_reason) <= 500),
+  check_warnings   text[] not null default '{}',
+  check_message    text check (check_message is null or char_length(check_message) <= 500),
+  check_attempts   integer not null default 0,
+  model_name       text,
+  checked_at       timestamptz,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
+  unique (household_id, paperless_id),
+  unique (id, household_id)
+);
+create index if not exists paperless_documents_pending_idx
+  on paperless_documents (household_id) where check_status = 'pending';
+create index if not exists paperless_documents_added_idx
+  on paperless_documents (household_id, added_at desc);
+
+create table if not exists open_payments (
+  id                     uuid primary key default gen_random_uuid(),
+  household_id           uuid not null references households(id) on delete cascade
+                           default current_household_id(),
+  source                 text not null default 'manual' check (source in ('paperless', 'manual')),
+  paperless_document_id  uuid,
+  -- Wie das Geld fliesst: ueberweisen, wird abgebucht, laut Dokument schon bezahlt.
+  kind                   text not null default 'transfer'
+                           check (kind in ('transfer', 'direct_debit', 'already_paid')),
+  is_reminder            boolean not null default false,
+  reminder_of_id         uuid,
+  status                 text not null default 'open' check (status in ('open', 'paid', 'dismissed')),
+  title                  text not null check (length(btrim(title)) between 1 and 200),
+  creditor_name          text check (creditor_name is null or char_length(creditor_name) <= 200),
+  creditor_iban          text check (
+    creditor_iban is null or creditor_iban ~ '^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$'
+  ),
+  creditor_bic           text check (
+    creditor_bic is null or creditor_bic ~ '^[A-Z0-9]{8}([A-Z0-9]{3})?$'
+  ),
+  amount_minor           bigint check (amount_minor is null or amount_minor > 0),
+  -- Mahngebuehr, soweit die Mahnung sie getrennt nennt (in amount_minor enthalten).
+  fee_minor              bigint check (fee_minor is null or fee_minor >= 0),
+  currency               text not null default 'EUR' check (currency ~ '^[A-Z]{3}$'),
+  invoice_number         text check (invoice_number is null or char_length(invoice_number) <= 100),
+  invoice_date           date,
+  due_date               date,
+  payment_reference      text check (
+    payment_reference is null or char_length(payment_reference) <= 300
+  ),
+  -- Woertliches Zitat je ausgelesenem Feld: {"amount_minor": "Gesamtbetrag 89,00 EUR"}.
+  evidence               jsonb not null default '{}'::jsonb,
+  warnings               text[] not null default '{}',
+  reviewed_at            timestamptz,
+  reviewed_by            uuid references auth.users(id) on delete set null,
+  review_note            text check (review_note is null or char_length(review_note) <= 1000),
+  paid_on                date,
+  paid_via               text check (
+    paid_via is null or paid_via in ('transaction', 'manual', 'document')
+  ),
+  dismissed_reason       text check (
+    dismissed_reason is null or char_length(dismissed_reason) <= 500
+  ),
+  -- Paperless-Tags: welcher Stand dort zuletzt geschrieben wurde und ob ein
+  -- neuer aussteht (der Worker holt ihn nach, wenn Paperless nicht erreichbar war).
+  tags_written_state     text check (
+    tags_written_state is null or tags_written_state in ('open', 'paid', 'none')
+  ),
+  tags_sync_pending      boolean not null default false,
+  created_by             uuid references auth.users(id) on delete set null default auth.uid(),
+  created_at             timestamptz not null default now(),
+  updated_at             timestamptz not null default now(),
+  unique (id, household_id),
+  check (status <> 'paid' or paid_via is not null),
+  check (source <> 'paperless' or paperless_document_id is not null),
+  foreign key (paperless_document_id, household_id)
+    references paperless_documents (id, household_id) on delete cascade,
+  foreign key (reminder_of_id, household_id)
+    references open_payments (id, household_id) on delete set null (reminder_of_id)
+);
+create unique index if not exists open_payments_paperless_idx
+  on open_payments (paperless_document_id) where paperless_document_id is not null;
+create index if not exists open_payments_household_status_idx
+  on open_payments (household_id, status, due_date);
+create index if not exists open_payments_reminder_of_idx
+  on open_payments (reminder_of_id) where reminder_of_id is not null;
+
+-- Zahlung <-> Buchung. 'suggested' vom Abgleich, 'confirmed' von einem
+-- Menschen, 'rejected' als Gedaechtnis ("diese Buchung war es nicht").
+-- Eine Buchung bezahlt hoechstens eine offene Zahlung.
+create table if not exists open_payment_matches (
+  id               uuid primary key default gen_random_uuid(),
+  household_id     uuid not null references households(id) on delete cascade
+                     default current_household_id(),
+  open_payment_id  uuid not null,
+  transaction_id   uuid not null,
+  status           text not null default 'suggested'
+                     check (status in ('suggested', 'confirmed', 'rejected')),
+  source           text not null default 'rule' check (source in ('rule', 'manual')),
+  score            numeric(4,3) check (score is null or (score >= 0 and score <= 1)),
+  evidence         text check (evidence is null or char_length(evidence) <= 500),
+  decided_by       uuid references auth.users(id) on delete set null,
+  decided_at       timestamptz,
+  created_at       timestamptz not null default now(),
+  unique (open_payment_id, transaction_id),
+  foreign key (open_payment_id, household_id)
+    references open_payments (id, household_id) on delete cascade,
+  foreign key (transaction_id, household_id)
+    references transactions (id, household_id) on delete cascade
+);
+create unique index if not exists open_payment_matches_confirmed_tx_idx
+  on open_payment_matches (transaction_id) where status = 'confirmed';
+create unique index if not exists open_payment_matches_one_confirmed_idx
+  on open_payment_matches (open_payment_id) where status = 'confirmed';
+create unique index if not exists open_payment_matches_one_suggested_idx
+  on open_payment_matches (open_payment_id) where status = 'suggested';
+create index if not exists open_payment_matches_household_tx_idx
+  on open_payment_matches (household_id, transaction_id);
+
+alter table paperless_connections enable row level security;
+alter table paperless_documents enable row level security;
+alter table open_payments enable row level security;
+alter table open_payment_matches enable row level security;
+
+-- Die Verbindung ist der Paperless-Zugang des Owners: lesen alle, schreiben nur er.
+drop policy if exists paperless_connections_read on paperless_connections;
+create policy paperless_connections_read on paperless_connections for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists paperless_connections_owner_write on paperless_connections;
+create policy paperless_connections_owner_write on paperless_connections for all to authenticated
+  using (household_id = current_household_id() and current_household_role() = 'owner')
+  with check (household_id = current_household_id() and current_household_role() = 'owner');
+
+drop policy if exists paperless_documents_read on paperless_documents;
+create policy paperless_documents_read on paperless_documents for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists paperless_documents_write on paperless_documents;
+create policy paperless_documents_write on paperless_documents for all to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and can_edit_household())
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and can_edit_household());
+
+drop policy if exists open_payments_read on open_payments;
+create policy open_payments_read on open_payments for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists open_payments_write on open_payments;
+create policy open_payments_write on open_payments for all to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and can_edit_household())
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and can_edit_household());
+
+drop policy if exists open_payment_matches_read on open_payment_matches;
+create policy open_payment_matches_read on open_payment_matches for select to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id));
+drop policy if exists open_payment_matches_write on open_payment_matches;
+create policy open_payment_matches_write on open_payment_matches for all to authenticated
+  using (household_id = current_household_id() and is_household_member(household_id)
+         and can_edit_household())
+  with check (household_id = current_household_id() and is_household_member(household_id)
+              and can_edit_household());
+
+grant select, insert, update, delete
+  on paperless_connections, paperless_documents, open_payments, open_payment_matches
+  to authenticated;
+revoke all on paperless_connections, paperless_documents, open_payments, open_payment_matches
+  from anon;

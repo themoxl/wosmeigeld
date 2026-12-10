@@ -30,6 +30,12 @@ from worker.notifications.contract_alerts import check_contract_alerts
 from worker.notifications.due_recurring import check_due_recurring
 from worker.notifications.forecast_alerts import check_forecast_alerts
 from worker.notifications.insurance_alerts import check_insurance_alerts
+from worker.paperless.payments import (
+    run_open_payment_reconcile,
+    run_open_payment_reconcile_all,
+)
+from worker.paperless.sync import households_due as paperless_households_due
+from worker.paperless.sync import sync_household as sync_paperless_household
 from worker.tracing import job_span
 
 if sys.platform == "win32":
@@ -379,6 +385,62 @@ def schedule_bank_fetches() -> None:
     queued = asyncio.run(enqueue_due_fetches(_send))
     if queued:
         logger.info("Geplante Bankabrufe eingereiht: %d", len(queued))
+
+
+@dramatiq.actor(queue_name="finance", max_retries=1, time_limit=10 * 60 * 1000)
+def reconcile_open_payments(household_id: str) -> None:
+    """Offene Zahlungen gegen Buchungen abgleichen (siehe
+    app/services/open_payment_matching.py): schreibt nur Vorschlaege, bezahlt
+    wird eine Zahlung erst durch einen Menschen.
+
+    Eingereiht nach jedem Import-Commit, nach Aenderungen an einer Zahlung und
+    nach einem Paperless-Lauf mit neuen Zahlungen. max_retries=1 wie
+    reconcile_contracts: idempotent, ein zweiter Versuch ist unschaedlich."""
+    asyncio.run(run_open_payment_reconcile(household_id))
+
+
+@dramatiq.actor(
+    queue_name="maintenance", max_retries=1, time_limit=30 * 60 * 1000,
+    periodic=cron("20 3 * * *"),
+)
+def reconcile_all_open_payments() -> None:
+    """Taeglich 03:20: Abgleich ueber alle Haushalte mit offenen Zahlungen.
+
+    Holt nach, was kein Anlass angestossen hat - etwa Buchungen, die ueber
+    die Pruefliste uebernommen wurden."""
+    asyncio.run(run_open_payment_reconcile_all())
+
+
+@dramatiq.actor(queue_name="documents", max_retries=0, time_limit=30 * 60 * 1000)
+def sync_paperless(household_id: str) -> None:
+    """Ein Paperless-Lauf (siehe worker/paperless/sync.py): neue Dokumente
+    holen, von der KI auf Zahlungen pruefen lassen, Zahlstatus-Tags schreiben.
+
+    Queue "documents" wie die DMS-Verarbeitung: ein Lauf wartet auf Paperless
+    und die KI und darf weder Importe noch Wartung blockieren. max_retries=0:
+    der naechste geplante Lauf kommt in fuenf Minuten; ein Wiederholer nach
+    einem abgelehnten Schluessel waere nur ein weiterer Fehlversuch."""
+    token = job_id_var.set(f"paperless:{household_id}")
+    try:
+        with job_span("sync_paperless", household_id=household_id):
+            result = asyncio.run(sync_paperless_household(household_id))
+        if result.payments:
+            reconcile_open_payments.send(household_id)
+    finally:
+        job_id_var.reset(token)
+
+
+@dramatiq.actor(
+    queue_name="maintenance", max_retries=0, time_limit=2 * 60 * 1000,
+    periodic=cron("*/5 * * * *"),
+)
+def schedule_paperless_syncs() -> None:
+    """Alle fuenf Minuten: einen Paperless-Lauf je Haushalt mit eingeschalteter
+    Verbindung einreihen. Paperless selbst holt Mails alle zehn Minuten ab;
+    fuenf Minuten halten den Abstand zwischen Eingang und Liste klein. Laeuft
+    ein Lauf noch, beendet sich der neue sofort (Advisory-Lock)."""
+    for household_id in asyncio.run(paperless_households_due()):
+        sync_paperless.send(str(household_id))
 
 
 @dramatiq.actor(

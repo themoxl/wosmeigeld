@@ -61,6 +61,7 @@ DETACH_LABELS: dict[str, str] = {
     "schadenanker": "Fristanker nur noch geschaetzt",
     "einkauf": "Einkaufsverknuepfungen geloest",
     "importzeile": "Dublettenmarkierungen zurueckgenommen",
+    "offene_zahlung": "Offene Zahlungen wieder offen",
 }
 
 # Jede Spalte im Schema, die auf eine Buchung zeigt, mit der Entscheidung, was
@@ -86,6 +87,7 @@ REFERENCE_DECISIONS: dict[tuple[str, str], str] = {
     ("insurance_claims", "negotiations_closed_transaction_id"): "geloest",
     ("shopping_purchase_links", "transaction_id"): "geloest",
     ("import_rows", "duplicate_of_transaction_id"): "geloest",
+    ("open_payment_matches", "transaction_id"): "geloest",
     # Teil der Buchung selbst - Kategorie, Betrag und Sparzielanteil werden mit
     # ihr archiviert. Die Sparzielsumme zaehlt ausdruecklich nur
     # nicht-archivierte Buchungen (goal_service.fetch_goal_deposits_by_goal).
@@ -519,5 +521,31 @@ async def detach_transactions(
             params,
         ),
     )
+
+    # --- Offene Zahlungen ----------------------------------------------------
+    # War die Buchung die bestaetigte Zahlung einer Rechnung, ist die Rechnung
+    # danach wieder offen - sonst stuende sie als bezahlt da, mit einem Beleg,
+    # den es im Bestand nicht mehr gibt. Vorschlaege und Ablehnungen gehen mit.
+    if "open_payment_matches" in vorhanden:
+        wieder_offen = await session.execute(
+            text(
+                "update open_payments set status = 'open', paid_on = null, paid_via = null, "
+                "  tags_sync_pending = (source = 'paperless'), updated_at = now() "
+                "where household_id = :household_id and status = 'paid' "
+                "and paid_via = 'transaction' and id in ("
+                "  select open_payment_id from open_payment_matches "
+                "  where household_id = :household_id and status = 'confirmed' "
+                "  and transaction_id = any(:ids))"
+            ),
+            params,
+        )
+        await session.execute(
+            text(
+                "delete from open_payment_matches "
+                "where household_id = :household_id and transaction_id = any(:ids)"
+            ),
+            params,
+        )
+        _zaehle("offene_zahlung", wieder_offen)
 
     return geloest

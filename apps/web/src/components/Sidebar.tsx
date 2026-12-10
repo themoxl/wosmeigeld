@@ -5,6 +5,7 @@ import { footerNavItems, navGroups, type NavItem } from "../nav";
 import { useAuth } from "../auth/AuthProvider";
 import { useHousehold } from "../household/HouseholdProvider";
 import { getOverviewReport } from "../lib/api";
+import { listOpenPayments, openPaymentsKey } from "../lib/openPaymentsApi";
 import { AiTaskQueueChip } from "./AiTaskQueueChip";
 import { NavIcon } from "./NavIcon";
 import { GlobalSearchButton } from "./GlobalSearch";
@@ -32,6 +33,17 @@ export function Sidebar({ onNavigate, onOpenAiTasks, onOpenSearch, theaPill }: S
   });
 
   const openReviewCount = overviewReport?.open_review_count ?? 0;
+
+  // Zähler an "Offene Zahlungen": überfällig plus in den nächsten 7 Tagen
+  // fällig. Gleicher Schlüssel wie die Seite - deren Änderungen zählen sofort.
+  const { data: openPayments } = useQuery({
+    queryKey: openPaymentsKey(householdId),
+    queryFn: () => listOpenPayments(token!, householdId),
+    enabled: Boolean(token && householdId),
+    retry: false,
+  });
+  const duePaymentCount =
+    (openPayments?.summary.overdue_count ?? 0) + (openPayments?.summary.due_soon_count ?? 0);
 
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setFilterQuery(e.target.value.toLowerCase());
@@ -61,6 +73,14 @@ export function Sidebar({ onNavigate, onOpenAiTasks, onOpenSearch, theaPill }: S
           {item.path === "/review" && openReviewCount > 0 && (
             <span className="status-badge status-badge--warning sidebar-link-badge">
               {openReviewCount}
+            </span>
+          )}
+          {item.path === "/zahlungen" && duePaymentCount > 0 && (
+            <span
+              className="status-badge status-badge--warning sidebar-link-badge"
+              title="Überfällig oder in den nächsten 7 Tagen fällig"
+            >
+              {duePaymentCount}
             </span>
           )}
         </NavLink>

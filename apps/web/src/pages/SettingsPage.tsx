@@ -5,6 +5,7 @@ import { Tabs, TabPanel, type TabDefinition } from "../components/Tabs";
 import { BackupPanel } from "../components/BackupPanel";
 import { BankConnectionsSection } from "../components/bank/BankConnectionsSection";
 import { HomeAssistantPanel } from "../components/HomeAssistantPanel";
+import { PaperlessSettingsSection } from "../components/paperless/PaperlessSettingsSection";
 import { SystemStatusPanel } from "../components/SystemStatusPanel";
 import { UpdatePanel } from "../components/UpdatePanel";
 import { useAuth } from "../auth/AuthProvider";
@@ -2322,7 +2323,15 @@ function DateFormatCard() {
 }
 
 type SettingsTab =
-  "haushalt" | "mitglieder" | "anzeige" | "ki" | "bank" | "homeassistant" | "sicherung" | "system";
+  | "haushalt"
+  | "mitglieder"
+  | "anzeige"
+  | "ki"
+  | "bank"
+  | "paperless"
+  | "homeassistant"
+  | "sicherung"
+  | "system";
 
 const SETTINGS_TABS: TabDefinition<SettingsTab>[] = [
   { key: "haushalt", label: "Haushalt" },
@@ -2330,6 +2339,7 @@ const SETTINGS_TABS: TabDefinition<SettingsTab>[] = [
   { key: "anzeige", label: "Anzeige" },
   { key: "ki", label: "KI" },
   { key: "bank", label: "Bankverbindungen" },
+  { key: "paperless", label: "Paperless" },
   { key: "homeassistant", label: "Home Assistant" },
   { key: "sicherung", label: "Sicherung" },
   { key: "system", label: "System" },
@@ -2421,6 +2431,16 @@ export function SettingsPage() {
       <TabPanel idPrefix="settings" tabKey="bank" active={activeTab}>
         {selectedHouseholdId ? (
           <BankConnectionsSection key={selectedHouseholdId} />
+        ) : (
+          <p className="card-body" style={{ marginTop: "var(--space-4)" }}>
+            Kein Haushalt ausgewaehlt.
+          </p>
+        )}
+      </TabPanel>
+
+      <TabPanel idPrefix="settings" tabKey="paperless" active={activeTab}>
+        {selectedHouseholdId ? (
+          <PaperlessSettingsSection key={selectedHouseholdId} />
         ) : (
           <p className="card-body" style={{ marginTop: "var(--space-4)" }}>
             Kein Haushalt ausgewaehlt.

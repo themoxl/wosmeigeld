@@ -252,6 +252,10 @@ Compose mit Caddy als Reverse Proxy. Das gesamte Schema steht in
 
 Dokumentenablage, virtuelle Akten und Haushaltswissen: [docs/DMS.md](docs/DMS.md).
 
+Offene Zahlungen (Rechnungen, die noch zu bezahlen sind), auf Wunsch gespeist
+aus Paperless-ngx und abgeglichen mit den Buchungen:
+[docs/OFFENE-ZAHLUNGEN.md](docs/OFFENE-ZAHLUNGEN.md).
+
 Home Assistant: native Integration mit Sensoren (Kontostände, Budgets,
 Zahlungen, Sparziele, Prognose), Hinweis-Ereignissen, Blueprints, Thea als
 Sprachassistentin, Dashboard-Vorlage, ausdrücklich freizugebenden
@@ -284,6 +288,10 @@ Serveradressen ab:
   Deutschland), und der eigene Server meldet sich dort an; per FinTS
   verbindet er sich direkt mit der Bank, ohne Vermittlungsdienst (siehe
   Abschnitt „Bankabruf (finanzblick oder FinTS)“).
+- **Paperless-ngx (optional):** Der eigene Server liest neue Dokumente aus der
+  eingetragenen Paperless-Instanz und schreibt auf Wunsch Zahlstatus-Tags
+  zurück. Der erkannte Text jedes neuen Dokuments geht zur Prüfung an den
+  KI-Anbieter des Haushalts ([docs/OFFENE-ZAHLUNGEN.md](docs/OFFENE-ZAHLUNGEN.md)).
 - **Mobile Push-Nachrichten:** Bei aktivierten Benachrichtigungen laufen
   Geräte-Token und Nachrichten über Expo. Einige Nachrichten enthalten
   Vertragsnamen. Beträge werden in den Push-Nachrichten nicht genannt.

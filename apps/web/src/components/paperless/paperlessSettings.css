@@ -1,0 +1,136 @@
+/* Einstellungen › Paperless. Nur Design-Tokens, keine festen Farben. */
+
+.paperless-settings__stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.paperless-settings p,
+.paperless-settings ul,
+.paperless-settings dl {
+  margin: 0;
+}
+
+.paperless-settings__muted {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.paperless-settings__status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.paperless-settings__row,
+.paperless-settings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.paperless-settings__problem {
+  padding: 4px 8px;
+  border-left: 2px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.paperless-settings__form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-3);
+}
+
+.paperless-settings__form .form-field {
+  min-width: 0;
+}
+
+.paperless-settings__wide {
+  grid-column: 1 / -1;
+}
+
+.paperless-settings__check {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 13px;
+}
+
+.paperless-settings__choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.paperless-settings__choice legend {
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.paperless-settings__summary {
+  display: grid;
+  gap: 4px;
+}
+
+.paperless-settings__summary > div {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: var(--space-2);
+  font-size: 13px;
+}
+
+.paperless-settings__summary dt {
+  color: var(--color-text-secondary);
+}
+
+.paperless-settings__summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.paperless-settings__mono {
+  font-family: var(--font-mono);
+}
+
+.paperless-settings__remove {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.paperless-settings__confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: 13px;
+}
+
+.paperless-settings__help {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 1.2em;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+@media (max-width: 600px) {
+  .paperless-settings__summary > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}

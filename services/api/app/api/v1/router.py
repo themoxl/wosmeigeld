@@ -39,6 +39,8 @@ from app.api.v1.routes import (
     insurance,
     me,
     notes,
+    open_payments,
+    paperless,
     people,
     project_export,
     project_import,
@@ -117,6 +119,8 @@ router.include_router(devices.router)
 # app/auth/ha_token.py) unter einem Praefix; Notizen als Ziel fuer Schnellerfassung.
 router.include_router(home_assistant.router)
 router.include_router(notes.router)
+router.include_router(open_payments.router)
+router.include_router(paperless.router)
 router.include_router(projects.router)
 router.include_router(debt_plans.router)
 router.include_router(funding.router)

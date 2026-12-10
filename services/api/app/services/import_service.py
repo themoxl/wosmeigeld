@@ -1136,6 +1136,7 @@ _REVERT_BLOCK_REASONS: dict[str, str] = {
     "versicherung": "einem Versicherungsschaden zugeordnet",
     "einkauf": "mit einem Einkauf verknuepft",
     "sparziel": "einem Sparziel zugeordnet",
+    "zahlung": "als Zahlung einer offenen Rechnung bestaetigt",
 }
 
 # Eine Zeile je Buchung des Laufs, mit dem Grund fuer ein Stehenbleiben oder
@@ -1195,6 +1196,14 @@ _REVERT_REASON_CHECKS: tuple[tuple[str, str, str], ...] = (
         "transaction_splits",
         "select 1 from transaction_splits sp "
         "where sp.transaction_id = k.id and sp.goal_id is not null",
+    ),
+    (
+        # Nur die bestaetigte Zahlung: ein Vorschlag des Abgleichs ist keine
+        # Arbeit des Nutzers, eine Ablehnung nur Gedaechtnis.
+        "zahlung",
+        "open_payment_matches",
+        "select 1 from open_payment_matches pm "
+        "where pm.transaction_id = k.id and pm.status = 'confirmed'",
     ),
 )
 
